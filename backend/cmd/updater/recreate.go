@@ -324,21 +324,26 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 	if st.UpdatedAt.IsZero() {
 		st.UpdatedAt = time.Now().UTC()
 	}
-	if err := os.MkdirAll(e.stateDir, 0o750); err != nil {
+	parentDir := filepath.Dir(e.stateDir)
+	if err := os.MkdirAll(e.stateDir, 0o755); err != nil {
 		e.logger.Warn("create update state dir failed", "error", err)
 		return
 	}
+	syncOwnershipFromParent(parentDir, e.stateDir)
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return
 	}
 	tmpPath := filepath.Join(e.stateDir, "status.json.tmp")
 	finalPath := filepath.Join(e.stateDir, "status.json")
-	if err := os.WriteFile(tmpPath, raw, 0o640); err != nil {
+	if err := os.WriteFile(tmpPath, raw, 0o644); err != nil {
 		e.logger.Warn("write temp status failed", "error", err)
 		return
 	}
+	syncOwnershipFromParent(parentDir, tmpPath)
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		e.logger.Warn("commit status failed", "error", err)
+		return
 	}
+	syncOwnershipFromParent(parentDir, finalPath)
 }
