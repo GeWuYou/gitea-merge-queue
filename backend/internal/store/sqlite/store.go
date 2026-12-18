@@ -198,7 +198,7 @@ func (s *Store) ListRunnerPools(ctx context.Context) ([]domain.RunnerPool, error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	pools := make([]domain.RunnerPool, 0)
 	for rows.Next() {
 		var p domain.RunnerPool
@@ -257,7 +257,7 @@ func (s *Store) ListRepoOverrides(ctx context.Context) ([]domain.RepoOverride, e
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make([]domain.RepoOverride, 0)
 	for rows.Next() {
 		var name, raw, updatedAt string
@@ -343,7 +343,7 @@ func (s *Store) ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, err
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	return scanQueueItems(rows)
 }
 
@@ -359,7 +359,7 @@ func (s *Store) ListOpenQueueItemsByRepo(ctx context.Context, repoFullName strin
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	return scanQueueItems(rows)
 }
 
@@ -375,7 +375,7 @@ func (s *Store) GetOpenQueueItem(ctx context.Context, repoFullName string, prNum
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items, err := scanQueueItems(rows)
 	if err != nil || len(items) == 0 {
 		return nil, err
@@ -519,7 +519,7 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	events := make([]domain.AuditEvent, 0)
 	for rows.Next() {
 		var ev domain.AuditEvent
@@ -555,7 +555,7 @@ func (s *Store) ListKnownRepos(ctx context.Context) ([]domain.KnownRepo, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	repos := make([]domain.KnownRepo, 0)
 	for rows.Next() {
 		var r domain.KnownRepo

@@ -17,7 +17,7 @@ func TestStoreSingleActiveHeadConstraintAndPolicyCAS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	// Seed and verify CAS version conflict on GlobalPolicy.
 	if err := s.SeedGlobalPolicy(ctx, domain.DefaultGlobalPolicy()); err != nil {

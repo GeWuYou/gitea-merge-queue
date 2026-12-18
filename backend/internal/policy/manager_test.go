@@ -16,7 +16,7 @@ func TestPolicyManagerHotReloadAndPoolMatching(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	gp := domain.DefaultGlobalPolicy()
 	gp.DryRun = true

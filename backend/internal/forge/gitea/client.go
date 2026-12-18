@@ -371,7 +371,7 @@ func (c *Client) doRaw(ctx context.Context, method, path string, reqBody any, ou
 	if err != nil {
 		return 0, "", fmt.Errorf("gitea %s %s: %w", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {

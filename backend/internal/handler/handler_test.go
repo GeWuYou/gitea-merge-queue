@@ -43,7 +43,7 @@ func TestHandlerAuthAndPolicyHotReload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)

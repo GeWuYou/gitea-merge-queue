@@ -104,10 +104,6 @@ func (s *Server) RequestAuthenticated(c *gin.Context) bool {
 	return false
 }
 
-func strPtr(v string) *string {
-	return &v
-}
-
 func strPtrOrNil(v string) *string {
 	if v == "" {
 		return nil
