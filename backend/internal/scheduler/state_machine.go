@@ -1,0 +1,695 @@
+package scheduler
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
+	"github.com/GeWuYou/gitea-merge-queue/internal/resolver"
+)
+
+const maxConflictChecks = 3
+
+// reconcileRepoLocked synchronizes open labeled PRs with SQLite and advances the active head state machine.
+// Caller must hold the per-repo mutex.
+func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) error {
+	fullName := owner + "/" + repo
+	gp := e.policy.Global()
+	if !gp.IsRepoAllowed(fullName) {
+		return nil
+	}
+
+	repoInfo, err := e.forge.GetRepo(ctx, owner, repo)
+	if err != nil {
+		return fmt.Errorf("get repo %s: %w", fullName, err)
+	}
+	_ = e.store.UpsertKnownRepo(ctx, domain.KnownRepo{
+		FullName:          repoInfo.FullName,
+		DefaultBranch:     repoInfo.DefaultBranch,
+		DefaultMergeStyle: repoInfo.DefaultMergeStyle,
+		HTMLURL:           repoInfo.HTMLURL,
+		LastSeenAt:        e.now(),
+	})
+
+	eff := e.policy.Effective(ctx, owner, repo, repoInfo.DefaultBranch)
+	openPRs, err := e.forge.ListOpenPulls(ctx, owner, repo)
+	if err != nil {
+		return fmt.Errorf("list open pulls %s: %w", fullName, err)
+	}
+	prByNum := make(map[int]forge.PullRequest, len(openPRs))
+	for _, pr := range openPRs {
+		prByNum[pr.Number] = pr
+	}
+
+	existingItems, err := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+	if err != nil {
+		return fmt.Errorf("list open queue items %s: %w", fullName, err)
+	}
+	itemByPR := make(map[int]domain.QueueItem, len(existingItems))
+	for _, it := range existingItems {
+		itemByPR[it.PRNumber] = it
+	}
+
+	// 1. Sync newly labeled PRs into the queue and refresh metadata for existing queued PRs.
+	for _, pr := range openPRs {
+		if !pr.HasLabel(eff.Labels.Queue) {
+			continue
+		}
+		if pr.Draft {
+			if existing, ok := itemByPR[pr.Number]; ok {
+				e.removeItem(ctx, existing, "PR converted to draft")
+				delete(itemByPR, pr.Number)
+			}
+			continue
+		}
+		weight, prioLabel := eff.ResolvePriority(pr.LabelNames())
+		deps := ParseDependsOn(pr.Body, pr.Number)
+		if existing, ok := itemByPR[pr.Number]; ok {
+			changed := false
+			if existing.Title != pr.Title || existing.BaseBranch != pr.BaseBranch || existing.HeadBranch != pr.HeadBranch {
+				existing.Title = pr.Title
+				existing.BaseBranch = pr.BaseBranch
+				existing.HeadBranch = pr.HeadBranch
+				changed = true
+			}
+			if existing.PriorityWeight != weight || existing.PriorityLabel != prioLabel {
+				// Preserve manual promote (weight < 0) unless explicitly overridden.
+				if existing.PriorityWeight >= 0 {
+					existing.PriorityWeight = weight
+					existing.PriorityLabel = prioLabel
+					changed = true
+				}
+			}
+			if !sameIntSlice(existing.DependsOn, deps) {
+				existing.DependsOn = deps
+				changed = true
+			}
+			// Non-active queued PRs absorb new pushes cleanly without resetting queue order.
+			if !existing.State.IsActive() && existing.HeadSHA != pr.HeadSHA {
+				existing.HeadSHA = pr.HeadSHA
+				changed = true
+			}
+			if changed {
+				existing.UpdatedAt = e.now()
+				_ = e.store.UpdateQueueItem(ctx, existing)
+				itemByPR[pr.Number] = existing
+			}
+			continue
+		}
+
+		initialState := domain.StateQueued
+		if len(deps) > 0 && !e.allDepsMerged(ctx, owner, repo, deps, prByNum) {
+			initialState = domain.StateWaitingDep
+		}
+		now := e.now()
+		created, err := e.store.UpsertQueueItem(ctx, domain.QueueItem{
+			RepoFullName:   fullName,
+			PRNumber:       pr.Number,
+			BaseBranch:     pr.BaseBranch,
+			HeadBranch:     pr.HeadBranch,
+			HeadSHA:        pr.HeadSHA,
+			BaseSHA:        pr.BaseSHA,
+			Title:          pr.Title,
+			Author:         pr.Author,
+			HTMLURL:        pr.HTMLURL,
+			State:          initialState,
+			PriorityWeight: weight,
+			PriorityLabel:  prioLabel,
+			DependsOn:      deps,
+			EnqueuedAt:     now,
+			StateEnteredAt: now,
+			UpdatedAt:      now,
+		})
+		if err != nil {
+			e.logger.Error("enqueue item failed", "repo", fullName, "pr", pr.Number, "error", err)
+			continue
+		}
+		itemByPR[pr.Number] = created
+		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
+			RepoFullName: fullName,
+			PRNumber:     pr.Number,
+			Kind:         "enqueued",
+			ToState:      string(initialState),
+			HeadSHA:      pr.HeadSHA,
+			Message:      fmt.Sprintf("Enqueued PR #%d (%s) with priority %d", pr.Number, pr.Title, weight),
+		})
+	}
+
+	// 2. Clean up tracked items whose PR closed, merged externally, or lost the queue label.
+	for prNum, it := range itemByPR {
+		pr, stillOpen := prByNum[prNum]
+		if !stillOpen {
+			// Check whether PR was externally merged vs closed.
+			fetched, err := e.forge.GetPull(ctx, owner, repo, prNum)
+			if err == nil && fetched.Merged {
+				e.transition(ctx, &it, domain.StateMerged, "merged_externally", "PR was merged outside the merge queue")
+			} else {
+				e.removeItem(ctx, it, "PR closed")
+			}
+			delete(itemByPR, prNum)
+			continue
+		}
+		if !pr.HasLabel(eff.Labels.Queue) {
+			e.removeItem(ctx, it, "queue label removed")
+			delete(itemByPR, prNum)
+			continue
+		}
+		if pr.Draft {
+			e.removeItem(ctx, it, "PR is draft")
+			delete(itemByPR, prNum)
+			continue
+		}
+	}
+
+	// 3. Re-evaluate WAITING_DEP -> QUEUED transitions.
+	for prNum, it := range itemByPR {
+		if it.State != domain.StateWaitingDep {
+			continue
+		}
+		if e.allDepsMerged(ctx, owner, repo, it.DependsOn, prByNum) {
+			e.transition(ctx, &it, domain.StateQueued, "dependencies_satisfied", "All Depends-On pull requests merged")
+			itemByPR[prNum] = it
+		}
+	}
+
+	// 4. Advance any existing active head PR first.
+	reloaded, err := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+	if err != nil {
+		return err
+	}
+	advanced := false
+	for i := range reloaded {
+		if !reloaded[i].State.IsActive() {
+			continue
+		}
+		advanced = true
+		e.advanceActiveHead(ctx, owner, repo, repoInfo, eff, reloaded[i])
+	}
+
+	// 5. Promote and advance eligible queued PRs in a bounded domino loop whenever
+	// a head PR finishes (merged/ejected/removed) within the same reconciliation pass.
+	pool := e.policy.ResolvePool(fullName)
+	const maxDominoIterations = 16
+	for range maxDominoIterations {
+		reloaded, err = e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+		if err != nil {
+			return err
+		}
+		allOpen, err := e.store.ListOpenQueueItems(ctx)
+		if err != nil {
+			return err
+		}
+		decision := e.strategy.SelectNext(fullName, eff, reloaded, allOpen, pool)
+		if decision.Promote == nil {
+			break
+		}
+		head := *decision.Promote
+		e.transition(ctx, &head, domain.StateCheckingHead, "promoted_to_head", "Promoted to active queue head")
+		e.advanceActiveHead(ctx, owner, repo, repoInfo, eff, head)
+		// Stop looping if the newly promoted head is still active (e.g., waiting for CI).
+		after, err := e.store.GetOpenQueueItem(ctx, fullName, head.PRNumber)
+		if err != nil || (after != nil && after.State.IsActive()) {
+			break
+		}
+	}
+	_ = advanced
+	return nil
+}
+
+func (e *Engine) advanceActiveHead(
+	ctx context.Context,
+	owner, repo string,
+	repoInfo forge.Repository,
+	eff domain.EffectivePolicy,
+	item domain.QueueItem,
+) {
+	if !eff.Enabled || eff.Paused {
+		return
+	}
+	pr, err := e.forge.GetPull(ctx, owner, repo, item.PRNumber)
+	if err != nil {
+		e.logger.Warn("fetch active head PR failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+		return
+	}
+	if pr.Merged {
+		e.transition(ctx, &item, domain.StateMerged, "merged_externally", "PR was merged outside the merge queue")
+		return
+	}
+	if pr.State != "open" || pr.Draft || !pr.HasLabel(eff.Labels.Queue) {
+		e.removeItem(ctx, item, "PR no longer eligible while active")
+		return
+	}
+
+	baseBranch, err := e.forge.GetBranch(ctx, owner, repo, pr.BaseBranch)
+	if err != nil {
+		e.logger.Warn("fetch base branch failed", "repo", item.RepoFullName, "branch", pr.BaseBranch, "error", err)
+		return
+	}
+
+	switch item.State {
+	case domain.StateCheckingHead:
+		e.stepCheckingHead(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
+	case domain.StateUpdating:
+		e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
+	case domain.StateAutoResolve:
+		e.stepAutoResolve(ctx, owner, repo, eff, item, pr, baseBranch)
+	case domain.StateWaitingCI:
+		e.stepWaitingCI(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
+	case domain.StateMerging:
+		e.stepMerging(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
+	}
+}
+
+func (e *Engine) stepCheckingHead(
+	ctx context.Context,
+	owner, repo string,
+	repoInfo forge.Repository,
+	eff domain.EffectivePolicy,
+	item domain.QueueItem,
+	pr forge.PullRequest,
+	baseBranch forge.Branch,
+) {
+	item.HeadSHA = pr.HeadSHA
+	item.BaseSHA = baseBranch.CommitID
+
+	// Up-to-date check: if PR's merge_base already equals current base head SHA, skip /update!
+	if pr.MergeBase != "" && strings.EqualFold(pr.MergeBase, baseBranch.CommitID) {
+		if !pr.Mergeable {
+			item.ConflictCheckCount++
+			item.UpdatedAt = e.now()
+			_ = e.store.UpdateQueueItem(ctx, item)
+			if item.ConflictCheckCount < maxConflictChecks {
+				e.scheduleDelayedWake(owner, repo, 5*time.Second)
+				return
+			}
+			e.handleConflict(ctx, owner, repo, eff, item, pr, baseBranch, "PR is marked unmergeable by Gitea")
+			return
+		}
+		item.ConflictCheckCount = 0
+		e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date", "PR is already up to date with "+pr.BaseBranch+"; evaluating CI")
+		e.stepWaitingCI(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
+		return
+	}
+
+	// Branch is behind base -> move to UPDATING.
+	item.ConflictCheckCount = 0
+	e.transition(ctx, &item, domain.StateUpdating, "behind_base", fmt.Sprintf("PR is behind %s (%s); updating branch", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
+	e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
+}
+
+func (e *Engine) stepUpdating(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	item domain.QueueItem,
+	pr forge.PullRequest,
+	baseBranch forge.Branch,
+) {
+	if eff.DryRun {
+		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
+			RepoFullName: item.RepoFullName,
+			PRNumber:     item.PRNumber,
+			Kind:         "dry_run_skip",
+			FromState:    string(item.State),
+			ToState:      string(domain.StateWaitingCI),
+			HeadSHA:      pr.HeadSHA,
+			Message:      fmt.Sprintf("[dry-run] Would call POST /pulls/%d/update?style=%s", item.PRNumber, eff.UpdateStyle),
+		})
+		item.BaseSHA = baseBranch.CommitID
+		e.transition(ctx, &item, domain.StateWaitingCI, "dry_run_waiting_ci", "[dry-run] Monitoring existing CI without mutating branch")
+		return
+	}
+
+	err := e.forge.UpdatePullBranch(ctx, owner, repo, item.PRNumber, eff.UpdateStyle)
+	if err != nil {
+		if errors.Is(err, domain.ErrMergeConflict) {
+			e.handleConflict(ctx, owner, repo, eff, item, pr, baseBranch, err.Error())
+			return
+		}
+		e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("Failed to update branch with `%s`: %v", pr.BaseBranch, err), "")
+		return
+	}
+
+	// Re-fetch PR head SHA produced by our bot update so it is not treated as an author push.
+	updatedPR, fetchErr := e.forge.GetPull(ctx, owner, repo, item.PRNumber)
+	if fetchErr == nil && updatedPR.HeadSHA != "" {
+		item.HeadSHA = updatedPR.HeadSHA
+		item.BotUpdatedSHA = updatedPR.HeadSHA
+	}
+	item.BaseSHA = baseBranch.CommitID
+	e.transition(ctx, &item, domain.StateWaitingCI, "branch_updated", fmt.Sprintf("Updated PR branch with %s (%s); waiting for CI", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
+}
+
+func (e *Engine) handleConflict(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	item domain.QueueItem,
+	pr forge.PullRequest,
+	baseBranch forge.Branch,
+	reason string,
+) {
+	req := resolver.Request{
+		RepoFullName: item.RepoFullName,
+		PRNumber:     item.PRNumber,
+		BaseBranch:   pr.BaseBranch,
+		HeadBranch:   pr.HeadBranch,
+		BaseSHA:      baseBranch.CommitID,
+		HeadSHA:      pr.HeadSHA,
+	}
+	if e.resolver != nil {
+		if ok, _ := e.resolver.CanResolve(ctx, req); ok {
+			e.transition(ctx, &item, domain.StateAutoResolve, "conflict_auto_resolve", "Attempting automated conflict resolution via "+e.resolver.Name())
+			e.stepAutoResolve(ctx, owner, repo, eff, item, pr, baseBranch)
+			return
+		}
+	}
+	e.eject(ctx, owner, repo, eff, item,
+		fmt.Sprintf("Merge conflict against `%s`: %s. Please resolve conflicts locally (`git merge origin/%s`) and re-apply `%s`.", pr.BaseBranch, reason, pr.BaseBranch, eff.Labels.Queue),
+		"")
+}
+
+func (e *Engine) stepAutoResolve(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	item domain.QueueItem,
+	pr forge.PullRequest,
+	baseBranch forge.Branch,
+) {
+	if e.resolver == nil {
+		e.eject(ctx, owner, repo, eff, item, "Conflict resolver unavailable", "")
+		return
+	}
+	res, err := e.resolver.Resolve(ctx, resolver.Request{
+		RepoFullName: item.RepoFullName,
+		PRNumber:     item.PRNumber,
+		BaseBranch:   pr.BaseBranch,
+		HeadBranch:   pr.HeadBranch,
+		BaseSHA:      baseBranch.CommitID,
+		HeadSHA:      pr.HeadSHA,
+	})
+	if err != nil || !res.Resolved {
+		e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("Automated conflict resolution could not resolve conflict: %s", res.Summary), "")
+		return
+	}
+	if res.NewHead != "" {
+		item.HeadSHA = res.NewHead
+		item.BotUpdatedSHA = res.NewHead
+	}
+	item.BaseSHA = baseBranch.CommitID
+	e.transition(ctx, &item, domain.StateWaitingCI, "conflict_resolved", "Automated conflict resolution pushed "+shortSHA(item.HeadSHA)+"; waiting for CI")
+}
+
+func (e *Engine) stepWaitingCI(
+	ctx context.Context,
+	owner, repo string,
+	repoInfo forge.Repository,
+	eff domain.EffectivePolicy,
+	item domain.QueueItem,
+	pr forge.PullRequest,
+	baseBranch forge.Branch,
+) {
+	now := e.now()
+
+	// Detect external push to PR head while waiting for CI.
+	if pr.HeadSHA != item.HeadSHA && !strings.EqualFold(pr.HeadSHA, item.BotUpdatedSHA) {
+		switch eff.OnActivePush {
+		case "eject":
+			e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("New commit `%s` pushed while PR was active in merge queue; re-apply `%s` when ready.", shortSHA(pr.HeadSHA), eff.Labels.Queue), "")
+			return
+		case "requeue_tail":
+			item.HeadSHA = pr.HeadSHA
+			item.EnqueuedAt = now
+			e.transition(ctx, &item, domain.StateQueued, "author_push_requeued", "Author pushed new commit "+shortSHA(pr.HeadSHA)+"; moved to queue tail")
+			return
+		default: // "reverify"
+			item.AuthorPushCount++
+			item.HeadSHA = pr.HeadSHA
+			if item.AuthorPushCount > eff.MaxActivePushRetries {
+				item.EnqueuedAt = now
+				e.transition(ctx, &item, domain.StateQueued, "author_push_limit_requeued",
+					fmt.Sprintf("Author pushed %d times while active (limit %d); moved to queue tail", item.AuthorPushCount, eff.MaxActivePushRetries))
+				return
+			}
+			item.StateEnteredAt = now
+			item.UpdatedAt = now
+			_ = e.store.UpdateQueueItem(ctx, item)
+			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
+				RepoFullName: item.RepoFullName,
+				PRNumber:     item.PRNumber,
+				Kind:         "author_push_reverify",
+				FromState:    string(domain.StateWaitingCI),
+				ToState:      string(domain.StateWaitingCI),
+				HeadSHA:      pr.HeadSHA,
+				Message:      fmt.Sprintf("Detected new commit %s (%d/%d); resetting CI wait", shortSHA(pr.HeadSHA), item.AuthorPushCount, eff.MaxActivePushRetries),
+			})
+		}
+	}
+
+	// Detect external advance on base branch while waiting for CI (only if not dry-run).
+	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
+		e.transition(ctx, &item, domain.StateUpdating, "base_drifted",
+			fmt.Sprintf("Base branch %s advanced externally to %s; re-syncing PR", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
+		e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
+		return
+	}
+
+	// Watchdog timeout check.
+	if now.Sub(item.StateEnteredAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
+		e.eject(ctx, owner, repo, eff, item,
+			fmt.Sprintf("CI checks timed out after %d minutes for commit `%s`.", eff.CITimeoutMin, shortSHA(item.HeadSHA)),
+			item.LastCIURL)
+		return
+	}
+
+	eval, err := EvaluateChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, item.StateEnteredAt, eff, now)
+	if err != nil {
+		e.logger.Warn("evaluate checks failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+		return
+	}
+	item.LastCISummary = eval.Summary
+	if eval.URL != "" {
+		item.LastCIURL = eval.URL
+	}
+	item.UpdatedAt = now
+	_ = e.store.UpdateQueueItem(ctx, item)
+
+	switch eval.Outcome {
+	case ChecksPending:
+		return
+	case ChecksFailed:
+		e.eject(ctx, owner, repo, eff, item, eval.Summary, eval.URL)
+		return
+	case ChecksMissing:
+		e.eject(ctx, owner, repo, eff, item, eval.Summary, eval.URL)
+		return
+	case ChecksPassed:
+		e.transition(ctx, &item, domain.StateMerging, "ci_passed", eval.Summary)
+		e.stepMerging(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
+	}
+}
+
+func (e *Engine) stepMerging(
+	ctx context.Context,
+	owner, repo string,
+	repoInfo forge.Repository,
+	eff domain.EffectivePolicy,
+	item domain.QueueItem,
+	pr forge.PullRequest,
+	baseBranch forge.Branch,
+) {
+	// Final pre-merge double check for base drift or head drift.
+	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
+		e.transition(ctx, &item, domain.StateUpdating, "base_drifted_before_merge",
+			fmt.Sprintf("Base branch %s advanced before merge; re-syncing", pr.BaseBranch))
+		e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
+		return
+	}
+	if !strings.EqualFold(pr.HeadSHA, item.HeadSHA) {
+		item.HeadSHA = pr.HeadSHA
+		e.transition(ctx, &item, domain.StateWaitingCI, "head_drifted_before_merge",
+			"PR head SHA changed before merge; returning to CI verification")
+		return
+	}
+
+	mergeMethod := eff.MergeMethod
+	if mergeMethod == "" || mergeMethod == "auto" {
+		mergeMethod = repoInfo.DefaultMergeStyle
+		if mergeMethod == "" {
+			mergeMethod = "merge"
+		}
+	}
+	deleteBranch := repoInfo.DefaultDeleteBranch
+	switch eff.DeleteBranchAfterMerge {
+	case "true":
+		deleteBranch = true
+	case "false":
+		deleteBranch = false
+	}
+
+	if eff.DryRun {
+		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
+			RepoFullName: item.RepoFullName,
+			PRNumber:     item.PRNumber,
+			Kind:         "dry_run_merge_ready",
+			FromState:    string(domain.StateMerging),
+			ToState:      string(domain.StateWaitingCI),
+			HeadSHA:      item.HeadSHA,
+			Message:      fmt.Sprintf("[dry-run] Would merge PR #%d using %s (head=%s, delete_branch=%v)", item.PRNumber, mergeMethod, shortSHA(item.HeadSHA), deleteBranch),
+		})
+		// Stay in WAITING_CI under dry-run so we do not loop-merge.
+		item.State = domain.StateWaitingCI
+		item.UpdatedAt = e.now()
+		_ = e.store.UpdateQueueItem(ctx, item)
+		return
+	}
+
+	mergeSHA, err := e.forge.MergePull(ctx, owner, repo, item.PRNumber, forge.MergeOptions{
+		Method:                 mergeMethod,
+		HeadCommitID:           item.HeadSHA,
+		DeleteBranchAfterMerge: deleteBranch,
+	})
+	if err != nil {
+		if errors.Is(err, domain.ErrHeadDrift) {
+			freshPR, fErr := e.forge.GetPull(ctx, owner, repo, item.PRNumber)
+			if fErr == nil && freshPR.HeadSHA != "" {
+				item.HeadSHA = freshPR.HeadSHA
+			}
+			e.transition(ctx, &item, domain.StateWaitingCI, "merge_head_drift", "Optimistic head_commit_id check rejected stale merge; re-verifying new commit")
+			return
+		}
+		if errors.Is(err, domain.ErrMergeConflict) {
+			e.handleConflict(ctx, owner, repo, eff, item, pr, baseBranch, err.Error())
+			return
+		}
+		e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("Merge rejected by Gitea: %v", err), item.LastCIURL)
+		return
+	}
+
+	e.transition(ctx, &item, domain.StateMerged, "merged", fmt.Sprintf("Merged PR #%d via %s (merge_sha=%s)", item.PRNumber, mergeMethod, shortSHA(mergeSHA)))
+
+	// Check if more PRs remain queued for this repo; if so, optionally cancel intermediate main CI!
+	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, item.RepoFullName)
+	if err == nil && len(remaining) > 0 {
+		if eff.CancelSupersededMainCI && mergeSHA != "" {
+			bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
+			go func() {
+				defer cancel()
+				e.cancelSupersededMainCI(bgCtx, owner, repo, pr.BaseBranch, mergeSHA, item.PRNumber, eff.SupersededMainWorkflow)
+			}()
+		}
+		// Immediately wake repo to promote the next PR in the domino loop!
+		e.NotifyRepo(owner, repo)
+	}
+}
+
+func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, reason, ciURL string) {
+	item.LastError = reason
+	if !eff.DryRun {
+		e.updateLabelsOnEject(ctx, owner, repo, eff, item.PRNumber)
+		comment := fmt.Sprintf("🚫 **Merge Queue Ejected** (`#%d` @ `%s`)\n\n- **Reason**: %s", item.PRNumber, shortSHA(item.HeadSHA), reason)
+		if ciURL != "" {
+			comment += fmt.Sprintf("\n- **Checks**: %s", ciURL)
+		}
+		comment += fmt.Sprintf("\n\nFix the issue and re-add the `%s` label to rejoin the queue.", eff.Labels.Queue)
+		if err := e.forge.CreateIssueComment(ctx, owner, repo, item.PRNumber, comment); err != nil {
+			e.logger.Warn("post eject comment failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+		}
+	}
+	e.transition(ctx, &item, domain.StateEjected, "ejected", reason)
+	// Immediately advance next PR in this repo and notify sibling repos in the same pool.
+	e.NotifyRepo(owner, repo)
+	e.NotifyAllActive()
+}
+
+func (e *Engine) updateLabelsOnEject(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, prNumber int) {
+	labels, err := e.forge.ListLabels(ctx, owner, repo)
+	if err != nil {
+		return
+	}
+	var queueID, failedID int64
+	for _, l := range labels {
+		if strings.EqualFold(l.Name, eff.Labels.Queue) {
+			queueID = l.ID
+		}
+		if strings.EqualFold(l.Name, eff.Labels.Failed) {
+			failedID = l.ID
+		}
+	}
+	if queueID > 0 {
+		_ = e.forge.RemoveIssueLabel(ctx, owner, repo, prNumber, queueID)
+	}
+	if eff.Labels.Failed != "" {
+		if failedID == 0 {
+			created, cErr := e.forge.CreateLabel(ctx, owner, repo, eff.Labels.Failed, "#d93f0b", "Ejected from merge queue")
+			if cErr == nil {
+				failedID = created.ID
+			}
+		}
+		if failedID > 0 {
+			_ = e.forge.AddIssueLabels(ctx, owner, repo, prNumber, []int64{failedID})
+		}
+	}
+}
+
+func (e *Engine) removeItem(ctx context.Context, item domain.QueueItem, reason string) {
+	wasActive := item.State.IsActive()
+	e.transition(ctx, &item, domain.StateRemoved, "removed", reason)
+	if wasActive {
+		if owner, repo, ok := splitRepoFullName(item.RepoFullName); ok {
+			e.NotifyRepo(owner, repo)
+		}
+		e.NotifyAllActive()
+	}
+}
+
+func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next domain.QueueState, kind, msg string) {
+	prev := item.State
+	now := e.now()
+	item.State = next
+	item.StateEnteredAt = now
+	item.UpdatedAt = now
+	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
+		e.logger.Error("update queue item transition failed", "repo", item.RepoFullName, "pr", item.PRNumber, "next", next, "error", err)
+		return
+	}
+	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: item.RepoFullName,
+		PRNumber:     item.PRNumber,
+		Kind:         kind,
+		FromState:    string(prev),
+		ToState:      string(next),
+		HeadSHA:      item.HeadSHA,
+		Message:      msg,
+	})
+}
+
+func (e *Engine) allDepsMerged(ctx context.Context, owner, repo string, deps []int, openPRs map[int]forge.PullRequest) bool {
+	for _, depNum := range deps {
+		if _, isOpen := openPRs[depNum]; isOpen {
+			return false
+		}
+		pr, err := e.forge.GetPull(ctx, owner, repo, depNum)
+		if err != nil || !pr.Merged {
+			return false
+		}
+	}
+	return true
+}
+
+func sameIntSlice(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

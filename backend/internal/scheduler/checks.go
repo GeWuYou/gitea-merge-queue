@@ -1,0 +1,288 @@
+package scheduler
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
+)
+
+// CheckOutcome represents the evaluated CI verdict for an active head SHA.
+type CheckOutcome string
+
+const (
+	ChecksPending CheckOutcome = "pending"
+	ChecksPassed  CheckOutcome = "passed"
+	ChecksFailed  CheckOutcome = "failed"
+	ChecksMissing CheckOutcome = "missing"
+)
+
+// CheckEvaluation summarizes the dual-source CI check result.
+type CheckEvaluation struct {
+	Outcome CheckOutcome
+	Summary string
+	URL     string
+}
+
+// EvaluateChecks verifies CI readiness using Branch Protection contexts, Commit Statuses,
+// and Gitea Actions workflow runs, enforcing anti-false-green timeouts.
+func EvaluateChecks(
+	ctx context.Context,
+	client forge.Client,
+	owner, repo string,
+	baseBranch, headSHA string,
+	headObservedAt time.Time,
+	eff domain.EffectivePolicy,
+	now time.Time,
+) (CheckEvaluation, error) {
+	var requiredContexts []string
+	switch eff.RequiredChecksMode {
+	case "branch_protection":
+		bps, err := client.ListBranchProtections(ctx, owner, repo)
+		if err != nil {
+			return CheckEvaluation{}, fmt.Errorf("list branch protections: %w", err)
+		}
+		for _, bp := range bps {
+			if !bp.EnableStatusCheck {
+				continue
+			}
+			pattern := bp.RuleName
+			if pattern == "" {
+				pattern = bp.BranchName
+			}
+			if matchBranchRule(pattern, baseBranch) {
+				requiredContexts = append(requiredContexts, bp.StatusCheckContexts...)
+			}
+		}
+	case "explicit":
+		requiredContexts = append(requiredContexts, eff.ExplicitRequiredChecks...)
+	}
+
+	combined, err := client.GetCombinedStatus(ctx, owner, repo, headSHA)
+	if err != nil {
+		return CheckEvaluation{}, fmt.Errorf("get combined status: %w", err)
+	}
+	runs, err := client.ListActionRuns(ctx, owner, repo, 30)
+	if err != nil {
+		// Actions may be disabled on some repos; commit statuses still apply.
+		runs = nil
+	}
+
+	// Build latest status per context (Gitea returns newest first; keep first seen per context).
+	statusByCtx := make(map[string]forge.CommitStatus)
+	var firstFailURL string
+	for _, st := range combined.Statuses {
+		if _, exists := statusByCtx[st.Context]; !exists {
+			statusByCtx[st.Context] = st
+		}
+		if isFailureStatus(st.Status) && firstFailURL == "" {
+			firstFailURL = st.TargetURL
+		}
+	}
+
+	// Filter Actions runs for this exact headSHA on pull_request events.
+	prRuns := make([]forge.ActionRun, 0)
+	for _, r := range runs {
+		if !strings.EqualFold(r.HeadSHA, headSHA) {
+			continue
+		}
+		if r.Event != "" && r.Event != "pull_request" && r.Event != "pull_request_sync" {
+			continue
+		}
+		prRuns = append(prRuns, r)
+	}
+
+	// Fast-fail on any failing or cancelled Actions run for this SHA.
+	for _, r := range prRuns {
+		if isFailedConclusion(r.Conclusion) {
+			return CheckEvaluation{
+				Outcome: ChecksFailed,
+				Summary: fmt.Sprintf("Actions run #%d (%s) concluded with %s", r.RunNumber, r.Path, r.Conclusion),
+				URL:     r.HTMLURL,
+			}, nil
+		}
+	}
+
+	// If explicit/branch-protection required contexts exist, verify every one of them strictly.
+	if len(requiredContexts) > 0 {
+		var pending []string
+		var missing []string
+		var passURL string
+		for _, reqCtx := range requiredContexts {
+			st, ok := findStatus(statusByCtx, reqCtx)
+			if !ok {
+				missing = append(missing, reqCtx)
+				continue
+			}
+			if isFailureStatus(st.Status) {
+				return CheckEvaluation{
+					Outcome: ChecksFailed,
+					Summary: fmt.Sprintf("Required check %q failed (%s)", reqCtx, st.Status),
+					URL:     st.TargetURL,
+				}, nil
+			}
+			if !strings.EqualFold(st.Status, "success") {
+				pending = append(pending, fmt.Sprintf("%s=%s", reqCtx, st.Status))
+				if passURL == "" {
+					passURL = st.TargetURL
+				}
+				continue
+			}
+			if passURL == "" {
+				passURL = st.TargetURL
+			}
+		}
+		if len(missing) > 0 {
+			if now.Sub(headObservedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
+				return CheckEvaluation{
+					Outcome: ChecksMissing,
+					Summary: fmt.Sprintf("Required checks did not appear within %ds: %s", eff.CIAppearTimeoutSec, strings.Join(missing, ", ")),
+				}, nil
+			}
+			return CheckEvaluation{
+				Outcome: ChecksPending,
+				Summary: fmt.Sprintf("Waiting for required checks to start: %s", strings.Join(missing, ", ")),
+				URL:     passURL,
+			}, nil
+		}
+		if len(pending) > 0 {
+			return CheckEvaluation{
+				Outcome: ChecksPending,
+				Summary: fmt.Sprintf("Checks in progress: %s", strings.Join(pending, ", ")),
+				URL:     passURL,
+			}, nil
+		}
+		// Ensure no PR actions run is still actively running when required statuses appear green.
+		for _, r := range prRuns {
+			if r.Status == "queued" || r.Status == "in_progress" || r.Status == "waiting" {
+				return CheckEvaluation{
+					Outcome: ChecksPending,
+					Summary: fmt.Sprintf("Actions run #%d still %s", r.RunNumber, r.Status),
+					URL:     r.HTMLURL,
+				}, nil
+			}
+		}
+		return CheckEvaluation{
+			Outcome: ChecksPassed,
+			Summary: fmt.Sprintf("All %d required check(s) passed", len(requiredContexts)),
+			URL:     passURL,
+		}, nil
+	}
+
+	// Fallback mode (no branch protection contexts configured or any_success mode):
+	// require at least one check to exist, zero failures, and zero pending runs/statuses.
+	for ctxName, st := range statusByCtx {
+		if isFailureStatus(st.Status) {
+			return CheckEvaluation{
+				Outcome: ChecksFailed,
+				Summary: fmt.Sprintf("Check %q failed (%s)", ctxName, st.Status),
+				URL:     firstFailURL,
+			}, nil
+		}
+	}
+
+	if len(statusByCtx) == 0 && len(prRuns) == 0 {
+		if now.Sub(headObservedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
+			return CheckEvaluation{
+				Outcome: ChecksMissing,
+				Summary: fmt.Sprintf("No CI checks or Actions runs appeared for %s within %ds", shortSHA(headSHA), eff.CIAppearTimeoutSec),
+			}, nil
+		}
+		return CheckEvaluation{
+			Outcome: ChecksPending,
+			Summary: "Waiting for CI checks to appear",
+		}, nil
+	}
+
+	for ctxName, st := range statusByCtx {
+		if !strings.EqualFold(st.Status, "success") {
+			return CheckEvaluation{
+				Outcome: ChecksPending,
+				Summary: fmt.Sprintf("Check %q is %s", ctxName, st.Status),
+				URL:     st.TargetURL,
+			}, nil
+		}
+	}
+	var lastURL string
+	for _, r := range prRuns {
+		if r.HTMLURL != "" && lastURL == "" {
+			lastURL = r.HTMLURL
+		}
+		if r.Status != "completed" {
+			return CheckEvaluation{
+				Outcome: ChecksPending,
+				Summary: fmt.Sprintf("Actions run #%d is %s", r.RunNumber, r.Status),
+				URL:     r.HTMLURL,
+			}, nil
+		}
+		if !strings.EqualFold(r.Conclusion, "success") {
+			return CheckEvaluation{
+				Outcome: ChecksFailed,
+				Summary: fmt.Sprintf("Actions run #%d concluded with %q", r.RunNumber, r.Conclusion),
+				URL:     r.HTMLURL,
+			}, nil
+		}
+	}
+	if lastURL == "" {
+		for _, st := range statusByCtx {
+			if st.TargetURL != "" {
+				lastURL = st.TargetURL
+				break
+			}
+		}
+	}
+	return CheckEvaluation{
+		Outcome: ChecksPassed,
+		Summary: fmt.Sprintf("All checks passed (%d status, %d runs)", len(statusByCtx), len(prRuns)),
+		URL:     lastURL,
+	}, nil
+}
+
+func matchBranchRule(pattern, branch string) bool {
+	if pattern == "" || pattern == branch {
+		return true
+	}
+	ok, err := path.Match(pattern, branch)
+	return err == nil && ok
+}
+
+func findStatus(m map[string]forge.CommitStatus, pattern string) (forge.CommitStatus, bool) {
+	if st, ok := m[pattern]; ok {
+		return st, true
+	}
+	for k, st := range m {
+		if ok, err := path.Match(pattern, k); err == nil && ok {
+			return st, true
+		}
+	}
+	return forge.CommitStatus{}, false
+}
+
+func isFailureStatus(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "failure", "error":
+		return true
+	default:
+		return false
+	}
+}
+
+func isFailedConclusion(c string) bool {
+	switch strings.ToLower(strings.TrimSpace(c)) {
+	case "failure", "timed_out", "cancelled", "action_required":
+		return true
+	default:
+		return false
+	}
+}
+
+func shortSHA(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}

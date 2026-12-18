@@ -1,0 +1,19 @@
+version: "2"
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - misspell
+    - unconvert
+  settings:
+    errcheck:
+      check-type-assertions: false
+      check-blank: false
+    govet:
+      enable-all: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

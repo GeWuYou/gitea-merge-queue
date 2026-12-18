@@ -1,0 +1,643 @@
+package scheduler
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/config"
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
+	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store/sqlite"
+)
+
+type fakeForge struct {
+	mu           sync.Mutex
+	repos        map[string]forge.Repository
+	branches     map[string]string // repo:branch -> sha
+	pulls        map[string]*forge.PullRequest
+	protections  map[string][]forge.BranchProtection
+	statuses     map[string]forge.CombinedStatus // repo:sha -> status
+	runs         map[string][]forge.ActionRun    // repo -> runs
+	labels       map[string][]forge.Label
+	comments     []string
+	cancelledIDs []int64
+	updateCalls  []string
+	mergeCalls   []string
+	conflictPRs  map[string]bool
+	headDriftPRs map[string]bool
+	nextSHA      int
+}
+
+func newFakeForge() *fakeForge {
+	return &fakeForge{
+		repos:        make(map[string]forge.Repository),
+		branches:     make(map[string]string),
+		pulls:        make(map[string]*forge.PullRequest),
+		protections:  make(map[string][]forge.BranchProtection),
+		statuses:     make(map[string]forge.CombinedStatus),
+		runs:         make(map[string][]forge.ActionRun),
+		labels:       make(map[string][]forge.Label),
+		conflictPRs:  make(map[string]bool),
+		headDriftPRs: make(map[string]bool),
+	}
+}
+
+func (f *fakeForge) key(owner, repo string) string { return owner + "/" + repo }
+func (f *fakeForge) prKey(owner, repo string, n int) string {
+	return fmt.Sprintf("%s/%s#%d", owner, repo, n)
+}
+
+func (f *fakeForge) addRepo(fullName, baseSHA string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.repos[fullName] = forge.Repository{
+		FullName:            fullName,
+		DefaultBranch:       "main",
+		DefaultMergeStyle:   "merge",
+		DefaultDeleteBranch: true,
+		HasActions:          true,
+	}
+	f.branches[fullName+":main"] = baseSHA
+	f.labels[fullName] = []forge.Label{
+		{ID: 1, Name: "merge-queue"},
+		{ID: 2, Name: "merge-queue:failed"},
+		{ID: 3, Name: "priority/high"},
+	}
+}
+
+func (f *fakeForge) addPR(fullName string, pr forge.PullRequest) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cp := pr
+	cp.Labels = append([]forge.Label(nil), pr.Labels...)
+	if cp.State == "" {
+		cp.State = "open"
+	}
+	if cp.BaseBranch == "" {
+		cp.BaseBranch = "main"
+	}
+	f.pulls[fmt.Sprintf("%s#%d", fullName, pr.Number)] = &cp
+}
+
+func (f *fakeForge) setStatus(fullName, sha, ctxName, status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.statuses[fullName+":"+sha] = forge.CombinedStatus{
+		State:      status,
+		TotalCount: 1,
+		Statuses: []forge.CommitStatus{{
+			Context:   ctxName,
+			Status:    status,
+			TargetURL: "https://gitea.example/actions/runs/1",
+		}},
+	}
+}
+
+func (f *fakeForge) GetCurrentUser(context.Context) (forge.User, error) {
+	return forge.User{ID: 99, Login: "merge-queue-bot"}, nil
+}
+
+func (f *fakeForge) ListAccessibleRepos(context.Context) ([]forge.Repository, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]forge.Repository, 0, len(f.repos))
+	for _, r := range f.repos {
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (f *fakeForge) GetRepo(_ context.Context, owner, repo string) (forge.Repository, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.repos[f.key(owner, repo)]
+	if !ok {
+		return forge.Repository{}, domain.ErrNotFound
+	}
+	return r, nil
+}
+
+func (f *fakeForge) GetBranch(_ context.Context, owner, repo, branch string) (forge.Branch, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sha := f.branches[f.key(owner, repo)+":"+branch]
+	return forge.Branch{Name: branch, CommitID: sha}, nil
+}
+
+func (f *fakeForge) ListOpenPulls(_ context.Context, owner, repo string) ([]forge.PullRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	prefix := f.key(owner, repo) + "#"
+	out := make([]forge.PullRequest, 0)
+	for k, pr := range f.pulls {
+		if strings.HasPrefix(k, prefix) && pr.State == "open" {
+			cp := *pr
+			cp.Labels = append([]forge.Label(nil), pr.Labels...)
+			out = append(out, cp)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Number < out[j].Number })
+	return out, nil
+}
+
+func (f *fakeForge) GetPull(_ context.Context, owner, repo string, number int) (forge.PullRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pr, ok := f.pulls[f.prKey(owner, repo, number)]
+	if !ok {
+		return forge.PullRequest{}, domain.ErrNotFound
+	}
+	return *pr, nil
+}
+
+func (f *fakeForge) UpdatePullBranch(_ context.Context, owner, repo string, number int, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := f.prKey(owner, repo, number)
+	f.updateCalls = append(f.updateCalls, k)
+	if f.conflictPRs[k] {
+		return fmt.Errorf("%w: conflict on file.go", domain.ErrMergeConflict)
+	}
+	pr := f.pulls[k]
+	f.nextSHA++
+	newHead := fmt.Sprintf("updated-%d-%d", number, f.nextSHA)
+	pr.HeadSHA = newHead
+	pr.MergeBase = f.branches[f.key(owner, repo)+":"+pr.BaseBranch]
+	pr.Mergeable = true
+	return nil
+}
+
+func (f *fakeForge) MergePull(_ context.Context, owner, repo string, number int, opts forge.MergeOptions) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := f.prKey(owner, repo, number)
+	f.mergeCalls = append(f.mergeCalls, k)
+	if f.headDriftPRs[k] {
+		delete(f.headDriftPRs, k)
+		f.pulls[k].HeadSHA = "drifted-head-sha"
+		return "", fmt.Errorf("%w: head commit mismatch", domain.ErrHeadDrift)
+	}
+	pr := f.pulls[k]
+	if opts.HeadCommitID != "" && pr.HeadSHA != opts.HeadCommitID {
+		return "", fmt.Errorf("%w: expected %s got %s", domain.ErrHeadDrift, opts.HeadCommitID, pr.HeadSHA)
+	}
+	f.nextSHA++
+	mergeSHA := fmt.Sprintf("main-merge-%d-%d", number, f.nextSHA)
+	pr.Merged = true
+	pr.State = "closed"
+	pr.MergeCommitSHA = mergeSHA
+	f.branches[f.key(owner, repo)+":"+pr.BaseBranch] = mergeSHA
+	return mergeSHA, nil
+}
+
+func (f *fakeForge) ListBranchProtections(_ context.Context, owner, repo string) ([]forge.BranchProtection, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.protections[f.key(owner, repo)], nil
+}
+
+func (f *fakeForge) GetCombinedStatus(_ context.Context, owner, repo, sha string) (forge.CombinedStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.statuses[f.key(owner, repo)+":"+sha], nil
+}
+
+func (f *fakeForge) ListActionRuns(_ context.Context, owner, repo string, _ int) ([]forge.ActionRun, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]forge.ActionRun(nil), f.runs[f.key(owner, repo)]...), nil
+}
+
+func (f *fakeForge) CancelActionRun(_ context.Context, _ string, _ string, runID int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cancelledIDs = append(f.cancelledIDs, runID)
+	return nil
+}
+
+func (f *fakeForge) ListLabels(_ context.Context, owner, repo string) ([]forge.Label, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]forge.Label(nil), f.labels[f.key(owner, repo)]...), nil
+}
+
+func (f *fakeForge) CreateLabel(_ context.Context, owner, repo, name, color, _ string) (forge.Label, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	lbl := forge.Label{ID: int64(len(f.labels[f.key(owner, repo)]) + 10), Name: name, Color: color}
+	f.labels[f.key(owner, repo)] = append(f.labels[f.key(owner, repo)], lbl)
+	return lbl, nil
+}
+
+func (f *fakeForge) AddIssueLabels(_ context.Context, owner, repo string, index int, labelIDs []int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pr := f.pulls[f.prKey(owner, repo, index)]
+	if pr == nil {
+		return nil
+	}
+	for _, id := range labelIDs {
+		for _, l := range f.labels[f.key(owner, repo)] {
+			if l.ID == id {
+				pr.Labels = append(pr.Labels, l)
+			}
+		}
+	}
+	return nil
+}
+
+func (f *fakeForge) RemoveIssueLabel(_ context.Context, owner, repo string, index int, labelID int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pr := f.pulls[f.prKey(owner, repo, index)]
+	if pr == nil {
+		return nil
+	}
+	kept := make([]forge.Label, 0, len(pr.Labels))
+	for _, l := range pr.Labels {
+		if l.ID != labelID {
+			kept = append(kept, l)
+		}
+	}
+	pr.Labels = kept
+	return nil
+}
+
+func (f *fakeForge) CreateIssueComment(_ context.Context, _ string, _ string, _ int, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.comments = append(f.comments, body)
+	return nil
+}
+
+func (f *fakeForge) GetFileContent(_ context.Context, _, _, _, _ string) ([]byte, bool, error) {
+	return nil, false, nil
+}
+
+func newTestHarness(t *testing.T, gp domain.GlobalPolicy, pools []domain.RunnerPool) (*Engine, *fakeForge, *policy.Manager, *sqlite.Store) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "mq.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ff := newFakeForge()
+	pm, err := policy.NewManager(ctx, st, ff, &config.BootstrapPolicy{Global: gp, Pools: pools})
+	if err != nil {
+		t.Fatalf("new policy manager: %v", err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := NewEngine(st, ff, pm, nil, logger)
+	eng.cancelPollDelays = []time.Duration{0}
+	return eng, ff, pm, st
+}
+
+func TestScenario1_ThreePRDominoSerialMerge(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.CancelSupersededMainCI = false
+	eng, ff, _, _ := newTestHarness(t, gp, nil)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	ff.protections["gewuyou/CoreGrid"] = []forge.BranchProtection{{
+		RuleName:            "main",
+		EnableStatusCheck:   true,
+		StatusCheckContexts: []string{"CI / verify"},
+	}}
+	qLabel := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, Title: "PR 1", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: qLabel})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, Title: "PR 2", HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: qLabel})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 3, Title: "PR 3", HeadSHA: "h3", MergeBase: "main-0", Mergeable: true, Labels: qLabel})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI / verify", "success")
+
+	ctx := context.Background()
+	// Reconcile 1: PR1 is already up-to-date and green -> merges without calling /update, then PR2 promotes and updates!
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	if !ff.pulls["gewuyou/CoreGrid#1"].Merged {
+		t.Fatal("expected PR #1 merged")
+	}
+	if len(ff.updateCalls) != 1 || ff.updateCalls[0] != "gewuyou/CoreGrid#2" {
+		t.Fatalf("expected only PR #2 updated (PR #1 skipped update), got %v", ff.updateCalls)
+	}
+
+	// Mark updated PR2 green and reconcile -> PR2 merges, PR3 updates!
+	ff.setStatus("gewuyou/CoreGrid", ff.pulls["gewuyou/CoreGrid#2"].HeadSHA, "CI / verify", "success")
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile 2: %v", err)
+	}
+	if !ff.pulls["gewuyou/CoreGrid#2"].Merged {
+		t.Fatal("expected PR #2 merged")
+	}
+
+	// Mark updated PR3 green and reconcile -> PR3 merges!
+	ff.setStatus("gewuyou/CoreGrid", ff.pulls["gewuyou/CoreGrid#3"].HeadSHA, "CI / verify", "success")
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile 3: %v", err)
+	}
+	if !ff.pulls["gewuyou/CoreGrid#3"].Merged {
+		t.Fatal("expected PR #3 merged")
+	}
+}
+
+func TestScenario2_PriorityNonPreemptive(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 10, Title: "Normal Head", HeadSHA: "h10", MergeBase: "main-0", Mergeable: true, Labels: []forge.Label{{ID: 1, Name: "merge-queue"}}})
+	ff.setStatus("gewuyou/CoreGrid", "h10", "CI / verify", "pending")
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+
+	// Add normal #11 and high-priority #12 while #10 is active in WAITING_CI.
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 11, Title: "Normal Wait", HeadSHA: "h11", MergeBase: "main-0", Mergeable: true, Labels: []forge.Label{{ID: 1, Name: "merge-queue"}}})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 12, Title: "Urgent Wait", HeadSHA: "h12", MergeBase: "main-0", Mergeable: true, Labels: []forge.Label{{ID: 1, Name: "merge-queue"}, {ID: 3, Name: "priority/high"}}})
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+
+	// #10 must NOT be preempted.
+	it10, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 10)
+	if it10 == nil || it10.State != domain.StateWaitingCI {
+		t.Fatalf("expected #10 to stay WAITING_CI, got %+v", it10)
+	}
+
+	// Finish #10 -> #12 (priority/high) must be promoted ahead of #11!
+	ff.setStatus("gewuyou/CoreGrid", "h10", "CI / verify", "success")
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	it12, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 12)
+	if it12 == nil || !it12.State.IsActive() {
+		t.Fatalf("expected #12 promoted ahead of #11, got %+v", it12)
+	}
+}
+
+func TestScenario3_DependsOnOrdering(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, Title: "Child", Body: "Depends-On: #1", HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, Title: "Parent", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "pending")
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	it2, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 2)
+	if it2 == nil || it2.State != domain.StateWaitingDep {
+		t.Fatalf("expected #2 WAITING_DEP, got %+v", it2)
+	}
+
+	// Merge #1 -> #2 automatically transitions to queued and activates!
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "success")
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	it2, _ = st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 2)
+	if it2 == nil || !it2.State.IsActive() {
+		t.Fatalf("expected #2 active after #1 merged, got %+v", it2)
+	}
+}
+
+func TestScenario4_ConflictEjectsAndPromotesNext(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-1")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, HeadSHA: "h2", MergeBase: "main-1", Mergeable: true, Labels: q})
+	ff.conflictPRs["gewuyou/CoreGrid#1"] = true
+	ff.setStatus("gewuyou/CoreGrid", "h2", "CI", "pending")
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+
+	// PR #1 should be ejected (no longer open in queue, label removed, comment posted), PR #2 promoted!
+	if it1, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 1); it1 != nil {
+		t.Fatalf("expected #1 ejected, still open: %+v", it1)
+	}
+	if ff.pulls["gewuyou/CoreGrid#1"].HasLabel("merge-queue") {
+		t.Fatal("expected merge-queue label removed from conflicted PR #1")
+	}
+	if len(ff.comments) == 0 {
+		t.Fatal("expected conflict eject comment")
+	}
+	if it2, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 2); it2 == nil || !it2.State.IsActive() {
+		t.Fatalf("expected PR #2 immediately promoted, got %+v", it2)
+	}
+}
+
+func TestScenario5_CIFailureAndAntiFalseGreenMissingTimeout(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.CIAppearTimeoutSec = 60
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	eng.now = func() time.Time { return now }
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "failure")
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	// PR #1 failed CI -> ejected immediately; PR #2 has no checks yet -> stays pending.
+	if it1, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 1); it1 != nil {
+		t.Fatalf("expected #1 ejected on CI failure")
+	}
+	if it2, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 2); it2 == nil || it2.State != domain.StateWaitingCI {
+		t.Fatalf("expected #2 waiting for CI to appear, got %+v", it2)
+	}
+
+	// Advance clock past CIAppearTimeoutSec -> anti-false-green ejects #2 instead of merging!
+	now = now.Add(65 * time.Second)
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	if ff.pulls["gewuyou/CoreGrid#2"].Merged {
+		t.Fatal("PR #2 must NOT merge when zero checks appeared")
+	}
+	if it2, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 2); it2 != nil {
+		t.Fatalf("expected #2 ejected after missing CI timeout, got %+v", it2)
+	}
+}
+
+func TestScenario6_AuthorPushReverifyAndOptimisticLockDrift(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.MaxActivePushRetries = 1
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "pending")
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+
+	// Author pushes new commit h1-b -> reverifies (retry 1/1).
+	ff.pulls["gewuyou/CoreGrid#1"].HeadSHA = "h1-b"
+	ff.setStatus("gewuyou/CoreGrid", "h1-b", "CI", "success")
+	// Simulate race during merge API call (optimistic head_commit_id drift).
+	ff.headDriftPRs["gewuyou/CoreGrid#1"] = true
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	if ff.pulls["gewuyou/CoreGrid#1"].Merged {
+		t.Fatal("PR #1 must not merge when head_commit_id drifted")
+	}
+	it1, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 1)
+	if it1 == nil || it1.State != domain.StateWaitingCI || it1.HeadSHA != "drifted-head-sha" {
+		t.Fatalf("expected #1 back in WAITING_CI with drifted SHA, got %+v", it1)
+	}
+}
+
+func TestScenario7_ExternalMainAdvanceTriggersResync(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	eng, ff, _, _ := newTestHarness(t, gp, nil)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: []forge.Label{{ID: 1, Name: "merge-queue"}}})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "pending")
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+
+	// Someone pushes externally to main while PR #1 is in WAITING_CI.
+	ff.branches["gewuyou/CoreGrid:main"] = "main-external-1"
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "success")
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+
+	if ff.pulls["gewuyou/CoreGrid#1"].Merged {
+		t.Fatal("must not merge PR #1 when base branch advanced externally")
+	}
+	if len(ff.updateCalls) != 1 {
+		t.Fatalf("expected resync /update call, got %v", ff.updateCalls)
+	}
+}
+
+func TestScenario8_CrossRepoRunnerPoolThrottlingAndDynamicResize(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	pools := []domain.RunnerPool{{
+		Name:         "gewuyou-ci",
+		MaxActive:    1,
+		Enabled:      true,
+		RepoPatterns: []string{"gewuyou/CoreGrid", "gewuyou/NeonFrontline"},
+	}}
+	eng, ff, pm, st := newTestHarness(t, gp, pools)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	ff.addRepo("gewuyou/NeonFrontline", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "cg1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/NeonFrontline", forge.PullRequest{Number: 1, HeadSHA: "nf1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/CoreGrid", "cg1", "CI", "pending")
+	ff.setStatus("gewuyou/NeonFrontline", "nf1", "CI", "pending")
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "NeonFrontline")
+
+	// Pool max_active=1 -> CoreGrid active, NeonFrontline MUST stay QUEUED!
+	nfItem, _ := st.GetOpenQueueItem(ctx, "gewuyou/NeonFrontline", 1)
+	if nfItem == nil || nfItem.State != domain.StateQueued {
+		t.Fatalf("expected NeonFrontline throttled in QUEUED, got %+v", nfItem)
+	}
+
+	// Hot-reload pool max_active -> 2 without restart -> NeonFrontline immediately promotes!
+	_, err := pm.UpsertPool(ctx, domain.RunnerPool{
+		Name:         "gewuyou-ci",
+		MaxActive:    2,
+		Enabled:      true,
+		RepoPatterns: []string{"gewuyou/CoreGrid", "gewuyou/NeonFrontline"},
+	})
+	if err != nil {
+		t.Fatalf("resize pool: %v", err)
+	}
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "NeonFrontline")
+	nfItem, _ = st.GetOpenQueueItem(ctx, "gewuyou/NeonFrontline", 1)
+	if nfItem == nil || !nfItem.State.IsActive() {
+		t.Fatalf("expected NeonFrontline active after pool resize to 2, got %+v", nfItem)
+	}
+}
+
+func TestScenario9_CancelSupersededMainCIOnlyWhenQueueHasMorePRs(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.CancelSupersededMainCI = true
+	gp.SupersededMainWorkflow = []string{"ci.yml"}
+	eng, ff, _, _ := newTestHarness(t, gp, nil)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "success")
+
+	// Pre-seed run matching the merge SHA that PR #1 will produce ("main-merge-1-1").
+	ff.runs["gewuyou/CoreGrid"] = []forge.ActionRun{
+		{ID: 501, RunNumber: 10, Path: "ci.yml@refs/heads/main", Event: "push", HeadBranch: "main", HeadSHA: "main-merge-1-1", Status: "queued"},
+		{ID: 502, RunNumber: 11, Path: "mirror-github.yml@refs/heads/main", Event: "push", HeadBranch: "main", HeadSHA: "main-merge-1-1", Status: "queued"},
+	}
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	// Give async cancellation goroutine a moment (delay=0 in test).
+	time.Sleep(50 * time.Millisecond)
+
+	ff.mu.Lock()
+	cancelled := append([]int64(nil), ff.cancelledIDs...)
+	ff.mu.Unlock()
+	if len(cancelled) != 1 || cancelled[0] != 501 {
+		t.Fatalf("expected only ci.yml run 501 cancelled (never mirror-github.yml 502), got %v", cancelled)
+	}
+
+	// Now merge the FINAL PR #2 -> its main push CI must NOT be cancelled!
+	ff.setStatus("gewuyou/CoreGrid", ff.pulls["gewuyou/CoreGrid#2"].HeadSHA, "CI", "success")
+	ff.mu.Lock()
+	ff.runs["gewuyou/CoreGrid"] = append(ff.runs["gewuyou/CoreGrid"], forge.ActionRun{
+		ID: 601, RunNumber: 12, Path: "ci.yml@refs/heads/main", Event: "push", HeadBranch: "main", HeadSHA: "main-merge-2-3", Status: "queued",
+	})
+	ff.mu.Unlock()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	time.Sleep(50 * time.Millisecond)
+
+	ff.mu.Lock()
+	cancelled = append([]int64(nil), ff.cancelledIDs...)
+	ff.mu.Unlock()
+	if len(cancelled) != 1 {
+		t.Fatalf("final PR main CI must NOT be cancelled, got %v", cancelled)
+	}
+}
+
+func TestScenario10_DryRunMakesZeroMutatingCalls(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = true
+	eng, ff, _, _ := newTestHarness(t, gp, nil)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-1")
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: []forge.Label{{ID: 1, Name: "merge-queue"}}})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "success")
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	if len(ff.updateCalls) != 0 || len(ff.mergeCalls) != 0 || len(ff.comments) != 0 {
+		t.Fatalf("dry-run must perform zero mutations: updates=%v merges=%v comments=%v", ff.updateCalls, ff.mergeCalls, ff.comments)
+	}
+}

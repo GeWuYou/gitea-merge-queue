@@ -1,0 +1,165 @@
+package forge
+
+import "context"
+
+// User represents an authenticated Gitea user or bot account.
+type User struct {
+	ID      int64
+	Login   string
+	IsAdmin bool
+}
+
+// Repository captures essential repository metadata.
+type Repository struct {
+	FullName                string
+	DefaultBranch           string
+	DefaultMergeStyle       string
+	DefaultDeleteBranch     bool
+	HasActions              bool
+	Archived                bool
+	HTMLURL                 string
+}
+
+// Branch captures a branch's current head commit SHA.
+type Branch struct {
+	Name     string
+	CommitID string
+}
+
+// Label represents a repository label.
+type Label struct {
+	ID    int64
+	Name  string
+	Color string
+}
+
+// PullRequest captures PR metadata needed by the merge queue.
+type PullRequest struct {
+	Number         int
+	State          string
+	Title          string
+	Body           string
+	Author         string
+	Draft          bool
+	Mergeable      bool
+	Merged         bool
+	MergeBase      string
+	MergeCommitSHA string
+	BaseBranch     string
+	BaseSHA        string
+	HeadBranch     string
+	HeadSHA        string
+	HTMLURL        string
+	Labels         []Label
+}
+
+// HasLabel returns true if the PR has the named label (case-insensitive).
+func (pr PullRequest) HasLabel(name string) bool {
+	for _, l := range pr.Labels {
+		if equalFoldTrim(l.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// LabelNames returns all attached label names.
+func (pr PullRequest) LabelNames() []string {
+	out := make([]string, 0, len(pr.Labels))
+	for _, l := range pr.Labels {
+		out = append(out, l.Name)
+	}
+	return out
+}
+
+// BranchProtection captures relevant branch protection settings.
+type BranchProtection struct {
+	RuleName                string
+	BranchName              string
+	EnableStatusCheck       bool
+	StatusCheckContexts     []string
+	BlockOnOutdatedBranch   bool
+	BlockAdminMergeOverride bool
+	RequiredApprovals       int
+}
+
+// CommitStatus represents a single commit status check.
+type CommitStatus struct {
+	Context     string
+	Status      string // pending, success, error, failure, warning
+	Description string
+	TargetURL   string
+}
+
+// CombinedStatus aggregates all commit statuses for a SHA.
+type CombinedStatus struct {
+	State      string
+	TotalCount int
+	Statuses   []CommitStatus
+}
+
+// ActionRun represents a Gitea Actions workflow run.
+type ActionRun struct {
+	ID         int64
+	RunNumber  int64
+	Path       string
+	Event      string
+	Status     string // queued, in_progress, completed, waiting
+	Conclusion string // success, failure, cancelled, skipped, timed_out, ""
+	HeadBranch string
+	HeadSHA    string
+	HTMLURL    string
+}
+
+// MergeOptions specifies parameters for merging a pull request.
+type MergeOptions struct {
+	Method                 string
+	HeadCommitID           string
+	DeleteBranchAfterMerge bool
+	Title                  string
+	Message                string
+}
+
+// Client defines the forge provider port implemented by internal/forge/gitea.
+type Client interface {
+	GetCurrentUser(ctx context.Context) (User, error)
+	ListAccessibleRepos(ctx context.Context) ([]Repository, error)
+	GetRepo(ctx context.Context, owner, repo string) (Repository, error)
+	GetBranch(ctx context.Context, owner, repo, branch string) (Branch, error)
+	ListOpenPulls(ctx context.Context, owner, repo string) ([]PullRequest, error)
+	GetPull(ctx context.Context, owner, repo string, number int) (PullRequest, error)
+	UpdatePullBranch(ctx context.Context, owner, repo string, number int, style string) error
+	MergePull(ctx context.Context, owner, repo string, number int, opts MergeOptions) (string, error)
+	ListBranchProtections(ctx context.Context, owner, repo string) ([]BranchProtection, error)
+	GetCombinedStatus(ctx context.Context, owner, repo, sha string) (CombinedStatus, error)
+	ListActionRuns(ctx context.Context, owner, repo string, limit int) ([]ActionRun, error)
+	CancelActionRun(ctx context.Context, owner, repo string, runID int64) error
+	ListLabels(ctx context.Context, owner, repo string) ([]Label, error)
+	CreateLabel(ctx context.Context, owner, repo, name, color, description string) (Label, error)
+	AddIssueLabels(ctx context.Context, owner, repo string, index int, labelIDs []int64) error
+	RemoveIssueLabel(ctx context.Context, owner, repo string, index int, labelID int64) error
+	CreateIssueComment(ctx context.Context, owner, repo string, index int, body string) error
+	GetFileContent(ctx context.Context, owner, repo, filePath, ref string) ([]byte, bool, error)
+}
+
+func equalFoldTrim(a, b string) bool {
+	if len(a) == len(b) && a == b {
+		return true
+	}
+	return normalize(a) == normalize(b)
+}
+
+func normalize(s string) string {
+	var b []byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			continue
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		b = append(b, c)
+	}
+	return string(b)
+}

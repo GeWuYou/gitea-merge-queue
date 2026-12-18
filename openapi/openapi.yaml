@@ -1,0 +1,965 @@
+openapi: 3.0.3
+info:
+  title: Gitea Merge Queue API
+  version: 0.1.0
+  description: >
+    HTTP API contract for gitea-merge-queue: a lightweight, self-hosted,
+    dynamically tunable merge queue for Gitea with Runner Pool throttling
+    and live policy hot-reload.
+servers:
+  - url: /
+    description: Current service
+tags:
+  - name: health
+  - name: auth
+  - name: overview
+  - name: queues
+  - name: policies
+  - name: repos
+  - name: events
+paths:
+  /api/v1/health:
+    get:
+      tags: [health]
+      operationId: getHealth
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /api/v1/ready:
+    get:
+      tags: [health]
+      operationId: getReady
+      summary: Readiness probe verifying DB and Gitea connectivity
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyResponse'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Authenticate with admin token and set HttpOnly session cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthStatusResponse'
+        '401':
+          description: Invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Clear admin session cookie
+      responses:
+        '200':
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      operationId: getAuthStatus
+      summary: Check whether admin auth is required and current session state
+      responses:
+        '200':
+          description: Auth status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthStatusResponse'
+  /api/v1/overview:
+    get:
+      tags: [overview]
+      operationId: getOverview
+      summary: Live summary of bot identity, runner pools, active heads, and queue counts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Overview snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OverviewResponse'
+  /api/v1/queues:
+    get:
+      tags: [queues]
+      operationId: listQueues
+      summary: List active and queued items grouped by repository
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Repository queues
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueueListResponse'
+  /api/v1/queues/{owner}/{repo}:
+    get:
+      tags: [queues]
+      operationId: getRepoQueue
+      summary: Get queue snapshot for a single repository
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Single repository queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepoQueueView'
+  /api/v1/queues/{owner}/{repo}/reconcile:
+    post:
+      tags: [queues]
+      operationId: reconcileRepo
+      summary: Trigger immediate queue reconciliation for a repository
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '202':
+          description: Reconciliation scheduled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/queues/{owner}/{repo}/pause:
+    post:
+      tags: [queues]
+      operationId: pauseRepo
+      summary: Pause merge queue processing for a repository
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Repository paused
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/queues/{owner}/{repo}/resume:
+    post:
+      tags: [queues]
+      operationId: resumeRepo
+      summary: Resume merge queue processing for a repository
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Repository resumed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/queues/{owner}/{repo}/items/{pr}/eject:
+    post:
+      tags: [queues]
+      operationId: ejectQueueItem
+      summary: Manually eject a PR from the queue
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - $ref: '#/components/parameters/PRParam'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EjectRequest'
+      responses:
+        '200':
+          description: PR ejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/queues/{owner}/{repo}/items/{pr}/promote:
+    post:
+      tags: [queues]
+      operationId: promoteQueueItem
+      summary: Promote a queued PR to top priority weight
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - $ref: '#/components/parameters/PRParam'
+      responses:
+        '200':
+          description: PR promoted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/policies/global:
+    get:
+      tags: [policies]
+      operationId: getGlobalPolicy
+      summary: Get global runtime policy
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Global policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GlobalPolicy'
+    put:
+      tags: [policies]
+      operationId: updateGlobalPolicy
+      summary: Update global runtime policy with CAS version check (hot-reloaded)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GlobalPolicy'
+      responses:
+        '200':
+          description: Updated global policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GlobalPolicy'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/policies/pools:
+    get:
+      tags: [policies]
+      operationId: listRunnerPools
+      summary: List configured runner pools
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Runner pools
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunnerPoolListResponse'
+  /api/v1/policies/pools/{name}:
+    put:
+      tags: [policies]
+      operationId: upsertRunnerPool
+      summary: Create or update a runner pool (hot-reloaded)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunnerPool'
+      responses:
+        '200':
+          description: Upserted runner pool
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunnerPool'
+    delete:
+      tags: [policies]
+      operationId: deleteRunnerPool
+      summary: Delete a runner pool
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/policies/repos:
+    get:
+      tags: [policies]
+      operationId: listRepoOverrides
+      summary: List per-repository runtime policy overrides
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Repo overrides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepoOverrideListResponse'
+  /api/v1/policies/repos/{owner}/{repo}:
+    put:
+      tags: [policies]
+      operationId: upsertRepoOverride
+      summary: Create or update a per-repository policy override (hot-reloaded)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepoOverride'
+      responses:
+        '200':
+          description: Upserted override
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepoOverride'
+    delete:
+      tags: [policies]
+      operationId: deleteRepoOverride
+      summary: Delete a per-repository policy override
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/repos:
+    get:
+      tags: [repos]
+      operationId: listRepos
+      summary: List discovered Gitea repositories with branch protection diagnostics
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Discovered repositories
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepoDiagnosticsListResponse'
+  /api/v1/repos/{owner}/{repo}/sync-labels:
+    post:
+      tags: [repos]
+      operationId: syncRepoLabels
+      summary: Ensure standard merge queue labels exist on the repository
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Synced labels
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncLabelsResponse'
+  /api/v1/events:
+    get:
+      tags: [events]
+      operationId: listEvents
+      summary: List recent audit events with optional filtering
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: pr
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Paginated audit events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventListResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    OwnerParam:
+      name: owner
+      in: path
+      required: true
+      schema:
+        type: string
+    RepoParam:
+      name: repo
+      in: path
+      required: true
+      schema:
+        type: string
+    PRParam:
+      name: pr
+      in: path
+      required: true
+      schema:
+        type: integer
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, version]
+      properties:
+        status:
+          type: string
+        version:
+          type: string
+    ReadyResponse:
+      type: object
+      required: [status, db_ok, forge_ok, bot_login]
+      properties:
+        status:
+          type: string
+        db_ok:
+          type: boolean
+        forge_ok:
+          type: boolean
+        bot_login:
+          type: string
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        request_id:
+          type: string
+    ActionResult:
+      type: object
+      required: [ok, message]
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
+    LoginRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+    AuthStatusResponse:
+      type: object
+      required: [auth_required, authenticated]
+      properties:
+        auth_required:
+          type: boolean
+        authenticated:
+          type: boolean
+    EjectRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+    QueueState:
+      type: string
+      enum:
+        - QUEUED
+        - WAITING_DEP
+        - CHECKING_HEAD
+        - UPDATING
+        - AUTO_RESOLVE
+        - WAITING_CI
+        - MERGING
+        - MERGED
+        - EJECTED
+        - REMOVED
+    QueueItem:
+      type: object
+      required:
+        - id
+        - repo_full_name
+        - pr_number
+        - base_branch
+        - head_branch
+        - head_sha
+        - title
+        - state
+        - priority_weight
+        - enqueued_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+        repo_full_name:
+          type: string
+        pr_number:
+          type: integer
+        base_branch:
+          type: string
+        head_branch:
+          type: string
+        head_sha:
+          type: string
+        base_sha:
+          type: string
+        title:
+          type: string
+        author:
+          type: string
+        html_url:
+          type: string
+        state:
+          $ref: '#/components/schemas/QueueState'
+        priority_weight:
+          type: integer
+        priority_label:
+          type: string
+        depends_on:
+          type: array
+          items:
+            type: integer
+        author_push_count:
+          type: integer
+        conflict_check_count:
+          type: integer
+        last_error:
+          type: string
+        last_ci_summary:
+          type: string
+        last_ci_url:
+          type: string
+        enqueued_at:
+          type: string
+          format: date-time
+        state_entered_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    RepoQueueView:
+      type: object
+      required: [repo_full_name, pool_name, paused, dry_run, items]
+      properties:
+        repo_full_name:
+          type: string
+        pool_name:
+          type: string
+        paused:
+          type: boolean
+        dry_run:
+          type: boolean
+        active_head:
+          $ref: '#/components/schemas/QueueItem'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueueItem'
+    QueueListResponse:
+      type: object
+      required: [queues]
+      properties:
+        queues:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepoQueueView'
+    PoolStatus:
+      type: object
+      required: [name, max_active, active_count, queued_count, enabled, repo_patterns]
+      properties:
+        name:
+          type: string
+        max_active:
+          type: integer
+        active_count:
+          type: integer
+        queued_count:
+          type: integer
+        enabled:
+          type: boolean
+        repo_patterns:
+          type: array
+          items:
+            type: string
+    OverviewResponse:
+      type: object
+      required:
+        - version
+        - bot_login
+        - gitea_url
+        - global_enabled
+        - global_dry_run
+        - active_heads
+        - total_queued
+        - merged_24h
+        - ejected_24h
+        - pools
+      properties:
+        version:
+          type: string
+        bot_login:
+          type: string
+        gitea_url:
+          type: string
+        global_enabled:
+          type: boolean
+        global_dry_run:
+          type: boolean
+        active_heads:
+          type: integer
+        total_queued:
+          type: integer
+        merged_24h:
+          type: integer
+        ejected_24h:
+          type: integer
+        pools:
+          type: array
+          items:
+            $ref: '#/components/schemas/PoolStatus'
+    LabelConfig:
+      type: object
+      required: [queue, failed]
+      properties:
+        queue:
+          type: string
+        failed:
+          type: string
+        paused:
+          type: string
+    GlobalPolicy:
+      type: object
+      required:
+        - version
+        - enabled
+        - dry_run
+        - merge_method
+        - update_style
+        - delete_branch_after_merge
+        - required_checks_mode
+        - on_active_push
+        - max_active_push_retries
+        - ci_appear_timeout_sec
+        - ci_timeout_min
+        - reconcile_active_sec
+        - reconcile_idle_sec
+        - cancel_superseded_main_ci
+        - superseded_main_workflows
+        - labels
+        - priority_weights
+        - repo_allowlist
+        - repo_denylist
+      properties:
+        version:
+          type: integer
+        enabled:
+          type: boolean
+        dry_run:
+          type: boolean
+        merge_method:
+          type: string
+          enum: [auto, merge, squash, rebase, rebase-merge, fast-forward-only]
+        update_style:
+          type: string
+          enum: [merge, rebase]
+        delete_branch_after_merge:
+          type: string
+          enum: [repo_default, "true", "false"]
+        required_checks_mode:
+          type: string
+          enum: [branch_protection, explicit, any_success]
+        explicit_required_checks:
+          type: array
+          items:
+            type: string
+        on_active_push:
+          type: string
+          enum: [reverify, requeue_tail, eject]
+        max_active_push_retries:
+          type: integer
+        ci_appear_timeout_sec:
+          type: integer
+        ci_timeout_min:
+          type: integer
+        reconcile_active_sec:
+          type: integer
+        reconcile_idle_sec:
+          type: integer
+        cancel_superseded_main_ci:
+          type: boolean
+        superseded_main_workflows:
+          type: array
+          items:
+            type: string
+        labels:
+          $ref: '#/components/schemas/LabelConfig'
+        priority_weights:
+          type: object
+          additionalProperties:
+            type: integer
+        repo_allowlist:
+          type: array
+          items:
+            type: string
+        repo_denylist:
+          type: array
+          items:
+            type: string
+    RunnerPool:
+      type: object
+      required: [name, max_active, repo_patterns, enabled]
+      properties:
+        name:
+          type: string
+        max_active:
+          type: integer
+          minimum: 1
+        repo_patterns:
+          type: array
+          items:
+            type: string
+        enabled:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    RunnerPoolListResponse:
+      type: object
+      required: [pools]
+      properties:
+        pools:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunnerPool'
+    RepoOverride:
+      type: object
+      required: [repo_full_name, paused]
+      properties:
+        repo_full_name:
+          type: string
+        paused:
+          type: boolean
+        dry_run:
+          type: boolean
+          nullable: true
+        merge_method:
+          type: string
+        update_style:
+          type: string
+        delete_branch_after_merge:
+          type: string
+        required_checks_mode:
+          type: string
+        explicit_required_checks:
+          type: array
+          items:
+            type: string
+        on_active_push:
+          type: string
+        ci_timeout_min:
+          type: integer
+          nullable: true
+        cancel_superseded_main_ci:
+          type: boolean
+          nullable: true
+        superseded_main_workflows:
+          type: array
+          items:
+            type: string
+        updated_at:
+          type: string
+          format: date-time
+    RepoOverrideListResponse:
+      type: object
+      required: [overrides]
+      properties:
+        overrides:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepoOverride'
+    RepoDiagnostic:
+      type: object
+      required:
+        - full_name
+        - default_branch
+        - default_merge_style
+        - managed
+        - paused
+        - dry_run
+        - pool_name
+        - has_branch_protection
+        - status_check_enabled
+        - block_on_outdated_branch
+        - block_admin_merge_override
+        - status_check_contexts
+      properties:
+        full_name:
+          type: string
+        default_branch:
+          type: string
+        default_merge_style:
+          type: string
+        managed:
+          type: boolean
+        paused:
+          type: boolean
+        dry_run:
+          type: boolean
+        pool_name:
+          type: string
+        has_branch_protection:
+          type: boolean
+        status_check_enabled:
+          type: boolean
+        block_on_outdated_branch:
+          type: boolean
+        block_admin_merge_override:
+          type: boolean
+        status_check_contexts:
+          type: array
+          items:
+            type: string
+        html_url:
+          type: string
+    RepoDiagnosticsListResponse:
+      type: object
+      required: [repos]
+      properties:
+        repos:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepoDiagnostic'
+    SyncLabelsResponse:
+      type: object
+      required: [created, existing]
+      properties:
+        created:
+          type: array
+          items:
+            type: string
+        existing:
+          type: array
+          items:
+            type: string
+    AuditEvent:
+      type: object
+      required: [id, repo_full_name, pr_number, kind, message, created_at]
+      properties:
+        id:
+          type: integer
+        repo_full_name:
+          type: string
+        pr_number:
+          type: integer
+        kind:
+          type: string
+        from_state:
+          type: string
+        to_state:
+          type: string
+        head_sha:
+          type: string
+        message:
+          type: string
+        details_json:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    AuditEventListResponse:
+      type: object
+      required: [events, total]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        total:
+          type: integer

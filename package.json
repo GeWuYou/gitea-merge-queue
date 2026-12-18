@@ -1,0 +1,16 @@
+{
+  "name": "gitea-merge-queue",
+  "private": true,
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "generate:api": "openapi-typescript openapi/openapi.yaml -o frontend/src/api/generated/schema.d.ts",
+    "dev:web": "bun --cwd frontend run dev",
+    "build:web": "bun --cwd frontend run build",
+    "typecheck:web": "bun --cwd frontend run typecheck"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.6.1"
+  }
+}

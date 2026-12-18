@@ -1,0 +1,65 @@
+package handler
+
+import (
+	"context"
+	"time"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
+)
+
+func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequestObject) (generated.GetOverviewResponseObject, error) {
+	gp := s.policy.Global()
+	pools := s.policy.Pools()
+	openItems, err := s.store.ListOpenQueueItems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	since := time.Now().UTC().Add(-24 * time.Hour)
+	merged24h, _ := s.store.CountEventsSince(ctx, "merged", since)
+	ejected24h, _ := s.store.CountEventsSince(ctx, "ejected", since)
+
+	activeHeads := 0
+	totalQueued := 0
+	for _, it := range openItems {
+		if it.State.IsActive() {
+			activeHeads++
+		} else {
+			totalQueued++
+		}
+	}
+
+	poolViews := make([]generated.PoolStatus, 0, len(pools))
+	for i := range pools {
+		p := pools[i]
+		patterns := p.RepoPatterns
+		if patterns == nil {
+			patterns = []string{}
+		}
+		poolViews = append(poolViews, generated.PoolStatus{
+			Name:         p.Name,
+			MaxActive:    p.MaxActive,
+			ActiveCount:  scheduler.CountPoolActive(openItems, &p),
+			QueuedCount:  scheduler.CountPoolQueued(openItems, &p),
+			Enabled:      p.Enabled,
+			RepoPatterns: patterns,
+		})
+	}
+
+	botLogin := ""
+	if u, ok := s.engine.BotUser(); ok {
+		botLogin = u.Login
+	}
+	return generated.GetOverview200JSONResponse{
+		Version:       s.version,
+		BotLogin:      botLogin,
+		GiteaURL:      s.giteaURL,
+		GlobalEnabled: gp.Enabled,
+		GlobalDryRun:  gp.DryRun,
+		ActiveHeads:   activeHeads,
+		TotalQueued:   totalQueued,
+		Merged24H:     merged24h,
+		Ejected24H:    ejected24h,
+		Pools:         poolViews,
+	}, nil
+}

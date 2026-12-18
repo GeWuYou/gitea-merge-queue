@@ -1,0 +1,616 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	_ "modernc.org/sqlite"
+)
+
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+// Store implements store.Store backed by pure-Go SQLite in WAL mode.
+type Store struct {
+	db *sql.DB
+}
+
+var _ store.Store = (*Store)(nil)
+
+// Open initializes the SQLite database, enables WAL & foreign keys, and runs forward-only migrations.
+func Open(ctx context.Context, dbPath string) (*Store, error) {
+	if dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:") {
+		if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				return nil, fmt.Errorf("create sqlite directory %s: %w", dir, err)
+			}
+		}
+	}
+	dsn := dbPath
+	if !strings.Contains(dsn, "?") {
+		dsn += "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)"
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	// Serializing connections eliminates SQLITE_BUSY under concurrent webhook + reconciler goroutines.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("ping sqlite: %w", err)
+	}
+	s := &Store{db: db}
+	if err := s.migrate(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate sqlite: %w", err)
+	}
+	return s, nil
+}
+
+func (s *Store) migrate(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(migrationsFS, "migrations")
+	if err != nil {
+		return err
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		version := entry.Name()
+		var exists int
+		err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, version).Scan(&exists)
+		if err != nil {
+			return err
+		}
+		if exists > 0 {
+			continue
+		}
+		raw, err := migrationsFS.ReadFile("migrations/" + version)
+		if err != nil {
+			return err
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, string(raw)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply migration %s: %w", version, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, version, formatTime(time.Now().UTC())); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
+func (s *Store) Close() error                   { return s.db.Close() }
+
+func (s *Store) HasGlobalPolicy(ctx context.Context) (bool, error) {
+	var cnt int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM global_policy WHERE id = 1`).Scan(&cnt)
+	return cnt > 0, err
+}
+
+func (s *Store) GetGlobalPolicy(ctx context.Context) (domain.GlobalPolicy, error) {
+	var version int
+	var raw, updatedAt string
+	err := s.db.QueryRowContext(ctx, `SELECT version, policy_json, updated_at FROM global_policy WHERE id = 1`).Scan(&version, &raw, &updatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.DefaultGlobalPolicy(), nil
+	}
+	if err != nil {
+		return domain.GlobalPolicy{}, err
+	}
+	p := domain.DefaultGlobalPolicy()
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return domain.GlobalPolicy{}, fmt.Errorf("unmarshal global policy: %w", err)
+	}
+	p.Version = version
+	p.UpdatedAt = parseTime(updatedAt)
+	return p, nil
+}
+
+func (s *Store) SeedGlobalPolicy(ctx context.Context, p domain.GlobalPolicy) error {
+	exists, err := s.HasGlobalPolicy(ctx)
+	if err != nil || exists {
+		return err
+	}
+	p.Version = 1
+	now := time.Now().UTC()
+	p.UpdatedAt = now
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO global_policy (id, version, policy_json, updated_at) VALUES (1, 1, ?, ?)`,
+		string(raw), formatTime(now))
+	return err
+}
+
+func (s *Store) SaveGlobalPolicy(ctx context.Context, p domain.GlobalPolicy, expectedVersion int) (domain.GlobalPolicy, error) {
+	if err := p.Validate(); err != nil {
+		return domain.GlobalPolicy{}, err
+	}
+	now := time.Now().UTC()
+	nextVersion := expectedVersion + 1
+	p.Version = nextVersion
+	p.UpdatedAt = now
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return domain.GlobalPolicy{}, err
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE global_policy SET version = ?, policy_json = ?, updated_at = ? WHERE id = 1 AND version = ?`,
+		nextVersion, string(raw), formatTime(now), expectedVersion)
+	if err != nil {
+		return domain.GlobalPolicy{}, err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return domain.GlobalPolicy{}, err
+	}
+	if affected == 0 {
+		exists, existsErr := s.HasGlobalPolicy(ctx)
+		if existsErr != nil {
+			return domain.GlobalPolicy{}, existsErr
+		}
+		if !exists && expectedVersion == 0 {
+			p.Version = 1
+			raw, _ = json.Marshal(p)
+			_, err = s.db.ExecContext(ctx,
+				`INSERT INTO global_policy (id, version, policy_json, updated_at) VALUES (1, 1, ?, ?)`,
+				string(raw), formatTime(now))
+			return p, err
+		}
+		return domain.GlobalPolicy{}, domain.ErrVersionConflict
+	}
+	return p, nil
+}
+
+func (s *Store) ListRunnerPools(ctx context.Context) ([]domain.RunnerPool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name, max_active, repo_patterns_json, enabled, updated_at FROM runner_pools ORDER BY name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	pools := make([]domain.RunnerPool, 0)
+	for rows.Next() {
+		var p domain.RunnerPool
+		var patternsRaw, updatedAt string
+		var enabledInt int
+		if err := rows.Scan(&p.Name, &p.MaxActive, &patternsRaw, &enabledInt, &updatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(patternsRaw), &p.RepoPatterns)
+		if p.RepoPatterns == nil {
+			p.RepoPatterns = []string{}
+		}
+		p.Enabled = enabledInt != 0
+		p.UpdatedAt = parseTime(updatedAt)
+		pools = append(pools, p)
+	}
+	return pools, rows.Err()
+}
+
+func (s *Store) UpsertRunnerPool(ctx context.Context, pool domain.RunnerPool) (domain.RunnerPool, error) {
+	if err := pool.Validate(); err != nil {
+		return domain.RunnerPool{}, err
+	}
+	if pool.RepoPatterns == nil {
+		pool.RepoPatterns = []string{}
+	}
+	now := time.Now().UTC()
+	pool.UpdatedAt = now
+	patternsRaw, err := json.Marshal(pool.RepoPatterns)
+	if err != nil {
+		return domain.RunnerPool{}, err
+	}
+	enabledInt := 0
+	if pool.Enabled {
+		enabledInt = 1
+	}
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO runner_pools (name, max_active, repo_patterns_json, enabled, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET
+			max_active = excluded.max_active,
+			repo_patterns_json = excluded.repo_patterns_json,
+			enabled = excluded.enabled,
+			updated_at = excluded.updated_at`,
+		pool.Name, pool.MaxActive, string(patternsRaw), enabledInt, formatTime(now))
+	return pool, err
+}
+
+func (s *Store) DeleteRunnerPool(ctx context.Context, name string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM runner_pools WHERE name = ?`, name)
+	return err
+}
+
+func (s *Store) ListRepoOverrides(ctx context.Context) ([]domain.RepoOverride, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT repo_full_name, paused, override_json, updated_at FROM repo_overrides ORDER BY repo_full_name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]domain.RepoOverride, 0)
+	for rows.Next() {
+		var name, raw, updatedAt string
+		var pausedInt int
+		if err := rows.Scan(&name, &pausedInt, &raw, &updatedAt); err != nil {
+			return nil, err
+		}
+		var o domain.RepoOverride
+		if err := json.Unmarshal([]byte(raw), &o); err != nil {
+			return nil, err
+		}
+		o.RepoFullName = name
+		o.Paused = pausedInt != 0
+		o.UpdatedAt = parseTime(updatedAt)
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetRepoOverride(ctx context.Context, repoFullName string) (*domain.RepoOverride, error) {
+	var raw, updatedAt string
+	var pausedInt int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT paused, override_json, updated_at FROM repo_overrides WHERE lower(repo_full_name) = lower(?)`,
+		repoFullName).Scan(&pausedInt, &raw, &updatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var o domain.RepoOverride
+	if err := json.Unmarshal([]byte(raw), &o); err != nil {
+		return nil, err
+	}
+	o.RepoFullName = repoFullName
+	o.Paused = pausedInt != 0
+	o.UpdatedAt = parseTime(updatedAt)
+	return &o, nil
+}
+
+func (s *Store) UpsertRepoOverride(ctx context.Context, override domain.RepoOverride) (domain.RepoOverride, error) {
+	if err := override.Validate(); err != nil {
+		return domain.RepoOverride{}, err
+	}
+	now := time.Now().UTC()
+	override.UpdatedAt = now
+	raw, err := json.Marshal(override)
+	if err != nil {
+		return domain.RepoOverride{}, err
+	}
+	pausedInt := 0
+	if override.Paused {
+		pausedInt = 1
+	}
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO repo_overrides (repo_full_name, paused, override_json, updated_at)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(repo_full_name) DO UPDATE SET
+			paused = excluded.paused,
+			override_json = excluded.override_json,
+			updated_at = excluded.updated_at`,
+		override.RepoFullName, pausedInt, string(raw), formatTime(now))
+	return override, err
+}
+
+func (s *Store) DeleteRepoOverride(ctx context.Context, repoFullName string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM repo_overrides WHERE lower(repo_full_name) = lower(?)`, repoFullName)
+	return err
+}
+
+const openStatesSQL = `('QUEUED', 'WAITING_DEP', 'CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')`
+
+func (s *Store) ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
+		       title, author, html_url, state, priority_weight, priority_label, depends_on_json,
+		       author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
+		       enqueued_at, state_entered_at, updated_at
+		FROM queue_items
+		WHERE state IN `+openStatesSQL+`
+		ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanQueueItems(rows)
+}
+
+func (s *Store) ListOpenQueueItemsByRepo(ctx context.Context, repoFullName string) ([]domain.QueueItem, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
+		       title, author, html_url, state, priority_weight, priority_label, depends_on_json,
+		       author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
+		       enqueued_at, state_entered_at, updated_at
+		FROM queue_items
+		WHERE lower(repo_full_name) = lower(?) AND state IN `+openStatesSQL+`
+		ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`, repoFullName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanQueueItems(rows)
+}
+
+func (s *Store) GetOpenQueueItem(ctx context.Context, repoFullName string, prNumber int) (*domain.QueueItem, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
+		       title, author, html_url, state, priority_weight, priority_label, depends_on_json,
+		       author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
+		       enqueued_at, state_entered_at, updated_at
+		FROM queue_items
+		WHERE lower(repo_full_name) = lower(?) AND pr_number = ? AND state IN `+openStatesSQL+`
+		LIMIT 1`, repoFullName, prNumber)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items, err := scanQueueItems(rows)
+	if err != nil || len(items) == 0 {
+		return nil, err
+	}
+	return &items[0], nil
+}
+
+func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (domain.QueueItem, error) {
+	existing, err := s.GetOpenQueueItem(ctx, item.RepoFullName, item.PRNumber)
+	if err != nil {
+		return domain.QueueItem{}, err
+	}
+	now := time.Now().UTC()
+	if existing != nil {
+		item.ID = existing.ID
+		item.EnqueuedAt = existing.EnqueuedAt
+		item.UpdatedAt = now
+		if err := s.UpdateQueueItem(ctx, item); err != nil {
+			return domain.QueueItem{}, err
+		}
+		return item, nil
+	}
+	if item.EnqueuedAt.IsZero() {
+		item.EnqueuedAt = now
+	}
+	if item.StateEnteredAt.IsZero() {
+		item.StateEnteredAt = now
+	}
+	item.UpdatedAt = now
+	depsJSON := marshalInts(item.DependsOn)
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO queue_items (
+			repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
+			title, author, html_url, state, priority_weight, priority_label, depends_on_json,
+			author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
+			enqueued_at, state_entered_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		item.RepoFullName, item.PRNumber, item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
+		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel, depsJSON,
+		item.AuthorPushCount, item.ConflictCheckCount, item.LastError, item.LastCISummary, item.LastCIURL,
+		formatTime(item.EnqueuedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt))
+	if err != nil {
+		if strings.Contains(err.Error(), "idx_queue_items_single_active_head") ||
+			strings.Contains(err.Error(), "queue_items.repo_full_name, queue_items.base_branch") {
+			return domain.QueueItem{}, domain.ErrActiveHeadExists
+		}
+		return domain.QueueItem{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return domain.QueueItem{}, err
+	}
+	item.ID = id
+	return item, nil
+}
+
+func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) error {
+	if item.UpdatedAt.IsZero() {
+		item.UpdatedAt = time.Now().UTC()
+	}
+	depsJSON := marshalInts(item.DependsOn)
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE queue_items SET
+			base_branch = ?, head_branch = ?, head_sha = ?, base_sha = ?, bot_updated_sha = ?,
+			title = ?, author = ?, html_url = ?, state = ?, priority_weight = ?, priority_label = ?,
+			depends_on_json = ?, author_push_count = ?, conflict_check_count = ?,
+			last_error = ?, last_ci_summary = ?, last_ci_url = ?,
+			state_entered_at = ?, updated_at = ?
+		WHERE id = ?`,
+		item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
+		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel,
+		depsJSON, item.AuthorPushCount, item.ConflictCheckCount,
+		item.LastError, item.LastCISummary, item.LastCIURL,
+		formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), item.ID)
+	if err != nil && (strings.Contains(err.Error(), "idx_queue_items_single_active_head") ||
+		strings.Contains(err.Error(), "queue_items.repo_full_name, queue_items.base_branch")) {
+		return domain.ErrActiveHeadExists
+	}
+	return err
+}
+
+func (s *Store) CountEventsSince(ctx context.Context, kind string, since time.Time) (int, error) {
+	var cnt int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM audit_events WHERE kind = ? AND created_at >= ?`,
+		kind, formatTime(since.UTC())).Scan(&cnt)
+	return cnt, err
+}
+
+func (s *Store) AppendEvent(ctx context.Context, ev domain.AuditEvent) error {
+	if ev.CreatedAt.IsZero() {
+		ev.CreatedAt = time.Now().UTC()
+	}
+	if ev.DetailsJSON == "" {
+		ev.DetailsJSON = "{}"
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO audit_events (repo_full_name, pr_number, kind, from_state, to_state, head_sha, message, details_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ev.RepoFullName, ev.PRNumber, ev.Kind, ev.FromState, ev.ToState, ev.HeadSHA, ev.Message, ev.DetailsJSON, formatTime(ev.CreatedAt))
+	return err
+}
+
+func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]domain.AuditEvent, int, error) {
+	var conds []string
+	var args []any
+	if filter.RepoFullName != "" {
+		conds = append(conds, "lower(repo_full_name) = lower(?)")
+		args = append(args, filter.RepoFullName)
+	}
+	if filter.PRNumber > 0 {
+		conds = append(conds, "pr_number = ?")
+		args = append(args, filter.PRNumber)
+	}
+	if filter.Kind != "" {
+		conds = append(conds, "kind = ?")
+		args = append(args, filter.Kind)
+	}
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM audit_events `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit := filter.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	queryArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, message, details_json, created_at
+		FROM audit_events `+where+`
+		ORDER BY id DESC
+		LIMIT ? OFFSET ?`, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	events := make([]domain.AuditEvent, 0)
+	for rows.Next() {
+		var ev domain.AuditEvent
+		var createdAt string
+		if err := rows.Scan(&ev.ID, &ev.RepoFullName, &ev.PRNumber, &ev.Kind, &ev.FromState, &ev.ToState, &ev.HeadSHA, &ev.Message, &ev.DetailsJSON, &createdAt); err != nil {
+			return nil, 0, err
+		}
+		ev.CreatedAt = parseTime(createdAt)
+		events = append(events, ev)
+	}
+	return events, total, rows.Err()
+}
+
+func (s *Store) UpsertKnownRepo(ctx context.Context, repo domain.KnownRepo) error {
+	now := time.Now().UTC()
+	if repo.LastSeenAt.IsZero() {
+		repo.LastSeenAt = now
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO known_repos (full_name, default_branch, default_merge_style, html_url, last_seen_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(full_name) DO UPDATE SET
+			default_branch = excluded.default_branch,
+			default_merge_style = excluded.default_merge_style,
+			html_url = excluded.html_url,
+			last_seen_at = excluded.last_seen_at`,
+		repo.FullName, repo.DefaultBranch, repo.DefaultMergeStyle, repo.HTMLURL, formatTime(repo.LastSeenAt))
+	return err
+}
+
+func (s *Store) ListKnownRepos(ctx context.Context) ([]domain.KnownRepo, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT full_name, default_branch, default_merge_style, html_url, last_seen_at FROM known_repos ORDER BY full_name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	repos := make([]domain.KnownRepo, 0)
+	for rows.Next() {
+		var r domain.KnownRepo
+		var lastSeen string
+		if err := rows.Scan(&r.FullName, &r.DefaultBranch, &r.DefaultMergeStyle, &r.HTMLURL, &lastSeen); err != nil {
+			return nil, err
+		}
+		r.LastSeenAt = parseTime(lastSeen)
+		repos = append(repos, r)
+	}
+	return repos, rows.Err()
+}
+
+func scanQueueItems(rows *sql.Rows) ([]domain.QueueItem, error) {
+	items := make([]domain.QueueItem, 0)
+	for rows.Next() {
+		var it domain.QueueItem
+		var stateStr, depsRaw, enqAt, stateAt, updAt string
+		if err := rows.Scan(
+			&it.ID, &it.RepoFullName, &it.PRNumber, &it.BaseBranch, &it.HeadBranch, &it.HeadSHA, &it.BaseSHA, &it.BotUpdatedSHA,
+			&it.Title, &it.Author, &it.HTMLURL, &stateStr, &it.PriorityWeight, &it.PriorityLabel, &depsRaw,
+			&it.AuthorPushCount, &it.ConflictCheckCount, &it.LastError, &it.LastCISummary, &it.LastCIURL,
+			&enqAt, &stateAt, &updAt,
+		); err != nil {
+			return nil, err
+		}
+		it.State = domain.QueueState(stateStr)
+		_ = json.Unmarshal([]byte(depsRaw), &it.DependsOn)
+		if it.DependsOn == nil {
+			it.DependsOn = []int{}
+		}
+		it.EnqueuedAt = parseTime(enqAt)
+		it.StateEnteredAt = parseTime(stateAt)
+		it.UpdatedAt = parseTime(updAt)
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
+func marshalInts(v []int) string {
+	if len(v) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func formatTime(t time.Time) string {
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+func parseTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		t, _ = time.Parse(time.RFC3339, s)
+	}
+	return t
+}

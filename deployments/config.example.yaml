@@ -1,0 +1,38 @@
+# Bootstrap runtime policy (seeded once into SQLite when empty; live edits via UI/API persist across restarts)
+global:
+  enabled: true
+  dry_run: true
+  merge_method: auto
+  update_style: merge
+  delete_branch_after_merge: repo_default
+  required_checks_mode: branch_protection
+  on_active_push: reverify
+  max_active_push_retries: 2
+  ci_appear_timeout_sec: 120
+  ci_timeout_min: 40
+  reconcile_active_sec: 15
+  reconcile_idle_sec: 180
+  cancel_superseded_main_ci: true
+  superseded_main_workflows:
+    - ci.yml
+    - ci.yaml
+  labels:
+    queue: merge-queue
+    failed: merge-queue:failed
+    paused: merge-queue:paused
+  priority_weights:
+    priority/urgent: 0
+    priority/high: 10
+    ci: 20
+    chore/infra: 20
+    priority/low: 80
+  repo_allowlist:
+    - "*"
+  repo_denylist: []
+
+pools:
+  - name: default
+    max_active: 1
+    enabled: true
+    repo_patterns:
+      - "*"

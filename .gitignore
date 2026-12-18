@@ -1,0 +1,33 @@
+# Environment & local state
+.env
+.env.local
+.local/
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Go
+backend/bin/
+backend/coverage.out
+*.exe
+*.test
+
+# Embedded frontend build artifacts (keep placeholder)
+backend/internal/webui/dist/*
+!backend/internal/webui/dist/.gitkeep
+!backend/internal/webui/dist/index.html
+
+# Node / Bun / Vite
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/settings.json
