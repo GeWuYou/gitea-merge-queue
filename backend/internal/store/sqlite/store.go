@@ -110,6 +110,24 @@ func (s *Store) migrate(ctx context.Context) error {
 func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 func (s *Store) Close() error                   { return s.db.Close() }
 
+// Backup creates a consistent WAL-safe SQLite snapshot at destPath using VACUUM INTO.
+func (s *Store) Backup(ctx context.Context, destPath string) error {
+	clean := filepath.Clean(strings.TrimSpace(destPath))
+	if clean == "" || clean == "." {
+		return errors.New("backup destination path is required")
+	}
+	if err := os.MkdirAll(filepath.Dir(clean), 0o750); err != nil {
+		return fmt.Errorf("create backup directory: %w", err)
+	}
+	if err := os.Remove(clean); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("clear existing backup file: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, clean); err != nil {
+		return fmt.Errorf("sqlite vacuum backup: %w", err)
+	}
+	return nil
+}
+
 func (s *Store) HasGlobalPolicy(ctx context.Context) (bool, error) {
 	var cnt int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM global_policy WHERE id = 1`).Scan(&cnt)

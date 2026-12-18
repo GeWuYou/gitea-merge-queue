@@ -1,5 +1,7 @@
 import type { components } from './generated/schema'
 
+export type HealthResponse = components['schemas']['HealthResponse']
+export type ReadyResponse = components['schemas']['ReadyResponse']
 export type OverviewResponse = components['schemas']['OverviewResponse']
 export type QueueListResponse = components['schemas']['QueueListResponse']
 export type RepoQueueView = components['schemas']['RepoQueueView']
@@ -13,9 +15,14 @@ export type RepoOverrideListResponse = components['schemas']['RepoOverrideListRe
 export type RepoDiagnostic = components['schemas']['RepoDiagnostic']
 export type RepoDiagnosticsListResponse = components['schemas']['RepoDiagnosticsListResponse']
 export type SyncLabelsResponse = components['schemas']['SyncLabelsResponse']
+export type AuditEvent = components['schemas']['AuditEvent']
 export type AuditEventListResponse = components['schemas']['AuditEventListResponse']
 export type AuthStatusResponse = components['schemas']['AuthStatusResponse']
 export type ActionResult = components['schemas']['ActionResult']
+export type UpdateInfoResponse = components['schemas']['UpdateInfoResponse']
+export type UpdateOperationStatus = components['schemas']['UpdateOperationStatus']
+export type UpdateOperationState = components['schemas']['UpdateOperationState']
+export type ApplyUpdateRequest = components['schemas']['ApplyUpdateRequest']
 
 export class ApiError extends Error {
   status: number
@@ -45,6 +52,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getHealth: () => request<HealthResponse>('/api/v1/health'),
+  getReady: () => request<ReadyResponse>('/api/v1/ready'),
   getAuthStatus: () => request<AuthStatusResponse>('/api/v1/auth/me'),
   login: (token: string) =>
     request<AuthStatusResponse>('/api/v1/auth/login', {
@@ -122,4 +131,13 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : ''
     return request<AuditEventListResponse>(`/api/v1/events${suffix}`)
   },
+
+  getSystemUpdate: () => request<UpdateInfoResponse>('/api/v1/system/update'),
+  checkSystemUpdate: () => request<UpdateInfoResponse>('/api/v1/system/update/check', { method: 'POST' }),
+  applySystemUpdate: (body: ApplyUpdateRequest) =>
+    request<UpdateOperationStatus>('/api/v1/system/update/apply', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getSystemUpdateStatus: () => request<UpdateOperationStatus>('/api/v1/system/update/status'),
 }

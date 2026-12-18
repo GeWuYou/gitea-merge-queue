@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react'
 import type { QueueState } from '@/api/client'
 import { cn } from '@/lib/utils'
 
@@ -11,7 +12,7 @@ const STEPS: { key: QueueState; label: string }[] = [
 export function StateStepper({ state }: { state: QueueState }) {
   const activeIdx = STEPS.findIndex((s) => s.key === state)
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5" aria-label={`Pipeline state: ${state}`}>
       {STEPS.map((step, idx) => {
         const done = activeIdx > idx
         const current = activeIdx === idx
@@ -19,15 +20,28 @@ export function StateStepper({ state }: { state: QueueState }) {
           <div key={step.key} className="flex items-center gap-1.5">
             <div
               className={cn(
-                'px-2 py-0.5 rounded text-[10px] font-medium border transition-colors',
-                current && 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]',
-                done && 'border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]',
-                !current && !done && 'border-[var(--border)] text-[var(--fg-muted)]',
+                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors',
+                current &&
+                  'border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]',
+                done &&
+                  'border-[var(--app-success-border)] bg-[var(--app-success-soft)] text-[var(--app-success)]',
+                !current &&
+                  !done &&
+                  'border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-[var(--app-fg-faint)]',
               )}
             >
-              {step.label}
+              {done ? (
+                <Check className="h-3 w-3 shrink-0" />
+              ) : current ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse shrink-0" />
+              ) : (
+                <span className="h-1.5 w-1.5 rounded-full bg-current opacity-40 shrink-0" />
+              )}
+              <span>{step.label}</span>
             </div>
-            {idx < STEPS.length - 1 && <span className="text-[10px] text-[var(--fg-muted)]">→</span>}
+            {idx < STEPS.length - 1 && (
+              <span className="h-px w-3 bg-[var(--app-border-strong)]" aria-hidden="true" />
+            )}
           </div>
         )
       })}

@@ -1,0 +1,149 @@
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Activity,
+  ArrowUpCircle,
+  FolderGit2,
+  Languages,
+  Moon,
+  ScrollText,
+  Search,
+  Sliders,
+  Sun,
+} from 'lucide-react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, Input } from '@/components/ui/controls'
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
+
+export function CommandPalette() {
+  const {
+    locale,
+    theme,
+    commandOpen,
+    setCommandOpen,
+    toggleTheme,
+    toggleLocale,
+    setUpdateModalOpen,
+  } = useUIStore()
+  const t = getMessages(locale)
+  const navigate = useNavigate()
+  const [query, setQuery] = useState('')
+
+  const commands = useMemo(
+    () => [
+      {
+        id: 'nav-dashboard',
+        group: t.command.groupNav,
+        label: t.nav.dashboard,
+        icon: Activity,
+        run: () => navigate('/'),
+      },
+      {
+        id: 'nav-repos',
+        group: t.command.groupNav,
+        label: t.nav.repos,
+        icon: FolderGit2,
+        run: () => navigate('/repos'),
+      },
+      {
+        id: 'nav-policies',
+        group: t.command.groupNav,
+        label: t.nav.policies,
+        icon: Sliders,
+        run: () => navigate('/policies'),
+      },
+      {
+        id: 'nav-events',
+        group: t.command.groupNav,
+        label: t.nav.events,
+        icon: ScrollText,
+        run: () => navigate('/events'),
+      },
+      {
+        id: 'act-update',
+        group: t.command.groupActions,
+        label: t.command.openUpdate,
+        icon: ArrowUpCircle,
+        run: () => setUpdateModalOpen(true),
+      },
+      {
+        id: 'act-theme',
+        group: t.command.groupActions,
+        label: t.command.toggleTheme,
+        icon: theme === 'dark' ? Sun : Moon,
+        run: () => toggleTheme(),
+      },
+      {
+        id: 'act-locale',
+        group: t.command.groupActions,
+        label: t.command.toggleLocale,
+        icon: Languages,
+        run: () => toggleLocale(),
+      },
+    ],
+    [t, theme, navigate, setUpdateModalOpen, toggleTheme, toggleLocale],
+  )
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return commands
+    return commands.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q),
+    )
+  }, [commands, query])
+
+  function runItem(fn: () => void) {
+    setCommandOpen(false)
+    setQuery('')
+    fn()
+  }
+
+  return (
+    <Dialog
+      open={commandOpen}
+      onOpenChange={(open) => {
+        setCommandOpen(open)
+        if (!open) setQuery('')
+      }}
+    >
+      <DialogContent className="w-[min(92vw,32rem)] p-4">
+        <DialogHeader className="sr-only">
+          <DialogTitle>{t.command.title}</DialogTitle>
+        </DialogHeader>
+        <div className="relative">
+          <Search className="h-4 w-4 text-[var(--app-fg-muted)] absolute left-3 top-2.5" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t.command.placeholder}
+            className="pl-9"
+            autoFocus
+          />
+        </div>
+        <div className="mt-3 max-h-72 overflow-y-auto app-scroll space-y-1">
+          {filtered.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[var(--app-fg-muted)]">{t.command.empty}</div>
+          ) : (
+            filtered.map((item) => {
+              const Icon = item.icon
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => runItem(item.run)}
+                  className="w-full flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm text-[var(--app-fg)] hover:bg-[var(--app-primary-soft)] hover:text-[var(--app-primary-text)] transition-colors cursor-pointer text-left"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className="h-4 w-4 shrink-0 text-[var(--app-fg-muted)]" />
+                    <span className="truncate font-medium">{item.label}</span>
+                  </span>
+                  <span className="text-[11px] text-[var(--app-fg-faint)] shrink-0">{item.group}</span>
+                </button>
+              )
+            })
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

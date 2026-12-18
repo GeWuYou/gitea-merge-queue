@@ -16,3 +16,26 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # Optional minimal-privilege self-update sidecar. Enable with:
+  #   docker compose --profile self-update up -d
+  gitea-merge-queue-updater:
+    profiles: ["self-update"]
+    image: ghcr.io/gewuyou/gitea-merge-queue-updater:latest
+    container_name: gitea-merge-queue-updater
+    restart: unless-stopped
+    environment:
+      MQ_UPDATER_TOKEN: ${MQ_UPDATE_EXECUTOR_TOKEN:?set MQ_UPDATE_EXECUTOR_TOKEN in .env}
+      MQ_UPDATER_TARGET_CONTAINER: gitea-merge-queue
+      MQ_UPDATER_ALLOWED_IMAGE: ghcr.io/gewuyou/gitea-merge-queue
+      MQ_UPDATER_HEALTH_URL: http://gitea-merge-queue:8090/api/v1/health
+      MQ_UPDATER_STATE_DIR: /data/update
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "/updater", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

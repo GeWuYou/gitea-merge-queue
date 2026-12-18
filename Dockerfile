@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-FROM oven/bun:1.3.14-alpine AS bun-toolchain
-FROM node:24-alpine AS web-build
+FROM --platform=$BUILDPLATFORM oven/bun:1.3.14-alpine AS bun-toolchain
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web-build
 COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /src
 COPY package.json bun.lock ./
@@ -11,14 +11,20 @@ COPY frontend/ ./frontend/
 WORKDIR /src/frontend
 RUN bun run build
 
-FROM golang:1.26-alpine AS go-build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS go-build
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 ARG VERSION=dev
+ARG VCS_REF=unknown
+ARG BUILD_TIME=unknown
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=web-build /src/frontend/dist ./internal/webui/dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/mergequeue ./cmd/mergequeue
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
+    -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+    -o /out/mergequeue ./cmd/mergequeue
 
 FROM gcr.io/distroless/static-debian12:nonroot
 ARG VCS_REF=unknown

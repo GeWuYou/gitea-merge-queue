@@ -1,0 +1,55 @@
+[remote.github]
+owner = "GeWuYou"
+repo = "gitea-merge-queue"
+
+[changelog]
+header = ""
+body = """
+{%- macro remote_url() -%}
+https://github.com/{{ remote.github.owner }}/{{ remote.github.repo }}
+{%- endmacro -%}
+
+{% if version -%}
+## {{ version }} ({{ timestamp | date(format="%Y-%m-%d") }})
+{% else -%}
+## Unreleased
+{% endif %}
+
+{% if commits | length > 0 -%}
+### What's Changed
+
+{% for group, commits in commits | group_by(attribute="group") -%}
+#### {{ group | striptags | trim }}
+{% for commit in commits -%}
+- {{ commit.message | split(pat="\n") | first | trim | upper_first }} ({{ commit.id | truncate(length=7, end="") }})
+{% endfor %}
+
+{% endfor -%}
+{% endif -%}
+
+{% if previous and previous.version and version -%}
+**Full Changelog**: [{{ previous.version }}...{{ version }}]({{ self::remote_url() }}/compare/{{ previous.version }}...{{ version }})
+{% endif -%}
+"""
+footer = ""
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+split_commits = false
+protect_breaking_commits = false
+sort_commits = "oldest"
+
+commit_parsers = [
+  { message = ".*\\[skip changelog\\].*", skip = true },
+  { message = "^feat", group = "<!-- 0 -->✨ 新功能 / Features" },
+  { message = "^fix", group = "<!-- 1 -->🐛 Bug 修复 / Fixes" },
+  { message = "^perf", group = "<!-- 2 -->⚡ 性能优化 / Performance" },
+  { message = "^refactor", group = "<!-- 3 -->♻️ 重构优化 / Refactoring" },
+  { message = "^security", group = "<!-- 4 -->🔒 安全加固 / Security" },
+  { message = "^docs", group = "<!-- 5 -->📝 文档 / Docs" },
+  { message = "^ci", group = "<!-- 6 -->👷 CI/CD" },
+  { message = "^build|^deps", group = "<!-- 7 -->📦 构建与依赖 / Build" },
+  { message = "^chore|^style|^test", group = "<!-- 8 -->🔧 维护杂项 / Maintenance" },
+  { message = ".*", group = "<!-- 9 -->📌 其他变更 / Other" }
+]

@@ -54,7 +54,7 @@ func TestHandlerAuthAndPolicyHotReload(t *testing.T) {
 	eng := scheduler.NewEngine(st, fc, pm, nil, logger)
 	_, _ = eng.ProbeForge(ctx)
 
-	srv := handler.NewServer("test", "http://gitea:3000", "admin-secret", st, pm, eng)
+	srv := handler.NewServer("test", "http://gitea:3000", "admin-secret", st, pm, eng, nil)
 	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
 
 	// Unauthenticated health succeeds.
@@ -96,5 +96,19 @@ func TestHandlerAuthAndPolicyHotReload(t *testing.T) {
 	}
 	if pm.Global().DryRun {
 		t.Fatal("expected hot-reloaded DryRun=false")
+	}
+
+	// System update endpoint requires auth and returns 200 with token.
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/system/update", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("system update without auth expected 401, got %d", rec.Code)
+	}
+	updReq := httptest.NewRequest(http.MethodGet, "/api/v1/system/update", nil)
+	updReq.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, updReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("system update with auth expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }

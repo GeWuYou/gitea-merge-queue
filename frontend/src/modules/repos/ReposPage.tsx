@@ -1,17 +1,31 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { CheckCircle2, ExternalLink, ShieldAlert, ShieldCheck, Tag } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  CheckCircle2,
+  ExternalLink,
+  FolderGit2,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Tag,
+} from 'lucide-react'
 import { api } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
+import { EmptyState, Input, PageHeader, Skeleton } from '@/components/ui/controls'
+import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
 export function ReposPage() {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
+  const qc = useQueryClient()
+  const [query, setQuery] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching } = useQuery({
     queryKey: ['repos'],
     queryFn: api.listRepos,
     refetchInterval: 30000,
@@ -28,68 +42,145 @@ export function ReposPage() {
     onError: (e: Error) => showToast('error', e.message),
   })
 
-  const repos = data?.repos ?? []
+  const repos = useMemo(() => data?.repos ?? [], [data?.repos])
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return repos
+    return repos.filter(
+      (r) =>
+        r.full_name.toLowerCase().includes(q) ||
+        (r.pool_name || '').toLowerCase().includes(q),
+    )
+  }, [repos, query])
+
+  const managedCount = repos.filter((r) => r.managed).length
+  const healthyCount = repos.filter(
+    (r) => r.has_branch_protection && r.status_check_enabled && r.block_on_outdated_branch,
+  ).length
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-base font-semibold tracking-tight">{t.repos.title}</h1>
-        <p className="text-xs text-[var(--fg-muted)] mt-0.5">{t.repos.subtitle}</p>
+    <div className="space-y-6">
+      <PageHeader
+        title={t.repos.title}
+        description={t.repos.subtitle}
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void qc.invalidateQueries({ queryKey: ['repos'] })}
+            disabled={isFetching}
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
+            <span>{t.status.refresh}</span>
+          </Button>
+        }
+      />
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card className="p-4 flex items-center justify-between">
+          <div>
+            <div className="text-xs text-[var(--app-fg-muted)]">{t.repos.summaryTotal}</div>
+            <div className="text-2xl font-bold tabular-nums mt-1 text-[var(--app-fg)]">{repos.length}</div>
+          </div>
+          <span className="h-9 w-9 rounded-xl bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] flex items-center justify-center">
+            <FolderGit2 className="h-4.5 w-4.5" />
+          </span>
+        </Card>
+        <Card className="p-4 flex items-center justify-between">
+          <div>
+            <div className="text-xs text-[var(--app-fg-muted)]">{t.repos.summaryManaged}</div>
+            <div className="text-2xl font-bold tabular-nums mt-1 text-[var(--app-info)]">{managedCount}</div>
+          </div>
+          <span className="h-9 w-9 rounded-xl bg-[var(--app-info-soft)] text-[var(--app-info)] border border-[var(--app-info-border)] flex items-center justify-center">
+            <CheckCircle2 className="h-4.5 w-4.5" />
+          </span>
+        </Card>
+        <Card className="p-4 flex items-center justify-between">
+          <div>
+            <div className="text-xs text-[var(--app-fg-muted)]">{t.repos.summaryHealthy}</div>
+            <div className="text-2xl font-bold tabular-nums mt-1 text-[var(--app-success)]">{healthyCount}</div>
+          </div>
+          <span className="h-9 w-9 rounded-xl bg-[var(--app-success-soft)] text-[var(--app-success)] border border-[var(--app-success-border)] flex items-center justify-center">
+            <ShieldCheck className="h-4.5 w-4.5" />
+          </span>
+        </Card>
       </div>
 
-      <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-[11px] text-[var(--fg-muted)]">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">{t.repos.repo}</th>
-                <th className="px-4 py-2.5 font-medium">{t.repos.branch}</th>
-                <th className="px-4 py-2.5 font-medium">{t.repos.pool}</th>
-                <th className="px-4 py-2.5 font-medium">{t.repos.protection}</th>
-                <th className="px-4 py-2.5 font-medium text-right">{t.repos.actions}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border)]">
-              {isLoading && (
+      {/* Filter Toolbar + Table */}
+      <Card className="overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--app-border)] flex flex-wrap items-center justify-between gap-3">
+          <div className="relative w-full sm:w-80">
+            <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t.repos.searchPlaceholder}
+              className="pl-9"
+            />
+          </div>
+          <Badge variant="neutral">
+            {filtered.length} / {repos.length}
+          </Badge>
+        </div>
+
+        <div className="overflow-x-auto">
+          {isLoading ? (
+            <div className="p-5 space-y-3">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="p-6">
+              <EmptyState icon={FolderGit2} title={t.repos.empty} />
+            </div>
+          ) : (
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-xs text-[var(--app-fg-muted)]">
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-[var(--fg-muted)]">
-                    Loading...
-                  </td>
+                  <th className="px-5 py-3 font-semibold">{t.repos.repo}</th>
+                  <th className="px-5 py-3 font-semibold">{t.repos.branch}</th>
+                  <th className="px-5 py-3 font-semibold">{t.repos.pool}</th>
+                  <th className="px-5 py-3 font-semibold">{t.repos.protection}</th>
+                  <th className="px-5 py-3 font-semibold text-right">{t.repos.actions}</th>
                 </tr>
-              )}
-              {!isLoading &&
-                repos.map((r) => (
-                  <tr key={r.full_name} className="hover:bg-[var(--bg-subtle)]/40">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
+              </thead>
+              <tbody className="divide-y divide-[var(--app-border)]">
+                {filtered.map((r) => (
+                  <tr key={r.full_name} className="hover:bg-[var(--app-surface-hover)] transition-colors">
+                    <td className="px-5 py-4">
+                      <div className="flex items-center flex-wrap gap-2">
                         <a
                           href={r.html_url || '#'}
                           target="_blank"
                           rel="noreferrer"
-                          className="font-mono font-medium hover:underline inline-flex items-center gap-1"
+                          className="font-mono font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5"
                         >
                           {r.full_name}
-                          <ExternalLink className="h-3 w-3 text-[var(--fg-muted)]" />
+                          <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)]" />
                         </a>
                         {!r.managed && <Badge variant="neutral">{t.repos.unmanaged}</Badge>}
                         {r.managed && r.dry_run && <Badge variant="warning">dry-run</Badge>}
                       </div>
                     </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-[var(--fg-muted)]">
+                    <td className="px-5 py-4 font-mono text-xs text-[var(--app-fg-muted)]">
                       {r.default_branch} · {r.default_merge_style || 'merge'}
                     </td>
-                    <td className="px-4 py-3">
-                      <Badge variant="neutral">{r.pool_name || '—'}</Badge>
+                    <td className="px-5 py-4">
+                      <Badge variant="neutral" className="font-mono">
+                        {r.pool_name || '—'}
+                      </Badge>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-5 py-4">
                       {r.has_branch_protection ? (
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge variant={r.status_check_enabled ? 'success' : 'warning'}>
-                            <ShieldCheck className="h-3 w-3" />
+                            <ShieldCheck className="h-3.5 w-3.5" />
                             {t.repos.statusCheck}
                           </Badge>
                           <Badge variant={r.block_on_outdated_branch ? 'success' : 'warning'}>
-                            <CheckCircle2 className="h-3 w-3" />
+                            <CheckCircle2 className="h-3.5 w-3.5" />
                             {t.repos.outdatedBlock}
                           </Badge>
                           <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>
@@ -98,27 +189,28 @@ export function ReposPage() {
                         </div>
                       ) : (
                         <Badge variant="danger">
-                          <ShieldAlert className="h-3 w-3" />
+                          <ShieldAlert className="h-3.5 w-3.5" />
                           {t.repos.noProtection}
                         </Badge>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-5 py-4 text-right">
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => syncMut.mutate(r.full_name)}
                         disabled={syncMut.isPending}
                       >
-                        <Tag className="h-3 w-3" />
+                        <Tag className="h-3.5 w-3.5" />
                         <span>{t.repos.syncLabels}</span>
                       </Button>
                     </td>
                   </tr>
                 ))}
-            </tbody>
-          </table>
-        </CardContent>
+              </tbody>
+            </table>
+          )}
+        </div>
       </Card>
     </div>
   )

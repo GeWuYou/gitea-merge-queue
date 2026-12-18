@@ -2,10 +2,14 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('app-surface-card text-[var(--app-fg)]', className)} {...props} />
+}
+
+export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={cn(
-        'rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] shadow-2xs',
+        'flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-[var(--app-border)]',
         className,
       )}
       {...props}
@@ -13,14 +17,59 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   )
 }
 
-export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--border)]', className)} {...props} />
-}
-
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-sm font-semibold tracking-tight', className)} {...props} />
+  return <h3 className={cn('text-base font-semibold tracking-tight text-[var(--app-fg)]', className)} {...props} />
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('p-4', className)} {...props} />
+  return <div className={cn('p-5', className)} {...props} />
+}
+
+interface DomainCardProps {
+  title: string
+  description?: string
+  icon?: React.ComponentType<{ className?: string }>
+  actions?: React.ReactNode
+  children: React.ReactNode
+  className?: string
+  contentClassName?: string
+}
+
+/**
+ * DomainCard mirrors Aruhaia's AdminDomainCard: rounded elevated surface,
+ * soft-tinted icon medallion, clear heading hierarchy, and optional header actions.
+ */
+export function DomainCard({
+  title,
+  description,
+  icon: Icon,
+  actions,
+  children,
+  className,
+  contentClassName,
+}: DomainCardProps) {
+  return (
+    <Card className={cn('overflow-hidden', className)}>
+      <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4">
+        <div className="flex items-start gap-3 min-w-0 flex-1">
+          {Icon && (
+            <span
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]"
+              aria-hidden="true"
+            >
+              <Icon className="h-4 w-4" />
+            </span>
+          )}
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold tracking-tight text-[var(--app-fg)] leading-snug">{title}</h2>
+            {description && (
+              <p className="text-xs text-[var(--app-fg-muted)] mt-0.5 leading-relaxed">{description}</p>
+            )}
+          </div>
+        </div>
+        {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+      </div>
+      <div className={cn('px-5 pb-5', contentClassName)}>{children}</div>
+    </Card>
+  )
 }

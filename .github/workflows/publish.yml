@@ -1,0 +1,306 @@
+name: Publish Release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release git tag to publish (e.g. v0.2.0)
+        required: true
+        type: string
+      channel:
+        description: Release channel (stable or beta)
+        required: false
+        default: stable
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: publish-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  resolve:
+    name: Resolve Release Coordinates
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      channel: ${{ steps.meta.outputs.channel }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      build_time: ${{ steps.meta.outputs.build_time }}
+    steps:
+      - id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            channel="stable"
+            is_pre="false"
+          elif [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.([1-9][0-9]*)$ ]]; then
+            channel="beta"
+            is_pre="true"
+          else
+            echo "::error::Unsupported release tag '$tag'. Expected vX.Y.Z or vX.Y.Z-beta.N."
+            exit 1
+          fi
+          version="${tag#v}"
+          build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "channel=$channel"
+            echo "is_prerelease=$is_pre"
+            echo "build_time=$build_time"
+          } >> "$GITHUB_OUTPUT"
+
+  validate:
+    name: Validate Release Candidate
+    needs: [resolve]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+      - name: Verify SemVer calculator unit tests
+        run: python3 -m unittest scripts/test_calc_next_version.py
+      - name: Verify OpenAPI TypeScript types are up to date
+        run: |
+          bun run generate:api
+          git diff --exit-code -- frontend/src/api/generated/schema.d.ts
+      - name: Test backend
+        working-directory: backend
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+      - name: Lint backend
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.15.0
+          working-directory: backend
+      - name: Test and build frontend
+        working-directory: frontend
+        run: |
+          bun run typecheck
+          bun run test
+          bun run build
+
+  docker-publish:
+    name: Publish Multi-Arch Images to GHCR
+    needs: [resolve, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      server_image: ${{ steps.coords.outputs.server_image }}
+      server_digest: ${{ steps.build_server.outputs.digest }}
+      updater_image: ${{ steps.coords.outputs.updater_image }}
+      updater_digest: ${{ steps.build_updater.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+
+      - id: coords
+        env:
+          OWNER_RAW: ${{ github.repository_owner }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+        run: |
+          set -euo pipefail
+          owner_lc="${OWNER_RAW,,}"
+          server_image="ghcr.io/${owner_lc}/gitea-merge-queue"
+          updater_image="ghcr.io/${owner_lc}/gitea-merge-queue-updater"
+          major_minor="${VERSION%.*}"
+          if [[ "$CHANNEL" == "stable" ]]; then
+            server_tags="${server_image}:${TAG},${server_image}:${VERSION},${server_image}:${major_minor},${server_image}:latest"
+            updater_tags="${updater_image}:${TAG},${updater_image}:${VERSION},${updater_image}:${major_minor},${updater_image}:latest"
+          else
+            server_tags="${server_image}:${TAG},${server_image}:beta"
+            updater_tags="${updater_image}:${TAG},${updater_image}:beta"
+          fi
+          {
+            echo "server_image=${server_image}"
+            echo "updater_image=${updater_image}"
+            echo "server_tags=${server_tags}"
+            echo "updater_tags=${updater_tags}"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push main multi-arch image (native cross-compile)
+        id: build_server
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.coords.outputs.server_tags }}
+          build-args: |
+            VERSION=${{ needs.resolve.outputs.tag }}
+            VCS_REF=${{ github.sha }}
+            BUILD_TIME=${{ needs.resolve.outputs.build_time }}
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,mode=max,scope=server
+
+      - name: Build and push updater sidecar multi-arch image
+        id: build_updater
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.updater
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.coords.outputs.updater_tags }}
+          build-args: |
+            VERSION=${{ needs.resolve.outputs.tag }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=updater
+          cache-to: type=gha,mode=max,scope=updater
+
+  release-assets:
+    name: Build Binaries, Release Manifest & GitHub Release
+    needs: [resolve, validate, docker-publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.resolve.outputs.tag }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Build embedded frontend
+        run: |
+          bun install --frozen-lockfile
+          cd frontend && bun run build
+          rm -rf ../backend/internal/webui/dist/*
+          cp -r dist/. ../backend/internal/webui/dist/
+
+      - name: Cross-compile static binaries
+        env:
+          VERSION: ${{ needs.resolve.outputs.tag }}
+          VCS_REF: ${{ github.sha }}
+          BUILD_TIME: ${{ needs.resolve.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+          for target in linux/amd64 linux/arm64 darwin/arm64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            out="gitea-merge-queue_${VERSION}_${GOOS}_${GOARCH}"
+            (
+              cd backend
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+                -o "../dist-release/mergequeue" ./cmd/mergequeue
+            )
+            tar -C dist-release -czf "dist-release/${out}.tar.gz" mergequeue
+            rm -f dist-release/mergequeue
+          done
+          (cd dist-release && sha256sum *.tar.gz > SHA256SUMS.txt)
+
+      - name: Generate signed release-manifest.json
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          BUILD_TIME: ${{ needs.resolve.outputs.build_time }}
+          SERVER_IMAGE: ${{ needs.docker-publish.outputs.server_image }}
+          SERVER_DIGEST: ${{ needs.docker-publish.outputs.server_digest }}
+          UPDATER_IMAGE: ${{ needs.docker-publish.outputs.updater_image }}
+          UPDATER_DIGEST: ${{ needs.docker-publish.outputs.updater_digest }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg version "$VERSION" \
+            --arg tag "$TAG" \
+            --arg channel "$CHANNEL" \
+            --arg publishedAt "$BUILD_TIME" \
+            --arg notesURL "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
+            --arg serverImage "$SERVER_IMAGE" \
+            --arg serverDigest "$SERVER_DIGEST" \
+            --arg updaterImage "$UPDATER_IMAGE" \
+            --arg updaterDigest "$UPDATER_DIGEST" \
+            '{
+              schema_version: 1,
+              version: $version,
+              release_tag: $tag,
+              channel: $channel,
+              published_at: $publishedAt,
+              release_notes_url: $notesURL,
+              images: {
+                server: {
+                  image: $serverImage,
+                  tag: $tag,
+                  digest: $serverDigest,
+                  reference: ($serverImage + "@" + $serverDigest)
+                },
+                updater: {
+                  image: $updaterImage,
+                  tag: $tag,
+                  digest: $updaterDigest,
+                  reference: ($updaterImage + "@" + $updaterDigest)
+                }
+              },
+              checksums_asset: "SHA256SUMS.txt"
+            }' > dist-release/release-manifest.json
+          (cd dist-release && sha256sum release-manifest.json > release-manifest.json.sha256)
+
+      - name: Generate changelog with git-cliff
+        id: cliff
+        continue-on-error: true
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: .github/cliff.toml
+          args: --latest --strip header
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve.outputs.tag }}
+          name: ${{ needs.resolve.outputs.tag }}
+          prerelease: ${{ needs.resolve.outputs.is_prerelease == 'true' }}
+          body: ${{ steps.cliff.outputs.content }}
+          generate_release_notes: ${{ steps.cliff.outputs.content == '' }}
+          files: |
+            dist-release/*.tar.gz
+            dist-release/SHA256SUMS.txt
+            dist-release/release-manifest.json
+            dist-release/release-manifest.json.sha256

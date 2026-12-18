@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
@@ -20,9 +21,17 @@ type Config struct {
 	WebhookSecret   string
 	AdminToken      string
 	SQLitePath      string
-	BootstrapConfig string
-	LogLevel        string
-	WebEnabled      bool
+	BootstrapConfig     string
+	LogLevel            string
+	WebEnabled          bool
+	UpdateCheckEnabled  bool
+	UpdateRepo          string
+	UpdateChannel       string
+	UpdateGitHubToken   string
+	UpdateExecutorURL   string
+	UpdateExecutorToken string
+	UpdateExecutorMode  string
+	UpdateStateDir      string
 }
 
 // BootstrapPolicy describes optional YAML policy seeded on initial database boot.
@@ -41,9 +50,27 @@ func Load() (Config, error) {
 		WebhookSecret:   strings.TrimSpace(os.Getenv("MQ_WEBHOOK_SECRET")),
 		AdminToken:      strings.TrimSpace(os.Getenv("MQ_ADMIN_TOKEN")),
 		SQLitePath:      envOrDefault("MQ_SQLITE_PATH", "./data/mergequeue.db"),
-		BootstrapConfig: strings.TrimSpace(os.Getenv("MQ_BOOTSTRAP_CONFIG")),
-		LogLevel:        envOrDefault("MQ_LOG_LEVEL", "info"),
-		WebEnabled:      envBoolOrDefault("MQ_WEB_ENABLED", true),
+		BootstrapConfig:     strings.TrimSpace(os.Getenv("MQ_BOOTSTRAP_CONFIG")),
+		LogLevel:            envOrDefault("MQ_LOG_LEVEL", "info"),
+		WebEnabled:          envBoolOrDefault("MQ_WEB_ENABLED", true),
+		UpdateCheckEnabled:  envBoolOrDefault("MQ_UPDATE_CHECK_ENABLED", true),
+		UpdateRepo:          envOrDefault("MQ_UPDATE_REPO", "GeWuYou/gitea-merge-queue"),
+		UpdateChannel:       strings.ToLower(envOrDefault("MQ_UPDATE_CHANNEL", "stable")),
+		UpdateGitHubToken:   strings.TrimSpace(os.Getenv("MQ_UPDATE_GITHUB_TOKEN")),
+		UpdateExecutorURL:   strings.TrimSpace(os.Getenv("MQ_UPDATE_EXECUTOR_URL")),
+		UpdateExecutorToken: strings.TrimSpace(os.Getenv("MQ_UPDATE_EXECUTOR_TOKEN")),
+		UpdateExecutorMode:  strings.ToLower(strings.TrimSpace(os.Getenv("MQ_UPDATE_EXECUTOR_MODE"))),
+		UpdateStateDir:      strings.TrimSpace(os.Getenv("MQ_UPDATE_STATE_DIR")),
+	}
+	if cfg.UpdateStateDir == "" {
+		cfg.UpdateStateDir = filepath.Join(filepath.Dir(cfg.SQLitePath), "update")
+	}
+	if cfg.UpdateExecutorMode == "" {
+		if cfg.UpdateExecutorURL != "" {
+			cfg.UpdateExecutorMode = "sidecar"
+		} else {
+			cfg.UpdateExecutorMode = "disabled"
+		}
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -65,6 +92,18 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.SQLitePath) == "" {
 		return errors.New("MQ_SQLITE_PATH is required")
+	}
+	if c.UpdateChannel != "stable" && c.UpdateChannel != "beta" {
+		return fmt.Errorf("MQ_UPDATE_CHANNEL must be stable or beta: %q", c.UpdateChannel)
+	}
+	if c.UpdateExecutorMode != "disabled" && c.UpdateExecutorMode != "sidecar" && c.UpdateExecutorMode != "webhook" {
+		return fmt.Errorf("MQ_UPDATE_EXECUTOR_MODE must be disabled, sidecar, or webhook: %q", c.UpdateExecutorMode)
+	}
+	if c.UpdateExecutorURL != "" {
+		u, err := url.Parse(c.UpdateExecutorURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("MQ_UPDATE_EXECUTOR_URL must be a valid http(s) URL: %q", c.UpdateExecutorURL)
+		}
 	}
 	return nil
 }

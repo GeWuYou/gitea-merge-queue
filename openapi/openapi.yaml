@@ -17,6 +17,7 @@ tags:
   - name: policies
   - name: repos
   - name: events
+  - name: system
 paths:
   /api/v1/health:
     get:
@@ -465,6 +466,86 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventListResponse'
+  /api/v1/system/update:
+    get:
+      tags: [system]
+      operationId: getSystemUpdate
+      summary: Get current build metadata, latest upstream release info, and self-update status
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current version and update state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateInfoResponse'
+  /api/v1/system/update/check:
+    post:
+      tags: [system]
+      operationId: checkSystemUpdate
+      summary: Trigger an immediate upstream release check (subject to short cooldown)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Refreshed version and update state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateInfoResponse'
+  /api/v1/system/update/apply:
+    post:
+      tags: [system]
+      operationId: applySystemUpdate
+      summary: Back up SQLite and trigger verified self-update via configured executor
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyUpdateRequest'
+      responses:
+        '202':
+          description: Self-update accepted and in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateOperationStatus'
+        '400':
+          description: Invalid or unverified target version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Queue has active heads or an update is already running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '501':
+          description: Automatic update executor is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/system/update/status:
+    get:
+      tags: [system]
+      operationId: getSystemUpdateStatus
+      summary: Read latest persisted self-update operation progress
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Latest self-update operation status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateOperationStatus'
 components:
   securitySchemes:
     bearerAuth:
@@ -963,3 +1044,119 @@ components:
             $ref: '#/components/schemas/AuditEvent'
         total:
           type: integer
+    UpdateExecutorMode:
+      type: string
+      enum:
+        - disabled
+        - sidecar
+        - webhook
+    UpdateOperationState:
+      type: string
+      enum:
+        - idle
+        - backing_up
+        - pulling
+        - recreating
+        - verifying
+        - succeeded
+        - rolled_back
+        - failed
+    UpdateOperationStatus:
+      type: object
+      required:
+        - operation_id
+        - state
+        - progress
+        - from_version
+        - target_version
+        - message
+        - updated_at
+      properties:
+        operation_id:
+          type: string
+        state:
+          $ref: '#/components/schemas/UpdateOperationState'
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+        from_version:
+          type: string
+        target_version:
+          type: string
+        message:
+          type: string
+        backup_path:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        error:
+          type: string
+    UpdateInfoResponse:
+      type: object
+      required:
+        - current_version
+        - git_commit
+        - build_time
+        - channel
+        - check_enabled
+        - update_available
+        - manifest_verified
+        - executor_mode
+        - can_apply
+        - active_heads
+      properties:
+        current_version:
+          type: string
+        git_commit:
+          type: string
+        build_time:
+          type: string
+        channel:
+          type: string
+          enum: [stable, beta]
+        check_enabled:
+          type: boolean
+        update_available:
+          type: boolean
+        latest_version:
+          type: string
+        latest_tag:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        release_url:
+          type: string
+        release_notes:
+          type: string
+        image_ref:
+          type: string
+        image_digest:
+          type: string
+        manifest_verified:
+          type: boolean
+        executor_mode:
+          $ref: '#/components/schemas/UpdateExecutorMode'
+        can_apply:
+          type: boolean
+        active_heads:
+          type: integer
+        last_checked_at:
+          type: string
+          format: date-time
+        check_error:
+          type: string
+        operation:
+          $ref: '#/components/schemas/UpdateOperationStatus'
+    ApplyUpdateRequest:
+      type: object
+      properties:
+        target_version:
+          type: string
+        force_when_busy:
+          type: boolean

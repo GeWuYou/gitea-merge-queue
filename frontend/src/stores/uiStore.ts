@@ -1,69 +1,134 @@
 import { create } from 'zustand'
 import type { Locale } from '@/locales'
 
-export type Theme = 'dark' | 'light'
+export type Theme = 'light' | 'dark'
+export type AccentPreset = 'cobalt' | 'sakura' | 'astral' | 'emerald'
+
+const VALID_ACCENTS: readonly AccentPreset[] = ['cobalt', 'sakura', 'astral', 'emerald']
 
 interface UIState {
   theme: Theme
+  accent: AccentPreset
   locale: Locale
-  toast: { id: number; kind: 'success' | 'error'; text: string } | null
+  sidebarCollapsed: boolean
+  updateModalOpen: boolean
+  commandOpen: boolean
+  toast: { id: number; kind: 'success' | 'error' | 'info'; text: string } | null
   setTheme: (theme: Theme) => void
   toggleTheme: () => void
+  setAccent: (accent: AccentPreset) => void
   setLocale: (locale: Locale) => void
   toggleLocale: () => void
-  showToast: (kind: 'success' | 'error', text: string) => void
+  setSidebarCollapsed: (collapsed: boolean) => void
+  toggleSidebar: () => void
+  setUpdateModalOpen: (open: boolean) => void
+  setCommandOpen: (open: boolean) => void
+  showToast: (kind: 'success' | 'error' | 'info', text: string) => void
   clearToast: () => void
 }
 
+function safeStorageGet(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null
+  } catch {
+    return null
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(key, value)
+  } catch {
+    // Ignore storage quota or private-mode failures.
+  }
+}
+
 function initialTheme(): Theme {
-  if (typeof window === 'undefined') return 'dark'
-  const saved = window.localStorage.getItem('mq_theme')
-  if (saved === 'light' || saved === 'dark') return saved
-  return 'dark'
+  const saved = safeStorageGet('mq_theme')
+  if (saved === 'dark' || saved === 'light') return saved
+  return 'light'
+}
+
+function initialAccent(): AccentPreset {
+  const saved = safeStorageGet('mq_accent')
+  if (saved && (VALID_ACCENTS as readonly string[]).includes(saved)) {
+    return saved as AccentPreset
+  }
+  return 'cobalt'
 }
 
 function initialLocale(): Locale {
-  if (typeof window === 'undefined') return 'zh-CN'
-  const saved = window.localStorage.getItem('mq_locale')
+  const saved = safeStorageGet('mq_locale')
   if (saved === 'en' || saved === 'zh-CN') return saved
-  return navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en'
+  if (typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh')) {
+    return 'zh-CN'
+  }
+  return 'en'
 }
 
-function applyThemeClass(theme: Theme) {
+function initialSidebarCollapsed(): boolean {
+  return safeStorageGet('mq_sidebar_collapsed') === 'true'
+}
+
+function applyAppearance(theme: Theme, accent: AccentPreset) {
   if (typeof document === 'undefined') return
-  document.documentElement.classList.toggle('dark', theme === 'dark')
+  const root = document.documentElement
+  root.dataset.theme = theme
+  root.dataset.accent = accent
+  root.classList.toggle('dark', theme === 'dark')
 }
 
 const initTheme = initialTheme()
-applyThemeClass(initTheme)
+const initAccent = initialAccent()
+applyAppearance(initTheme, initAccent)
 
 export const useUIStore = create<UIState>((set, get) => ({
   theme: initTheme,
+  accent: initAccent,
   locale: initialLocale(),
+  sidebarCollapsed: initialSidebarCollapsed(),
+  updateModalOpen: false,
+  commandOpen: false,
   toast: null,
   setTheme: (theme) => {
-    applyThemeClass(theme)
-    if (typeof window !== 'undefined') window.localStorage.setItem('mq_theme', theme)
+    applyAppearance(theme, get().accent)
+    safeStorageSet('mq_theme', theme)
     set({ theme })
   },
   toggleTheme: () => {
     const next: Theme = get().theme === 'dark' ? 'light' : 'dark'
     get().setTheme(next)
   },
+  setAccent: (accent) => {
+    applyAppearance(get().theme, accent)
+    safeStorageSet('mq_accent', accent)
+    set({ accent })
+  },
   setLocale: (locale) => {
-    if (typeof window !== 'undefined') window.localStorage.setItem('mq_locale', locale)
+    safeStorageSet('mq_locale', locale)
     set({ locale })
   },
   toggleLocale: () => {
     const next: Locale = get().locale === 'zh-CN' ? 'en' : 'zh-CN'
     get().setLocale(next)
   },
+  setSidebarCollapsed: (collapsed) => {
+    safeStorageSet('mq_sidebar_collapsed', String(collapsed))
+    set({ sidebarCollapsed: collapsed })
+  },
+  toggleSidebar: () => {
+    get().setSidebarCollapsed(!get().sidebarCollapsed)
+  },
+  setUpdateModalOpen: (open) => set({ updateModalOpen: open }),
+  setCommandOpen: (open) => set({ commandOpen: open }),
   showToast: (kind, text) => {
     const id = Date.now()
     set({ toast: { id, kind, text } })
-    window.setTimeout(() => {
-      if (get().toast?.id === id) set({ toast: null })
-    }, 3500)
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        if (get().toast?.id === id) set({ toast: null })
+      }, 4000)
+    }
   },
   clearToast: () => set({ toast: null }),
 }))

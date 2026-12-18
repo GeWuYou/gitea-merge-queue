@@ -20,6 +20,7 @@ type EventFilter struct {
 type Store interface {
 	Ping(ctx context.Context) error
 	Close() error
+	Backup(ctx context.Context, destPath string) error
 
 	// Policy seeding & runtime CRUD
 	HasGlobalPolicy(ctx context.Context) (bool, error)

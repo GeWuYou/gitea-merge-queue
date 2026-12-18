@@ -92,4 +92,19 @@ func TestStoreSingleActiveHeadConstraintAndPolicyCAS(t *testing.T) {
 	if err := s.UpdateQueueItem(ctx, item2); err != nil {
 		t.Fatalf("promote item 2 after merge: %v", err)
 	}
+
+	// Verify WAL-safe VACUUM INTO hot backup.
+	backupPath := filepath.Join(t.TempDir(), "backups", "snapshot.db")
+	if err := s.Backup(ctx, backupPath); err != nil {
+		t.Fatalf("backup sqlite: %v", err)
+	}
+	backedUp, err := Open(ctx, backupPath)
+	if err != nil {
+		t.Fatalf("open backed up sqlite: %v", err)
+	}
+	defer func() { _ = backedUp.Close() }()
+	restoredPolicy, err := backedUp.GetGlobalPolicy(ctx)
+	if err != nil || restoredPolicy.Version != 2 || restoredPolicy.DryRun {
+		t.Fatalf("expected restored policy v2 DryRun=false, got %+v err=%v", restoredPolicy, err)
+	}
 }

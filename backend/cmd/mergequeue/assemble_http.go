@@ -12,6 +12,7 @@ import (
 	"github.com/GeWuYou/gitea-merge-queue/internal/router"
 	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
 	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
 	"github.com/GeWuYou/gitea-merge-queue/internal/webhook"
 	"github.com/GeWuYou/gitea-merge-queue/internal/webui"
 )
@@ -24,7 +25,24 @@ func assembleHTTP(
 	errWriter *httpresponse.Writer,
 	logger *slog.Logger,
 ) *http.Server {
-	apiSrv := handler.NewServer(version, cfg.GiteaURL, cfg.AdminToken, st, pm, eng)
+	upd := updater.NewService(updater.Options{
+		Build: updater.BuildInfo{
+			Version:   version,
+			GitCommit: gitCommit,
+			BuildTime: buildTime,
+		},
+		CheckEnabled:  cfg.UpdateCheckEnabled,
+		Repo:          cfg.UpdateRepo,
+		Channel:       cfg.UpdateChannel,
+		GitHubToken:   cfg.UpdateGitHubToken,
+		ExecutorURL:   cfg.UpdateExecutorURL,
+		ExecutorToken: cfg.UpdateExecutorToken,
+		ExecutorMode:  cfg.UpdateExecutorMode,
+		StateDir:      cfg.UpdateStateDir,
+		Store:         st,
+		Logger:        logger,
+	})
+	apiSrv := handler.NewServer(version, cfg.GiteaURL, cfg.AdminToken, st, pm, eng, upd)
 	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger)
 	var webHandler http.Handler
 	if cfg.WebEnabled {

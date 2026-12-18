@@ -170,10 +170,91 @@ func (e QueueState) Valid() bool {
 	}
 }
 
+// Defines values for UpdateExecutorMode.
+const (
+	Disabled UpdateExecutorMode = "disabled"
+	Sidecar  UpdateExecutorMode = "sidecar"
+	Webhook  UpdateExecutorMode = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the UpdateExecutorMode enum.
+func (e UpdateExecutorMode) Valid() bool {
+	switch e {
+	case Disabled:
+		return true
+	case Sidecar:
+		return true
+	case Webhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateInfoResponseChannel.
+const (
+	Beta   UpdateInfoResponseChannel = "beta"
+	Stable UpdateInfoResponseChannel = "stable"
+)
+
+// Valid indicates whether the value is a known member of the UpdateInfoResponseChannel enum.
+func (e UpdateInfoResponseChannel) Valid() bool {
+	switch e {
+	case Beta:
+		return true
+	case Stable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateOperationState.
+const (
+	BackingUp  UpdateOperationState = "backing_up"
+	Failed     UpdateOperationState = "failed"
+	Idle       UpdateOperationState = "idle"
+	Pulling    UpdateOperationState = "pulling"
+	Recreating UpdateOperationState = "recreating"
+	RolledBack UpdateOperationState = "rolled_back"
+	Succeeded  UpdateOperationState = "succeeded"
+	Verifying  UpdateOperationState = "verifying"
+)
+
+// Valid indicates whether the value is a known member of the UpdateOperationState enum.
+func (e UpdateOperationState) Valid() bool {
+	switch e {
+	case BackingUp:
+		return true
+	case Failed:
+		return true
+	case Idle:
+		return true
+	case Pulling:
+		return true
+	case Recreating:
+		return true
+	case RolledBack:
+		return true
+	case Succeeded:
+		return true
+	case Verifying:
+		return true
+	default:
+		return false
+	}
+}
+
 // ActionResult defines model for ActionResult.
 type ActionResult struct {
 	Message string `json:"message"`
 	Ok      bool   `json:"ok"`
+}
+
+// ApplyUpdateRequest defines model for ApplyUpdateRequest.
+type ApplyUpdateRequest struct {
+	ForceWhenBusy *bool   `json:"force_when_busy,omitempty"`
+	TargetVersion *string `json:"target_version,omitempty"`
 }
 
 // AuditEvent defines model for AuditEvent.
@@ -411,6 +492,53 @@ type SyncLabelsResponse struct {
 	Existing []string `json:"existing"`
 }
 
+// UpdateExecutorMode defines model for UpdateExecutorMode.
+type UpdateExecutorMode string
+
+// UpdateInfoResponse defines model for UpdateInfoResponse.
+type UpdateInfoResponse struct {
+	ActiveHeads      int                       `json:"active_heads"`
+	BuildTime        string                    `json:"build_time"`
+	CanApply         bool                      `json:"can_apply"`
+	Channel          UpdateInfoResponseChannel `json:"channel"`
+	CheckEnabled     bool                      `json:"check_enabled"`
+	CheckError       *string                   `json:"check_error,omitempty"`
+	CurrentVersion   string                    `json:"current_version"`
+	ExecutorMode     UpdateExecutorMode        `json:"executor_mode"`
+	GitCommit        string                    `json:"git_commit"`
+	ImageDigest      *string                   `json:"image_digest,omitempty"`
+	ImageRef         *string                   `json:"image_ref,omitempty"`
+	LastCheckedAt    *time.Time                `json:"last_checked_at,omitempty"`
+	LatestTag        *string                   `json:"latest_tag,omitempty"`
+	LatestVersion    *string                   `json:"latest_version,omitempty"`
+	ManifestVerified bool                      `json:"manifest_verified"`
+	Operation        *UpdateOperationStatus    `json:"operation,omitempty"`
+	PublishedAt      *time.Time                `json:"published_at,omitempty"`
+	ReleaseNotes     *string                   `json:"release_notes,omitempty"`
+	ReleaseURL       *string                   `json:"release_url,omitempty"`
+	UpdateAvailable  bool                      `json:"update_available"`
+}
+
+// UpdateInfoResponseChannel defines model for UpdateInfoResponse.Channel.
+type UpdateInfoResponseChannel string
+
+// UpdateOperationState defines model for UpdateOperationState.
+type UpdateOperationState string
+
+// UpdateOperationStatus defines model for UpdateOperationStatus.
+type UpdateOperationStatus struct {
+	BackupPath    *string              `json:"backup_path,omitempty"`
+	Error         *string              `json:"error,omitempty"`
+	FromVersion   string               `json:"from_version"`
+	Message       string               `json:"message"`
+	OperationID   string               `json:"operation_id"`
+	Progress      int                  `json:"progress"`
+	StartedAt     *time.Time           `json:"started_at,omitempty"`
+	State         UpdateOperationState `json:"state"`
+	TargetVersion string               `json:"target_version"`
+	UpdatedAt     time.Time            `json:"updated_at"`
+}
+
 // OwnerParam defines model for OwnerParam.
 type OwnerParam = string
 
@@ -443,6 +571,9 @@ type UpsertRepoOverrideJSONRequestBody = RepoOverride
 
 // EjectQueueItemJSONRequestBody defines body for EjectQueueItem for application/json ContentType.
 type EjectQueueItemJSONRequestBody = EjectRequest
+
+// ApplySystemUpdateJSONRequestBody defines body for ApplySystemUpdate for application/json ContentType.
+type ApplySystemUpdateJSONRequestBody = ApplyUpdateRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -518,6 +649,18 @@ type ServerInterface interface {
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// GetSystemUpdate Get current build metadata, latest upstream release info, and self-update status
+	// (GET /api/v1/system/update)
+	GetSystemUpdate(c *gin.Context)
+	// ApplySystemUpdate Back up SQLite and trigger verified self-update via configured executor
+	// (POST /api/v1/system/update/apply)
+	ApplySystemUpdate(c *gin.Context)
+	// CheckSystemUpdate Trigger an immediate upstream release check (subject to short cooldown)
+	// (POST /api/v1/system/update/check)
+	CheckSystemUpdate(c *gin.Context)
+	// GetSystemUpdateStatus Read latest persisted self-update operation progress
+	// (GET /api/v1/system/update/status)
+	GetSystemUpdateStatus(c *gin.Context)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1118,6 +1261,58 @@ func (siw *ServerInterfaceWrapper) SyncRepoLabels(c *gin.Context) {
 	siw.Handler.SyncRepoLabels(c, owner, repo)
 }
 
+// GetSystemUpdate operation middleware
+func (siw *ServerInterfaceWrapper) GetSystemUpdate(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSystemUpdate(c)
+}
+
+// ApplySystemUpdate operation middleware
+func (siw *ServerInterfaceWrapper) ApplySystemUpdate(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ApplySystemUpdate(c)
+}
+
+// CheckSystemUpdate operation middleware
+func (siw *ServerInterfaceWrapper) CheckSystemUpdate(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CheckSystemUpdate(c)
+}
+
+// GetSystemUpdateStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetSystemUpdateStatus(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSystemUpdateStatus(c)
+}
+
 // GinServerOptions provides options for the Gin server.
 type GinServerOptions struct {
 	BaseURL      string
@@ -1169,6 +1364,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/repos", wrapper.ListRepos)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/sync-labels", wrapper.SyncRepoLabels)
 	router.GET(options.BaseURL+"/api/v1/events", wrapper.ListEvents)
+	router.GET(options.BaseURL+"/api/v1/system/update", wrapper.GetSystemUpdate)
+	router.POST(options.BaseURL+"/api/v1/system/update/check", wrapper.CheckSystemUpdate)
+	router.POST(options.BaseURL+"/api/v1/system/update/apply", wrapper.ApplySystemUpdate)
+	router.GET(options.BaseURL+"/api/v1/system/update/status", wrapper.GetSystemUpdateStatus)
 }
 
 type LoginRequestObject struct {
@@ -1759,6 +1958,133 @@ func (response SyncRepoLabels200JSONResponse) VisitSyncRepoLabelsResponse(w http
 	return err
 }
 
+type GetSystemUpdateRequestObject struct {
+}
+
+type GetSystemUpdateResponseObject interface {
+	VisitGetSystemUpdateResponse(w http.ResponseWriter) error
+}
+
+type GetSystemUpdate200JSONResponse UpdateInfoResponse
+
+func (response GetSystemUpdate200JSONResponse) VisitGetSystemUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplySystemUpdateRequestObject struct {
+	Body *ApplySystemUpdateJSONRequestBody
+}
+
+type ApplySystemUpdateResponseObject interface {
+	VisitApplySystemUpdateResponse(w http.ResponseWriter) error
+}
+
+type ApplySystemUpdate202JSONResponse UpdateOperationStatus
+
+func (response ApplySystemUpdate202JSONResponse) VisitApplySystemUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplySystemUpdate400JSONResponse ErrorResponse
+
+func (response ApplySystemUpdate400JSONResponse) VisitApplySystemUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplySystemUpdate409JSONResponse ErrorResponse
+
+func (response ApplySystemUpdate409JSONResponse) VisitApplySystemUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplySystemUpdate501JSONResponse ErrorResponse
+
+func (response ApplySystemUpdate501JSONResponse) VisitApplySystemUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckSystemUpdateRequestObject struct {
+}
+
+type CheckSystemUpdateResponseObject interface {
+	VisitCheckSystemUpdateResponse(w http.ResponseWriter) error
+}
+
+type CheckSystemUpdate200JSONResponse UpdateInfoResponse
+
+func (response CheckSystemUpdate200JSONResponse) VisitCheckSystemUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemUpdateStatusRequestObject struct {
+}
+
+type GetSystemUpdateStatusResponseObject interface {
+	VisitGetSystemUpdateStatusResponse(w http.ResponseWriter) error
+}
+
+type GetSystemUpdateStatus200JSONResponse UpdateOperationStatus
+
+func (response GetSystemUpdateStatus200JSONResponse) VisitGetSystemUpdateStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// Login Authenticate with admin token and set HttpOnly session cookie
@@ -1833,6 +2159,18 @@ type StrictServerInterface interface {
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(ctx context.Context, request SyncRepoLabelsRequestObject) (SyncRepoLabelsResponseObject, error)
+	// GetSystemUpdate Get current build metadata, latest upstream release info, and self-update status
+	// (GET /api/v1/system/update)
+	GetSystemUpdate(ctx context.Context, request GetSystemUpdateRequestObject) (GetSystemUpdateResponseObject, error)
+	// ApplySystemUpdate Back up SQLite and trigger verified self-update via configured executor
+	// (POST /api/v1/system/update/apply)
+	ApplySystemUpdate(ctx context.Context, request ApplySystemUpdateRequestObject) (ApplySystemUpdateResponseObject, error)
+	// CheckSystemUpdate Trigger an immediate upstream release check (subject to short cooldown)
+	// (POST /api/v1/system/update/check)
+	CheckSystemUpdate(ctx context.Context, request CheckSystemUpdateRequestObject) (CheckSystemUpdateResponseObject, error)
+	// GetSystemUpdateStatus Read latest persisted self-update operation progress
+	// (GET /api/v1/system/update/status)
+	GetSystemUpdateStatus(ctx context.Context, request GetSystemUpdateStatusRequestObject) (GetSystemUpdateStatusResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx *gin.Context, request any) (any, error)
@@ -2534,6 +2872,112 @@ func (sh *strictHandler) SyncRepoLabels(ctx *gin.Context, owner OwnerParam, repo
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(SyncRepoLabelsResponseObject); ok {
 		if err := validResponse.VisitSyncRepoLabelsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSystemUpdate operation middleware
+func (sh *strictHandler) GetSystemUpdate(ctx *gin.Context) {
+	var request GetSystemUpdateRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSystemUpdate(ctx, request.(GetSystemUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSystemUpdate")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetSystemUpdateResponseObject); ok {
+		if err := validResponse.VisitGetSystemUpdateResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApplySystemUpdate operation middleware
+func (sh *strictHandler) ApplySystemUpdate(ctx *gin.Context) {
+	var request ApplySystemUpdateRequestObject
+
+	var body ApplySystemUpdateJSONRequestBody
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(ctx, err)
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ApplySystemUpdate(ctx, request.(ApplySystemUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApplySystemUpdate")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ApplySystemUpdateResponseObject); ok {
+		if err := validResponse.VisitApplySystemUpdateResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckSystemUpdate operation middleware
+func (sh *strictHandler) CheckSystemUpdate(ctx *gin.Context) {
+	var request CheckSystemUpdateRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CheckSystemUpdate(ctx, request.(CheckSystemUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckSystemUpdate")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(CheckSystemUpdateResponseObject); ok {
+		if err := validResponse.VisitCheckSystemUpdateResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSystemUpdateStatus operation middleware
+func (sh *strictHandler) GetSystemUpdateStatus(ctx *gin.Context) {
+	var request GetSystemUpdateStatusRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSystemUpdateStatus(ctx, request.(GetSystemUpdateStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSystemUpdateStatus")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetSystemUpdateStatusResponseObject); ok {
+		if err := validResponse.VisitGetSystemUpdateStatusResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

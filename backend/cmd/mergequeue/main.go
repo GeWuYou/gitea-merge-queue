@@ -22,7 +22,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-var version = "dev"
+var (
+	version   = "dev"
+	gitCommit = "unknown"
+	buildTime = "unknown"
+)
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe local /api/v1/health endpoint and exit")

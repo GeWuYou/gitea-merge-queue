@@ -364,6 +364,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get current build metadata, latest upstream release info, and self-update status */
+        get: operations["getSystemUpdate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger an immediate upstream release check (subject to short cooldown) */
+        post: operations["checkSystemUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/update/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Back up SQLite and trigger verified self-update via configured executor */
+        post: operations["applySystemUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/update/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read latest persisted self-update operation progress */
+        get: operations["getSystemUpdateStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -559,6 +627,53 @@ export interface components {
         AuditEventListResponse: {
             events: components["schemas"]["AuditEvent"][];
             total: number;
+        };
+        /** @enum {string} */
+        UpdateExecutorMode: "disabled" | "sidecar" | "webhook";
+        /** @enum {string} */
+        UpdateOperationState: "idle" | "backing_up" | "pulling" | "recreating" | "verifying" | "succeeded" | "rolled_back" | "failed";
+        UpdateOperationStatus: {
+            operation_id: string;
+            state: components["schemas"]["UpdateOperationState"];
+            progress: number;
+            from_version: string;
+            target_version: string;
+            message: string;
+            backup_path?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            updated_at: string;
+            error?: string;
+        };
+        UpdateInfoResponse: {
+            current_version: string;
+            git_commit: string;
+            build_time: string;
+            /** @enum {string} */
+            channel: "stable" | "beta";
+            check_enabled: boolean;
+            update_available: boolean;
+            latest_version?: string;
+            latest_tag?: string;
+            /** Format: date-time */
+            published_at?: string;
+            release_url?: string;
+            release_notes?: string;
+            image_ref?: string;
+            image_digest?: string;
+            manifest_verified: boolean;
+            executor_mode: components["schemas"]["UpdateExecutorMode"];
+            can_apply: boolean;
+            active_heads: number;
+            /** Format: date-time */
+            last_checked_at?: string;
+            check_error?: string;
+            operation?: components["schemas"]["UpdateOperationStatus"];
+        };
+        ApplyUpdateRequest: {
+            target_version?: string;
+            force_when_busy?: boolean;
         };
     };
     responses: never;
@@ -1144,6 +1259,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditEventListResponse"];
+                };
+            };
+        };
+    };
+    getSystemUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current version and update state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateInfoResponse"];
+                };
+            };
+        };
+    };
+    checkSystemUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refreshed version and update state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateInfoResponse"];
+                };
+            };
+        };
+    };
+    applySystemUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApplyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Self-update accepted and in progress */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateOperationStatus"];
+                };
+            };
+            /** @description Invalid or unverified target version */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Queue has active heads or an update is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Automatic update executor is not configured */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSystemUpdateStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest self-update operation status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateOperationStatus"];
                 };
             };
         };

@@ -15,15 +15,29 @@ permissions:
 
 jobs:
   backend:
-    name: Backend (Go vet, race tests, lint)
+    name: Backend (Go vet, race tests, lint, SemVer tests)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - name: Run SemVer calculator unit tests
+        run: python3 -m unittest scripts/test_calc_next_version.py
+      - name: Preview next calculated SemVer on main
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          plan="$(python3 scripts/calc_next_version.py)"
+          {
+            echo "### Next Calculated Release Preview"
+            echo '```json'
+            printf '%s\n' "$plan"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Run go vet and race tests
         working-directory: backend
         run: |
@@ -61,9 +75,9 @@ jobs:
           bun run build
 
   docker:
-    name: Docker multi-stage build verification
+    name: Docker multi-stage build verification (server + updater)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +85,16 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
+          file: Dockerfile
           push: false
           tags: gitea-merge-queue:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,mode=max,scope=server
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.updater
+          push: false
+          tags: gitea-merge-queue-updater:ci
+          cache-from: type=gha,scope=updater
+          cache-to: type=gha,mode=max,scope=updater

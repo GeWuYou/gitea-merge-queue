@@ -1,0 +1,208 @@
+/*
+ * Gitea Merge Queue Design Tokens (Three-Layer Authority: Primitive -> Semantic -> Component)
+ * Aligned with Aruhaia Admin Workbench aesthetic: airy light default, deep navy-slate dark mode,
+ * dual-layer soft elevation shadows, and curated accent presets derived via color-mix.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Typography */
+  --app-font-ui:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --app-font-mono:
+    ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  /* Layout Workbench Geometry */
+  --app-sidebar-w: 248px;
+  --app-sidebar-collapsed-w: 72px;
+  --app-header-h: 4rem;
+  --app-page-wide: 92rem;
+  --app-radius-control: 0.5rem;
+  --app-radius-surface: 0.75rem;
+  --app-radius-lg: 1rem;
+  --app-motion-duration: 180ms;
+  --app-motion-easing: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Light Mode Surfaces (Airy Aruhaia Baseline) */
+  --app-bg: #f6f7fb;
+  --app-surface: #ffffff;
+  --app-surface-raised: #ffffff;
+  --app-surface-muted: #eef1f7;
+  --app-surface-hover: #f2f5fa;
+  --app-header-bg: rgb(255 255 255 / 84%);
+
+  /* Light Mode Foreground & Borders */
+  --app-fg: #1b2030;
+  --app-fg-muted: #5a6378;
+  --app-fg-faint: #8b94a8;
+  --app-border: #e3e7f0;
+  --app-border-strong: #cbd5e1;
+  --app-border-control: #cbd5e1;
+
+  /* Dual Shadow Roles */
+  --app-shadow-card: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 24px rgb(15 23 42 / 6%);
+  --app-shadow-card-hover: 0 2px 6px rgb(15 23 42 / 6%), 0 14px 32px rgb(15 23 42 / 9%);
+  --app-shadow-floating: 0 2px 6px rgb(15 23 42 / 6%), 0 18px 40px rgb(15 23 42 / 12%);
+  --app-shadow-header: 0 1px 2px rgb(15 23 42 / 3%), 0 4px 14px rgb(15 23 42 / 4%);
+
+  /* Semantic Statuses (Light) */
+  --app-success: #14704d;
+  --app-warning: #b45309;
+  --app-danger: #c82333;
+  --app-info: #2459b8;
+  --app-on-primary: #ffffff;
+  --app-scrim: rgb(15 23 42 / 45%);
+
+  /* Default Accent Preset: Cobalt Ops */
+  --app-primary: #2563eb;
+  --app-primary-hover: #1d4ed8;
+  --app-primary-text: #1d4ed8;
+  --app-accent-secondary: #7c3aed;
+
+  /* Derived Accent Surfaces */
+  --app-primary-soft: color-mix(in srgb, var(--app-primary) 10%, var(--app-surface));
+  --app-primary-soft-strong: color-mix(in srgb, var(--app-primary) 16%, var(--app-surface));
+  --app-primary-border: color-mix(in srgb, var(--app-primary) 32%, transparent);
+  --app-ring: color-mix(in srgb, var(--app-primary) 34%, transparent);
+  --app-hero-wash: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--app-primary) 8%, transparent),
+    color-mix(in srgb, var(--app-accent-secondary) 6%, transparent) 55%,
+    transparent
+  );
+
+  /* Semantic Status Soft Tints */
+  --app-success-soft: color-mix(in srgb, var(--app-success) 11%, var(--app-surface));
+  --app-success-border: color-mix(in srgb, var(--app-success) 28%, transparent);
+  --app-warning-soft: color-mix(in srgb, var(--app-warning) 12%, var(--app-surface));
+  --app-warning-border: color-mix(in srgb, var(--app-warning) 30%, transparent);
+  --app-danger-soft: color-mix(in srgb, var(--app-danger) 11%, var(--app-surface));
+  --app-danger-border: color-mix(in srgb, var(--app-danger) 28%, transparent);
+  --app-info-soft: color-mix(in srgb, var(--app-info) 11%, var(--app-surface));
+  --app-info-border: color-mix(in srgb, var(--app-info) 28%, transparent);
+
+  /* Backward-compatible aliases */
+  --bg: var(--app-bg);
+  --bg-subtle: var(--app-surface-muted);
+  --surface: var(--app-surface);
+  --surface-elevated: var(--app-surface-raised);
+  --border: var(--app-border);
+  --border-strong: var(--app-border-strong);
+  --fg: var(--app-fg);
+  --fg-muted: var(--app-fg-muted);
+  --accent: var(--app-primary);
+  --accent-fg: var(--app-on-primary);
+  --success: var(--app-success);
+  --warning: var(--app-warning);
+  --danger: var(--app-danger);
+  --ring: var(--app-ring);
+}
+
+/* Accent Presets (Light) */
+:root[data-accent='sakura'] {
+  --app-primary: #d43261;
+  --app-primary-hover: #be2653;
+  --app-primary-text: #b82853;
+  --app-accent-secondary: #5b8def;
+}
+
+:root[data-accent='astral'] {
+  --app-primary: #6254d8;
+  --app-primary-hover: #5244c4;
+  --app-primary-text: #463aa6;
+  --app-accent-secondary: #4e82f0;
+}
+
+:root[data-accent='emerald'] {
+  --app-primary: #16805a;
+  --app-primary-hover: #126b4b;
+  --app-primary-text: #115e42;
+  --app-accent-secondary: #2563eb;
+}
+
+/* Dark Mode Surfaces (Aruhaia Deep Navy-Slate Hierarchy) */
+:root[data-theme='dark'],
+:root.dark {
+  color-scheme: dark;
+
+  --app-bg: #0e121d;
+  --app-surface: #161c2c;
+  --app-surface-raised: #1b2235;
+  --app-surface-muted: #121726;
+  --app-surface-hover: #1d253b;
+  --app-header-bg: rgb(14 18 29 / 84%);
+
+  --app-fg: #edf1fa;
+  --app-fg-muted: #a4b0c9;
+  --app-fg-faint: #74829e;
+  --app-border: #28334d;
+  --app-border-strong: #39486b;
+  --app-border-control: #475577;
+
+  --app-shadow-card: 0 1px 2px rgb(0 0 0 / 28%), 0 10px 28px rgb(0 0 0 / 32%);
+  --app-shadow-card-hover: 0 2px 8px rgb(0 0 0 / 36%), 0 16px 36px rgb(0 0 0 / 42%);
+  --app-shadow-floating: 0 4px 12px rgb(0 0 0 / 42%), 0 22px 48px rgb(0 0 0 / 52%);
+  --app-shadow-header: 0 1px 2px rgb(0 0 0 / 24%), 0 6px 20px rgb(0 0 0 / 26%);
+
+  --app-success: #5dd3a2;
+  --app-warning: #f2c65e;
+  --app-danger: #f58c96;
+  --app-info: #7aa8ff;
+  --app-on-primary: #0b1120;
+  --app-scrim: rgb(4 8 18 / 65%);
+
+  /* Default Dark Accent: Cobalt Ops */
+  --app-primary: #60a5fa;
+  --app-primary-hover: #7cb7ff;
+  --app-primary-text: #85baff;
+  --app-accent-secondary: #a78bfa;
+
+  --app-primary-soft: color-mix(in srgb, var(--app-primary) 14%, var(--app-surface));
+  --app-primary-soft-strong: color-mix(in srgb, var(--app-primary) 22%, var(--app-surface));
+  --app-primary-border: color-mix(in srgb, var(--app-primary) 36%, transparent);
+  --app-ring: color-mix(in srgb, var(--app-primary) 42%, transparent);
+  --app-hero-wash: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--app-primary) 13%, transparent),
+    color-mix(in srgb, var(--app-accent-secondary) 9%, transparent) 55%,
+    transparent
+  );
+
+  --app-success-soft: color-mix(in srgb, var(--app-success) 14%, var(--app-surface));
+  --app-success-border: color-mix(in srgb, var(--app-success) 32%, transparent);
+  --app-warning-soft: color-mix(in srgb, var(--app-warning) 14%, var(--app-surface));
+  --app-warning-border: color-mix(in srgb, var(--app-warning) 32%, transparent);
+  --app-danger-soft: color-mix(in srgb, var(--app-danger) 14%, var(--app-surface));
+  --app-danger-border: color-mix(in srgb, var(--app-danger) 32%, transparent);
+  --app-info-soft: color-mix(in srgb, var(--app-info) 14%, var(--app-surface));
+  --app-info-border: color-mix(in srgb, var(--app-info) 32%, transparent);
+}
+
+:root[data-theme='dark'][data-accent='sakura'],
+:root.dark[data-accent='sakura'] {
+  --app-primary: #f46b90;
+  --app-primary-hover: #f785a4;
+  --app-primary-text: #f785a4;
+  --app-accent-secondary: #7aa8ff;
+  --app-on-primary: #ffffff;
+}
+
+:root[data-theme='dark'][data-accent='astral'],
+:root.dark[data-accent='astral'] {
+  --app-primary: #b5a3ff;
+  --app-primary-hover: #cabdff;
+  --app-primary-text: #cabdff;
+  --app-accent-secondary: #85b6ff;
+  --app-on-primary: #0f1024;
+}
+
+:root[data-theme='dark'][data-accent='emerald'],
+:root.dark[data-accent='emerald'] {
+  --app-primary: #5dd3a2;
+  --app-primary-hover: #79e0b5;
+  --app-primary-text: #79e0b5;
+  --app-accent-secondary: #7aa8ff;
+  --app-on-primary: #081c15;
+}

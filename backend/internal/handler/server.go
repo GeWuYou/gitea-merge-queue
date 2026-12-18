@@ -11,6 +11,7 @@ import (
 	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
 	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
 	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,12 +25,20 @@ type Server struct {
 	store      store.Store
 	policy     *policy.Manager
 	engine     *scheduler.Engine
+	updater    *updater.Service
 }
 
 var _ generated.StrictServerInterface = (*Server)(nil)
 
 // NewServer constructs the strict API handler.
-func NewServer(version, giteaURL, adminToken string, st store.Store, pm *policy.Manager, eng *scheduler.Engine) *Server {
+func NewServer(version, giteaURL, adminToken string, st store.Store, pm *policy.Manager, eng *scheduler.Engine, upd *updater.Service) *Server {
+	if upd == nil {
+		upd = updater.NewService(updater.Options{
+			Build:        updater.BuildInfo{Version: version, GitCommit: "unknown", BuildTime: "unknown"},
+			CheckEnabled: false,
+			ExecutorMode: "disabled",
+		})
+	}
 	return &Server{
 		version:    version,
 		giteaURL:   giteaURL,
@@ -37,6 +46,7 @@ func NewServer(version, giteaURL, adminToken string, st store.Store, pm *policy.
 		store:      st,
 		policy:     pm,
 		engine:     eng,
+		updater:    upd,
 	}
 }
 

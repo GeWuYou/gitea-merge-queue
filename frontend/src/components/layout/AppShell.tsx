@@ -1,31 +1,75 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
+  ArrowUpCircle,
+  Check,
+  ChevronRight,
   FolderGit2,
   GitMerge,
   Languages,
   LogOut,
+  Menu,
   Moon,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   ScrollText,
+  Search,
   Sliders,
   Sun,
 } from 'lucide-react'
 import { api } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Tooltip,
+  TooltipProvider,
+} from '@/components/ui/controls'
+import { CommandPalette } from './CommandPalette'
+import { UpdateDialog } from './UpdateDialog'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
-import { useUIStore } from '@/stores/uiStore'
+import { useUIStore, type AccentPreset } from '@/stores/uiStore'
 
 interface AppShellProps {
   authRequired: boolean
 }
 
+const ACCENT_SWATCHES: { id: AccentPreset; color: string }[] = [
+  { id: 'cobalt', color: '#2563eb' },
+  { id: 'sakura', color: '#d43261' },
+  { id: 'astral', color: '#6254d8' },
+  { id: 'emerald', color: '#16805a' },
+]
+
 export function AppShell({ authRequired }: AppShellProps) {
-  const { theme, toggleTheme, locale, toggleLocale, toast, clearToast } = useUIStore()
+  const {
+    theme,
+    setTheme,
+    accent,
+    setAccent,
+    locale,
+    toggleLocale,
+    sidebarCollapsed,
+    toggleSidebar,
+    setUpdateModalOpen,
+    setCommandOpen,
+    toast,
+    clearToast,
+  } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const location = useLocation()
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const { data: overview } = useQuery({
     queryKey: ['overview'],
@@ -33,142 +77,466 @@ export function AppShell({ authRequired }: AppShellProps) {
     refetchInterval: 5000,
   })
 
+  const { data: updateInfo } = useQuery({
+    queryKey: ['system-update'],
+    queryFn: api.getSystemUpdate,
+    staleTime: 60_000,
+    refetchInterval: 10 * 60_000,
+  })
+
+  // Cmd/Ctrl + K shortcut for Command Palette
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCommandOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [setCommandOpen])
+
   async function handleLogout() {
     await api.logout()
     await qc.invalidateQueries({ queryKey: ['auth'] })
   }
 
-  const navItems = [
-    { to: '/', label: t.nav.dashboard, icon: Activity, end: true },
-    { to: '/policies', label: t.nav.policies, icon: Sliders, end: false },
-    { to: '/repos', label: t.nav.repos, icon: FolderGit2, end: false },
-    { to: '/events', label: t.nav.events, icon: ScrollText, end: false },
-  ]
+  const navGroups = useMemo(
+    () => [
+      {
+        title: t.nav.groupOps,
+        items: [
+          { to: '/', label: t.nav.dashboard, icon: Activity, end: true },
+          { to: '/repos', label: t.nav.repos, icon: FolderGit2, end: false },
+        ],
+      },
+      {
+        title: t.nav.groupGov,
+        items: [
+          { to: '/policies', label: t.nav.policies, icon: Sliders, end: false },
+          { to: '/events', label: t.nav.events, icon: ScrollText, end: false },
+        ],
+      },
+    ],
+    [t],
+  )
+
+  const currentPageLabel = useMemo(() => {
+    for (const g of navGroups) {
+      for (const item of g.items) {
+        if (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)) {
+          return item.label
+        }
+      }
+    }
+    return t.nav.dashboard
+  }, [navGroups, location.pathname, t.nav.dashboard])
+
+  const displayVersion = updateInfo?.current_version || overview?.version || 'dev'
+  const hasUpdate = Boolean(updateInfo?.update_available)
+  const botInitial = (overview?.bot_login || 'M').slice(0, 1).toUpperCase()
+
+  function renderNavItems(collapsed: boolean, onNavigate?: () => void) {
+    return (
+      <nav className="flex-1 overflow-y-auto app-scroll px-2.5 py-3 space-y-5" aria-label="Main navigation">
+        {navGroups.map((group, gIdx) => (
+          <div key={group.title} className="space-y-1">
+            {!collapsed ? (
+              <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]">
+                {group.title}
+              </div>
+            ) : (
+              gIdx > 0 && <div className="mx-3 my-2 h-px bg-[var(--app-border)]" />
+            )}
+            {group.items.map((item) => {
+              const Icon = item.icon
+              const isActive = item.end
+                ? location.pathname === item.to
+                : location.pathname.startsWith(item.to)
+              return (
+                <Tooltip key={item.to} content={item.label} disabled={!collapsed}>
+                  <NavLink
+                    to={item.to}
+                    end={item.end}
+                    onClick={onNavigate}
+                    data-active={isActive ? 'true' : 'false'}
+                    className={cn(
+                      'app-rail-indicator flex items-center rounded-xl text-sm font-medium transition-colors',
+                      collapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3.5 h-10',
+                      !isActive &&
+                        'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
+                    )}
+                  >
+                    <Icon className="h-[18px] w-[18px] shrink-0" />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </NavLink>
+                </Tooltip>
+              )
+            })}
+          </div>
+        ))}
+      </nav>
+    )
+  }
 
   return (
-    <div className="min-h-screen flex bg-[var(--bg)] text-[var(--fg)]">
-      {/* Sidebar */}
-      <aside className="w-56 shrink-0 border-r border-[var(--border)] bg-[var(--surface)] hidden md:flex flex-col">
-        <div className="h-14 px-4 border-b border-[var(--border)] flex items-center gap-2.5">
-          <div className="h-7 w-7 rounded-md bg-[var(--accent)]/15 border border-[var(--accent)]/30 flex items-center justify-center text-[var(--accent)]">
-            <GitMerge className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs font-semibold truncate">{t.brand}</div>
-            <div className="text-[10px] text-[var(--fg-muted)] truncate">{overview?.version ?? 'v0.1'}</div>
-          </div>
-        </div>
-
-        <nav className="flex-1 p-2 space-y-0.5">
-          {navItems.map((item) => {
-            const Icon = item.icon
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  cn(
-                    'flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium transition-colors',
-                    isActive
-                      ? 'bg-[var(--bg-subtle)] text-[var(--fg)] border border-[var(--border)]'
-                      : 'text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-subtle)]/60',
-                  )
-                }
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{item.label}</span>
-              </NavLink>
-            )
-          })}
-        </nav>
-
-        <div className="p-3 border-t border-[var(--border)] space-y-2 text-[11px] text-[var(--fg-muted)]">
-          <div className="flex items-center justify-between">
-            <span>{t.status.bot}</span>
-            <span className="font-mono text-[var(--fg)] truncate max-w-[115px]">
-              {overview?.bot_login || '—'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span>Mode</span>
-            {overview?.global_dry_run ? (
-              <Badge variant="warning">{t.status.dryRun}</Badge>
-            ) : (
-              <Badge variant="success">{t.status.live}</Badge>
-            )}
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-14 border-b border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-sm px-4 md:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-2 md:hidden">
-            <GitMerge className="h-4 w-4 text-[var(--accent)]" />
-            <span className="text-xs font-semibold">{t.brand}</span>
-          </div>
-          <div className="hidden md:flex items-center gap-2 text-xs text-[var(--fg-muted)]">
-            <span>{t.subtitle}</span>
-            {overview?.global_dry_run && (
-              <Badge variant="warning">{t.status.dryRun}</Badge>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <Button variant="ghost" size="sm" onClick={toggleLocale} title="Switch language">
-              <Languages className="h-3.5 w-3.5" />
-              <span>{locale === 'zh-CN' ? 'EN' : '中文'}</span>
-            </Button>
-            <Button variant="ghost" size="icon" onClick={toggleTheme} title="Toggle theme">
-              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            </Button>
-            {authRequired && (
-              <Button variant="ghost" size="sm" onClick={handleLogout}>
-                <LogOut className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t.status.signOut}</span>
-              </Button>
-            )}
-          </div>
-        </header>
-
-        {/* Mobile Nav */}
-        <div className="flex md:hidden border-b border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 gap-1 overflow-x-auto">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                cn(
-                  'px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap',
-                  isActive ? 'bg-[var(--bg-subtle)] text-[var(--fg)]' : 'text-[var(--fg-muted)]',
-                )
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </div>
-
-        <main className="flex-1 p-4 md:p-6 max-w-7xl w-full mx-auto">
-          <Outlet />
-        </main>
-      </div>
-
-      {toast && (
-        <div
-          onClick={clearToast}
+    <TooltipProvider>
+      <div className="h-dvh w-full overflow-hidden flex app-canvas-bg text-[var(--app-fg)]">
+        {/* Desktop Collapsible Sidebar */}
+        <aside
           className={cn(
-            'fixed bottom-5 right-5 z-50 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg cursor-pointer',
-            toast.kind === 'success'
-              ? 'border-[var(--success)]/40 bg-[var(--surface-elevated)] text-[var(--success)]'
-              : 'border-[var(--danger)]/40 bg-[var(--surface-elevated)] text-[var(--danger)]',
+            'hidden md:flex flex-col shrink-0 border-r border-[var(--app-border)] bg-[var(--app-surface)] transition-[width] duration-200 ease-out z-20',
+            sidebarCollapsed ? 'w-[72px]' : 'w-[248px]',
           )}
         >
-          {toast.text}
+          {/* Top-left Brand + Clickable Version & Auto-Update Pill */}
+          <div
+            className={cn(
+              'h-16 border-b border-[var(--app-border)] flex items-center shrink-0',
+              sidebarCollapsed ? 'justify-center px-2' : 'px-4 gap-3',
+            )}
+          >
+            <Tooltip
+              content={`${t.brand} · ${displayVersion}${hasUpdate ? ` (${t.update.updateAvailable}: ${updateInfo?.latest_tag})` : ''}`}
+              disabled={!sidebarCollapsed}
+            >
+              <button
+                type="button"
+                onClick={() => setUpdateModalOpen(true)}
+                className={cn(
+                  'group relative flex items-center text-left rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
+                  sidebarCollapsed ? 'p-1.5 hover:bg-[var(--app-surface-muted)]' : 'w-full gap-3 py-1.5 px-1 -mx-1 hover:bg-[var(--app-surface-muted)]/70',
+                )}
+                aria-label={t.update.title}
+              >
+                <div className="relative h-9 w-9 shrink-0 rounded-xl bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] flex items-center justify-center text-[var(--app-primary-text)] shadow-2xs group-hover:scale-[1.03] transition-transform">
+                  <GitMerge className="h-4.5 w-4.5" />
+                  {hasUpdate && (
+                    <span className="absolute -top-1 -right-1 flex h-3 w-3">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--app-primary)] opacity-75" />
+                      <span className="relative inline-flex rounded-full h-3 w-3 bg-[var(--app-primary)] border-2 border-[var(--app-surface)]" />
+                    </span>
+                  )}
+                </div>
+                {!sidebarCollapsed && (
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold tracking-tight text-[var(--app-fg)] truncate leading-tight">
+                      {t.brand}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5">
+                      <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">
+                        {displayVersion}
+                      </span>
+                      {hasUpdate ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-[10px] font-semibold">
+                          <ArrowUpCircle className="h-2.5 w-2.5" />
+                          {updateInfo?.latest_tag}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-[var(--app-fg-faint)] group-hover:text-[var(--app-primary-text)] transition-colors">
+                          · {t.update.checkNow}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </button>
+            </Tooltip>
+          </div>
+
+          {/* Grouped Navigation */}
+          <nav className="flex-1 overflow-y-auto app-scroll px-2.5 py-3 space-y-5" aria-label="Main navigation">
+            {navGroups.map((group, gIdx) => (
+              <div key={group.title} className="space-y-1">
+                {!sidebarCollapsed ? (
+                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]">
+                    {group.title}
+                  </div>
+                ) : (
+                  gIdx > 0 && <div className="mx-3 my-2 h-px bg-[var(--app-border)]" />
+                )}
+                {group.items.map((item) => {
+                  const Icon = item.icon
+                  const isActive = item.end
+                    ? location.pathname === item.to
+                    : location.pathname.startsWith(item.to)
+                  return (
+                    <Tooltip key={item.to} content={item.label} disabled={!sidebarCollapsed}>
+                      <NavLink
+                        to={item.to}
+                        end={item.end}
+                        data-active={isActive ? 'true' : 'false'}
+                        className={cn(
+                          'app-rail-indicator flex items-center rounded-xl text-sm font-medium transition-colors',
+                          sidebarCollapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3.5 h-10',
+                          !isActive &&
+                            'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
+                        )}
+                      >
+                        <Icon className="h-[18px] w-[18px] shrink-0" />
+                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      </NavLink>
+                    </Tooltip>
+                  )
+                })}
+              </div>
+            ))}
+          </nav>
+
+          {/* Sidebar Footer: Bot & Live Mode Card */}
+          <div className="p-3 border-t border-[var(--app-border)] shrink-0">
+            {sidebarCollapsed ? (
+              <Tooltip content={`${overview?.bot_login || 'bot'} · ${overview?.global_dry_run ? t.status.dryRun : t.status.live}`}>
+                <div className="mx-auto h-10 w-10 rounded-xl bg-[var(--app-surface-muted)] border border-[var(--app-border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--app-fg)] relative">
+                  {botInitial}
+                  <span
+                    className={cn(
+                      'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--app-surface)]',
+                      overview?.global_dry_run ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-success)]',
+                    )}
+                  />
+                </div>
+              </Tooltip>
+            ) : (
+              <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3 space-y-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="h-8 w-8 shrink-0 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center">
+                    {botInitial}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
+                    <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">
+                      {overview?.bot_login || '—'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-[var(--app-border)]/70">
+                  {overview?.global_dry_run ? (
+                    <Badge variant="warning" dot>
+                      {t.status.dryRun}
+                    </Badge>
+                  ) : (
+                    <Badge variant="success" dot pulse>
+                      {t.status.live}
+                    </Badge>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setUpdateModalOpen(true)}
+                    className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
+                  >
+                    {displayVersion}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Main Column */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          {/* Sticky Frosted Header */}
+          <header className="h-16 shrink-0 border-b border-[var(--app-border)] app-glass-header px-4 md:px-6 flex items-center justify-between gap-3 z-10">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {/* Mobile Drawer Trigger */}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="md:hidden"
+                aria-label={t.nav.openMenu}
+                onClick={() => setMobileMenuOpen(true)}
+              >
+                <Menu className="h-4.5 w-4.5" />
+              </Button>
+
+              {/* Desktop Collapse Toggle */}
+              <Tooltip content={sidebarCollapsed ? t.nav.expand : t.nav.collapse} side="bottom">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="hidden md:inline-flex"
+                  aria-label={sidebarCollapsed ? t.nav.expand : t.nav.collapse}
+                  onClick={toggleSidebar}
+                >
+                  {sidebarCollapsed ? <PanelLeftOpen className="h-4.5 w-4.5" /> : <PanelLeftClose className="h-4.5 w-4.5" />}
+                </Button>
+              </Tooltip>
+
+              {/* Breadcrumb */}
+              <div className="flex items-center gap-1.5 text-sm min-w-0">
+                <span className="hidden sm:inline text-[var(--app-fg-muted)] truncate">{t.brand}</span>
+                <ChevronRight className="hidden sm:inline h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+                <span className="font-semibold text-[var(--app-fg)] truncate">{currentPageLabel}</span>
+                {overview?.global_dry_run && (
+                  <Badge variant="warning" className="ml-1.5 hidden sm:inline-flex">
+                    {t.status.dryRun}
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            {/* Right Utility Controls */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Command Palette Trigger */}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCommandOpen(true)}
+                className="hidden sm:inline-flex text-[var(--app-fg-muted)] gap-2 px-3"
+              >
+                <Search className="h-3.5 w-3.5" />
+                <span>{t.nav.quickJump}</span>
+                <kbd className="rounded border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-1.5 py-px text-[10px] font-mono text-[var(--app-fg-faint)]">
+                  ⌘K
+                </kbd>
+              </Button>
+
+              {/* Mobile Version / Update shortcut */}
+              <Button
+                variant={hasUpdate ? 'secondary' : 'ghost'}
+                size="icon"
+                className="md:hidden relative"
+                onClick={() => setUpdateModalOpen(true)}
+                aria-label={t.update.title}
+              >
+                <ArrowUpCircle className="h-4.5 w-4.5" />
+                {hasUpdate && (
+                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--app-primary)]" />
+                )}
+              </Button>
+
+              {/* Appearance & Theme Popover */}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={t.appearance.title} title={t.appearance.title}>
+                    <Palette className="h-4.5 w-4.5" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="space-y-4">
+                  <div className="text-sm font-semibold text-[var(--app-fg)]">{t.appearance.title}</div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-[var(--app-fg-muted)]">{t.appearance.mode}</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTheme('light')}
+                        className={cn(
+                          'flex items-center justify-center gap-2 rounded-lg border py-2 text-xs font-medium transition-all cursor-pointer',
+                          theme === 'light'
+                            ? 'border-[var(--app-primary)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]'
+                            : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
+                        )}
+                      >
+                        <Sun className="h-3.5 w-3.5" />
+                        <span>{t.appearance.light}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTheme('dark')}
+                        className={cn(
+                          'flex items-center justify-center gap-2 rounded-lg border py-2 text-xs font-medium transition-all cursor-pointer',
+                          theme === 'dark'
+                            ? 'border-[var(--app-primary)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]'
+                            : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
+                        )}
+                      >
+                        <Moon className="h-3.5 w-3.5" />
+                        <span>{t.appearance.dark}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-[var(--app-fg-muted)]">{t.appearance.accent}</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {ACCENT_SWATCHES.map((sw) => {
+                        const active = accent === sw.id
+                        return (
+                          <button
+                            key={sw.id}
+                            type="button"
+                            onClick={() => setAccent(sw.id)}
+                            className={cn(
+                              'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-medium transition-all cursor-pointer',
+                              active
+                                ? 'border-[var(--app-primary)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]'
+                                : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
+                            )}
+                          >
+                            <span
+                              className="h-4 w-4 rounded-full shrink-0 flex items-center justify-center text-white"
+                              style={{ backgroundColor: sw.color }}
+                            >
+                              {active && <Check className="h-2.5 w-2.5" />}
+                            </span>
+                            <span className="truncate">{t.appearance.presets[sw.id]}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
+
+              {/* Quick Language Toggle */}
+              <Button variant="ghost" size="sm" onClick={toggleLocale} title="Switch language">
+                <Languages className="h-4 w-4" />
+                <span className="text-xs">{locale === 'zh-CN' ? 'EN' : '中文'}</span>
+              </Button>
+
+              {authRequired && (
+                <Button variant="ghost" size="sm" onClick={handleLogout}>
+                  <LogOut className="h-4 w-4" />
+                  <span className="hidden sm:inline text-xs">{t.status.signOut}</span>
+                </Button>
+              )}
+            </div>
+          </header>
+
+          {/* Bounded Main Scroll Area */}
+          <main className="flex-1 min-h-0 overflow-y-auto app-scroll">
+            <div className="max-w-[92rem] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+              <Outlet />
+            </div>
+          </main>
         </div>
-      )}
-    </div>
+
+        {/* Mobile Navigation Drawer */}
+        <Dialog open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+          <DialogContent className="w-[min(86vw,20rem)] left-0 top-0 bottom-0 translate-x-0 translate-y-0 max-h-none rounded-none rounded-r-2xl p-4 flex flex-col">
+            <DialogHeader className="pb-3 border-b border-[var(--app-border)]">
+              <DialogTitle className="flex items-center gap-2.5 text-base">
+                <span className="h-8 w-8 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] flex items-center justify-center text-[var(--app-primary-text)]">
+                  <GitMerge className="h-4 w-4" />
+                </span>
+                <span>{t.brand}</span>
+              </DialogTitle>
+            </DialogHeader>
+            {renderNavItems(false, () => setMobileMenuOpen(false))}
+          </DialogContent>
+        </Dialog>
+
+        <UpdateDialog />
+        <CommandPalette />
+
+        {/* Toast Notification */}
+        {toast && (
+          <div
+            role="status"
+            onClick={clearToast}
+            className={cn(
+              'fixed bottom-5 right-5 z-50 rounded-xl border px-4 py-3 text-sm font-medium shadow-[var(--app-shadow-floating)] cursor-pointer flex items-center gap-2.5 bg-[var(--app-surface-raised)]',
+              toast.kind === 'success' && 'border-[var(--app-success-border)] text-[var(--app-success)]',
+              toast.kind === 'error' && 'border-[var(--app-danger-border)] text-[var(--app-danger)]',
+              toast.kind === 'info' && 'border-[var(--app-primary-border)] text-[var(--app-primary-text)]',
+            )}
+          >
+            <span className="h-2 w-2 rounded-full bg-current shrink-0" />
+            <span>{toast.text}</span>
+          </div>
+        )}
+      </div>
+    </TooltipProvider>
   )
 }

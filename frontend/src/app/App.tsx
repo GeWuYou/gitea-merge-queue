@@ -8,14 +8,18 @@ import { PoliciesPage } from '@/modules/policies/PoliciesPage'
 import { ReposPage } from '@/modules/repos/ReposPage'
 import { AuditLogPage } from '@/modules/events/AuditLogPage'
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 2000,
+function createQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: 1,
+        staleTime: 2000,
+      },
     },
-  },
-})
+  })
+}
+
+const defaultQueryClient = createQueryClient()
 
 function AppContent() {
   const qc = useQueryClient()
@@ -26,7 +30,7 @@ function AppContent() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-xs text-[var(--fg-muted)]">
+      <div className="min-h-dvh flex items-center justify-center app-canvas-bg text-sm text-[var(--app-fg-muted)]">
         Loading Gitea Merge Queue...
       </div>
     )
@@ -51,9 +55,9 @@ function AppContent() {
   )
 }
 
-export function App() {
+export function App({ client }: { client?: QueryClient } = {}) {
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={client ?? defaultQueryClient}>
       <AppContent />
     </QueryClientProvider>
   )

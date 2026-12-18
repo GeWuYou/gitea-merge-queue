@@ -1,0 +1,166 @@
+// Command updater is the optional, minimal-privilege Docker self-update sidecar for gitea-merge-queue.
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
+)
+
+var version = "dev"
+
+func main() {
+	healthcheck := flag.Bool("healthcheck", false, "probe local /health endpoint and exit")
+	showVersion := flag.Bool("version", false, "print updater version and exit")
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+	if *healthcheck {
+		os.Exit(runHealthcheck())
+	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	token := strings.TrimSpace(os.Getenv("MQ_UPDATER_TOKEN"))
+	if token == "" {
+		logger.Error("MQ_UPDATER_TOKEN is required")
+		os.Exit(1)
+	}
+
+	addr := envOr("MQ_UPDATER_ADDR", ":8091")
+	target := envOr("MQ_UPDATER_TARGET_CONTAINER", "gitea-merge-queue")
+	allowedImage := envOr("MQ_UPDATER_ALLOWED_IMAGE", "ghcr.io/gewuyou/gitea-merge-queue")
+	healthURL := envOr("MQ_UPDATER_HEALTH_URL", fmt.Sprintf("http://%s:8090/api/v1/health", target))
+	stateDir := envOr("MQ_UPDATER_STATE_DIR", "/data/update")
+	socketPath := envOr("MQ_UPDATER_DOCKER_SOCKET", "/var/run/docker.sock")
+
+	exec := &Executor{
+		docker:          NewDockerClient(socketPath),
+		healthClient:    &http.Client{Timeout: 4 * time.Second},
+		targetContainer: target,
+		allowedImage:    allowedImage,
+		healthURL:       healthURL,
+		stateDir:        stateDir,
+		healthTimeout:   45 * time.Second,
+		pollInterval:    time.Second,
+		logger:          logger,
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"status":"ok","version":%q}`, version)
+	})
+	mux.HandleFunc("/apply", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		auth := strings.TrimSpace(r.Header.Get("Authorization"))
+		if !strings.HasPrefix(strings.ToLower(auth), "bearer ") ||
+			subtle.ConstantTimeCompare([]byte(strings.TrimSpace(auth[7:])), []byte(token)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+		if err != nil {
+			http.Error(w, "read body failed", http.StatusBadRequest)
+			return
+		}
+		sig := strings.TrimSpace(r.Header.Get("X-MQ-Signature"))
+		wantSig := "sha256=" + updater.SignPayload(body, token)
+		if subtle.ConstantTimeCompare([]byte(sig), []byte(wantSig)) != 1 {
+			http.Error(w, "invalid signature", http.StatusUnauthorized)
+			return
+		}
+		var payload updater.ApplyPayload
+		if err := json.Unmarshal(body, &payload); err != nil {
+			http.Error(w, "invalid json payload", http.StatusBadRequest)
+			return
+		}
+		if err := exec.ValidatePayload(payload); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if !exec.StartAsync(payload) {
+			http.Error(w, "update already in progress", http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = fmt.Fprintf(w, `{"accepted":true,"operation_id":%q}`, payload.OperationID)
+	})
+
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		logger.Info("gitea-merge-queue updater listening",
+			"addr", addr,
+			"version", version,
+			"target", target,
+			"allowed_image", allowedImage,
+		)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("updater server failed", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	<-ctx.Done()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+}
+
+func envOr(k, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func runHealthcheck() int {
+	addr := envOr("MQ_UPDATER_ADDR", ":8091")
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		port = "8091"
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(fmt.Sprintf("http://%s/health", net.JoinHostPort(host, port)))
+	if err != nil {
+		return 1
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
+}

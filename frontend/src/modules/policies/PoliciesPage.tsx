@@ -1,11 +1,23 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Save, Trash2 } from 'lucide-react'
+import { Cpu, FolderCog, Pencil, Plus, Save, Sliders, Trash2 } from 'lucide-react'
 import { api, type GlobalPolicy, type RepoOverride, type RunnerPool } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input, SelectNative, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls'
+import { DomainCard } from '@/components/ui/card'
+import {
+  AppSelect,
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  Label,
+  PageHeader,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/controls'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -35,6 +47,7 @@ export function PoliciesPage() {
   const [poolMax, setPoolMax] = useState(1)
   const [poolPatterns, setPoolPatterns] = useState('*')
   const [poolEnabled, setPoolEnabled] = useState(true)
+  const [deletePoolTarget, setDeletePoolTarget] = useState<string | null>(null)
 
   // Repo override editor state
   const [ovRepo, setOvRepo] = useState('')
@@ -42,6 +55,7 @@ export function PoliciesPage() {
   const [ovDryRun, setOvDryRun] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovCancelMain, setOvCancelMain] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovPaused, setOvPaused] = useState(false)
+  const [deleteOvTarget, setDeleteOvTarget] = useState<{ owner: string; repo: string } | null>(null)
 
   useEffect(() => {
     if (globalData) {
@@ -76,6 +90,7 @@ export function PoliciesPage() {
   const deletePoolMut = useMutation({
     mutationFn: (name: string) => api.deletePool(name),
     onSuccess: () => {
+      setDeletePoolTarget(null)
       void qc.invalidateQueries({ queryKey: ['policy-pools'] })
       void qc.invalidateQueries({ queryKey: ['overview'] })
     },
@@ -97,6 +112,7 @@ export function PoliciesPage() {
   const deleteOverrideMut = useMutation({
     mutationFn: ({ owner, repo }: { owner: string; repo: string }) => api.deleteRepoOverride(owner, repo),
     onSuccess: () => {
+      setDeleteOvTarget(null)
       void qc.invalidateQueries({ queryKey: ['policy-repos'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
     },
@@ -143,114 +159,141 @@ export function PoliciesPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-base font-semibold tracking-tight">{t.policies.title}</h1>
-        <p className="text-xs text-[var(--fg-muted)] mt-0.5">{t.policies.subtitle}</p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title={t.policies.title} description={t.policies.subtitle} />
 
-      <Tabs defaultValue="global" className="space-y-4">
+      <Tabs defaultValue="global" className="space-y-5">
         <TabsList>
-          <TabsTrigger value="global">{t.policies.globalTab}</TabsTrigger>
-          <TabsTrigger value="pools">{t.policies.poolsTab}</TabsTrigger>
-          <TabsTrigger value="repos">{t.policies.reposTab}</TabsTrigger>
+          <TabsTrigger value="global">
+            <Sliders className="h-4 w-4" />
+            <span>{t.policies.globalTab}</span>
+          </TabsTrigger>
+          <TabsTrigger value="pools">
+            <Cpu className="h-4 w-4" />
+            <span>{t.policies.poolsTab}</span>
+          </TabsTrigger>
+          <TabsTrigger value="repos">
+            <FolderCog className="h-4 w-4" />
+            <span>{t.policies.reposTab}</span>
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="global">
           {form && (
-            <Card>
-              <CardContent className="p-5">
-                <form onSubmit={handleSaveGlobal} className="space-y-5">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <label className="flex items-center justify-between gap-2 rounded-md border border-[var(--border)] p-3">
-                      <span className="text-xs font-medium">{t.policies.enabled}</span>
-                      <Switch checked={form.enabled} onCheckedChange={(v) => setForm({ ...form, enabled: v })} />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 rounded-md border border-[var(--border)] p-3">
-                      <span className="text-xs font-medium">{t.policies.dryRun}</span>
-                      <Switch checked={form.dry_run} onCheckedChange={(v) => setForm({ ...form, dry_run: v })} />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 rounded-md border border-[var(--border)] p-3">
-                      <span className="text-xs font-medium">{t.policies.cancelMainCI}</span>
-                      <Switch
-                        checked={form.cancel_superseded_main_ci}
-                        onCheckedChange={(v) => setForm({ ...form, cancel_superseded_main_ci: v })}
-                      />
-                    </label>
+            <form onSubmit={handleSaveGlobal} className="space-y-6">
+              <DomainCard title={t.policies.sectionSwitches} icon={Sliders}>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4">
+                    <div className="space-y-1">
+                      <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.enabled}</div>
+                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.enabledHint}</p>
+                    </div>
+                    <Switch checked={form.enabled} onCheckedChange={(v) => setForm({ ...form, enabled: v })} />
                   </div>
+                  <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4">
+                    <div className="space-y-1">
+                      <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.dryRun}</div>
+                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.dryRunHint}</p>
+                    </div>
+                    <Switch checked={form.dry_run} onCheckedChange={(v) => setForm({ ...form, dry_run: v })} />
+                  </div>
+                  <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4">
+                    <div className="space-y-1">
+                      <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.cancelMainCI}</div>
+                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.cancelMainCIHint}</p>
+                    </div>
+                    <Switch
+                      checked={form.cancel_superseded_main_ci}
+                      onCheckedChange={(v) => setForm({ ...form, cancel_superseded_main_ci: v })}
+                    />
+                  </div>
+                </div>
+              </DomainCard>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.mergeMethod}</label>
-                      <SelectNative
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <DomainCard title={t.policies.sectionMerge}>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.mergeMethod}</Label>
+                      <AppSelect
                         value={form.merge_method}
-                        onChange={(e) => setForm({ ...form, merge_method: e.target.value as GlobalPolicy['merge_method'] })}
-                      >
-                        <option value="auto">auto (repo default)</option>
-                        <option value="merge">merge</option>
-                        <option value="squash">squash</option>
-                        <option value="rebase">rebase</option>
-                        <option value="rebase-merge">rebase-merge</option>
-                        <option value="fast-forward-only">fast-forward-only</option>
-                      </SelectNative>
+                        onValueChange={(v) => setForm({ ...form, merge_method: v as GlobalPolicy['merge_method'] })}
+                        options={[
+                          { value: 'auto', label: 'auto (repo default)' },
+                          { value: 'merge', label: 'merge' },
+                          { value: 'squash', label: 'squash' },
+                          { value: 'rebase', label: 'rebase' },
+                          { value: 'rebase-merge', label: 'rebase-merge' },
+                          { value: 'fast-forward-only', label: 'fast-forward-only' },
+                        ]}
+                      />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.updateStyle}</label>
-                      <SelectNative
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.updateStyle}</Label>
+                      <AppSelect
                         value={form.update_style}
-                        onChange={(e) => setForm({ ...form, update_style: e.target.value as GlobalPolicy['update_style'] })}
-                      >
-                        <option value="merge">merge</option>
-                        <option value="rebase">rebase</option>
-                      </SelectNative>
+                        onValueChange={(v) => setForm({ ...form, update_style: v as GlobalPolicy['update_style'] })}
+                        options={[
+                          { value: 'merge', label: 'merge' },
+                          { value: 'rebase', label: 'rebase' },
+                        ]}
+                      />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.deleteBranch}</label>
-                      <SelectNative
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.deleteBranch}</Label>
+                      <AppSelect
                         value={form.delete_branch_after_merge}
-                        onChange={(e) =>
+                        onValueChange={(v) =>
                           setForm({
                             ...form,
-                            delete_branch_after_merge: e.target.value as GlobalPolicy['delete_branch_after_merge'],
+                            delete_branch_after_merge: v as GlobalPolicy['delete_branch_after_merge'],
                           })
                         }
-                      >
-                        <option value="repo_default">repo_default</option>
-                        <option value="true">true</option>
-                        <option value="false">false</option>
-                      </SelectNative>
+                        options={[
+                          { value: 'repo_default', label: 'repo_default' },
+                          { value: 'true', label: 'true' },
+                          { value: 'false', label: 'false' },
+                        ]}
+                      />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.requiredChecksMode}</label>
-                      <SelectNative
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.requiredChecksMode}</Label>
+                      <AppSelect
                         value={form.required_checks_mode}
-                        onChange={(e) =>
+                        onValueChange={(v) =>
                           setForm({
                             ...form,
-                            required_checks_mode: e.target.value as GlobalPolicy['required_checks_mode'],
+                            required_checks_mode: v as GlobalPolicy['required_checks_mode'],
                           })
                         }
-                      >
-                        <option value="branch_protection">branch_protection</option>
-                        <option value="explicit">explicit</option>
-                        <option value="any_success">any_success</option>
-                      </SelectNative>
+                        options={[
+                          { value: 'branch_protection', label: 'branch_protection' },
+                          { value: 'explicit', label: 'explicit' },
+                          { value: 'any_success', label: 'any_success' },
+                        ]}
+                      />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.onActivePush}</label>
-                      <SelectNative
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label>{t.policies.onActivePush}</Label>
+                      <AppSelect
                         value={form.on_active_push}
-                        onChange={(e) =>
-                          setForm({ ...form, on_active_push: e.target.value as GlobalPolicy['on_active_push'] })
+                        onValueChange={(v) =>
+                          setForm({ ...form, on_active_push: v as GlobalPolicy['on_active_push'] })
                         }
-                      >
-                        <option value="reverify">reverify</option>
-                        <option value="requeue_tail">requeue_tail</option>
-                        <option value="eject">eject</option>
-                      </SelectNative>
+                        options={[
+                          { value: 'reverify', label: 'reverify' },
+                          { value: 'requeue_tail', label: 'requeue_tail' },
+                          { value: 'eject', label: 'eject' },
+                        ]}
+                      />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.ciTimeout}</label>
+                  </div>
+                </DomainCard>
+
+                <DomainCard title={t.policies.sectionTimeouts}>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.ciTimeout}</Label>
                       <Input
                         type="number"
                         min={1}
@@ -259,8 +302,8 @@ export function PoliciesPage() {
                         onChange={(e) => setForm({ ...form, ci_timeout_min: Number(e.target.value) })}
                       />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.ciAppearTimeout}</label>
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.ciAppearTimeout}</Label>
                       <Input
                         type="number"
                         min={10}
@@ -269,8 +312,8 @@ export function PoliciesPage() {
                         onChange={(e) => setForm({ ...form, ci_appear_timeout_sec: Number(e.target.value) })}
                       />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.reconcileActive}</label>
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.reconcileActive}</Label>
                       <Input
                         type="number"
                         min={3}
@@ -279,8 +322,8 @@ export function PoliciesPage() {
                         onChange={(e) => setForm({ ...form, reconcile_active_sec: Number(e.target.value) })}
                       />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.reconcileIdle}</label>
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.reconcileIdle}</Label>
                       <Input
                         type="number"
                         min={15}
@@ -290,80 +333,81 @@ export function PoliciesPage() {
                       />
                     </div>
                   </div>
+                </DomainCard>
+              </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.allowlist}</label>
-                      <Input value={allowText} onChange={(e) => setAllowText(e.target.value)} placeholder="gewuyou/*" />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.denylist}</label>
-                      <Input value={denyText} onChange={(e) => setDenyText(e.target.value)} placeholder="org/legacy-*" />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.mainWorkflows}</label>
-                      <Input value={wfText} onChange={(e) => setWfText(e.target.value)} placeholder="ci.yml, ci.yaml" />
-                    </div>
+              <DomainCard title={t.policies.sectionScope}>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>{t.policies.allowlist}</Label>
+                    <Input value={allowText} onChange={(e) => setAllowText(e.target.value)} placeholder="gewuyou/*" />
                   </div>
+                  <div className="space-y-1.5">
+                    <Label>{t.policies.denylist}</Label>
+                    <Input value={denyText} onChange={(e) => setDenyText(e.target.value)} placeholder="org/legacy-*" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>{t.policies.mainWorkflows}</Label>
+                    <Input value={wfText} onChange={(e) => setWfText(e.target.value)} placeholder="ci.yml, ci.yaml" />
+                  </div>
+                </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
-                    <span className="text-[11px] font-mono text-[var(--fg-muted)]">CAS v{form.version}</span>
-                    <Button type="submit" disabled={saveGlobalMut.isPending}>
-                      <Save className="h-3.5 w-3.5" />
-                      <span>{t.policies.save}</span>
-                    </Button>
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-5 border-t border-[var(--app-border)]">
+                  <Badge variant="neutral" className="font-mono">
+                    CAS v{form.version}
+                  </Badge>
+                  <Button type="submit" disabled={saveGlobalMut.isPending}>
+                    <Save className="h-4 w-4" />
+                    <span>{t.policies.save}</span>
+                  </Button>
+                </div>
+              </DomainCard>
+            </form>
           )}
         </TabsContent>
 
-        <TabsContent value="pools" className="space-y-4">
-          <Card>
-            <CardContent className="p-4">
-              <form onSubmit={handleSavePool} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.poolName}</label>
-                  <Input value={poolName} onChange={(e) => setPoolName(e.target.value)} placeholder="gewuyou-ci" required />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.maxActive}</label>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={poolMax}
-                    onChange={(e) => setPoolMax(Number(e.target.value))}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.repoPatterns}</label>
-                  <Input
-                    value={poolPatterns}
-                    onChange={(e) => setPoolPatterns(e.target.value)}
-                    placeholder="gewuyou/CoreGrid, gewuyou/NeonFrontline"
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Switch checked={poolEnabled} onCheckedChange={setPoolEnabled} />
-                  <Button type="submit" className="flex-1" disabled={savePoolMut.isPending}>
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{t.policies.addPool}</span>
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
+        <TabsContent value="pools" className="space-y-5">
+          <DomainCard title={t.policies.poolsTab} icon={Cpu}>
+            <form onSubmit={handleSavePool} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+              <div className="space-y-1.5 md:col-span-3">
+                <Label>{t.policies.poolName}</Label>
+                <Input value={poolName} onChange={(e) => setPoolName(e.target.value)} placeholder="gewuyou-ci" required />
+              </div>
+              <div className="space-y-1.5 md:col-span-2">
+                <Label>{t.policies.maxActive}</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={poolMax}
+                  onChange={(e) => setPoolMax(Number(e.target.value))}
+                />
+              </div>
+              <div className="space-y-1.5 md:col-span-4">
+                <Label>{t.policies.repoPatterns}</Label>
+                <Input
+                  value={poolPatterns}
+                  onChange={(e) => setPoolPatterns(e.target.value)}
+                  placeholder="gewuyou/CoreGrid, gewuyou/NeonFrontline"
+                />
+              </div>
+              <div className="flex items-center gap-3 md:col-span-3">
+                <Switch checked={poolEnabled} onCheckedChange={setPoolEnabled} />
+                <Button type="submit" className="flex-1" disabled={savePoolMut.isPending}>
+                  <Plus className="h-4 w-4" />
+                  <span>{t.policies.addPool}</span>
+                </Button>
+              </div>
+            </form>
+          </DomainCard>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {(poolsData?.pools ?? []).map((p) => (
-              <Card key={p.name}>
-                <CardHeader>
-                  <div className="flex items-center gap-2">
-                    <CardTitle className="font-mono">{p.name}</CardTitle>
-                    <Badge variant={p.enabled ? 'success' : 'neutral'}>max_active={p.max_active}</Badge>
-                  </div>
+              <DomainCard
+                key={p.name}
+                title={p.name}
+                icon={Cpu}
+                actions={
                   <div className="flex items-center gap-1.5">
                     <Button
                       size="sm"
@@ -375,95 +419,168 @@ export function PoliciesPage() {
                         setPoolEnabled(p.enabled)
                       }}
                     >
-                      Edit
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>{t.policies.edit}</span>
                     </Button>
-                    <Button size="sm" variant="danger" onClick={() => deletePoolMut.mutate(p.name)}>
-                      <Trash2 className="h-3 w-3" />
+                    <Button
+                      size="iconSm"
+                      variant="danger"
+                      aria-label={t.policies.delete}
+                      onClick={() => setDeletePoolTarget(p.name)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
-                </CardHeader>
-                <CardContent className="text-xs font-mono text-[var(--fg-muted)]">
-                  {p.repo_patterns.join(', ') || '*'}
-                </CardContent>
-              </Card>
+                }
+              >
+                <div className="space-y-3">
+                  <Badge variant={p.enabled ? 'success' : 'neutral'} dot>
+                    max_active = {p.max_active}
+                  </Badge>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(p.repo_patterns.length ? p.repo_patterns : ['*']).map((pat) => (
+                      <span
+                        key={pat}
+                        className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1 font-mono text-xs text-[var(--app-fg-muted)]"
+                      >
+                        {pat}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </DomainCard>
             ))}
           </div>
         </TabsContent>
 
-        <TabsContent value="repos" className="space-y-4">
-          <Card>
-            <CardContent className="p-4">
-              <form onSubmit={handleSaveOverride} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.repoName}</label>
-                  <Input value={ovRepo} onChange={(e) => setOvRepo(e.target.value)} placeholder="gewuyou/CoreGrid" required />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-[var(--fg-muted)]">{t.policies.mergeMethod}</label>
-                  <SelectNative value={ovMergeMethod} onChange={(e) => setOvMergeMethod(e.target.value)}>
-                    <option value="">inherit</option>
-                    <option value="merge">merge</option>
-                    <option value="squash">squash</option>
-                    <option value="rebase">rebase</option>
-                  </SelectNative>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-[var(--fg-muted)]">dry_run</label>
-                  <SelectNative
-                    value={ovDryRun}
-                    onChange={(e) => setOvDryRun(e.target.value as 'inherit' | 'true' | 'false')}
-                  >
-                    <option value="inherit">inherit</option>
-                    <option value="false">false (live)</option>
-                    <option value="true">true (dry-run)</option>
-                  </SelectNative>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-[var(--fg-muted)]">cancel_main_ci</label>
-                  <SelectNative
-                    value={ovCancelMain}
-                    onChange={(e) => setOvCancelMain(e.target.value as 'inherit' | 'true' | 'false')}
-                  >
-                    <option value="inherit">inherit</option>
-                    <option value="true">true</option>
-                    <option value="false">false</option>
-                  </SelectNative>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Switch checked={ovPaused} onCheckedChange={setOvPaused} />
-                  <Button type="submit" className="flex-1" disabled={saveOverrideMut.isPending}>
-                    <Save className="h-3.5 w-3.5" />
-                    <span>{t.policies.saveOverride}</span>
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
+        <TabsContent value="repos" className="space-y-5">
+          <DomainCard title={t.policies.reposTab} icon={FolderCog}>
+            <form onSubmit={handleSaveOverride} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+              <div className="space-y-1.5 md:col-span-3">
+                <Label>{t.policies.repoName}</Label>
+                <Input value={ovRepo} onChange={(e) => setOvRepo(e.target.value)} placeholder="gewuyou/CoreGrid" required />
+              </div>
+              <div className="space-y-1.5 md:col-span-2">
+                <Label>{t.policies.mergeMethod}</Label>
+                <AppSelect
+                  value={ovMergeMethod}
+                  onValueChange={setOvMergeMethod}
+                  options={[
+                    { value: '', label: 'inherit' },
+                    { value: 'merge', label: 'merge' },
+                    { value: 'squash', label: 'squash' },
+                    { value: 'rebase', label: 'rebase' },
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5 md:col-span-2">
+                <Label>dry_run</Label>
+                <AppSelect
+                  value={ovDryRun}
+                  onValueChange={(v) => setOvDryRun(v as 'inherit' | 'true' | 'false')}
+                  options={[
+                    { value: 'inherit', label: 'inherit' },
+                    { value: 'false', label: 'false (live)' },
+                    { value: 'true', label: 'true (dry-run)' },
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5 md:col-span-2">
+                <Label>cancel_main_ci</Label>
+                <AppSelect
+                  value={ovCancelMain}
+                  onValueChange={(v) => setOvCancelMain(v as 'inherit' | 'true' | 'false')}
+                  options={[
+                    { value: 'inherit', label: 'inherit' },
+                    { value: 'true', label: 'true' },
+                    { value: 'false', label: 'false' },
+                  ]}
+                />
+              </div>
+              <div className="flex items-center gap-3 md:col-span-3">
+                <Switch checked={ovPaused} onCheckedChange={setOvPaused} />
+                <Button type="submit" className="flex-1" disabled={saveOverrideMut.isPending}>
+                  <Save className="h-4 w-4" />
+                  <span>{t.policies.saveOverride}</span>
+                </Button>
+              </div>
+            </form>
+          </DomainCard>
 
-          <div className="space-y-2">
-            {(overridesData?.overrides ?? []).map((ov) => {
-              const [o, r] = ov.repo_full_name.split('/')
-              return (
-                <Card key={ov.repo_full_name}>
-                  <CardContent className="p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          {(overridesData?.overrides ?? []).length === 0 ? (
+            <EmptyState icon={FolderCog} title={t.policies.noOverrides} />
+          ) : (
+            <div className="space-y-3">
+              {(overridesData?.overrides ?? []).map((ov) => {
+                const [o, r] = ov.repo_full_name.split('/')
+                return (
+                  <div
+                    key={ov.repo_full_name}
+                    className="app-surface-card px-5 py-4 flex flex-wrap items-center justify-between gap-3"
+                  >
                     <div className="flex items-center flex-wrap gap-2">
-                      <span className="font-mono font-semibold">{ov.repo_full_name}</span>
-                      {ov.paused && <Badge variant="warning">paused</Badge>}
+                      <span className="font-mono text-sm font-semibold text-[var(--app-fg)]">
+                        {ov.repo_full_name}
+                      </span>
+                      {ov.paused && <Badge variant="warning" dot>paused</Badge>}
                       {ov.dry_run !== null && ov.dry_run !== undefined && (
-                        <Badge variant={ov.dry_run ? 'warning' : 'success'}>dry_run={String(ov.dry_run)}</Badge>
+                        <Badge variant={ov.dry_run ? 'warning' : 'success'}>
+                          dry_run={String(ov.dry_run)}
+                        </Badge>
                       )}
                       {ov.merge_method && <Badge variant="neutral">merge={ov.merge_method}</Badge>}
                     </div>
-                    <Button size="sm" variant="danger" onClick={() => deleteOverrideMut.mutate({ owner: o, repo: r })}>
-                      <Trash2 className="h-3 w-3" />
+                    <Button
+                      size="iconSm"
+                      variant="danger"
+                      aria-label={t.policies.delete}
+                      onClick={() => setDeleteOvTarget({ owner: o, repo: r })}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
                     </Button>
-                  </CardContent>
-                </Card>
-              )
-            })}
-          </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
+
+      <ConfirmDialog
+        open={Boolean(deletePoolTarget)}
+        onOpenChange={(open) => !open && setDeletePoolTarget(null)}
+        title={t.policies.deletePoolConfirmTitle}
+        description={
+          deletePoolTarget
+            ? `${deletePoolTarget} — ${t.policies.deletePoolConfirmDesc}`
+            : t.policies.deletePoolConfirmDesc
+        }
+        confirmLabel={t.policies.delete}
+        cancelLabel={t.status.cancel}
+        danger
+        loading={deletePoolMut.isPending}
+        onConfirm={() => {
+          if (deletePoolTarget) deletePoolMut.mutate(deletePoolTarget)
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteOvTarget)}
+        onOpenChange={(open) => !open && setDeleteOvTarget(null)}
+        title={t.policies.deleteOverrideConfirmTitle}
+        description={
+          deleteOvTarget
+            ? `${deleteOvTarget.owner}/${deleteOvTarget.repo} — ${t.policies.deleteOverrideConfirmDesc}`
+            : t.policies.deleteOverrideConfirmDesc
+        }
+        confirmLabel={t.policies.delete}
+        cancelLabel={t.status.cancel}
+        danger
+        loading={deleteOverrideMut.isPending}
+        onConfirm={() => {
+          if (deleteOvTarget) deleteOverrideMut.mutate(deleteOvTarget)
+        }}
+      />
     </div>
   )
 }
