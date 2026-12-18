@@ -18,20 +18,20 @@ docker exec -u git gitea gitea admin user generate-access-token \
   --raw
 ```
 
-> **Permissions**: In Gitea 28.x, `--user-type Bot` accounts are passwordless and cannot be site administrators. Grant `merge-queue-bot` **Write** collaborator access on participating repositories (or add it to an Org Team with Write access). Combined with `block_admin_merge_override: true` on Branch Protection, the bot can update and merge PRs cleanly without ever bypassing checks.
+> **Permissions**: In Gitea 28.x, `--user-type Bot` accounts are passwordless and cannot be site administrators. Grant `merge-queue-bot` **Admin** collaborator access on participating repositories (required by Gitea's `GET /branch_protections` API so `required_checks_mode: branch_protection` can read required status contexts). Combined with `block_admin_merge_override: true` and excluding the bot from `bypass_allowlist_usernames` on Branch Protection, the bot can read protection rules, update branches, and merge PRs cleanly without ever bypassing checks.
 
 ## 2. Allow Internal Docker Webhook Delivery
 
-By default Gitea restricts outbound webhooks to public external hosts. When running `gitea-merge-queue` as a Docker sidecar on the Gitea network, add to `app.ini` and restart Gitea:
+By default Gitea restricts outbound webhooks to public external hosts and checks **both** the hostname and resolved private IP. When running `gitea-merge-queue` as a Docker sidecar on the Gitea network, add the container name and Docker bridge subnet (or `private`) to `app.ini` and restart Gitea:
 
 ```ini
 [webhook]
-ALLOWED_HOST_LIST = gitea-merge-queue
+ALLOWED_HOST_LIST = external,gitea-merge-queue,172.21.0.0/16
 ```
 
 ## 3. Configure a Global System Webhook
 
-In Gitea Admin Panel → **System Webhooks** (`/admin/hooks`), create one Gitea webhook:
+In Gitea Admin Panel → **System Webhooks** (`/admin/hooks` — when creating via REST API pass `?type=system` and `"is_system_webhook": "true"` in `config` so Gitea does not create a Default Webhook), create one Gitea webhook:
 - **Target URL**: `http://gitea-merge-queue:8090/webhook`
 - **HTTP Method**: `POST`, **Content Type**: `application/json`
 - **Secret**: matches `MQ_WEBHOOK_SECRET`
