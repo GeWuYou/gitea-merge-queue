@@ -2,6 +2,8 @@
 global:
   enabled: true
   dry_run: true
+  # "label" (default, opt-in via merge-queue label) or "auto_ready" (auto-enroll ready non-draft PRs)
+  enrollment_mode: label
   merge_method: auto
   update_style: merge
   delete_branch_after_merge: repo_default
@@ -20,6 +22,10 @@ global:
     queue: merge-queue
     failed: merge-queue:failed
     paused: merge-queue:paused
+  hold_labels:
+    - do-not-merge
+    - wip
+    - hold
   priority_weights:
     priority/urgent: 0
     priority/high: 10

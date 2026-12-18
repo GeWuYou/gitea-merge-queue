@@ -17,6 +17,24 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for EnrollmentMode.
+const (
+	AutoReady EnrollmentMode = "auto_ready"
+	Label     EnrollmentMode = "label"
+)
+
+// Valid indicates whether the value is a known member of the EnrollmentMode enum.
+func (e EnrollmentMode) Valid() bool {
+	switch e {
+	case AutoReady:
+		return true
+	case Label:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GlobalPolicyDeleteBranchAfterMerge.
 const (
 	False       GlobalPolicyDeleteBranchAfterMerge = "false"
@@ -288,6 +306,9 @@ type EjectRequest struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// EnrollmentMode defines model for EnrollmentMode.
+type EnrollmentMode string
+
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
 	Code      string  `json:"code"`
@@ -303,7 +324,9 @@ type GlobalPolicy struct {
 	DeleteBranchAfterMerge  GlobalPolicyDeleteBranchAfterMerge `json:"delete_branch_after_merge"`
 	DryRun                  bool                               `json:"dry_run"`
 	Enabled                 bool                               `json:"enabled"`
+	EnrollmentMode          EnrollmentMode                     `json:"enrollment_mode"`
 	ExplicitRequiredChecks  *[]string                          `json:"explicit_required_checks,omitempty"`
+	HoldLabels              []string                           `json:"hold_labels"`
 	Labels                  LabelConfig                        `json:"labels"`
 	MaxActivePushRetries    int                                `json:"max_active_push_retries"`
 	MergeMethod             GlobalPolicyMergeMethod            `json:"merge_method"`
@@ -446,6 +469,7 @@ type RepoOverride struct {
 	CiTimeoutMin            *int       `json:"ci_timeout_min,omitempty"`
 	DeleteBranchAfterMerge  *string    `json:"delete_branch_after_merge,omitempty"`
 	DryRun                  *bool      `json:"dry_run,omitempty"`
+	EnrollmentMode          *string    `json:"enrollment_mode,omitempty"`
 	ExplicitRequiredChecks  *[]string  `json:"explicit_required_checks,omitempty"`
 	MergeMethod             *string    `json:"merge_method,omitempty"`
 	OnActivePush            *string    `json:"on_active_push,omitempty"`
@@ -464,12 +488,13 @@ type RepoOverrideListResponse struct {
 
 // RepoQueueView defines model for RepoQueueView.
 type RepoQueueView struct {
-	ActiveHead   *QueueItem  `json:"active_head,omitempty"`
-	DryRun       bool        `json:"dry_run"`
-	Items        []QueueItem `json:"items"`
-	Paused       bool        `json:"paused"`
-	PoolName     string      `json:"pool_name"`
-	RepoFullName string      `json:"repo_full_name"`
+	ActiveHead     *QueueItem     `json:"active_head,omitempty"`
+	DryRun         bool           `json:"dry_run"`
+	EnrollmentMode EnrollmentMode `json:"enrollment_mode"`
+	Items          []QueueItem    `json:"items"`
+	Paused         bool           `json:"paused"`
+	PoolName       string         `json:"pool_name"`
+	RepoFullName   string         `json:"repo_full_name"`
 }
 
 // RunnerPool defines model for RunnerPool.

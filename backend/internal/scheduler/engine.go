@@ -86,7 +86,7 @@ func NewEngine(
 		queued:    make(map[string]struct{}),
 	}
 	pm.Subscribe(func() {
-		e.NotifyAllActive()
+		e.NotifyAllKnown()
 	})
 	return e
 }
@@ -245,6 +245,24 @@ func (e *Engine) NotifyAllActive() {
 		}
 		seen[k] = struct{}{}
 		if owner, repo, ok := splitRepoFullName(it.RepoFullName); ok {
+			e.NotifyRepo(owner, repo)
+		}
+	}
+}
+
+// NotifyAllKnown schedules reconciliation for all active queue repos and known allowed repos.
+func (e *Engine) NotifyAllKnown() {
+	e.NotifyAllActive()
+	repos, err := e.store.ListKnownRepos(e.baseCtx)
+	if err != nil {
+		return
+	}
+	gp := e.policy.Global()
+	for _, r := range repos {
+		if !gp.IsRepoAllowed(r.FullName) {
+			continue
+		}
+		if owner, repo, ok := splitRepoFullName(r.FullName); ok {
 			e.NotifyRepo(owner, repo)
 		}
 	}

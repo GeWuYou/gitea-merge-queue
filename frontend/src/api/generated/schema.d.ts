@@ -494,11 +494,14 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @enum {string} */
+        EnrollmentMode: "label" | "auto_ready";
         RepoQueueView: {
             repo_full_name: string;
             pool_name: string;
             paused: boolean;
             dry_run: boolean;
+            enrollment_mode: components["schemas"]["EnrollmentMode"];
             active_head?: components["schemas"]["QueueItem"];
             items: components["schemas"]["QueueItem"][];
         };
@@ -534,6 +537,7 @@ export interface components {
             version: number;
             enabled: boolean;
             dry_run: boolean;
+            enrollment_mode: components["schemas"]["EnrollmentMode"];
             /** @enum {string} */
             merge_method: "auto" | "merge" | "squash" | "rebase" | "rebase-merge" | "fast-forward-only";
             /** @enum {string} */
@@ -553,6 +557,7 @@ export interface components {
             cancel_superseded_main_ci: boolean;
             superseded_main_workflows: string[];
             labels: components["schemas"]["LabelConfig"];
+            hold_labels: string[];
             priority_weights: {
                 [key: string]: number;
             };
@@ -574,6 +579,7 @@ export interface components {
             repo_full_name: string;
             paused: boolean;
             dry_run?: boolean | null;
+            enrollment_mode?: string;
             merge_method?: string;
             update_style?: string;
             delete_branch_after_merge?: string;

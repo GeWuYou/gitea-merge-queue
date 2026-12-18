@@ -1,57 +1,218 @@
-# gitea-merge-queue
+<div align="center">
+  <img src="docs/assets/logo.png" alt="Gitea Merge Queue Logo" width="112" height="112" />
+  <h1>Gitea Merge Queue</h1>
+  <p>
+    <strong>A lightweight, self-hosted, dynamically tunable Merge Queue for Gitea — built for personal runners and high-velocity AI-agent PR workflows.</strong>
+  </p>
 
-[中文文档](README.zh-CN.md)
+  <p>
+    <a href="https://github.com/GeWuYou/gitea-merge-queue/releases"><img src="https://img.shields.io/github/v/release/GeWuYou/gitea-merge-queue?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
+    <a href="https://github.com/GeWuYou/gitea-merge-queue/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/GeWuYou/gitea-merge-queue/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
+    <a href="https://github.com/GeWuYou/gitea-merge-queue/pkgs/container/gitea-merge-queue"><img src="https://img.shields.io/badge/GHCR-multi--arch%20amd64%2Farm64-0ea5e9?style=flat-square&logo=docker&logoColor=white" alt="GHCR Multi-Arch" /></a>
+    <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.24+-00add8?style=flat-square&logo=go&logoColor=white" alt="Go 1.24+" /></a>
+    <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19%20%2B%20Tailwind%20v4-61dafb?style=flat-square&logo=react&logoColor=0e121d" alt="React 19" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16805a?style=flat-square" alt="MIT License" /></a>
+  </p>
 
-A lightweight, self-hosted, dynamically tunable **Merge Queue** for **Gitea**, built with **Go** and an embedded **React** dashboard.
+  <p>
+    <strong>English</strong> ·
+    <a href="README.zh-CN.md">简体中文</a> ·
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="#pr-enrollment-modes">Enrollment Modes</a> ·
+    <a href="#one-click-verified-self-update">Self-Update</a> ·
+    <a href="#documentation">Docs</a>
+  </p>
+</div>
 
-Designed for solo developers, multi-agent AI workflows, and self-hosted teams running limited-capacity Gitea Actions runners—and built to scale dynamically without restarts as your CI infrastructure grows.
+<br />
 
-## Highlights
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/dashboard-light.png" />
+    <img src="docs/assets/dashboard-light.png" alt="Gitea Merge Queue Console" width="100%" />
+  </picture>
+</div>
 
-- **Zero per-repo boilerplate**: Connect once via a Gitea System/Org Webhook (`/admin/hooks`). Any repository (existing or newly created) joins simply by labeling a PR `merge-queue`.
-- **Strict Serial & Runner Pool Throttling**: At most 1 active head PR per repository (`CHECKING_HEAD → UPDATING → WAITING_CI → MERGING`), plus cross-repository **Runner Pools** (`max_active`) so multiple repositories sharing the same self-hosted runner never starve each other.
-- **Hot-Reloadable Dynamic Policies**: Adjust Runner Pool concurrency, merge strategy, `dry_run`, timeouts, and per-repo overrides live via the embedded React console or REST API—zero container restart required.
-- **Safe by Construction**:
-  - Uses a dedicated Bot PAT (bypassing Gitea's `GITEA_TOKEN` recursion block cleanly).
-  - Optimistic lock on merge (`head_commit_id`) + base-branch drift detection before every merge.
-  - Dual-source CI verification (Branch Protection required contexts + Commit Status + Actions Runs) with anti-false-green timeouts.
-  - Fast failure isolation: conflicts, failed/cancelled CI, missing checks, or timeouts eject the PR cleanly with a comment and immediately advance the next queued PR.
-- **Priority & Dependency Ordering**: Supports priority labels (`priority/urgent`, `priority/high`, `priority/low`) without preempting in-flight CI, plus `Depends-On: #123` PR body ordering.
-- **Superseded `main` CI Cancellation**: Optionally cancels redundant intermediate `push: main` CI runs while a queue still has waiting PRs, keeping only the final merged `main` run.
-- **Single-Container, Zero-CGO**: One ~25 MB container embedding Go + pure-Go SQLite (WAL) + React SPA.
+---
+
+## Why Gitea Merge Queue?
+
+Running parallel AI coding agents against a self-hosted Gitea instance produces bursts of pull requests — yet a personal or single-host CI runner cannot survive speculative merge trains that multiply builds simultaneously.
+
+**Gitea Merge Queue** ships as a single static Go binary (~15 MB, pure-Go SQLite WAL, embedded React 19 workbench) that orchestrates strict serial verification per repository and cross-repository **Runner Pools** so your runners stay fast, predictable, and never congested.
+
+| Capability | What It Solves |
+| :--- | :--- |
+| **Runner Pool Concurrency Caps** | Group repositories sharing the same CI host under a shared `max_active` quota (default `1`) — hot-resizable anytime as hardware scales. |
+| **Zero-Touch & Opt-In Enrollment** | Choose strict `label` opt-in (`merge-queue`) or `auto_ready` mode that automatically enqueues ready non-draft PRs with built-in anti-retry-loop protection. |
+| **Smart Domino Progression** | Skips `/update` when a PR is already up-to-date, cancels superseded intermediate `main` CI runs when draining bursts, and immediately promotes the next PR. |
+| **Anti-False-Green & Head Lock** | Enforces Gitea Branch Protection required checks, rejects empty-check merges after `ci_appear_timeout_sec`, and passes `head_commit_id` optimistic locking on merge. |
+| **Priority & Stacked PR Dependencies** | Non-preemptive priority labels (`priority/urgent`, `priority/high`, `ci`) plus `Depends-On: #123` ordering for stacked agent branches. |
+| **One-Click Verified Self-Update** | Click the top-left version pill to verify SHA-256 GitHub Release manifests, run a SQLite `VACUUM INTO` hot backup, upgrade via an optional sidecar, and auto-rollback on unhealthy boot. |
+
+---
+
+## Console Gallery
+
+Modern dual-theme workbench (**Airy Light** & **Deep Slate Dark**) with 4 accent presets (*Cobalt Ops*, *Sakura Air*, *Astral Violet*, *Emerald CI*), `⌘K` command palette, and full Chinese / English i18n.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/dashboard-light.png" alt="Live Queues — Airy Light" />
+      <p align="center"><sub><strong>Live Queues (Airy Light)</strong> — Active head stepper, Runner Pools, and live activity timeline</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/dashboard-dark.png" alt="Live Queues — Deep Slate Dark" />
+      <p align="center"><sub><strong>Live Queues (Deep Slate)</strong> — Layered navy surfaces tuned for high-contrast telemetry</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <img src="docs/assets/policies-light.png" alt="Dynamic Policies & Pools" />
+      <p align="center"><sub><strong>Dynamic Policies &amp; Pools</strong> — CAS-versioned hot-reload for enrollment mode, hold labels, timeouts, pools, and per-repo overrides</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## How It Works
+
+A single Gitea **System Webhook** wakes the scheduler within milliseconds, while a background reconciler guarantees eventual consistency even across restarts or missed webhooks.
+
+```mermaid
+flowchart LR
+    PR["Eligible PR<br/>(label or auto_ready)"] --> Q["QUEUED<br/>(Priority + FIFO)"]
+    PR -. "Depends-On open" .-> DEP["WAITING_DEP"]
+    DEP --> Q
+    Q -->|"Pool slot free"| CHK["CHECKING_HEAD"]
+    CHK -->|"Behind base"| UPD["UPDATING<br/>(POST /pulls/update)"]
+    CHK -->|"Up to date"| CI["WAITING_CI"]
+    UPD --> CI
+    UPD -. "Conflict" .-> EJ["EJECTED<br/>(+failed label & comment)"]
+    CI -->|"Checks green"| MRG["MERGING<br/>(head_commit_id lock)"]
+    CI -. "Failed / Timeout" .-> EJ
+    MRG --> DONE["MERGED<br/>(Domino wake next PR)"]
+```
+
+### 3-Layer Hot-Reload Policy Hierarchy
+
+Every setting resolves dynamically without restarting containers:
+
+```text
+Global Policy (SQLite / Web UI, CAS versioned)
+  └── Optional In-Repo .gitea/merge-queue.toml
+        └── Per-Repository Live Override (Web UI / API)
+```
+
+---
+
+## PR Enrollment Modes
+
+Configure `enrollment_mode` globally or per repository under **Policies & Pools** (takes effect immediately):
+
+| Mode | When a PR Enters the Queue | Guards & Re-Enrollment |
+| :--- | :--- | :--- |
+| **`label`** *(default)* | PR carries the configured queue label (default `merge-queue`). | Skips Draft PRs and PRs carrying `hold_labels` or `paused` label. On ejection, removes `merge-queue` and adds `merge-queue:failed`. |
+| **`auto_ready`** | Any open, non-draft PR targeting the repository's default branch enters automatically — ideal for autonomous AI-agent PRs. | Skips Draft PRs, `WIP:` / `[WIP]` / `Draft:` titles, `hold_labels` (`do-not-merge`, `wip`, `hold`), and non-default base branches (unless explicitly labeled `merge-queue`). After ejection, `merge-queue:failed` blocks retry loops on the same commit SHA and **automatically clears & re-enrolls** as soon as a new commit is pushed (or when the label is manually removed). |
+
+---
 
 ## Quick Start
 
-### Docker Compose (Sidecar to Gitea)
+### 1. Prepare Environment & Compose
 
 ```bash
-cp .env.example .env
-cp deployments/config.example.yaml config.yaml
-# Edit .env with your Gitea URL, Bot PAT, Webhook Secret, and Admin Token
-docker compose -f deployments/docker-compose.gitea-sidecar.yml up -d
+mkdir -p gitea-merge-queue && cd gitea-merge-queue
+curl -fsSLO https://raw.githubusercontent.com/GeWuYou/gitea-merge-queue/main/deployments/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/GeWuYou/gitea-merge-queue/main/deployments/config.example.yaml
 ```
 
-Open `http://127.0.0.1:8090` (or forward via SSH: `ssh -L 8090:127.0.0.1:8090 user@host`).
+Create a `.env` file (never commit secrets):
 
-### Local Development
+```dotenv
+MQ_GITEA_URL=https://gitea.example.com
+MQ_GITEA_TOKEN=<dedicated-merge-queue-bot-pat>
+MQ_WEBHOOK_SECRET=<openssl-rand-hex-32>
+MQ_ADMIN_TOKEN=<openssl-rand-hex-24>
+```
 
-Prerequisites: Go 1.26+, Bun 1.3+, Just (optional).
+### 2. Launch the Container
 
 ```bash
-just setup
-just check
-just dev-backend   # :8090
-just dev-web       # Vite dev server proxying /api -> :8090
+# Standard deployment (manual upgrades via docker compose pull)
+docker compose up -d
+
+# Or enable the verified one-click self-update sidecar (recommended)
+MQ_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
+  docker compose --profile self-update up -d
 ```
+
+Open `http://127.0.0.1:8090`, sign in with `MQ_ADMIN_TOKEN`, inspect your repositories under **Repositories**, and toggle **Dry-Run** off when ready.
+
+### 3. Connect Gitea Once (All Repositories)
+
+Create **one System Webhook** in Gitea Site Administration (`Site Admin → System Webhooks → Add Webhook`):
+
+- **Target URL**: `http://gitea-merge-queue:8090/webhook/gitea` (or your reverse-proxy HTTPS URL)
+- **Secret**: `MQ_WEBHOOK_SECRET`
+- **Events**: `Pull Request`, `Pull Request Label`, `Pull Request Sync`, `Push`, `Status` / `Workflow Run`
+
+See [docs/gitea-setup.md](docs/gitea-setup.md) for dedicated bot account setup and recommended Branch Protection settings.
+
+---
+
+## One-Click Verified Self-Update
+
+When deployed with `--profile self-update`, an isolated `gitea-merge-queue-updater` sidecar handles upgrades cleanly while keeping the main queue container rootless (`nonroot`) and free of Docker socket privileges:
+
+1. **Release Discovery**: Click the top-left version badge to fetch the latest GitHub Release and verify `release-manifest.json` against `release-manifest.json.sha256` (binding exact `vX.Y.Z` tag and immutable `ghcr.io/...@sha256:...` digest).
+2. **Hot SQLite Backup**: Creates a WAL-consistent snapshot via `VACUUM INTO` under `/data/backups/` before touching containers.
+3. **Graceful Swap & Health Gate**: Pulls the pinned digest, recreates the container preserving exact mounts/env/networks (pure-Go Docker Engine API with automatic version negotiation for Docker 24–29+), and probes `/api/v1/health`.
+4. **Automatic Rollback**: Restores the previous image automatically if the new container fails health verification.
+
+Read [docs/self-update.md](docs/self-update.md) for architecture and security details.
+
+---
+
+## Automated SemVer Releases
+
+Versions are calculated deterministically from Conventional Commits via [`scripts/calc_next_version.py`](scripts/calc_next_version.py) and [`git-cliff`](.github/cliff.toml):
+
+- `BREAKING CHANGE` / `feat!:` → **major** bump (or **minor** while `0.x.y`)
+- `feat:` → **minor** bump
+- `fix:` / `perf:` / `refactor:` → **patch** bump
+- Multi-arch GHCR images (`linux/amd64`, `linux/arm64`), static binaries, `SHA256SUMS.txt`, and `release-manifest.json` are published automatically by `.github/workflows/release.yml` → `publish.yml`.
+
+---
 
 ## Documentation
 
-- [Architecture Overview](docs/architecture.md)
-- [Gitea Setup Guide (Bot PAT, `ALLOWED_HOST_LIST`, System Webhook, Branch Protection)](docs/gitea-setup.md)
-- [Dynamic Runtime Tuning & Scaling](docs/dynamic-tuning.md)
-- [Phase 2 Conflict Resolver Extension Contract](docs/conflict-resolver-spec.md)
-- [OpenAPI 3.1 Contract](openapi/openapi.yaml)
+| Document | Description |
+| :--- | :--- |
+| [docs/gitea-setup.md](docs/gitea-setup.md) | Bot account, PAT scopes, Gitea System Webhook, and Branch Protection checklist |
+| [docs/architecture.md](docs/architecture.md) | State machine invariants, anti-false-green checks, and SQLite WAL schema |
+| [docs/dynamic-tuning.md](docs/dynamic-tuning.md) | Runner Pools, 3-layer policy inheritance, and `.gitea/merge-queue.toml` reference |
+| [docs/self-update.md](docs/self-update.md) | Signed release manifest verification, sidecar protocol, backup & rollback |
+| [docs/conflict-resolver-spec.md](docs/conflict-resolver-spec.md) | `ConflictResolver` plugin interface for future AI / worktree auto-resolution |
+| [openapi/openapi.yaml](openapi/openapi.yaml) | Single-source OpenAPI 3.0.3 contract (`oapi-codegen` + `openapi-typescript`) |
+
+---
+
+## Development
+
+```bash
+just setup                # Install Go modules, codegen tools, and Bun workspace deps
+just generate-api         # Regenerate Go strict server and TypeScript types from OpenAPI
+just check                # Run Go vet + race tests, TS typecheck + Vitest, and full build
+just dev-backend          # Run Go backend locally on :8090
+just dev-web              # Run Vite React dev server with API/webhook proxy
+```
+
+---
 
 ## License
 
-[MIT](LICENSE)
+Released under the [MIT License](LICENSE).

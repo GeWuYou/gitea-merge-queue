@@ -705,9 +705,14 @@ components:
         updated_at:
           type: string
           format: date-time
+    EnrollmentMode:
+      type: string
+      enum:
+        - label
+        - auto_ready
     RepoQueueView:
       type: object
-      required: [repo_full_name, pool_name, paused, dry_run, items]
+      required: [repo_full_name, pool_name, paused, dry_run, enrollment_mode, items]
       properties:
         repo_full_name:
           type: string
@@ -717,6 +722,8 @@ components:
           type: boolean
         dry_run:
           type: boolean
+        enrollment_mode:
+          $ref: '#/components/schemas/EnrollmentMode'
         active_head:
           $ref: '#/components/schemas/QueueItem'
         items:
@@ -801,6 +808,7 @@ components:
         - version
         - enabled
         - dry_run
+        - enrollment_mode
         - merge_method
         - update_style
         - delete_branch_after_merge
@@ -814,6 +822,7 @@ components:
         - cancel_superseded_main_ci
         - superseded_main_workflows
         - labels
+        - hold_labels
         - priority_weights
         - repo_allowlist
         - repo_denylist
@@ -824,6 +833,8 @@ components:
           type: boolean
         dry_run:
           type: boolean
+        enrollment_mode:
+          $ref: '#/components/schemas/EnrollmentMode'
         merge_method:
           type: string
           enum: [auto, merge, squash, rebase, rebase-merge, fast-forward-only]
@@ -861,6 +872,10 @@ components:
             type: string
         labels:
           $ref: '#/components/schemas/LabelConfig'
+        hold_labels:
+          type: array
+          items:
+            type: string
         priority_weights:
           type: object
           additionalProperties:
@@ -910,6 +925,8 @@ components:
         dry_run:
           type: boolean
           nullable: true
+        enrollment_mode:
+          type: string
         merge_method:
           type: string
         update_style:

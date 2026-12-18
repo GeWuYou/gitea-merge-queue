@@ -148,6 +148,12 @@ func (s *Store) GetGlobalPolicy(ctx context.Context) (domain.GlobalPolicy, error
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return domain.GlobalPolicy{}, fmt.Errorf("unmarshal global policy: %w", err)
 	}
+	if strings.TrimSpace(p.EnrollmentMode) == "" {
+		p.EnrollmentMode = "label"
+	}
+	if p.HoldLabels == nil {
+		p.HoldLabels = []string{}
+	}
 	p.Version = version
 	p.UpdatedAt = parseTime(updatedAt)
 	return p, nil

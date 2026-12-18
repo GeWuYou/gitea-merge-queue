@@ -249,6 +249,11 @@ export function DashboardPage() {
                           {q.repo_full_name}
                         </span>
                         {q.pool_name && <Badge variant="neutral">pool: {q.pool_name}</Badge>}
+                        <Badge variant={q.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
+                          {q.enrollment_mode === 'auto_ready'
+                            ? t.dashboard.enrollmentAutoReady
+                            : t.dashboard.enrollmentLabel}
+                        </Badge>
                         {q.paused && <Badge variant="warning" dot>{t.status.paused}</Badge>}
                         {q.dry_run && <Badge variant="warning">dry-run</Badge>}
                       </div>
@@ -335,7 +340,11 @@ export function DashboardPage() {
                             </span>
                             <div className="min-w-0">
                               <div className="text-sm font-medium text-[var(--app-fg)]">{t.dashboard.noActive}</div>
-                              <div className="text-xs text-[var(--app-fg-muted)]">{t.dashboard.idleHint}</div>
+                              <div className="text-xs text-[var(--app-fg-muted)]">
+                                {q.enrollment_mode === 'auto_ready'
+                                  ? t.dashboard.idleHintAutoReady
+                                  : t.dashboard.idleHint}
+                              </div>
                             </div>
                           </div>
                         </div>

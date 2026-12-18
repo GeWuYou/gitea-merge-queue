@@ -117,6 +117,10 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 	if wfs == nil {
 		wfs = []string{}
 	}
+	holds := append([]string(nil), p.HoldLabels...)
+	if holds == nil {
+		holds = []string{}
+	}
 	weights := make(map[string]int, len(p.PriorityWeights))
 	for k, v := range p.PriorityWeights {
 		weights[k] = v
@@ -125,6 +129,7 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 		Version:                 p.Version,
 		Enabled:                 p.Enabled,
 		DryRun:                  p.DryRun,
+		EnrollmentMode:          generated.EnrollmentMode(p.EffectiveEnrollmentMode()),
 		MergeMethod:             generated.GlobalPolicyMergeMethod(p.MergeMethod),
 		UpdateStyle:             generated.GlobalPolicyUpdateStyle(p.UpdateStyle),
 		DeleteBranchAfterMerge:  generated.GlobalPolicyDeleteBranchAfterMerge(p.DeleteBranchAfterMerge),
@@ -143,6 +148,7 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 			Failed: p.Labels.Failed,
 			Paused: strPtrOrNil(p.Labels.Paused),
 		},
+		HoldLabels:      holds,
 		PriorityWeights: weights,
 		RepoAllowlist:   allow,
 		RepoDenylist:    deny,
@@ -162,10 +168,15 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 	for k, v := range dto.PriorityWeights {
 		weights[k] = v
 	}
+	enrollmentMode := string(dto.EnrollmentMode)
+	if enrollmentMode == "" {
+		enrollmentMode = "label"
+	}
 	return domain.GlobalPolicy{
 		Version:                dto.Version,
 		Enabled:                dto.Enabled,
 		DryRun:                 dto.DryRun,
+		EnrollmentMode:         enrollmentMode,
 		MergeMethod:            string(dto.MergeMethod),
 		UpdateStyle:            string(dto.UpdateStyle),
 		DeleteBranchAfterMerge: string(dto.DeleteBranchAfterMerge),
@@ -184,6 +195,7 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 			Failed: dto.Labels.Failed,
 			Paused: paused,
 		},
+		HoldLabels:      append([]string(nil), dto.HoldLabels...),
 		PriorityWeights: weights,
 		RepoAllowlist:   append([]string(nil), dto.RepoAllowlist...),
 		RepoDenylist:    append([]string(nil), dto.RepoDenylist...),
@@ -220,6 +232,7 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		RepoFullName:            ov.RepoFullName,
 		Paused:                  ov.Paused,
 		DryRun:                  ov.DryRun,
+		EnrollmentMode:          strPtrOrNil(ov.EnrollmentMode),
 		MergeMethod:             strPtrOrNil(ov.MergeMethod),
 		UpdateStyle:             strPtrOrNil(ov.UpdateStyle),
 		DeleteBranchAfterMerge:  strPtrOrNil(ov.DeleteBranchAfterMerge),
@@ -240,6 +253,9 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 		DryRun:                 dto.DryRun,
 		CITimeoutMin:           dto.CiTimeoutMin,
 		CancelSupersededMainCI: dto.CancelSupersededMainCi,
+	}
+	if dto.EnrollmentMode != nil {
+		ov.EnrollmentMode = *dto.EnrollmentMode
 	}
 	if dto.MergeMethod != nil {
 		ov.MergeMethod = *dto.MergeMethod

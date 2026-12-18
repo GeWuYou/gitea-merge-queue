@@ -7,7 +7,6 @@ import {
   Check,
   ChevronRight,
   FolderGit2,
-  GitMerge,
   Languages,
   LogOut,
   Menu,
@@ -209,8 +208,12 @@ export function AppShell({ authRequired }: AppShellProps) {
                 )}
                 aria-label={t.update.title}
               >
-                <div className="relative h-9 w-9 shrink-0 rounded-xl bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] flex items-center justify-center text-[var(--app-primary-text)] shadow-2xs group-hover:scale-[1.03] transition-transform">
-                  <GitMerge className="h-4.5 w-4.5" />
+                <div className="relative h-9 w-9 shrink-0 group-hover:scale-[1.04] transition-transform">
+                  <img
+                    src="/logo.png"
+                    alt={t.brand}
+                    className="h-9 w-9 rounded-[10px] shadow-2xs object-cover"
+                  />
                   {hasUpdate && (
                     <span className="absolute -top-1 -right-1 flex h-3 w-3">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--app-primary)] opacity-75" />
@@ -507,9 +510,7 @@ export function AppShell({ authRequired }: AppShellProps) {
           <DialogContent className="w-[min(86vw,20rem)] left-0 top-0 bottom-0 translate-x-0 translate-y-0 max-h-none rounded-none rounded-r-2xl p-4 flex flex-col">
             <DialogHeader className="pb-3 border-b border-[var(--app-border)]">
               <DialogTitle className="flex items-center gap-2.5 text-base">
-                <span className="h-8 w-8 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] flex items-center justify-center text-[var(--app-primary-text)]">
-                  <GitMerge className="h-4 w-4" />
-                </span>
+                <img src="/logo.png" alt={t.brand} className="h-8 w-8 rounded-lg shadow-2xs object-cover" />
                 <span>{t.brand}</span>
               </DialogTitle>
             </DialogHeader>

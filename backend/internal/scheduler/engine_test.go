@@ -641,3 +641,74 @@ func TestScenario10_DryRunMakesZeroMutatingCalls(t *testing.T) {
 		t.Fatalf("dry-run must perform zero mutations: updates=%v merges=%v comments=%v", ff.updateCalls, ff.mergeCalls, ff.comments)
 	}
 }
+
+func TestScenario11_AutoReadyEnrollmentAndGuards(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.EnrollmentMode = "auto_ready"
+	gp.CancelSupersededMainCI = false
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+
+	ff.addRepo("acme/core-engine", "main-0")
+	// #1: unlabeled ready PR targeting main -> should auto-enroll and merge!
+	ff.addPR("acme/core-engine", forge.PullRequest{Number: 1, Title: "feat: ready unlabeled", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true})
+	// #2: draft PR -> skipped
+	ff.addPR("acme/core-engine", forge.PullRequest{Number: 2, Title: "feat: draft", Draft: true, HeadSHA: "h2", MergeBase: "main-0", Mergeable: true})
+	// #3: WIP title -> skipped
+	ff.addPR("acme/core-engine", forge.PullRequest{Number: 3, Title: "WIP: experimental", HeadSHA: "h3", MergeBase: "main-0", Mergeable: true})
+	// #4: hold label -> skipped
+	ff.addPR("acme/core-engine", forge.PullRequest{Number: 4, Title: "feat: held", HeadSHA: "h4", MergeBase: "main-0", Mergeable: true, Labels: []forge.Label{{ID: 9, Name: "do-not-merge"}}})
+	// #5: non-default base branch without merge-queue label -> skipped
+	ff.addPR("acme/core-engine", forge.PullRequest{Number: 5, Title: "feat: release branch", BaseBranch: "release/1.0", HeadSHA: "h5", MergeBase: "main-0", Mergeable: true})
+	// #6: unlabeled ready PR that will fail CI -> ejected once, must NOT loop on same SHA, then auto re-enrolls on new commit!
+	ff.addPR("acme/core-engine", forge.PullRequest{Number: 6, Title: "fix: flaky test", HeadSHA: "h6-bad", MergeBase: "main-0", Mergeable: true})
+
+	ff.setStatus("acme/core-engine", "h1", "CI / verify", "success")
+
+	ctx := context.Background()
+	if err := eng.ReconcileRepo(ctx, "acme", "core-engine"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	if !ff.pulls["acme/core-engine#1"].Merged {
+		t.Fatal("expected unlabeled PR #1 auto-enrolled and merged in auto_ready mode")
+	}
+	for _, skipped := range []int{2, 3, 4, 5} {
+		if it, _ := st.GetOpenQueueItem(ctx, "acme/core-engine", skipped); it != nil {
+			t.Fatalf("expected PR #%d skipped, got %+v", skipped, it)
+		}
+	}
+	// PR #6 was promoted after #1 merged and updated its branch. Mark its updated SHA failed!
+	updated6SHA := ff.pulls["acme/core-engine#6"].HeadSHA
+	ff.setStatus("acme/core-engine", updated6SHA, "CI / verify", "failure")
+	if err := eng.ReconcileRepo(ctx, "acme", "core-engine"); err != nil {
+		t.Fatalf("reconcile 2: %v", err)
+	}
+	if !ff.pulls["acme/core-engine#6"].HasLabel("merge-queue:failed") {
+		t.Fatal("expected merge-queue:failed label added on ejection")
+	}
+	commentsAfterEject := len(ff.comments)
+	// Reconciling again on the SAME failed SHA must NOT re-enroll or spam comments!
+	if err := eng.ReconcileRepo(ctx, "acme", "core-engine"); err != nil {
+		t.Fatalf("reconcile 3: %v", err)
+	}
+	if it6, _ := st.GetOpenQueueItem(ctx, "acme/core-engine", 6); it6 != nil {
+		t.Fatalf("expected PR #6 NOT to re-enroll on same failed SHA, got %+v", it6)
+	}
+	if len(ff.comments) != commentsAfterEject {
+		t.Fatalf("expected zero extra comments on repeated reconcile, got %d vs %d", len(ff.comments), commentsAfterEject)
+	}
+
+	// Author pushes a new commit h6-fixed -> bot clears merge-queue:failed and auto re-enrolls & merges!
+	ff.pulls["acme/core-engine#6"].HeadSHA = "h6-fixed"
+	ff.pulls["acme/core-engine#6"].MergeBase = ff.branches["acme/core-engine:main"]
+	ff.setStatus("acme/core-engine", "h6-fixed", "CI / verify", "success")
+	if err := eng.ReconcileRepo(ctx, "acme", "core-engine"); err != nil {
+		t.Fatalf("reconcile 4: %v", err)
+	}
+	if ff.pulls["acme/core-engine#6"].HasLabel("merge-queue:failed") {
+		t.Fatal("expected merge-queue:failed cleared after new commit push")
+	}
+	if !ff.pulls["acme/core-engine#6"].Merged {
+		t.Fatal("expected PR #6 auto-re-enrolled and merged after new commit push")
+	}
+}

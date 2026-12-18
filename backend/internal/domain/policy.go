@@ -21,6 +21,7 @@ type GlobalPolicy struct {
 	Version                int            `json:"version" yaml:"-"`
 	Enabled                bool           `json:"enabled" yaml:"enabled"`
 	DryRun                 bool           `json:"dry_run" yaml:"dry_run"`
+	EnrollmentMode         string         `json:"enrollment_mode" yaml:"enrollment_mode"`
 	MergeMethod            string         `json:"merge_method" yaml:"merge_method"`
 	UpdateStyle            string         `json:"update_style" yaml:"update_style"`
 	DeleteBranchAfterMerge string         `json:"delete_branch_after_merge" yaml:"delete_branch_after_merge"`
@@ -35,6 +36,7 @@ type GlobalPolicy struct {
 	CancelSupersededMainCI bool           `json:"cancel_superseded_main_ci" yaml:"cancel_superseded_main_ci"`
 	SupersededMainWorkflow []string       `json:"superseded_main_workflows" yaml:"superseded_main_workflows"`
 	Labels                 LabelConfig    `json:"labels" yaml:"labels"`
+	HoldLabels             []string       `json:"hold_labels" yaml:"hold_labels"`
 	PriorityWeights        map[string]int `json:"priority_weights" yaml:"priority_weights"`
 	RepoAllowlist          []string       `json:"repo_allowlist" yaml:"repo_allowlist"`
 	RepoDenylist           []string       `json:"repo_denylist" yaml:"repo_denylist"`
@@ -55,6 +57,7 @@ type RepoOverride struct {
 	RepoFullName           string    `json:"repo_full_name" yaml:"repo_full_name" toml:"-"`
 	Paused                 bool      `json:"paused" yaml:"paused" toml:"paused"`
 	DryRun                 *bool     `json:"dry_run,omitempty" yaml:"dry_run,omitempty" toml:"dry_run"`
+	EnrollmentMode         string    `json:"enrollment_mode,omitempty" yaml:"enrollment_mode,omitempty" toml:"enrollment_mode"`
 	MergeMethod            string    `json:"merge_method,omitempty" yaml:"merge_method,omitempty" toml:"merge_method"`
 	UpdateStyle            string    `json:"update_style,omitempty" yaml:"update_style,omitempty" toml:"update_style"`
 	DeleteBranchAfterMerge string    `json:"delete_branch_after_merge,omitempty" yaml:"delete_branch_after_merge,omitempty" toml:"delete_branch_after_merge"`
@@ -80,6 +83,7 @@ func DefaultGlobalPolicy() GlobalPolicy {
 		Version:                1,
 		Enabled:                true,
 		DryRun:                 true,
+		EnrollmentMode:         "label",
 		MergeMethod:            "auto",
 		UpdateStyle:            "merge",
 		DeleteBranchAfterMerge: "repo_default",
@@ -98,6 +102,7 @@ func DefaultGlobalPolicy() GlobalPolicy {
 			Failed: "merge-queue:failed",
 			Paused: "merge-queue:paused",
 		},
+		HoldLabels: []string{"do-not-merge", "wip", "hold"},
 		PriorityWeights: map[string]int{
 			"priority/urgent": 0,
 			"priority/high":   10,
@@ -112,6 +117,9 @@ func DefaultGlobalPolicy() GlobalPolicy {
 
 // Validate validates a GlobalPolicy against strict domain invariants.
 func (p GlobalPolicy) Validate() error {
+	if err := validateEnrollmentMode(p.EnrollmentMode, false); err != nil {
+		return err
+	}
 	if err := validateMergeMethod(p.MergeMethod, false); err != nil {
 		return err
 	}
@@ -161,6 +169,9 @@ func (p RunnerPool) Validate() error {
 
 // Validate validates a RepoOverride.
 func (o RepoOverride) Validate() error {
+	if err := validateEnrollmentMode(o.EnrollmentMode, true); err != nil {
+		return err
+	}
 	if err := validateMergeMethod(o.MergeMethod, true); err != nil {
 		return err
 	}
@@ -192,6 +203,9 @@ func (e EffectivePolicy) ApplyOverride(o *RepoOverride) EffectivePolicy {
 	}
 	if o.DryRun != nil {
 		e.DryRun = *o.DryRun
+	}
+	if o.EnrollmentMode != "" {
+		e.EnrollmentMode = o.EnrollmentMode
 	}
 	if o.MergeMethod != "" {
 		e.MergeMethod = o.MergeMethod
@@ -268,6 +282,41 @@ func (p GlobalPolicy) ResolvePriority(labels []string) (int, string) {
 		}
 	}
 	return bestWeight, bestLabel
+}
+
+// EffectiveEnrollmentMode returns the normalized enrollment mode ("label" or "auto_ready").
+func (p GlobalPolicy) EffectiveEnrollmentMode() string {
+	if strings.TrimSpace(p.EnrollmentMode) == "" {
+		return "label"
+	}
+	return p.EnrollmentMode
+}
+
+// HasHoldLabel reports whether any PR label matches a configured hold label or the paused label.
+func (p GlobalPolicy) HasHoldLabel(prLabels []string) (string, bool) {
+	for _, lbl := range prLabels {
+		if p.Labels.Paused != "" && strings.EqualFold(lbl, p.Labels.Paused) {
+			return lbl, true
+		}
+		for _, hold := range p.HoldLabels {
+			if strings.TrimSpace(hold) != "" && strings.EqualFold(lbl, hold) {
+				return lbl, true
+			}
+		}
+	}
+	return "", false
+}
+
+func validateEnrollmentMode(v string, allowEmpty bool) error {
+	if allowEmpty && v == "" {
+		return nil
+	}
+	switch v {
+	case "label", "auto_ready":
+		return nil
+	default:
+		return fmt.Errorf("%w: invalid enrollment_mode %q", ErrInvalidPolicy, v)
+	}
 }
 
 func validateMergeMethod(v string, allowEmpty bool) error {

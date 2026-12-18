@@ -10,6 +10,7 @@ import (
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
 	"github.com/GeWuYou/gitea-merge-queue/internal/resolver"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store"
 )
 
 const maxConflictChecks = 3
@@ -54,16 +55,12 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		itemByPR[it.PRNumber] = it
 	}
 
-	// 1. Sync newly labeled PRs into the queue and refresh metadata for existing queued PRs.
+	// 1. Sync eligible PRs into the queue and refresh metadata for existing queued PRs.
+	ineligibleReason := make(map[int]string)
 	for _, pr := range openPRs {
-		if !pr.HasLabel(eff.Labels.Queue) {
-			continue
-		}
-		if pr.Draft {
-			if existing, ok := itemByPR[pr.Number]; ok {
-				e.removeItem(ctx, existing, "PR converted to draft")
-				delete(itemByPR, pr.Number)
-			}
+		eligible, reason := e.isPREligible(ctx, owner, repo, repoInfo.DefaultBranch, eff, pr)
+		if !eligible {
+			ineligibleReason[pr.Number] = reason
 			continue
 		}
 		weight, prioLabel := eff.ResolvePriority(pr.LabelNames())
@@ -139,9 +136,9 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		})
 	}
 
-	// 2. Clean up tracked items whose PR closed, merged externally, or lost the queue label.
+	// 2. Clean up tracked items whose PR closed, merged externally, or became ineligible.
 	for prNum, it := range itemByPR {
-		pr, stillOpen := prByNum[prNum]
+		_, stillOpen := prByNum[prNum]
 		if !stillOpen {
 			// Check whether PR was externally merged vs closed.
 			fetched, err := e.forge.GetPull(ctx, owner, repo, prNum)
@@ -153,13 +150,8 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 			delete(itemByPR, prNum)
 			continue
 		}
-		if !pr.HasLabel(eff.Labels.Queue) {
-			e.removeItem(ctx, it, "queue label removed")
-			delete(itemByPR, prNum)
-			continue
-		}
-		if pr.Draft {
-			e.removeItem(ctx, it, "PR is draft")
+		if reason, ineligible := ineligibleReason[prNum]; ineligible {
+			e.removeItem(ctx, it, reason)
 			delete(itemByPR, prNum)
 			continue
 		}
@@ -239,8 +231,12 @@ func (e *Engine) advanceActiveHead(
 		e.transition(ctx, &item, domain.StateMerged, "merged_externally", "PR was merged outside the merge queue")
 		return
 	}
-	if pr.State != "open" || pr.Draft || !pr.HasLabel(eff.Labels.Queue) {
-		e.removeItem(ctx, item, "PR no longer eligible while active")
+	if pr.State != "open" {
+		e.removeItem(ctx, item, "PR no longer open while active")
+		return
+	}
+	if eligible, reason := e.isPREligible(ctx, owner, repo, repoInfo.DefaultBranch, eff, pr); !eligible {
+		e.removeItem(ctx, item, "PR no longer eligible while active: "+reason)
 		return
 	}
 
@@ -369,7 +365,7 @@ func (e *Engine) handleConflict(
 		}
 	}
 	e.eject(ctx, owner, repo, eff, item,
-		fmt.Sprintf("Merge conflict against `%s`: %s. Please resolve conflicts locally (`git merge origin/%s`) and re-apply `%s`.", pr.BaseBranch, reason, pr.BaseBranch, eff.Labels.Queue),
+		fmt.Sprintf("Merge conflict against `%s`: %s. Please resolve conflicts locally (`git merge origin/%s`).", pr.BaseBranch, reason, pr.BaseBranch),
 		"")
 }
 
@@ -420,7 +416,7 @@ func (e *Engine) stepWaitingCI(
 	if pr.HeadSHA != item.HeadSHA && !strings.EqualFold(pr.HeadSHA, item.BotUpdatedSHA) {
 		switch eff.OnActivePush {
 		case "eject":
-			e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("New commit `%s` pushed while PR was active in merge queue; re-apply `%s` when ready.", shortSHA(pr.HeadSHA), eff.Labels.Queue), "")
+			e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("New commit `%s` pushed while PR was active in merge queue.", shortSHA(pr.HeadSHA)), "")
 			return
 		case "requeue_tail":
 			item.HeadSHA = pr.HeadSHA
@@ -596,7 +592,11 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 		if ciURL != "" {
 			comment += fmt.Sprintf("\n- **Checks**: %s", ciURL)
 		}
-		comment += fmt.Sprintf("\n\nFix the issue and re-add the `%s` label to rejoin the queue.", eff.Labels.Queue)
+		if eff.EffectiveEnrollmentMode() == "auto_ready" {
+			comment += fmt.Sprintf("\n\nPush a new commit (or remove the `%s` label) to automatically rejoin the queue.", eff.Labels.Failed)
+		} else {
+			comment += fmt.Sprintf("\n\nFix the issue and re-add the `%s` label to rejoin the queue.", eff.Labels.Queue)
+		}
 		if err := e.forge.CreateIssueComment(ctx, owner, repo, item.PRNumber, comment); err != nil {
 			e.logger.Warn("post eject comment failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
 		}
@@ -635,6 +635,89 @@ func (e *Engine) updateLabelsOnEject(ctx context.Context, owner, repo string, ef
 			_ = e.forge.AddIssueLabels(ctx, owner, repo, prNumber, []int64{failedID})
 		}
 	}
+}
+
+func (e *Engine) removeLabelByName(ctx context.Context, owner, repo string, prNumber int, name string) {
+	if strings.TrimSpace(name) == "" {
+		return
+	}
+	labels, err := e.forge.ListLabels(ctx, owner, repo)
+	if err != nil {
+		return
+	}
+	for _, l := range labels {
+		if strings.EqualFold(l.Name, name) && l.ID > 0 {
+			_ = e.forge.RemoveIssueLabel(ctx, owner, repo, prNumber, l.ID)
+			return
+		}
+	}
+}
+
+func (e *Engine) isPREligible(
+	ctx context.Context,
+	owner, repo, defaultBranch string,
+	eff domain.EffectivePolicy,
+	pr forge.PullRequest,
+) (bool, string) {
+	if pr.Draft {
+		return false, "PR is draft"
+	}
+	if holdLbl, hasHold := eff.HasHoldLabel(pr.LabelNames()); hasHold {
+		return false, fmt.Sprintf("PR has hold label %q", holdLbl)
+	}
+	if eff.EffectiveEnrollmentMode() == "auto_ready" {
+		if isWIPTitle(pr.Title) {
+			return false, "PR title indicates WIP/Draft"
+		}
+		if defaultBranch != "" && !strings.EqualFold(pr.BaseBranch, defaultBranch) && !pr.HasLabel(eff.Labels.Queue) {
+			return false, fmt.Sprintf("PR targets non-default branch %q", pr.BaseBranch)
+		}
+		fullName := owner + "/" + repo
+		if eff.Labels.Failed != "" && pr.HasLabel(eff.Labels.Failed) {
+			events, _, err := e.store.ListEvents(ctx, store.EventFilter{
+				RepoFullName: fullName,
+				PRNumber:     pr.Number,
+				Kind:         "ejected",
+				Limit:        1,
+			})
+			if err == nil && len(events) > 0 && events[0].HeadSHA != "" && !strings.EqualFold(events[0].HeadSHA, pr.HeadSHA) {
+				if !eff.DryRun {
+					e.removeLabelByName(ctx, owner, repo, pr.Number, eff.Labels.Failed)
+				}
+				return true, ""
+			}
+			return false, fmt.Sprintf("PR has %q label on current commit", eff.Labels.Failed)
+		}
+		if eff.DryRun {
+			events, _, err := e.store.ListEvents(ctx, store.EventFilter{
+				RepoFullName: fullName,
+				PRNumber:     pr.Number,
+				Kind:         "ejected",
+				Limit:        1,
+			})
+			if err == nil && len(events) > 0 && strings.EqualFold(events[0].HeadSHA, pr.HeadSHA) {
+				return false, "PR was already ejected on current commit"
+			}
+		}
+		return true, ""
+	}
+	if !pr.HasLabel(eff.Labels.Queue) {
+		return false, "queue label missing"
+	}
+	return true, ""
+}
+
+func isWIPTitle(title string) bool {
+	t := strings.ToLower(strings.TrimSpace(title))
+	if t == "" {
+		return false
+	}
+	for _, prefix := range []string{"wip:", "wip ", "[wip]", "draft:", "[draft]"} {
+		if strings.HasPrefix(t, prefix) {
+			return true
+		}
+	}
+	return t == "wip" || t == "draft"
 }
 
 func (e *Engine) removeItem(ctx context.Context, item domain.QueueItem, reason string) {

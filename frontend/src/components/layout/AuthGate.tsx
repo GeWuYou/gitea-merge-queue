@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { GitMerge, Languages, Lock, Moon, Sun } from 'lucide-react'
+import { Languages, Lock, Moon, Sun } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -50,9 +50,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
           style={{ backgroundImage: 'var(--app-hero-wash)' }}
         >
           <div className="flex items-center gap-3.5">
-            <div className="h-11 w-11 rounded-xl bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] flex items-center justify-center text-[var(--app-primary-text)] shadow-xs">
-              <GitMerge className="h-5 w-5" />
-            </div>
+            <img src="/logo.png" alt={t.brand} className="h-11 w-11 shrink-0 rounded-xl shadow-xs object-cover" />
             <div>
               <h1 className="text-lg font-semibold tracking-tight text-[var(--app-fg)]">{t.brand}</h1>
               <p className="text-xs text-[var(--app-fg-muted)] mt-0.5">{t.auth.title}</p>

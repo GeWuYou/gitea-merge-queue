@@ -41,6 +41,7 @@ export function PoliciesPage() {
   const [allowText, setAllowText] = useState('')
   const [denyText, setDenyText] = useState('')
   const [wfText, setWfText] = useState('')
+  const [holdLabelsText, setHoldLabelsText] = useState('')
 
   // Pool editor state
   const [poolName, setPoolName] = useState('')
@@ -51,6 +52,7 @@ export function PoliciesPage() {
 
   // Repo override editor state
   const [ovRepo, setOvRepo] = useState('')
+  const [ovEnrollmentMode, setOvEnrollmentMode] = useState('')
   const [ovMergeMethod, setOvMergeMethod] = useState('')
   const [ovDryRun, setOvDryRun] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovCancelMain, setOvCancelMain] = useState<'inherit' | 'true' | 'false'>('inherit')
@@ -63,6 +65,7 @@ export function PoliciesPage() {
       setAllowText(globalData.repo_allowlist.join(', '))
       setDenyText(globalData.repo_denylist.join(', '))
       setWfText(globalData.superseded_main_workflows.join(', '))
+      setHoldLabelsText((globalData.hold_labels ?? []).join(', '))
     }
   }, [globalData])
 
@@ -127,6 +130,7 @@ export function PoliciesPage() {
       repo_allowlist: csvToList(allowText),
       repo_denylist: csvToList(denyText),
       superseded_main_workflows: csvToList(wfText),
+      hold_labels: csvToList(holdLabelsText),
     })
   }
 
@@ -151,6 +155,7 @@ export function PoliciesPage() {
     const ov: RepoOverride = {
       repo_full_name: `${owner}/${repo}`,
       paused: ovPaused,
+      enrollment_mode: ovEnrollmentMode || undefined,
       merge_method: ovMergeMethod || undefined,
       dry_run: ovDryRun === 'inherit' ? null : ovDryRun === 'true',
       cancel_superseded_main_ci: ovCancelMain === 'inherit' ? null : ovCancelMain === 'true',
@@ -213,6 +218,19 @@ export function PoliciesPage() {
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                 <DomainCard title={t.policies.sectionMerge}>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label>{t.policies.enrollmentMode}</Label>
+                      <AppSelect
+                        value={form.enrollment_mode}
+                        onValueChange={(v) =>
+                          setForm({ ...form, enrollment_mode: v as GlobalPolicy['enrollment_mode'] })
+                        }
+                        options={[
+                          { value: 'label', label: t.policies.enrollmentModeLabel },
+                          { value: 'auto_ready', label: t.policies.enrollmentModeAutoReady },
+                        ]}
+                      />
+                    </div>
                     <div className="space-y-1.5">
                       <Label>{t.policies.mergeMethod}</Label>
                       <AppSelect
@@ -337,18 +355,26 @@ export function PoliciesPage() {
               </div>
 
               <DomainCard title={t.policies.sectionScope}>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <Label>{t.policies.allowlist}</Label>
-                    <Input value={allowText} onChange={(e) => setAllowText(e.target.value)} placeholder="gewuyou/*" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{t.policies.denylist}</Label>
-                    <Input value={denyText} onChange={(e) => setDenyText(e.target.value)} placeholder="org/legacy-*" />
+                    <Label>{t.policies.holdLabels}</Label>
+                    <Input
+                      value={holdLabelsText}
+                      onChange={(e) => setHoldLabelsText(e.target.value)}
+                      placeholder="do-not-merge, wip, hold"
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label>{t.policies.mainWorkflows}</Label>
                     <Input value={wfText} onChange={(e) => setWfText(e.target.value)} placeholder="ci.yml, ci.yaml" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>{t.policies.allowlist}</Label>
+                    <Input value={allowText} onChange={(e) => setAllowText(e.target.value)} placeholder="acme/*" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>{t.policies.denylist}</Label>
+                    <Input value={denyText} onChange={(e) => setDenyText(e.target.value)} placeholder="org/legacy-*" />
                   </div>
                 </div>
 
@@ -371,7 +397,7 @@ export function PoliciesPage() {
             <form onSubmit={handleSavePool} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
               <div className="space-y-1.5 md:col-span-3">
                 <Label>{t.policies.poolName}</Label>
-                <Input value={poolName} onChange={(e) => setPoolName(e.target.value)} placeholder="gewuyou-ci" required />
+                <Input value={poolName} onChange={(e) => setPoolName(e.target.value)} placeholder="shared-ci" required />
               </div>
               <div className="space-y-1.5 md:col-span-2">
                 <Label>{t.policies.maxActive}</Label>
@@ -388,7 +414,7 @@ export function PoliciesPage() {
                 <Input
                   value={poolPatterns}
                   onChange={(e) => setPoolPatterns(e.target.value)}
-                  placeholder="gewuyou/CoreGrid, gewuyou/NeonFrontline"
+                  placeholder="acme/core-engine, acme/web-app"
                 />
               </div>
               <div className="flex items-center gap-3 md:col-span-3">
@@ -455,12 +481,24 @@ export function PoliciesPage() {
 
         <TabsContent value="repos" className="space-y-5">
           <DomainCard title={t.policies.reposTab} icon={FolderCog}>
-            <form onSubmit={handleSaveOverride} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-              <div className="space-y-1.5 md:col-span-3">
+            <form onSubmit={handleSaveOverride} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end">
+              <div className="space-y-1.5 sm:col-span-2">
                 <Label>{t.policies.repoName}</Label>
-                <Input value={ovRepo} onChange={(e) => setOvRepo(e.target.value)} placeholder="gewuyou/CoreGrid" required />
+                <Input value={ovRepo} onChange={(e) => setOvRepo(e.target.value)} placeholder="acme/core-engine" required />
               </div>
-              <div className="space-y-1.5 md:col-span-2">
+              <div className="space-y-1.5">
+                <Label>{t.policies.enrollmentMode}</Label>
+                <AppSelect
+                  value={ovEnrollmentMode}
+                  onValueChange={setOvEnrollmentMode}
+                  options={[
+                    { value: '', label: 'inherit' },
+                    { value: 'label', label: 'label' },
+                    { value: 'auto_ready', label: 'auto_ready' },
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5">
                 <Label>{t.policies.mergeMethod}</Label>
                 <AppSelect
                   value={ovMergeMethod}
@@ -473,7 +511,7 @@ export function PoliciesPage() {
                   ]}
                 />
               </div>
-              <div className="space-y-1.5 md:col-span-2">
+              <div className="space-y-1.5">
                 <Label>dry_run</Label>
                 <AppSelect
                   value={ovDryRun}
@@ -485,7 +523,7 @@ export function PoliciesPage() {
                   ]}
                 />
               </div>
-              <div className="space-y-1.5 md:col-span-2">
+              <div className="space-y-1.5">
                 <Label>cancel_main_ci</Label>
                 <AppSelect
                   value={ovCancelMain}
@@ -497,9 +535,12 @@ export function PoliciesPage() {
                   ]}
                 />
               </div>
-              <div className="flex items-center gap-3 md:col-span-3">
-                <Switch checked={ovPaused} onCheckedChange={setOvPaused} />
-                <Button type="submit" className="flex-1" disabled={saveOverrideMut.isPending}>
+              <div className="flex items-center justify-between gap-3 sm:col-span-2 lg:col-span-6 pt-1">
+                <label className="inline-flex items-center gap-2.5 text-sm text-[var(--app-fg-muted)] cursor-pointer">
+                  <Switch checked={ovPaused} onCheckedChange={setOvPaused} />
+                  <span>{t.status.paused}</span>
+                </label>
+                <Button type="submit" disabled={saveOverrideMut.isPending}>
                   <Save className="h-4 w-4" />
                   <span>{t.policies.saveOverride}</span>
                 </Button>
@@ -523,6 +564,7 @@ export function PoliciesPage() {
                         {ov.repo_full_name}
                       </span>
                       {ov.paused && <Badge variant="warning" dot>paused</Badge>}
+                      {ov.enrollment_mode && <Badge variant="info">mode={ov.enrollment_mode}</Badge>}
                       {ov.dry_run !== null && ov.dry_run !== undefined && (
                         <Badge variant={ov.dry_run ? 'warning' : 'success'}>
                           dry_run={String(ov.dry_run)}

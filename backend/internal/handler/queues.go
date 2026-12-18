@@ -110,12 +110,13 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 		}
 	}
 	return generated.RepoQueueView{
-		RepoFullName: fullName,
-		PoolName:     eff.PoolName,
-		Paused:       eff.Paused,
-		DryRun:       eff.DryRun,
-		ActiveHead:   activeHead,
-		Items:        outItems,
+		RepoFullName:   fullName,
+		PoolName:       eff.PoolName,
+		Paused:         eff.Paused,
+		DryRun:         eff.DryRun,
+		EnrollmentMode: generated.EnrollmentMode(eff.EffectiveEnrollmentMode()),
+		ActiveHead:     activeHead,
+		Items:          outItems,
 	}
 }
 
