@@ -9,9 +9,7 @@ docker exec -u git gitea gitea admin user create \
   --username merge-queue-bot \
   --fullname "Merge Queue Bot" \
   --email merge-queue-bot@noreply.localhost \
-  --user-type Bot \
-  --random-password \
-  --must-change-password=false
+  --user-type Bot
 
 docker exec -u git gitea gitea admin user generate-access-token \
   --username merge-queue-bot \
@@ -20,7 +18,7 @@ docker exec -u git gitea gitea admin user generate-access-token \
   --raw
 ```
 
-> **Permissions**: For multi-tenant teams, add `merge-queue-bot` as a Write collaborator or Org Team member on participating repositories. For solo self-hosted instances where zero-click onboarding of future repositories is preferred, you may grant `--admin` while enabling `block_admin_merge_override: true` on Branch Protection rules so branch checks can never be bypassed.
+> **Permissions**: In Gitea 28.x, `--user-type Bot` accounts are passwordless and cannot be site administrators. Grant `merge-queue-bot` **Write** collaborator access on participating repositories (or add it to an Org Team with Write access). Combined with `block_admin_merge_override: true` on Branch Protection, the bot can update and merge PRs cleanly without ever bypassing checks.
 
 ## 2. Allow Internal Docker Webhook Delivery
 
