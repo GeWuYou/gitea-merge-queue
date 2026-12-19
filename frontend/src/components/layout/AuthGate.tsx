@@ -8,27 +8,30 @@ import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
 interface AuthGateProps {
-  oauthGiteaEnabled?: boolean
+  oauthForgeEnabled?: boolean
+  forgeType?: string
   adminTokenEnabled?: boolean
   onAuthenticated: () => void
 }
 
 export function AuthGate({
-  oauthGiteaEnabled = false,
+  oauthForgeEnabled = false,
+  forgeType = 'gitea',
   adminTokenEnabled = true,
   onAuthenticated,
 }: AuthGateProps) {
   const { locale, toggleLocale, theme, toggleTheme } = useUIStore()
   const t = getMessages(locale)
+  const forgeDisplayName = forgeType === 'forgejo' ? 'Forgejo' : 'Gitea'
   const [token, setToken] = useState('')
   const [error, setError] = useState(() => {
     if (typeof window === 'undefined') return ''
     const params = new URLSearchParams(window.location.search)
     const errCode = params.get('auth_error')
-    return errCode ? `${t.auth.oauthError}: ${errCode}` : ''
+    return errCode ? `${t.auth.oauthError.replace('{forge}', forgeDisplayName)}: ${errCode}` : ''
   })
   const [loading, setLoading] = useState(false)
-  const [showTokenForm, setShowTokenForm] = useState(!oauthGiteaEnabled)
+  const [showTokenForm, setShowTokenForm] = useState(!oauthForgeEnabled)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -44,8 +47,8 @@ export function AuthGate({
     }
   }
 
-  function handleGiteaOAuth() {
-    window.location.href = '/api/v1/auth/oauth/gitea/start'
+  function handleForgeOAuth() {
+    window.location.href = '/api/v1/auth/oauth/forge/start'
   }
 
   return (
@@ -85,11 +88,11 @@ export function AuthGate({
             </div>
           )}
 
-          {oauthGiteaEnabled && (
+          {oauthForgeEnabled && (
             <div className="space-y-3">
-              <Button type="button" size="lg" className="w-full" onClick={handleGiteaOAuth}>
+              <Button type="button" size="lg" className="w-full" onClick={handleForgeOAuth}>
                 <GitBranch className="h-4 w-4" />
-                <span>{t.auth.signInGitea}</span>
+                <span>{t.auth.signInForge.replace('{forge}', forgeDisplayName)}</span>
               </Button>
               {adminTokenEnabled && (
                 <button
@@ -107,7 +110,7 @@ export function AuthGate({
           {adminTokenEnabled && showTokenForm && (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="admin-token-input">MQ_ADMIN_TOKEN</Label>
+                <Label htmlFor="admin-token-input">MERGERAIL_ADMIN_TOKEN</Label>
                 <div className="relative">
                   <Lock className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
                   <Input
@@ -117,7 +120,7 @@ export function AuthGate({
                     onChange={(e) => setToken(e.target.value)}
                     placeholder={t.auth.placeholder}
                     className="pl-9"
-                    autoFocus={!oauthGiteaEnabled}
+                    autoFocus={!oauthForgeEnabled}
                     required
                   />
                 </div>
@@ -125,7 +128,7 @@ export function AuthGate({
               <Button
                 type="submit"
                 size="lg"
-                variant={oauthGiteaEnabled ? 'outline' : 'default'}
+                variant={oauthForgeEnabled ? 'outline' : 'default'}
                 className="w-full"
                 disabled={loading || !token.trim()}
               >

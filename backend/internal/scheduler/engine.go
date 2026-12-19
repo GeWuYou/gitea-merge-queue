@@ -8,13 +8,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
-	"github.com/GeWuYou/gitea-merge-queue/internal/gitops"
-	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
-	"github.com/GeWuYou/gitea-merge-queue/internal/resolver"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/gitops"
+	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/resolver"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 // RepoDiagnostic summarizes live Gitea branch protection and queue status for a repository.

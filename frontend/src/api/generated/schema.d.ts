@@ -28,7 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Readiness probe verifying DB and Gitea connectivity */
+        /** Readiness probe verifying DB and Forge connectivity */
         get: operations["getReady"];
         put?: never;
         post?: never;
@@ -542,7 +542,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List discovered Gitea repositories with branch protection diagnostics */
+        /** List discovered Forge repositories with branch protection diagnostics */
         get: operations["listRepos"];
         put?: never;
         post?: never;
@@ -559,7 +559,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Gitea repositories discoverable via the bot or authenticated user OAuth token for linking */
+        /** List Forge repositories discoverable via the bot or authenticated user OAuth token for linking */
         get: operations["listAvailableRepos"];
         put?: never;
         post?: never;
@@ -578,9 +578,9 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Link a Gitea repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites */
+        /** Link a Forge repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites */
         post: operations["linkRepo"];
-        /** Unlink a Gitea repository from the merge queue allowlist/denylist */
+        /** Unlink a Forge repository from the merge queue allowlist/denylist */
         delete: operations["unlinkRepo"];
         options?: never;
         head?: never;
@@ -758,7 +758,8 @@ export interface components {
         AuthStatusResponse: {
             auth_required: boolean;
             authenticated: boolean;
-            oauth_gitea_enabled?: boolean;
+            oauth_forge_enabled?: boolean;
+            forge_type?: string;
             admin_token_enabled?: boolean;
             user?: components["schemas"]["UserProfile"];
             capabilities?: string[];
@@ -940,7 +941,8 @@ export interface components {
         OverviewResponse: {
             version: string;
             bot_login: string;
-            gitea_url: string;
+            forge_type: string;
+            forge_url: string;
             global_enabled: boolean;
             global_dry_run: boolean;
             active_heads: number;
@@ -1199,7 +1201,8 @@ export interface components {
         DiagnosticBriefResponse: {
             version: string;
             bot_login: string;
-            gitea_url: string;
+            forge_type: string;
+            forge_url: string;
             window: string;
             /** Format: date-time */
             generated_at: string;
@@ -2206,7 +2209,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Available Gitea repositories */
+            /** @description Available Forge repositories */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -38,7 +38,8 @@ function AppContent() {
         qc.setQueryData<AuthStatusResponse>(['auth'], (prev) => ({
           auth_required: event.data.auth_required,
           authenticated: event.data.authenticated,
-          oauth_gitea_enabled: prev?.oauth_gitea_enabled,
+          oauth_forge_enabled: prev?.oauth_forge_enabled,
+          forge_type: prev?.forge_type,
           admin_token_enabled: prev?.admin_token_enabled,
           user: event.data.user,
           capabilities: event.data.capabilities,
@@ -60,7 +61,7 @@ function AppContent() {
   if (isLoading) {
     return (
       <div className="min-h-dvh flex items-center justify-center app-canvas-bg text-sm text-[var(--app-fg-muted)]">
-        Loading Gitea Merge Queue...
+        Loading MergeRail...
       </div>
     )
   }
@@ -68,7 +69,8 @@ function AppContent() {
   if (auth?.auth_required && !auth.authenticated) {
     return (
       <AuthGate
-        oauthGiteaEnabled={Boolean(auth.oauth_gitea_enabled)}
+        oauthForgeEnabled={Boolean(auth.oauth_forge_enabled)}
+        forgeType={auth.forge_type}
         adminTokenEnabled={auth.admin_token_enabled !== false}
         onAuthenticated={() => void qc.invalidateQueries({ queryKey: ['auth'] })}
       />

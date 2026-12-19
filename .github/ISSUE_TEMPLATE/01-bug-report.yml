@@ -1,5 +1,5 @@
 name: "Bug Report / 缺陷报告"
-description: "Report a reproducible defect in gitea-merge-queue. / 报告可稳定复现的缺陷。"
+description: "Report a reproducible defect in mergerail. / 报告可稳定复现的缺陷。"
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -37,7 +37,7 @@ body:
     id: version
     attributes:
       label: "Version & Gitea Version / 软件与 Gitea 版本"
-      placeholder: "e.g. gitea-merge-queue v0.5.0 / Gitea 1.23 or 28.x"
+      placeholder: "e.g. mergerail v0.5.0 / Gitea 1.23 or 28.x"
     validations:
       required: true
   - type: textarea

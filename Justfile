@@ -25,7 +25,7 @@ check-api-generated: generate-api
 
 # Run Go backend in development mode.
 dev-backend:
-    cd backend && go run ./cmd/mergequeue
+    cd backend && go run ./cmd/mergeraild
 
 # Run React frontend dev server (proxies /api and /webhook to :8090).
 dev-web:
@@ -40,12 +40,12 @@ build-web:
 # Build static Go binary with embedded React SPA.
 build: build-web
     mkdir -p backend/bin
-    cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/mergequeue ./cmd/mergequeue
+    cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/mergeraild ./cmd/mergeraild
 
 # Build standalone AI-native CLI & stdio MCP server binary.
 build-cli:
     mkdir -p backend/bin
-    cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/mqctl ./cmd/mqctl
+    cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/mergerail ./cmd/mergerail
 
 # Run Go unit and race tests.
 test-backend:
@@ -62,5 +62,5 @@ check-frontend:
 check: test-backend check-frontend build build-cli
 
 # Build container image locally.
-docker-build tag="gitea-merge-queue:local":
+docker-build tag="mergerail:local":
     docker build -t {{tag}} .

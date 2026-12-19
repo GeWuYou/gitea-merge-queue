@@ -7,11 +7,15 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
 )
 
-const repoConfigFilePath = ".gitea/merge-queue.toml"
+var repoConfigFilePaths = []string{
+	".mergerail.toml",
+	".forgejo/merge-queue.toml",
+	".gitea/merge-queue.toml",
+}
 
 type cachedRepoConfig struct {
 	override  *domain.RepoOverride
@@ -34,7 +38,8 @@ func newRepoConfigCache(ttl time.Duration) *repoConfigCache {
 	}
 }
 
-// Fetch reads optional .gitea/merge-queue.toml from the repository default branch with TTL caching.
+// Fetch reads optional in-repo policy config (.mergerail.toml, .forgejo/merge-queue.toml, or .gitea/merge-queue.toml)
+// from the repository default branch with TTL caching.
 func (c *repoConfigCache) Fetch(ctx context.Context, client forge.Client, owner, repo, ref string) *domain.RepoOverride {
 	if client == nil {
 		return nil
@@ -48,8 +53,17 @@ func (c *repoConfigCache) Fetch(ctx context.Context, client forge.Client, owner,
 	}
 	c.mu.RUnlock()
 
-	raw, found, err := client.GetFileContent(ctx, owner, repo, repoConfigFilePath, ref)
-	if err != nil || !found {
+	var raw []byte
+	var found bool
+	for _, path := range repoConfigFilePaths {
+		content, ok, err := client.GetFileContent(ctx, owner, repo, path, ref)
+		if err == nil && ok {
+			raw = content
+			found = true
+			break
+		}
+	}
+	if !found {
 		c.store(key, nil, now.Add(c.ttl))
 		return nil
 	}

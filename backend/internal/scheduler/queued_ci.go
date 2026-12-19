@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 // cancelQueuedPRCI cancels preempted pull_request workflow runs for waiting queued PRs

@@ -10,8 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/gin-gonic/gin"
 )
 
@@ -88,5 +88,29 @@ func TestWebhookSignatureAndSelfLoopFilter(t *testing.T) {
 		recSpy.deliveries[1].Outcome != "accepted" ||
 		recSpy.deliveries[2].Outcome != "ignored" {
 		t.Fatalf("unexpected recorded webhook deliveries: %+v", recSpy.deliveries)
+	}
+}
+
+func TestWebhookForgejoHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	spy := &spyNotifier{bot: "mergerail-bot"}
+	recSpy := &spyRecorder{}
+	h := NewHandler("forgejo-secret", spy, httpresponse.NewWriter(nil), nil).WithRecorder(recSpy)
+
+	r := gin.New()
+	r.POST("/webhook", h.Handle)
+
+	payload := []byte(`{"action":"synchronized","repository":{"full_name":"acme/app"},"sender":{"login":"alice"}}`)
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(payload))
+	req.Header.Set("X-Forgejo-Event", "pull_request")
+	req.Header.Set("X-Forgejo-Event-Type", "pull_request_sync")
+	req.Header.Set("X-Forgejo-Signature", sign("forgejo-secret", payload))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted || len(spy.notified) != 1 || spy.notified[0] != "acme/app" {
+		t.Fatalf("expected Forgejo webhook accepted and acme/app notified, got code=%d notified=%v", rec.Code, spy.notified)
+	}
+	if len(recSpy.deliveries) != 1 || recSpy.deliveries[0].Event != "pull_request" || recSpy.deliveries[0].EventType != "pull_request_sync" {
+		t.Fatalf("unexpected Forgejo delivery record: %+v", recSpy.deliveries)
 	}
 }

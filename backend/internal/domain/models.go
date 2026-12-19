@@ -279,7 +279,7 @@ type AuthSession struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
-// APIToken represents a revocable service/automation API token (mqk_...).
+// APIToken represents a revocable service/automation API token (mrk_...).
 type APIToken struct {
 	ID          int64      `json:"id"`
 	Name        string     `json:"name"`

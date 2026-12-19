@@ -6,18 +6,18 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/config"
-	"github.com/GeWuYou/gitea-merge-queue/internal/handler"
-	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
-	"github.com/GeWuYou/gitea-merge-queue/internal/metrics"
-	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
-	"github.com/GeWuYou/gitea-merge-queue/internal/router"
-	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
-	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
-	"github.com/GeWuYou/gitea-merge-queue/internal/webhook"
-	"github.com/GeWuYou/gitea-merge-queue/internal/webui"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/config"
+	"github.com/GeWuYou/mergerail/internal/handler"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
+	"github.com/GeWuYou/mergerail/internal/metrics"
+	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/router"
+	"github.com/GeWuYou/mergerail/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/updater"
+	"github.com/GeWuYou/mergerail/internal/webhook"
+	"github.com/GeWuYou/mergerail/internal/webui"
 )
 
 func assembleHTTP(
@@ -49,10 +49,11 @@ func assembleHTTP(
 		AdminToken:             cfg.AdminToken,
 		JWTSecret:              cfg.JWTSecret,
 		PublicURL:              cfg.PublicURL,
-		GiteaURL:               cfg.GiteaURL,
-		GiteaPublicURL:         cfg.GiteaPublicURL,
-		GiteaOAuthClientID:     cfg.GiteaOAuthClientID,
-		GiteaOAuthClientSecret: cfg.GiteaOAuthClientSecret,
+		ForgeType:              cfg.ForgeType,
+		ForgeURL:               cfg.ForgeURL,
+		ForgePublicURL:         cfg.ForgePublicURL,
+		ForgeOAuthClientID:     cfg.ForgeOAuthClientID,
+		ForgeOAuthClientSecret: cfg.ForgeOAuthClientSecret,
 		TrustedOrigins:         cfg.TrustedOrigins,
 		AccessTokenTTL:         time.Duration(cfg.AccessTokenTTLMin) * time.Minute,
 		RefreshTokenTTL:        time.Duration(cfg.RefreshTokenTTLDays) * 24 * time.Hour,
@@ -60,13 +61,13 @@ func assembleHTTP(
 	if authErr != nil {
 		logger.Error("failed to initialize auth service", "error", authErr)
 	}
-	apiSrv := handler.NewServer(version, cfg.GiteaURL, cfg.AdminToken, st, pm, eng, upd).WithAuthService(authSvc)
+	apiSrv := handler.NewServer(version, cfg.ForgeURL, cfg.AdminToken, st, pm, eng, upd).WithForgeType(cfg.ForgeType).WithAuthService(authSvc)
 	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).WithRecorder(st)
 	var webHandler http.Handler
 	if cfg.WebEnabled {
 		webHandler = webui.NewHandler()
 	}
-	var metricsHandler = metrics.NewHandler(version, st, pm, eng)
+	var metricsHandler = metrics.NewHandler(version, cfg.ForgeType, st, pm, eng)
 	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{
 		WebEnabled:     cfg.WebEnabled,
 		WebHandler:     webHandler,

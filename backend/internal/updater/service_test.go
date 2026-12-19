@@ -37,10 +37,10 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 		Channel:       "stable",
 	}
 	manifest.Images.Server = ManifestImage{
-		Image:     "ghcr.io/gewuyou/gitea-merge-queue",
+		Image:     "ghcr.io/gewuyou/mergerail",
 		Tag:       "v0.2.0",
 		Digest:    digest,
-		Reference: "ghcr.io/gewuyou/gitea-merge-queue@" + digest,
+		Reference: "ghcr.io/gewuyou/mergerail@" + digest,
 	}
 	manifestBytes, _ := json.Marshal(manifest)
 	sum := sha256.Sum256(manifestBytes)
@@ -49,7 +49,7 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 	var ghSrv *httptest.Server
 	ghSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/GeWuYou/gitea-merge-queue/releases":
+		case "/repos/GeWuYou/mergerail/releases":
 			rels := []githubRelease{
 				{
 					TagName:     "v0.3.0-beta.1",
@@ -60,7 +60,7 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 				{
 					TagName:     "v0.2.0",
 					Prerelease:  false,
-					HTMLURL:     "https://github.com/GeWuYou/gitea-merge-queue/releases/tag/v0.2.0",
+					HTMLURL:     "https://github.com/GeWuYou/mergerail/releases/tag/v0.2.0",
 					Body:        "## What's Changed\n- Aruhaia-grade UI redesign",
 					PublishedAt: time.Now().UTC(),
 					Assets: []githubAsset{
@@ -85,7 +85,7 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 	var receivedPayload ApplyPayload
 	execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedAuth = r.Header.Get("Authorization")
-		receivedSig = r.Header.Get("X-MQ-Signature")
+		receivedSig = r.Header.Get("X-MergeRail-Signature")
 		raw, _ := io.ReadAll(r.Body)
 		if "sha256="+SignPayload(raw, "shared-secret") != receivedSig {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -105,7 +105,7 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 			BuildTime: "2026-12-19T00:00:00Z",
 		},
 		CheckEnabled:  true,
-		Repo:          "GeWuYou/gitea-merge-queue",
+		Repo:          "GeWuYou/mergerail",
 		Channel:       "stable",
 		GitHubAPIBase: ghSrv.URL,
 		ExecutorURL:   execSrv.URL,
@@ -147,7 +147,7 @@ func TestUpdaterTamperedManifestRejected(t *testing.T) {
 	var ghSrv *httptest.Server
 	ghSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/GeWuYou/gitea-merge-queue/releases":
+		case "/repos/GeWuYou/mergerail/releases":
 			_ = json.NewEncoder(w).Encode([]githubRelease{
 				{
 					TagName: "v0.2.0",

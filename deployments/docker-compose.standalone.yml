@@ -1,7 +1,7 @@
 services:
-  gitea-merge-queue:
-    image: ghcr.io/gewuyou/gitea-merge-queue:latest
-    container_name: gitea-merge-queue
+  mergerail:
+    image: ghcr.io/gewuyou/mergerail:latest
+    container_name: mergerail
     restart: unless-stopped
     env_file:
       - .env
@@ -12,24 +12,24 @@ services:
       - ./config.yaml:/config/config.yaml:ro
     mem_limit: 512m
     healthcheck:
-      test: ["CMD", "/mergequeue", "--healthcheck"]
+      test: ["CMD", "/mergeraild", "--healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3
 
   # Optional minimal-privilege self-update sidecar. Enable with:
   #   docker compose --profile self-update up -d
-  gitea-merge-queue-updater:
+  mergerail-updater:
     profiles: ["self-update"]
-    image: ghcr.io/gewuyou/gitea-merge-queue-updater:latest
-    container_name: gitea-merge-queue-updater
+    image: ghcr.io/gewuyou/mergerail-updater:latest
+    container_name: mergerail-updater
     restart: unless-stopped
     environment:
-      MQ_UPDATER_TOKEN: ${MQ_UPDATE_EXECUTOR_TOKEN:?set MQ_UPDATE_EXECUTOR_TOKEN in .env}
-      MQ_UPDATER_TARGET_CONTAINER: gitea-merge-queue
-      MQ_UPDATER_ALLOWED_IMAGE: ghcr.io/gewuyou/gitea-merge-queue
-      MQ_UPDATER_HEALTH_URL: http://gitea-merge-queue:8090/api/v1/health
-      MQ_UPDATER_STATE_DIR: /data/update
+      MERGERAIL_UPDATER_TOKEN: ${MERGERAIL_UPDATE_EXECUTOR_TOKEN:?set MERGERAIL_UPDATE_EXECUTOR_TOKEN in .env}
+      MERGERAIL_UPDATER_TARGET_CONTAINER: mergerail
+      MERGERAIL_UPDATER_ALLOWED_IMAGE: ghcr.io/gewuyou/mergerail
+      MERGERAIL_UPDATER_HEALTH_URL: http://mergerail:8090/api/v1/health
+      MERGERAIL_UPDATER_STATE_DIR: /data/update
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./data:/data

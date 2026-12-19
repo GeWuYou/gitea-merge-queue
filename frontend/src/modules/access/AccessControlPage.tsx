@@ -142,20 +142,20 @@ export function AccessControlPage() {
     ...(isAdmin ? [{ value: 'admin', label: t.access.roleAdmin }] : []),
   ]
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://merge-queue.example.com'
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mergerail.example.com'
   const cliSnippet = createdPlain
-    ? `mqctl auth login --url "${origin}" --token "${createdPlain}"\nmqctl diagnose`
+    ? `mergerail auth login --url "${origin}" --token "${createdPlain}"\nmergerail diagnose`
     : ''
   const mcpSnippet = createdPlain
     ? JSON.stringify(
         {
           mcpServers: {
-            'gitea-merge-queue': {
-              command: 'mqctl',
+            mergerail: {
+              command: 'mergerail',
               args: ['mcp'],
               env: {
-                MQ_URL: origin,
-                MQ_TOKEN: createdPlain,
+                MERGERAIL_URL: origin,
+                MERGERAIL_TOKEN: createdPlain,
               },
             },
           },

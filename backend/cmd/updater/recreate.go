@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
+	"github.com/GeWuYou/mergerail/internal/updater"
 )
 
 var shaDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)

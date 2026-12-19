@@ -14,17 +14,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/store"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 const (
-	RefreshCookieName    = "mq_refresh"
+	RefreshCookieName    = "mergerail_refresh"
 	RefreshCookiePath    = "/api/v1/auth"
-	OAuthStateCookieName = "mq_oauth_state"
-	APITokenPrefix       = "mqk_"
+	OAuthStateCookieName = "mergerail_oauth_state"
+	APITokenPrefix       = "mrk_"
 )
 
 // Options configures the dual-token authentication and RBAC service.
@@ -32,10 +33,11 @@ type Options struct {
 	AdminToken             string
 	JWTSecret              string
 	PublicURL              string
-	GiteaURL               string
-	GiteaPublicURL         string
-	GiteaOAuthClientID     string
-	GiteaOAuthClientSecret string
+	ForgeType              string
+	ForgeURL               string
+	ForgePublicURL         string
+	ForgeOAuthClientID     string
+	ForgeOAuthClientSecret string
 	TrustedOrigins         []string
 	AccessTokenTTL         time.Duration
 	RefreshTokenTTL        time.Duration
@@ -52,7 +54,7 @@ type TokenPair struct {
 }
 
 // Service coordinates dual-token issuance, refresh rotation with reuse detection,
-// Gitea OAuth2, break-glass MQ_ADMIN_TOKEN, and revocable service API tokens.
+// Gitea OAuth2, break-glass MERGERAIL_ADMIN_TOKEN, and revocable service API tokens.
 type Service struct {
 	store           store.Store
 	opts            Options
@@ -74,13 +76,18 @@ func NewService(ctx context.Context, st store.Store, opts Options) (*Service, er
 	}
 	opts.AdminToken = strings.TrimSpace(opts.AdminToken)
 	opts.PublicURL = strings.TrimRight(strings.TrimSpace(opts.PublicURL), "/")
-	opts.GiteaURL = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(opts.GiteaURL), "/"), "/api/v1")
-	opts.GiteaPublicURL = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(opts.GiteaPublicURL), "/"), "/api/v1")
-	if opts.GiteaPublicURL == "" {
-		opts.GiteaPublicURL = opts.GiteaURL
+	if ft, err := forge.ParseType(opts.ForgeType); err == nil {
+		opts.ForgeType = ft
+	} else {
+		opts.ForgeType = forge.TypeGitea
 	}
-	opts.GiteaOAuthClientID = strings.TrimSpace(opts.GiteaOAuthClientID)
-	opts.GiteaOAuthClientSecret = strings.TrimSpace(opts.GiteaOAuthClientSecret)
+	opts.ForgeURL = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(opts.ForgeURL), "/"), "/api/v1")
+	opts.ForgePublicURL = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(opts.ForgePublicURL), "/"), "/api/v1")
+	if opts.ForgePublicURL == "" {
+		opts.ForgePublicURL = opts.ForgeURL
+	}
+	opts.ForgeOAuthClientID = strings.TrimSpace(opts.ForgeOAuthClientID)
+	opts.ForgeOAuthClientSecret = strings.TrimSpace(opts.ForgeOAuthClientSecret)
 
 	var secretBytes []byte
 	if s := strings.TrimSpace(opts.JWTSecret); s != "" {
@@ -138,19 +145,24 @@ func NewService(ctx context.Context, st store.Store, opts Options) (*Service, er
 	}, nil
 }
 
-// AuthRequired reports whether authentication is enforced (either admin token or Gitea OAuth2 configured).
+// AuthRequired reports whether authentication is enforced (either admin token or Forge OAuth2 configured).
 func (s *Service) AuthRequired() bool {
-	return s.opts.AdminToken != "" || s.GiteaOAuthEnabled()
+	return s.opts.AdminToken != "" || s.ForgeOAuthEnabled()
 }
 
-// AdminTokenEnabled reports whether break-glass MQ_ADMIN_TOKEN login is configured.
+// AdminTokenEnabled reports whether break-glass MERGERAIL_ADMIN_TOKEN login is configured.
 func (s *Service) AdminTokenEnabled() bool {
 	return s.opts.AdminToken != ""
 }
 
-// GiteaOAuthEnabled reports whether Gitea OAuth2 authorization code login is configured.
-func (s *Service) GiteaOAuthEnabled() bool {
-	return s.opts.GiteaOAuthClientID != "" && s.opts.GiteaOAuthClientSecret != "" && s.opts.GiteaURL != ""
+// ForgeType returns the normalized configured forge type ("gitea" or "forgejo").
+func (s *Service) ForgeType() string {
+	return s.opts.ForgeType
+}
+
+// ForgeOAuthEnabled reports whether Forge OAuth2 authorization code login is configured.
+func (s *Service) ForgeOAuthEnabled() bool {
+	return s.opts.ForgeOAuthClientID != "" && s.opts.ForgeOAuthClientSecret != "" && s.opts.ForgeURL != ""
 }
 
 // RefreshTTLSeconds returns cookie max-age matching the server refresh session lifetime.
@@ -158,13 +170,13 @@ func (s *Service) RefreshTTLSeconds() int {
 	return int(s.opts.RefreshTokenTTL.Seconds())
 }
 
-// RewritePublicURL rewrites an internal Gitea URL to the browser-reachable GiteaPublicURL.
+// RewritePublicURL rewrites an internal Forge URL to the browser-reachable ForgePublicURL.
 func (s *Service) RewritePublicURL(raw string) string {
-	return RewritePublicGiteaURL(raw, s.opts.GiteaURL, s.opts.GiteaPublicURL)
+	return RewritePublicForgeURL(raw, s.opts.ForgeURL, s.opts.ForgePublicURL)
 }
 
-// RewritePublicGiteaURL replaces the internal Gitea origin prefix with the public Gitea origin when configured.
-func RewritePublicGiteaURL(raw, internalURL, publicURL string) string {
+// RewritePublicForgeURL replaces the internal Forge origin prefix with the public Forge origin when configured.
+func RewritePublicForgeURL(raw, internalURL, publicURL string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
@@ -197,7 +209,7 @@ func RewritePublicGiteaURL(raw, internalURL, publicURL string) string {
 	return trimmed
 }
 
-// ValidateAdminToken checks candidate against MQ_ADMIN_TOKEN in constant time.
+// ValidateAdminToken checks candidate against MERGERAIL_ADMIN_TOKEN in constant time.
 func (s *Service) ValidateAdminToken(candidate string) bool {
 	if s.opts.AdminToken == "" {
 		return false
@@ -217,7 +229,7 @@ func (s *Service) SyntheticLocalAdmin() Actor {
 	}
 }
 
-// LoginWithAdminToken validates MQ_ADMIN_TOKEN and issues a standard dual-token session.
+// LoginWithAdminToken validates MERGERAIL_ADMIN_TOKEN and issues a standard dual-token session.
 func (s *Service) LoginWithAdminToken(ctx context.Context, token, userAgent, ip string) (TokenPair, error) {
 	if !s.ValidateAdminToken(token) {
 		return TokenPair{}, domain.ErrUnauthorized
@@ -234,7 +246,7 @@ func (s *Service) LoginWithAdminToken(ctx context.Context, token, userAgent, ip 
 		RepoFullName: "_system",
 		Kind:         "auth_login",
 		Actor:        user.Username,
-		Message:      "Signed in via MQ_ADMIN_TOKEN (dual-token session issued)",
+		Message:      "Signed in via MERGERAIL_ADMIN_TOKEN (dual-token session issued)",
 	})
 	return pair, nil
 }
@@ -303,7 +315,7 @@ func (s *Service) Logout(ctx context.Context, rawRefreshToken string, actor *Act
 	return nil
 }
 
-// AuthenticateRequest resolves the Actor from Authorization: Bearer header (JWT, mqk_ API token, or legacy MQ_ADMIN_TOKEN).
+// AuthenticateRequest resolves the Actor from Authorization: Bearer header (JWT, mrk_ API token, or legacy MERGERAIL_ADMIN_TOKEN).
 // When auth is disabled, returns a synthetic local admin actor.
 func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 	if !s.AuthRequired() {
@@ -336,7 +348,7 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 		return nil, domain.ErrUnauthorized
 	}
 
-	// 2. Service API Token (mqk_...).
+	// 2. Service API Token (mrk_...).
 	if strings.HasPrefix(raw, APITokenPrefix) {
 		tok, err := s.store.FindAPITokenByHash(ctx, hashSecret(raw))
 		if err != nil || tok == nil {
@@ -369,7 +381,7 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 		return &a, nil
 	}
 
-	// 3. Backward-compatible static MQ_ADMIN_TOKEN Bearer header (Prometheus / CLI scripts).
+	// 3. Backward-compatible static MERGERAIL_ADMIN_TOKEN Bearer header (Prometheus / CLI scripts).
 	if s.ValidateAdminToken(raw) {
 		user, err := s.store.EnsureBreakGlassUser(ctx)
 		if err == nil {
@@ -390,7 +402,7 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 	return nil, domain.ErrUnauthorized
 }
 
-// CreateServiceAPIToken mints a revocable mqk_... token returning plaintext once.
+// CreateServiceAPIToken mints a revocable mrk_... token returning plaintext once.
 func (s *Service) CreateServiceAPIToken(
 	ctx context.Context,
 	actor Actor,

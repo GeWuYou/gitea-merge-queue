@@ -5,11 +5,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestObject) (generated.ListQueuesResponseObject, error) {

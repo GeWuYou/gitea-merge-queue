@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/scheduler"
 )
 
 func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequestObject) (generated.GetOverviewResponseObject, error) {
@@ -66,7 +66,8 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 	return generated.GetOverview200JSONResponse{
 		Version:       s.version,
 		BotLogin:      botLogin,
-		GiteaURL:      s.rewritePublicURL(s.giteaURL),
+		ForgeType:     s.forgeType,
+		ForgeURL:      s.rewritePublicURL(s.forgeURL),
 		GlobalEnabled: gp.Enabled,
 		GlobalDryRun:  gp.DryRun,
 		ActiveHeads:   activeHeads,

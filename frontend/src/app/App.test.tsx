@@ -101,9 +101,10 @@ function createFetchMock() {
       body = { auth_required: false, authenticated: true }
     } else if (url.includes('/overview')) {
       body = {
-        version: 'v0.3.0',
+        version: 'v0.7.0',
         bot_login: 'merge-queue-bot',
-        gitea_url: 'https://gitea.example.com',
+        forge_type: 'gitea',
+        forge_url: 'https://forge.example.com',
         global_enabled: true,
         global_dry_run: false,
         active_heads: 0,
@@ -223,7 +224,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     cleanup()
   })
 
-  it('renders auth gate with Gitea OAuth2 button when oauth_gitea_enabled is true', async () => {
+  it('renders auth gate with Forge OAuth2 button when oauth_forge_enabled is true', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation((input: string | URL) => {
@@ -238,7 +239,8 @@ describe('App workbench, dashboard analytics & auth gate', () => {
             JSON.stringify({
               auth_required: true,
               authenticated: false,
-              oauth_gitea_enabled: true,
+              oauth_forge_enabled: true,
+              forge_type: 'forgejo',
               admin_token_enabled: true,
             }),
         })
@@ -246,8 +248,8 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     )
     render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
     await waitFor(() => {
-      expect(screen.getByText('Gitea Merge Queue')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /Gitea/i })).toBeInTheDocument()
+      expect(screen.getByText('MergeRail')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Forgejo/i })).toBeInTheDocument()
     })
   })
 
@@ -265,7 +267,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     })
 
     // Clicking the brand link navigates to "/" without opening UpdateDialog.
-    const brandLinks = screen.getAllByRole('link', { name: /Gitea Merge Queue/i })
+    const brandLinks = screen.getAllByRole('link', { name: /MergeRail/i })
     fireEvent.click(brandLinks[0])
     await waitFor(() => {
       expect(window.location.pathname).toBe('/')
@@ -327,7 +329,8 @@ describe('App workbench, dashboard analytics & auth gate', () => {
             JSON.stringify({
               auth_required: true,
               authenticated: false,
-              oauth_gitea_enabled: true,
+              oauth_forge_enabled: true,
+              forge_type: 'gitea',
               admin_token_enabled: true,
             }),
         })
@@ -514,7 +517,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
       expect(screen.getAllByText('acme/app').length).toBeGreaterThanOrEqual(1)
     })
 
-    fireEvent.click(screen.getByRole('button', { name: /Link Gitea Repo/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Link Repository/i }))
     await waitFor(() => {
       expect(screen.getByText('acme/private-svc')).toBeInTheDocument()
     })
@@ -575,10 +578,10 @@ describe('App workbench, dashboard analytics & auth gate', () => {
                   username: 'admin',
                   role: parsed.role ?? 'admin',
                   scopes: parsed.scopes ?? [],
-                  token_prefix: 'mqk_12345678',
+                  token_prefix: 'mrk_12345678',
                   created_at: new Date().toISOString(),
                 },
-                plain_token: 'mqk_1234567890abcdef',
+                plain_token: 'mrk_1234567890abcdef',
               }),
           })
         }
@@ -605,7 +608,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     fireEvent.click(screen.getByRole('button', { name: /Generate API Token/i }))
 
     await waitFor(() => {
-      expect(screen.getByText('mqk_1234567890abcdef')).toBeInTheDocument()
+      expect(screen.getByText('mrk_1234567890abcdef')).toBeInTheDocument()
     })
     const createdBody = createdBodies[0]
     expect(createdBody?.scopes).toContain('policies.write')
@@ -613,7 +616,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     expect(createdBody?.scopes).not.toContain('users.manage')
     expect(createdBody?.scopes).not.toContain('system.update')
 
-    expect(screen.getByRole('tab', { name: /CLI \(mqctl\)/i })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /CLI \(mergerail\)/i })).toBeInTheDocument()
     const mcpTab = screen.getByRole('tab', { name: /MCP Config \(JSON\)/i })
     fireEvent.mouseDown(mcpTab)
     fireEvent.click(mcpTab)

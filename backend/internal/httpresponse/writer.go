@@ -7,7 +7,7 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/requestid"
+	"github.com/GeWuYou/mergerail/internal/requestid"
 	"github.com/gin-gonic/gin"
 )
 

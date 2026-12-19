@@ -1,4 +1,4 @@
-package mqclient
+package railclient
 
 import (
 	"bytes"
@@ -15,28 +15,28 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
 
-// Config holds persisted mqctl connection settings.
+// Config holds persisted mergerail CLI connection settings.
 type Config struct {
 	URL   string `json:"url"`
 	Token string `json:"token"`
 }
 
-// DefaultConfigPath returns ~/.config/mqctl/config.json (or XDG_CONFIG_HOME/mqctl/config.json).
+// DefaultConfigPath returns ~/.config/mergerail/config.json (or XDG_CONFIG_HOME/mergerail/config.json).
 func DefaultConfigPath() (string, error) {
 	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-		return filepath.Join(xdg, "mqctl", "config.json"), nil
+		return filepath.Join(xdg, "mergerail", "config.json"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".config", "mqctl", "config.json"), nil
+	return filepath.Join(home, ".config", "mergerail", "config.json"), nil
 }
 
-// LoadConfig reads persisted mqctl configuration. Missing files return an empty Config without error.
+// LoadConfig reads persisted mergerail configuration. Missing files return an empty Config without error.
 func LoadConfig() (Config, error) {
 	p, err := DefaultConfigPath()
 	if err != nil {
@@ -56,7 +56,7 @@ func LoadConfig() (Config, error) {
 	return cfg, nil
 }
 
-// SaveConfig writes mqctl configuration with strict 0600 permissions.
+// SaveConfig writes mergerail configuration with strict 0600 permissions.
 func SaveConfig(cfg Config) error {
 	p, err := DefaultConfigPath()
 	if err != nil {
@@ -74,7 +74,7 @@ func SaveConfig(cfg Config) error {
 	return os.WriteFile(p, append(raw, '\n'), 0o600)
 }
 
-// DeleteConfig removes the persisted mqctl configuration file.
+// DeleteConfig removes the persisted mergerail configuration file.
 func DeleteConfig() error {
 	p, err := DefaultConfigPath()
 	if err != nil {
@@ -90,12 +90,12 @@ func DeleteConfig() error {
 // ResolveConnection resolves baseURL and token in priority order: explicit args > env > config file.
 func ResolveConnection(flagURL, flagToken string) (string, string, error) {
 	cfg, _ := LoadConfig()
-	baseURL := firstNonEmpty(flagURL, os.Getenv("MQ_URL"), cfg.URL)
-	token := firstNonEmpty(flagToken, os.Getenv("MQ_TOKEN"), cfg.Token)
+	baseURL := firstNonEmpty(flagURL, os.Getenv("MERGERAIL_URL"), cfg.URL)
+	token := firstNonEmpty(flagToken, os.Getenv("MERGERAIL_TOKEN"), cfg.Token)
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	token = strings.TrimSpace(token)
 	if baseURL == "" {
-		return "", "", fmt.Errorf("merge queue URL is not configured (set --url, MQ_URL, or run `mqctl auth login`)")
+		return "", "", fmt.Errorf("MergeRail server URL is not configured (set --url, MERGERAIL_URL, or run `mergerail auth login`)")
 	}
 	return baseURL, token, nil
 }
@@ -109,7 +109,7 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// APIError represents an HTTP error returned by the Gitea Merge Queue REST API.
+// APIError represents an HTTP error returned by the MergeRail REST API.
 type APIError struct {
 	StatusCode int
 	Code       string
@@ -127,7 +127,7 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("HTTP %d", e.StatusCode)
 }
 
-// Client is a typed stdlib HTTP client for the Gitea Merge Queue REST API.
+// Client is a typed stdlib HTTP client for the MergeRail REST API.
 type Client struct {
 	baseURL    string
 	token      string

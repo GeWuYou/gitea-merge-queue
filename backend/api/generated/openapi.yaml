@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
-  title: Gitea Merge Queue API
-  version: 0.1.0
+  title: MergeRail API
+  version: 0.7.0
   description: >
-    HTTP API contract for gitea-merge-queue: a lightweight, self-hosted,
-    dynamically tunable merge queue for Gitea with Runner Pool throttling
-    and live policy hot-reload.
+    HTTP API contract for MergeRail: a lightweight, self-hosted, AI-native
+    speculative merge queue for self-hosted Git forges (Gitea & Forgejo) with
+    Runner Pool throttling and live policy hot-reload.
 servers:
   - url: /
     description: Current service
@@ -35,7 +35,7 @@ paths:
     get:
       tags: [health]
       operationId: getReady
-      summary: Readiness probe verifying DB and Gitea connectivity
+      summary: Readiness probe verifying DB and Forge connectivity
       responses:
         '200':
           description: Service is ready
@@ -727,7 +727,7 @@ paths:
     get:
       tags: [repos]
       operationId: listRepos
-      summary: List discovered Gitea repositories with branch protection diagnostics
+      summary: List discovered Forge repositories with branch protection diagnostics
       security:
         - bearerAuth: []
       responses:
@@ -741,7 +741,7 @@ paths:
     get:
       tags: [repos]
       operationId: listAvailableRepos
-      summary: List Gitea repositories discoverable via the bot or authenticated user OAuth token for linking
+      summary: List Forge repositories discoverable via the bot or authenticated user OAuth token for linking
       security:
         - bearerAuth: []
       parameters:
@@ -752,7 +752,7 @@ paths:
             type: string
       responses:
         '200':
-          description: Available Gitea repositories
+          description: Available Forge repositories
           content:
             application/json:
               schema:
@@ -761,7 +761,7 @@ paths:
     post:
       tags: [repos]
       operationId: linkRepo
-      summary: Link a Gitea repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
+      summary: Link a Forge repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
       security:
         - bearerAuth: []
       parameters:
@@ -783,7 +783,7 @@ paths:
     delete:
       tags: [repos]
       operationId: unlinkRepo
-      summary: Unlink a Gitea repository from the merge queue allowlist/denylist
+      summary: Unlink a Forge repository from the merge queue allowlist/denylist
       security:
         - bearerAuth: []
       parameters:
@@ -1075,8 +1075,10 @@ components:
           type: boolean
         authenticated:
           type: boolean
-        oauth_gitea_enabled:
+        oauth_forge_enabled:
           type: boolean
+        forge_type:
+          type: string
         admin_token_enabled:
           type: boolean
         user:
@@ -1485,7 +1487,8 @@ components:
       required:
         - version
         - bot_login
-        - gitea_url
+        - forge_type
+        - forge_url
         - global_enabled
         - global_dry_run
         - active_heads
@@ -1498,7 +1501,9 @@ components:
           type: string
         bot_login:
           type: string
-        gitea_url:
+        forge_type:
+          type: string
+        forge_url:
           type: string
         global_enabled:
           type: boolean
@@ -2141,7 +2146,8 @@ components:
       required:
         - version
         - bot_login
-        - gitea_url
+        - forge_type
+        - forge_url
         - window
         - generated_at
         - global_policy
@@ -2156,7 +2162,9 @@ components:
           type: string
         bot_login:
           type: string
-        gitea_url:
+        forge_type:
+          type: string
+        forge_url:
           type: string
         window:
           type: string

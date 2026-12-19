@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	jwtIssuer    = "gitea-merge-queue"
+	jwtIssuer    = "mergerail"
 	jwtClockSkew = 30 * time.Second
 )
 

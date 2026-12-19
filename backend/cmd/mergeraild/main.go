@@ -1,4 +1,4 @@
-// Command mergequeue starts the Gitea Merge Queue daemon and embedded React console.
+// Command mergeraild starts the MergeRail daemon and embedded React console.
 package main
 
 import (
@@ -17,8 +17,8 @@ import (
 
 	_ "time/tzdata"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/config"
-	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/config"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/gin-gonic/gin"
 )
 
@@ -73,8 +73,9 @@ func main() {
 	httpSrv := assembleHTTP(cfg, st, pm, eng, errWriter, logger)
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("gitea-merge-queue listening",
+		logger.Info("mergeraild listening",
 			"addr", cfg.HTTPAddr,
+			"forge_type", cfg.ForgeType,
 			"version", version,
 			"web_enabled", cfg.WebEnabled,
 		)
@@ -86,7 +87,7 @@ func main() {
 
 	select {
 	case <-ctx.Done():
-		logger.Info("shutting down gitea-merge-queue")
+		logger.Info("shutting down mergeraild")
 	case srvErr := <-errCh:
 		if srvErr != nil {
 			logger.Error("http server exited unexpectedly", "error", srvErr)
@@ -102,7 +103,7 @@ func main() {
 }
 
 func runHealthcheck() int {
-	addr := strings.TrimSpace(os.Getenv("MQ_HTTP_ADDR"))
+	addr := strings.TrimSpace(os.Getenv("MERGERAIL_HTTP_ADDR"))
 	if addr == "" {
 		addr = ":8090"
 	}

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/mcpserver"
-	"github.com/GeWuYou/gitea-merge-queue/internal/mqclient"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/mcpserver"
+	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
 var (
@@ -43,10 +43,10 @@ func main() {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var opts globalOpts
 	// Extract leading global flags before subcommand.
-	fs := flag.NewFlagSet("mqctl", flag.ContinueOnError)
+	fs := flag.NewFlagSet("mergerail", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&opts.URL, "url", "", "Merge Queue server base URL (or MQ_URL)")
-	fs.StringVar(&opts.Token, "token", "", "API token or admin token (or MQ_TOKEN)")
+	fs.StringVar(&opts.URL, "url", "", "Merge Queue server base URL (or MERGERAIL_URL)")
+	fs.StringVar(&opts.Token, "token", "", "API token or admin token (or MERGERAIL_TOKEN)")
 	fs.BoolVar(&opts.JSONOut, "json", false, "Output raw JSON")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -73,7 +73,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				"build_time": buildTime,
 			})
 		}
-		_, err := fmt.Fprintf(stdout, "mqctl %s (commit=%s, built=%s)\n", version, gitCommit, buildTime)
+		_, err := fmt.Fprintf(stdout, "mergerail %s (commit=%s, built=%s)\n", version, gitCommit, buildTime)
 		return err
 	case "help", "-h", "--help":
 		printUsage(stdout)
@@ -101,28 +101,28 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "tokens":
 		return runTokens(ctx, opts, subArgs, stdout, stderr)
 	default:
-		return fmt.Errorf("unknown command %q (run `mqctl help`)", cmd)
+		return fmt.Errorf("unknown command %q (run `mergerail help`)", cmd)
 	}
 }
 
-func makeClient(opts globalOpts) (*mqclient.Client, error) {
-	baseURL, token, err := mqclient.ResolveConnection(opts.URL, opts.Token)
+func makeClient(opts globalOpts) (*railclient.Client, error) {
+	baseURL, token, err := railclient.ResolveConnection(opts.URL, opts.Token)
 	if err != nil {
 		return nil, err
 	}
-	return mqclient.New(baseURL, token, nil), nil
+	return railclient.New(baseURL, token, nil), nil
 }
 
 func runAuth(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: mqctl auth <login|status|logout>")
+		return fmt.Errorf("usage: mergerail auth <login|status|logout>")
 	}
 	switch args[0] {
 	case "login":
 		fs := flag.NewFlagSet("auth login", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		u := fs.String("url", opts.URL, "Merge Queue server URL")
-		tok := fs.String("token", opts.Token, "Service API token (mqk_...) or admin token")
+		tok := fs.String("token", opts.Token, "Service API token (mrk_...) or admin token")
 		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -132,7 +132,7 @@ func runAuth(ctx context.Context, opts globalOpts, args []string, stdout, stderr
 		if baseURL == "" || token == "" {
 			return fmt.Errorf("both --url and --token are required")
 		}
-		cli := mqclient.New(baseURL, token, nil)
+		cli := railclient.New(baseURL, token, nil)
 		st, err := cli.AuthStatus(ctx)
 		if err != nil {
 			return fmt.Errorf("verify credentials against %s: %w", baseURL, err)
@@ -140,7 +140,7 @@ func runAuth(ctx context.Context, opts globalOpts, args []string, stdout, stderr
 		if st.AuthRequired && !st.Authenticated {
 			return fmt.Errorf("authentication rejected by %s", baseURL)
 		}
-		if err := mqclient.SaveConfig(mqclient.Config{URL: baseURL, Token: token}); err != nil {
+		if err := railclient.SaveConfig(railclient.Config{URL: baseURL, Token: token}); err != nil {
 			return err
 		}
 		if *asJSON {
@@ -181,10 +181,10 @@ func runAuth(ctx context.Context, opts globalOpts, args []string, stdout, stderr
 		_, err = fmt.Fprintf(stdout, "URL: %s\nAuthenticated: %v\nUser: %s (role=%s)\n", cli.BaseURL(), st.Authenticated, who, role)
 		return err
 	case "logout":
-		if err := mqclient.DeleteConfig(); err != nil {
+		if err := railclient.DeleteConfig(); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintln(stdout, "Removed saved mqctl credentials")
+		_, err := fmt.Fprintln(stdout, "Removed saved mergerail credentials")
 		return err
 	default:
 		return fmt.Errorf("unknown auth subcommand %q", args[0])
@@ -194,8 +194,8 @@ func runAuth(ctx context.Context, opts globalOpts, args []string, stdout, stderr
 func runMCP(ctx context.Context, opts globalOpts, args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&opts.URL, "url", opts.URL, "Merge Queue server URL (or MQ_URL)")
-	fs.StringVar(&opts.Token, "token", opts.Token, "API token (or MQ_TOKEN)")
+	fs.StringVar(&opts.URL, "url", opts.URL, "Merge Queue server URL (or MERGERAIL_URL)")
+	fs.StringVar(&opts.Token, "token", opts.Token, "API token (or MERGERAIL_TOKEN)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -227,7 +227,7 @@ func runDiagnose(ctx context.Context, opts globalOpts, args []string, stdout, st
 	if *asJSON {
 		return writeJSON(stdout, brief)
 	}
-	outf(stdout, "Gitea Merge Queue %s (%s, bot=%s, window=%s)\n", brief.Version, brief.GiteaURL, brief.BotLogin, brief.Window)
+	outf(stdout, "MergeRail %s (%s:%s, bot=%s, window=%s)\n", brief.Version, brief.ForgeType, brief.ForgeURL, brief.BotLogin, brief.Window)
 	outf(stdout, "Policy v%d: enabled=%v dry_run=%v enrollment=%s batch=%v cancel_queued_pr_ci=%v\n",
 		brief.GlobalPolicy.Version, brief.GlobalPolicy.Enabled, brief.GlobalPolicy.DryRun, brief.GlobalPolicy.EnrollmentMode,
 		boolVal(brief.GlobalPolicy.BatchEnabled), boolVal(brief.GlobalPolicy.CancelQueuedPrCi))
@@ -267,7 +267,7 @@ func runOverview(ctx context.Context, opts globalOpts, args []string, stdout, st
 	if *asJSON {
 		return writeJSON(stdout, ov)
 	}
-	outf(stdout, "Version: %s | Bot: %s | Gitea: %s\n", ov.Version, ov.BotLogin, ov.GiteaURL)
+	outf(stdout, "Version: %s | Forge: %s (%s) | Bot: %s\n", ov.Version, ov.ForgeType, ov.ForgeURL, ov.BotLogin)
 	outf(stdout, "Global: enabled=%v dry_run=%v | Active=%d Queued=%d | 24h Merged=%d Ejected=%d\n",
 		ov.GlobalEnabled, ov.GlobalDryRun, ov.ActiveHeads, ov.TotalQueued, ov.Merged24H, ov.Ejected24H)
 	for _, p := range ov.Pools {
@@ -368,7 +368,7 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return outputAction(stdout, opts.JSONOut, res)
 	case "reconcile", "pause", "resume", "abort-batch":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: mqctl queues %s <owner/repo>", args[0])
+			return fmt.Errorf("usage: mergerail queues %s <owner/repo>", args[0])
 		}
 		owner, repo, err := parseRepoArg(args[1])
 		if err != nil {
@@ -391,7 +391,7 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return outputAction(stdout, opts.JSONOut, res)
 	case "retry", "promote", "eject":
 		if len(args) < 3 {
-			return fmt.Errorf("usage: mqctl queues %s <owner/repo> <pr> [--reason ...]", args[0])
+			return fmt.Errorf("usage: mergerail queues %s <owner/repo> <pr> [--reason ...]", args[0])
 		}
 		owner, repo, err := parseRepoArg(args[1])
 		if err != nil {
@@ -477,7 +477,7 @@ func runRepos(ctx context.Context, opts globalOpts, args []string, stdout, stder
 		return nil
 	case "link":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: mqctl repos link <owner/repo> [flags]")
+			return fmt.Errorf("usage: mergerail repos link <owner/repo> [flags]")
 		}
 		owner, repo, err := parseRepoArg(args[1])
 		if err != nil {
@@ -533,7 +533,7 @@ func runRepos(ctx context.Context, opts globalOpts, args []string, stdout, stder
 		return nil
 	case "unlink":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: mqctl repos unlink <owner/repo>")
+			return fmt.Errorf("usage: mergerail repos unlink <owner/repo>")
 		}
 		owner, repo, err := parseRepoArg(args[1])
 		if err != nil {
@@ -546,7 +546,7 @@ func runRepos(ctx context.Context, opts globalOpts, args []string, stdout, stder
 		return outputAction(stdout, opts.JSONOut, res)
 	case "sync-labels":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: mqctl repos sync-labels <owner/repo>")
+			return fmt.Errorf("usage: mergerail repos sync-labels <owner/repo>")
 		}
 		owner, repo, err := parseRepoArg(args[1])
 		if err != nil {
@@ -563,7 +563,7 @@ func runRepos(ctx context.Context, opts globalOpts, args []string, stdout, stder
 		return nil
 	case "enable-batch-prereqs":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: mqctl repos enable-batch-prereqs <owner/repo>")
+			return fmt.Errorf("usage: mergerail repos enable-batch-prereqs <owner/repo>")
 		}
 		owner, repo, err := parseRepoArg(args[1])
 		if err != nil {
@@ -632,7 +632,7 @@ func runPolicy(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		var patch mqclient.PolicyPatch
+		var patch railclient.PolicyPatch
 		if err := parseOptionalBool(*enabled, &patch.Enabled); err != nil {
 			return fmt.Errorf("--enabled: %w", err)
 		}
@@ -721,7 +721,7 @@ func runPools(ctx context.Context, opts globalOpts, args []string, stdout, stder
 		return nil
 	case "upsert":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: mqctl pools upsert <name> --max-active N [--enabled=true] [--patterns a/b,c/*]")
+			return fmt.Errorf("usage: mergerail pools upsert <name> --max-active N [--enabled=true] [--patterns a/b,c/*]")
 		}
 		name := args[1]
 		fs := flag.NewFlagSet("pools upsert", flag.ContinueOnError)
@@ -749,7 +749,7 @@ func runPools(ctx context.Context, opts globalOpts, args []string, stdout, stder
 		return nil
 	case "delete":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: mqctl pools delete <name>")
+			return fmt.Errorf("usage: mergerail pools delete <name>")
 		}
 		res, err := cli.DeleteRunnerPool(ctx, args[1])
 		if err != nil {
@@ -861,7 +861,7 @@ func runTokens(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return nil
 	case "revoke":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: mqctl tokens revoke <id>")
+			return fmt.Errorf("usage: mergerail tokens revoke <id>")
 		}
 		id, err := strconv.Atoi(args[1])
 		if err != nil || id <= 0 {
@@ -954,10 +954,10 @@ func outln(w io.Writer, s string) {
 }
 
 func printUsage(w io.Writer) {
-	outln(w, `mqctl - AI-native CLI and MCP server for Gitea Merge Queue
+	outln(w, `mergerail - AI-native CLI and MCP server for MergeRail
 
 Usage:
-  mqctl [--url URL] [--token TOKEN] [--json] <command> [args...]
+  mergerail [--url URL] [--token TOKEN] [--json] <command> [args...]
 
 Commands:
   auth       login | status | logout

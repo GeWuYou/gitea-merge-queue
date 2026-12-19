@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 func TestStoreSingleActiveHeadConstraintAndPolicyCAS(t *testing.T) {

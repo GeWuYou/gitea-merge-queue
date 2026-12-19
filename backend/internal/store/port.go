@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
 // EventFilter filters paginated audit event queries.

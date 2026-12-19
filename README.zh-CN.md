@@ -1,14 +1,14 @@
 <div align="center">
-  <img src="docs/assets/logo.png" alt="Gitea Merge Queue Logo" width="112" height="112" />
-  <h1>Gitea Merge Queue</h1>
+  <img src="docs/assets/logo.png" alt="MergeRail Logo" width="112" height="112" />
+  <h1>MergeRail</h1>
   <p>
-    <strong>轻量、自托管、支持动态热调优的 Gitea 跨仓库合并队列引擎 — 专为个人专属 Runner 与多 AI Agent 并行开发打造。</strong>
+    <strong>轻量、自托管、AI-Native 的多 Forge（Gitea &amp; Forgejo）投机批处理合并队列引擎 — 专为个人专属 Runner 与多 AI Agent 并行开发打造。</strong>
   </p>
 
   <p>
-    <a href="https://github.com/GeWuYou/gitea-merge-queue/releases"><img src="https://img.shields.io/github/v/release/GeWuYou/gitea-merge-queue?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
-    <a href="https://github.com/GeWuYou/gitea-merge-queue/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/GeWuYou/gitea-merge-queue/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
-    <a href="https://github.com/GeWuYou/gitea-merge-queue/pkgs/container/gitea-merge-queue"><img src="https://img.shields.io/badge/GHCR-multi--arch%20amd64%2Farm64-0ea5e9?style=flat-square&logo=docker&logoColor=white" alt="GHCR Multi-Arch" /></a>
+    <a href="https://github.com/GeWuYou/mergerail/releases"><img src="https://img.shields.io/github/v/release/GeWuYou/mergerail?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
+    <a href="https://github.com/GeWuYou/mergerail/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/GeWuYou/mergerail/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
+    <a href="https://github.com/GeWuYou/mergerail/pkgs/container/mergerail"><img src="https://img.shields.io/badge/GHCR-multi--arch%20amd64%2Farm64-0ea5e9?style=flat-square&logo=docker&logoColor=white" alt="GHCR Multi-Arch" /></a>
     <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.24+-00add8?style=flat-square&logo=go&logoColor=white" alt="Go 1.24+" /></a>
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19%20%2B%20Tailwind%20v4-61dafb?style=flat-square&logo=react&logoColor=0e121d" alt="React 19" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16805a?style=flat-square" alt="MIT License" /></a>
@@ -30,19 +30,19 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/dashboard-light.png" />
-    <img src="docs/assets/dashboard-light.png" alt="Gitea Merge Queue 控制台" width="100%" />
+    <img src="docs/assets/dashboard-light.png" alt="MergeRail 控制台" width="100%" />
   </picture>
 </div>
 
 ---
 
-## 为什么需要 Gitea Merge Queue？
+## 为什么需要 MergeRail？
 
 当你同时启动多个 AI Agent 并行开发并在私有 Gitea 上密集产出 PR 时，往往会遇到两个典型痛点：
 1. **人工盯盘与反复更新分支成本极高**：PR A 合入 `main` 后，PR B/C/D 立刻落后，需要手动点“更新分支 → 等 CI → 点合并”。
 2. **个人专属 Runner 算力有限**：传统投机并发的 Merge Train 会瞬间挤爆单机 Runner，前置 PR 一旦失败，后续构建算力全部白费。
 
-**Gitea Merge Queue** 打包为单个 ~15 MB 静态 Go 二进制（内置纯 Go SQLite WAL 与 React 19 管理台），以**同仓严格串行 + 跨仓 Runner 算力池限流**彻底释放你的精力，同时把单机 Runner 利用率拉到最优。
+**MergeRail** 打包为单个 ~15 MB 静态 Go 二进制（内置纯 Go SQLite WAL 与 React 19 管理台），以**同仓严格串行 + 跨仓 Runner 算力池限流**彻底释放你的精力，同时把单机 Runner 利用率拉到最优。
 
 | 核心能力 | 解决的问题 |
 | :--- | :--- |
@@ -55,7 +55,7 @@
 | **完成历史、一键重试与全端响应式适配** | 独立 `/queues` 实时队列与历史双标签工作台，支持阶段实时计时、ETA 预估与被踢出 PR 一键重试；手机/平板端自动切换抽屉导航与卡片列表布局。 |
 | **批量打包模式（Speculative Batching）** | 将同分支 2～N 条排队 PR 自动合成临时 `mq-batch-<id>` PR，本地精准踢出文本冲突 PR 并保留健康成员，只跑 **1 次 CI** 全绿后 `fast-forward-only` 秒合入 `main`，失败自动退回串行或二分定位坏 PR。 |
 | **排队 PR 抢占式 CI 回收** | 可选开启 `cancel_queued_pr_ci`，当同仓已有活跃头节点或活跃 Batch 占用单机 Runner 时，自动取消排队中 PR 的无效 `pull_request` 流水线。 |
-| **标准双 Token 登录、Gitea OAuth2 与 R1 权限模型** | 内存短期 HS256 Access JWT + 轮换 HttpOnly Refresh Token（含复用检测与整族吊销）、Gitea OAuth2 + PKCE 登录、`viewer`/`operator`/`admin` 11 项能力级 RBAC 与可吊销最小权限 `mqk_...` 服务 API Token。 |
+| **标准双 Token 登录、Gitea OAuth2 与 R1 权限模型** | 内存短期 HS256 Access JWT + 轮换 HttpOnly Refresh Token（含复用检测与整族吊销）、Gitea OAuth2 + PKCE 登录、`viewer`/`operator`/`admin` 11 项能力级 RBAC 与可吊销最小权限 `mrk_...` 服务 API Token。 |
 | **独立版本检查与一键验签自动更新** | 点击左上角 Logo / 标题返回首页，点击下方独立版本号 / 检查更新按钮即可验签 GitHub Release、`VACUUM INTO` 热备份 SQLite、平滑重启并在失败时自动回滚。 |
 
 ---
@@ -132,18 +132,18 @@ flowchart LR
 ### 1. 准备配置与编排文件
 
 ```bash
-mkdir -p gitea-merge-queue && cd gitea-merge-queue
-curl -fsSLO https://raw.githubusercontent.com/GeWuYou/gitea-merge-queue/main/deployments/docker-compose.yml
-curl -fsSLO https://raw.githubusercontent.com/GeWuYou/gitea-merge-queue/main/deployments/config.example.yaml
+mkdir -p mergerail && cd mergerail
+curl -fsSLO https://raw.githubusercontent.com/GeWuYou/mergerail/main/deployments/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/GeWuYou/mergerail/main/deployments/config.example.yaml
 ```
 
 创建 `.env`（请勿提交到 Git）：
 
 ```dotenv
-MQ_GITEA_URL=https://gitea.example.com
-MQ_GITEA_TOKEN=<专用机器人账号 PAT>
-MQ_WEBHOOK_SECRET=<openssl rand -hex 32>
-MQ_ADMIN_TOKEN=<openssl rand -hex 24>
+MERGERAIL_FORGE_URL=https://gitea.example.com
+MERGERAIL_FORGE_TOKEN=<专用机器人账号 PAT>
+MERGERAIL_WEBHOOK_SECRET=<openssl rand -hex 32>
+MERGERAIL_ADMIN_TOKEN=<openssl rand -hex 24>
 ```
 
 ### 2. 启动服务
@@ -153,27 +153,27 @@ MQ_ADMIN_TOKEN=<openssl rand -hex 24>
 docker compose up -d
 
 # 推荐：同时启用验签自动更新 Sidecar，解锁控制台左上角一键升级
-MQ_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
+MERGERAIL_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
   docker compose --profile self-update up -d
 ```
 
-打开 `http://127.0.0.1:8090`，使用 `MQ_ADMIN_TOKEN` 登录后，在 **仓库诊断** 确认分支保护状态，确认无误后关闭 **演练模式 (Dry-Run)** 即可投入生产。
+打开 `http://127.0.0.1:8090`，使用 `MERGERAIL_ADMIN_TOKEN` 登录后，在 **仓库诊断** 确认分支保护状态，确认无误后关闭 **演练模式 (Dry-Run)** 即可投入生产。
 
 ### 3. 在 Gitea 配置一次全局 System Webhook
 
 进入 Gitea **管理后台 → 系统 Webhook → 添加 Webhook**：
 
-- **目标 URL**：`http://gitea-merge-queue:8090/webhook/gitea`（或反代后的 HTTPS 地址）
-- **密钥文本**：填写 `MQ_WEBHOOK_SECRET`
+- **目标 URL**：`http://mergerail:8090/webhook/gitea`（或反代后的 HTTPS 地址）
+- **密钥文本**：填写 `MERGERAIL_WEBHOOK_SECRET`
 - **触发事件**：`合并请求`、`合并请求标签`、`合并请求同步`、`推送`、`提交状态` / `工作流运行`
 
-完整的专用机器人账号与分支保护推荐配置见 [docs/gitea-setup.md](docs/gitea-setup.md)。
+完整的专用机器人账号与分支保护推荐配置见 [docs/forge-setup.md](docs/forge-setup.md)。
 
 ---
 
 ## 左上角一键验签自动更新
 
-启用 `--profile self-update` 后，权限隔离的 `gitea-merge-queue-updater` Sidecar 将接管升级流程，主服务继续以无特权 `nonroot` 身份运行（不挂载 `docker.sock`）：
+启用 `--profile self-update` 后，权限隔离的 `mergerail-updater` Sidecar 将接管升级流程，主服务继续以无特权 `nonroot` 身份运行（不挂载 `docker.sock`）：
 
 1. **版本发现与清单验签**：点击左上角版本号，拉取最新 GitHub Release 并校验 `release-manifest.json` 的 SHA-256 哈希，锁定不可变的 `ghcr.io/...@sha256:...` 镜像摘要。
 2. **升级前热备份**：自动对 SQLite 执行 `VACUUM INTO` 热备份落盘至 `/data/backups/`。
@@ -200,7 +200,7 @@ MQ_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
 | 文档 | 说明 |
 | :--- | :--- |
 | [docs/security-and-auth.md](docs/security-and-auth.md) | 标准双 Token 会话、Gitea OAuth2 + PKCE、R1 能力级 RBAC、服务 API Token 与 Nginx 反代加固模板 |
-| [docs/gitea-setup.md](docs/gitea-setup.md) | 专用机器人账号、PAT 权限、System Webhook、Batch 前置条件与分支保护配置指南 |
+| [docs/forge-setup.md](docs/forge-setup.md) | 专用机器人账号、PAT 权限、System Webhook、Batch 前置条件与分支保护配置指南 |
 | [docs/architecture.md](docs/architecture.md) | 状态机不变量、防假绿校验、遥测指标与 SQLite WAL 表结构设计 |
 | [docs/observability-and-ui.md](docs/observability-and-ui.md) | Prometheus `/metrics` 指标清单、分析 API、ECharts 规范与全端响应式设计契约 |
 | [docs/dynamic-tuning.md](docs/dynamic-tuning.md) | Runner 算力池、三层热继承策略与 `.gitea/merge-queue.toml` 参考 |

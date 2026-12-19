@@ -7,25 +7,31 @@ import (
 )
 
 func TestLoadValidation(t *testing.T) {
-	t.Setenv("MQ_GITEA_URL", "")
-	t.Setenv("MQ_GITEA_TOKEN", "")
+	t.Setenv("MERGERAIL_FORGE_URL", "")
+	t.Setenv("MERGERAIL_FORGE_TOKEN", "")
 	if _, err := Load(); err == nil {
-		t.Fatal("expected error when MQ_GITEA_URL is missing")
+		t.Fatal("expected error when MERGERAIL_FORGE_URL is missing")
 	}
 
-	t.Setenv("MQ_GITEA_URL", "http://gitea:3000/")
-	t.Setenv("MQ_GITEA_TOKEN", "secret-token")
-	t.Setenv("MQ_HTTP_ADDR", ":9090")
-	t.Setenv("MQ_WEB_ENABLED", "false")
+	t.Setenv("MERGERAIL_FORGE_TYPE", "forgejo")
+	t.Setenv("MERGERAIL_FORGE_URL", "http://forge:3000/")
+	t.Setenv("MERGERAIL_FORGE_TOKEN", "secret-token")
+	t.Setenv("MERGERAIL_HTTP_ADDR", ":9090")
+	t.Setenv("MERGERAIL_WEB_ENABLED", "false")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cfg.GiteaURL != "http://gitea:3000" {
-		t.Fatalf("expected trimmed URL, got %q", cfg.GiteaURL)
+	if cfg.ForgeType != "forgejo" || cfg.ForgeURL != "http://forge:3000" {
+		t.Fatalf("expected forgejo and trimmed URL, got %+v", cfg)
 	}
-	if cfg.HTTPAddr != ":9090" || cfg.WebEnabled {
+	if cfg.HTTPAddr != ":9090" || cfg.WebEnabled || cfg.UpdateRepo != "GeWuYou/mergerail" {
 		t.Fatalf("unexpected config: %+v", cfg)
+	}
+
+	t.Setenv("MERGERAIL_FORGE_TYPE", "unsupported")
+	if _, err := Load(); err == nil {
+		t.Fatal("expected error for unsupported MERGERAIL_FORGE_TYPE")
 	}
 }
 

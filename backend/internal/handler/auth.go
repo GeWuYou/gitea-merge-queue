@@ -4,10 +4,10 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/gin-gonic/gin"
 )
 
@@ -207,8 +207,12 @@ func (s *Server) Logout(ctx context.Context, _ generated.LogoutRequestObject) (g
 }
 
 func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusRequestObject) (generated.GetAuthStatusResponseObject, error) {
-	oauthEnabled := s.authSvc.GiteaOAuthEnabled()
+	oauthEnabled := s.authSvc.ForgeOAuthEnabled()
 	adminEnabled := s.authSvc.AdminTokenEnabled()
+	forgeType := s.forgeType
+	if s.authSvc != nil && s.authSvc.ForgeType() != "" {
+		forgeType = s.authSvc.ForgeType()
+	}
 	reqCtx := requestContext(ctx)
 	if !s.AuthRequired() {
 		local := s.authSvc.SyntheticLocalAdmin()
@@ -216,7 +220,8 @@ func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusReq
 		return generated.GetAuthStatus200JSONResponse{
 			AuthRequired:      false,
 			Authenticated:     true,
-			OauthGiteaEnabled: boolPtr(oauthEnabled),
+			OauthForgeEnabled: boolPtr(oauthEnabled),
+			ForgeType:         strPtrOrNil(forgeType),
 			AdminTokenEnabled: boolPtr(adminEnabled),
 			User:              s.actorToUserProfile(reqCtx, local),
 			Capabilities:      &caps,
@@ -234,7 +239,8 @@ func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusReq
 		return generated.GetAuthStatus200JSONResponse{
 			AuthRequired:      true,
 			Authenticated:     false,
-			OauthGiteaEnabled: boolPtr(oauthEnabled),
+			OauthForgeEnabled: boolPtr(oauthEnabled),
+			ForgeType:         strPtrOrNil(forgeType),
 			AdminTokenEnabled: boolPtr(adminEnabled),
 			Capabilities:      &empty,
 		}, nil
@@ -243,7 +249,8 @@ func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusReq
 	return generated.GetAuthStatus200JSONResponse{
 		AuthRequired:      true,
 		Authenticated:     true,
-		OauthGiteaEnabled: boolPtr(oauthEnabled),
+		OauthForgeEnabled: boolPtr(oauthEnabled),
+		ForgeType:         strPtrOrNil(forgeType),
 		AdminTokenEnabled: boolPtr(adminEnabled),
 		User:              s.actorToUserProfile(reqCtx, *actor),
 		Capabilities:      &caps,

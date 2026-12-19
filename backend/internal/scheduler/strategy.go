@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
 // ScheduleDecision describes which queued PRs may become active on a repository branch.

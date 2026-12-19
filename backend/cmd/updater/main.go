@@ -1,4 +1,4 @@
-// Command updater is the optional, minimal-privilege Docker self-update sidecar for gitea-merge-queue.
+// Command updater is the optional, minimal-privilege Docker self-update sidecar for MergeRail.
 package main
 
 import (
@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
+	"github.com/GeWuYou/mergerail/internal/updater"
 )
 
 var version = "dev"
@@ -37,18 +37,18 @@ func main() {
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	token := strings.TrimSpace(os.Getenv("MQ_UPDATER_TOKEN"))
+	token := strings.TrimSpace(os.Getenv("MERGERAIL_UPDATER_TOKEN"))
 	if token == "" {
-		logger.Error("MQ_UPDATER_TOKEN is required")
+		logger.Error("MERGERAIL_UPDATER_TOKEN is required")
 		os.Exit(1)
 	}
 
-	addr := envOr("MQ_UPDATER_ADDR", ":8091")
-	target := envOr("MQ_UPDATER_TARGET_CONTAINER", "gitea-merge-queue")
-	allowedImage := envOr("MQ_UPDATER_ALLOWED_IMAGE", "ghcr.io/gewuyou/gitea-merge-queue")
-	healthURL := envOr("MQ_UPDATER_HEALTH_URL", fmt.Sprintf("http://%s:8090/api/v1/health", target))
-	stateDir := envOr("MQ_UPDATER_STATE_DIR", "/data/update")
-	socketPath := envOr("MQ_UPDATER_DOCKER_SOCKET", "/var/run/docker.sock")
+	addr := envOr("MERGERAIL_UPDATER_ADDR", ":8091")
+	target := envOr("MERGERAIL_UPDATER_TARGET_CONTAINER", "mergerail")
+	allowedImage := envOr("MERGERAIL_UPDATER_ALLOWED_IMAGE", "ghcr.io/gewuyou/mergerail")
+	healthURL := envOr("MERGERAIL_UPDATER_HEALTH_URL", fmt.Sprintf("http://%s:8090/api/v1/health", target))
+	stateDir := envOr("MERGERAIL_UPDATER_STATE_DIR", "/data/update")
+	socketPath := envOr("MERGERAIL_UPDATER_DOCKER_SOCKET", "/var/run/docker.sock")
 
 	exec := &Executor{
 		docker:          NewDockerClient(socketPath),
@@ -83,7 +83,7 @@ func main() {
 			http.Error(w, "read body failed", http.StatusBadRequest)
 			return
 		}
-		sig := strings.TrimSpace(r.Header.Get("X-MQ-Signature"))
+		sig := strings.TrimSpace(r.Header.Get("X-MergeRail-Signature"))
 		wantSig := "sha256=" + updater.SignPayload(body, token)
 		if subtle.ConstantTimeCompare([]byte(sig), []byte(wantSig)) != 1 {
 			http.Error(w, "invalid signature", http.StatusUnauthorized)
@@ -119,7 +119,7 @@ func main() {
 	defer stop()
 
 	go func() {
-		logger.Info("gitea-merge-queue updater listening",
+		logger.Info("mergerail updater listening",
 			"addr", addr,
 			"version", version,
 			"target", target,
@@ -145,7 +145,7 @@ func envOr(k, fallback string) string {
 }
 
 func runHealthcheck() int {
-	addr := envOr("MQ_UPDATER_ADDR", ":8091")
+	addr := envOr("MERGERAIL_UPDATER_ADDR", ":8091")
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		port = "8091"

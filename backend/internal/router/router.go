@@ -5,13 +5,13 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/handler"
-	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
-	"github.com/GeWuYou/gitea-merge-queue/internal/requestid"
-	"github.com/GeWuYou/gitea-merge-queue/internal/webhook"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/handler"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
+	"github.com/GeWuYou/mergerail/internal/requestid"
+	"github.com/GeWuYou/mergerail/internal/webhook"
 	"github.com/gin-gonic/gin"
 )
 
@@ -60,10 +60,10 @@ func New(
 		})
 	}
 
-	// Browser redirect OAuth2 endpoints for Gitea Authorization Code + PKCE flow.
+	// Browser redirect OAuth2 endpoints for Forge Authorization Code + PKCE flow (Gitea / Forgejo).
 	if authSvc := apiServer.AuthService(); authSvc != nil {
-		engine.GET("/api/v1/auth/oauth/gitea/start", authSvc.StartGiteaOAuth)
-		engine.GET("/api/v1/auth/oauth/gitea/callback", authSvc.HandleGiteaCallback)
+		engine.GET("/api/v1/auth/oauth/forge/start", authSvc.StartForgeOAuth)
+		engine.GET("/api/v1/auth/oauth/forge/callback", authSvc.HandleForgeCallback)
 	}
 
 	// Auth middleware protects /api/v1/* except health/ready/auth lifecycle endpoints.
@@ -132,7 +132,7 @@ func adminAuthMiddleware(apiServer *handler.Server, errorWriter *httpresponse.Wr
 		switch p {
 		case "/api/v1/health", "/api/v1/ready",
 			"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/me",
-			"/api/v1/auth/oauth/gitea/start", "/api/v1/auth/oauth/gitea/callback":
+			"/api/v1/auth/oauth/forge/start", "/api/v1/auth/oauth/forge/callback":
 			c.Next()
 			return
 		}

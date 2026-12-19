@@ -1,6 +1,6 @@
 # Dynamic Runtime Tuning & Scaling
 
-`gitea-merge-queue` separates **static deployment secrets** (environment variables) from **dynamic runtime policies** (stored in SQLite, versioned with CAS, hot-reloaded in milliseconds with zero container restarts).
+`mergerail` separates **static deployment secrets** (environment variables) from **dynamic runtime policies** (stored in SQLite, versioned with CAS, hot-reloaded in milliseconds with zero container restarts).
 
 ## 3-Layer Policy Precedence
 

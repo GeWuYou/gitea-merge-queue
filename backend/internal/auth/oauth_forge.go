@@ -17,7 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,9 +28,9 @@ type oauthStatePayload struct {
 	ExpiresAt    int64  `json:"e"`
 }
 
-// StartGiteaOAuth initiates the OAuth2 Authorization Code + PKCE flow against Gitea.
-func (s *Service) StartGiteaOAuth(c *gin.Context) {
-	if !s.GiteaOAuthEnabled() {
+// StartForgeOAuth initiates the OAuth2 Authorization Code + PKCE flow against the configured Forge (Gitea/Forgejo).
+func (s *Service) StartForgeOAuth(c *gin.Context) {
+	if !s.ForgeOAuthEnabled() {
 		c.Redirect(http.StatusFound, "/?auth_error=oauth_not_configured")
 		return
 	}
@@ -67,7 +68,7 @@ func (s *Service) StartGiteaOAuth(c *gin.Context) {
 
 	redirectURI := s.oauthCallbackURL(c.Request)
 	q := url.Values{}
-	q.Set("client_id", s.opts.GiteaOAuthClientID)
+	q.Set("client_id", s.opts.ForgeOAuthClientID)
 	q.Set("redirect_uri", redirectURI)
 	q.Set("response_type", "code")
 	q.Set("scope", "read:user write:repository read:organization")
@@ -75,13 +76,13 @@ func (s *Service) StartGiteaOAuth(c *gin.Context) {
 	q.Set("code_challenge", challenge)
 	q.Set("code_challenge_method", "S256")
 
-	authorizeURL := s.opts.GiteaPublicURL + "/login/oauth/authorize?" + q.Encode()
+	authorizeURL := s.opts.ForgePublicURL + "/login/oauth/authorize?" + q.Encode()
 	c.Redirect(http.StatusFound, authorizeURL)
 }
 
-// HandleGiteaCallback validates PKCE/state, exchanges the authorization code, upserts the user,
+// HandleForgeCallback validates PKCE/state, exchanges the authorization code, upserts the user,
 // sets the rotating HttpOnly Refresh Cookie, and redirects to /.
-func (s *Service) HandleGiteaCallback(c *gin.Context) {
+func (s *Service) HandleForgeCallback(c *gin.Context) {
 	clearStateCookie := func() {
 		http.SetCookie(c.Writer, &http.Cookie{
 			Name:     OAuthStateCookieName,
@@ -95,7 +96,7 @@ func (s *Service) HandleGiteaCallback(c *gin.Context) {
 	}
 	defer clearStateCookie()
 
-	if !s.GiteaOAuthEnabled() {
+	if !s.ForgeOAuthEnabled() {
 		c.Redirect(http.StatusFound, "/?auth_error=oauth_not_configured")
 		return
 	}
@@ -121,32 +122,33 @@ func (s *Service) HandleGiteaCallback(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	tokenResp, err := s.exchangeGiteaCode(ctx, code, payload.CodeVerifier, s.oauthCallbackURL(c.Request))
+	tokenResp, err := s.exchangeForgeCode(ctx, code, payload.CodeVerifier, s.oauthCallbackURL(c.Request))
 	if err != nil {
 		c.Redirect(http.StatusFound, "/?auth_error=token_exchange_failed")
 		return
 	}
-	giteaUser, err := s.fetchGiteaUser(ctx, tokenResp.AccessToken)
-	if err != nil || giteaUser.Login == "" {
+	forgeUser, err := s.fetchForgeUser(ctx, tokenResp.AccessToken)
+	if err != nil || forgeUser.Login == "" {
 		c.Redirect(http.StatusFound, "/?auth_error=profile_fetch_failed")
 		return
 	}
 
 	defaultRole := string(RoleViewer)
-	if giteaUser.IsAdmin {
+	if forgeUser.IsAdmin {
 		defaultRole = string(RoleAdmin)
 	}
-	displayName := strings.TrimSpace(giteaUser.FullName)
+	displayName := strings.TrimSpace(forgeUser.FullName)
 	if displayName == "" {
-		displayName = giteaUser.Login
+		displayName = forgeUser.Login
 	}
+	oauthSource := s.opts.ForgeType + "_oauth"
 	user, err := s.store.UpsertUserByExternal(ctx, domain.User{
-		Username:    giteaUser.Login,
+		Username:    forgeUser.Login,
 		DisplayName: displayName,
-		AvatarURL:   s.RewritePublicURL(giteaUser.AvatarURL),
-		Email:       giteaUser.Email,
-		Source:      "gitea_oauth",
-		ExternalID:  strconv.FormatInt(giteaUser.ID, 10),
+		AvatarURL:   s.RewritePublicURL(forgeUser.AvatarURL),
+		Email:       forgeUser.Email,
+		Source:      oauthSource,
+		ExternalID:  strconv.FormatInt(forgeUser.ID, 10),
 	}, defaultRole)
 	if err != nil {
 		c.Redirect(http.StatusFound, "/?auth_error=user_sync_failed")
@@ -156,9 +158,9 @@ func (s *Service) HandleGiteaCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/?auth_error=account_disabled")
 		return
 	}
-	s.persistGiteaOAuthToken(ctx, user.ID, tokenResp)
+	s.persistForgeOAuthToken(ctx, user.ID, tokenResp)
 
-	pair, err := s.issueDualTokenSession(ctx, user, "gitea_oauth", c.Request.UserAgent(), c.ClientIP())
+	pair, err := s.issueDualTokenSession(ctx, user, oauthSource, c.Request.UserAgent(), c.ClientIP())
 	if err != nil {
 		c.Redirect(http.StatusFound, "/?auth_error=session_issue_failed")
 		return
@@ -167,7 +169,7 @@ func (s *Service) HandleGiteaCallback(c *gin.Context) {
 		RepoFullName: "_system",
 		Kind:         "auth_login",
 		Actor:        user.Username,
-		Message:      fmt.Sprintf("Signed in via Gitea OAuth2 (%s)", user.Role),
+		Message:      fmt.Sprintf("Signed in via %s OAuth2 (%s)", forge.DisplayName(s.opts.ForgeType), user.Role),
 	})
 
 	SetRefreshCookie(c.Writer, c.Request, pair.RefreshToken, s.RefreshTTLSeconds())
@@ -176,13 +178,13 @@ func (s *Service) HandleGiteaCallback(c *gin.Context) {
 
 func (s *Service) oauthCallbackURL(r *http.Request) string {
 	if s.opts.PublicURL != "" {
-		return s.opts.PublicURL + "/api/v1/auth/oauth/gitea/callback"
+		return s.opts.PublicURL + "/api/v1/auth/oauth/forge/callback"
 	}
 	scheme := "http"
 	if IsRequestHTTPS(r) {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host + "/api/v1/auth/oauth/gitea/callback"
+	return scheme + "://" + r.Host + "/api/v1/auth/oauth/forge/callback"
 }
 
 func (s *Service) verifyOAuthStateCookie(val string) (oauthStatePayload, error) {
@@ -210,37 +212,37 @@ func (s *Service) verifyOAuthStateCookie(val string) (oauthStatePayload, error) 
 	return p, nil
 }
 
-type giteaOAuthToken struct {
+type forgeOAuthToken struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
 	ExpiresIn    int    `json:"expires_in"`
 }
 
-func (s *Service) exchangeGiteaCode(ctx context.Context, code, codeVerifier, redirectURI string) (giteaOAuthToken, error) {
+func (s *Service) exchangeForgeCode(ctx context.Context, code, codeVerifier, redirectURI string) (forgeOAuthToken, error) {
 	form := url.Values{}
-	form.Set("client_id", s.opts.GiteaOAuthClientID)
-	form.Set("client_secret", s.opts.GiteaOAuthClientSecret)
+	form.Set("client_id", s.opts.ForgeOAuthClientID)
+	form.Set("client_secret", s.opts.ForgeOAuthClientSecret)
 	form.Set("code", code)
 	form.Set("grant_type", "authorization_code")
 	form.Set("redirect_uri", redirectURI)
 	if codeVerifier != "" {
 		form.Set("code_verifier", codeVerifier)
 	}
-	return s.requestGiteaOAuthToken(ctx, form)
+	return s.requestForgeOAuthToken(ctx, form)
 }
 
-func (s *Service) refreshGiteaOAuthToken(ctx context.Context, refreshToken string) (giteaOAuthToken, error) {
+func (s *Service) refreshForgeOAuthToken(ctx context.Context, refreshToken string) (forgeOAuthToken, error) {
 	form := url.Values{}
-	form.Set("client_id", s.opts.GiteaOAuthClientID)
-	form.Set("client_secret", s.opts.GiteaOAuthClientSecret)
+	form.Set("client_id", s.opts.ForgeOAuthClientID)
+	form.Set("client_secret", s.opts.ForgeOAuthClientSecret)
 	form.Set("grant_type", "refresh_token")
 	form.Set("refresh_token", refreshToken)
-	return s.requestGiteaOAuthToken(ctx, form)
+	return s.requestForgeOAuthToken(ctx, form)
 }
 
-func (s *Service) requestGiteaOAuthToken(ctx context.Context, form url.Values) (giteaOAuthToken, error) {
-	var out giteaOAuthToken
-	tokenURL := strings.TrimSuffix(s.opts.GiteaURL, "/api/v1") + "/login/oauth/access_token"
+func (s *Service) requestForgeOAuthToken(ctx context.Context, form url.Values) (forgeOAuthToken, error) {
+	var out forgeOAuthToken
+	tokenURL := strings.TrimSuffix(s.opts.ForgeURL, "/api/v1") + "/login/oauth/access_token"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return out, err
@@ -257,15 +259,15 @@ func (s *Service) requestGiteaOAuthToken(ctx context.Context, form url.Values) (
 		return out, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return out, fmt.Errorf("gitea oauth token endpoint returned %d", resp.StatusCode)
+		return out, fmt.Errorf("forge oauth token endpoint returned %d", resp.StatusCode)
 	}
 	if err := json.Unmarshal(body, &out); err != nil || out.AccessToken == "" {
-		return out, fmt.Errorf("missing access_token in gitea oauth response")
+		return out, fmt.Errorf("missing access_token in forge oauth response")
 	}
 	return out, nil
 }
 
-func (s *Service) persistGiteaOAuthToken(ctx context.Context, userID int64, tok giteaOAuthToken) {
+func (s *Service) persistForgeOAuthToken(ctx context.Context, userID int64, tok forgeOAuthToken) {
 	if userID <= 0 || tok.AccessToken == "" {
 		return
 	}
@@ -285,9 +287,9 @@ func (s *Service) persistGiteaOAuthToken(ctx context.Context, userID int64, tok 
 	_ = s.store.SaveUserGiteaOAuthToken(ctx, userID, accessEnc, refreshEnc, expPtr)
 }
 
-// GetUserGiteaAccessToken decrypts the user's cached Gitea OAuth2 access token,
+// GetUserForgeAccessToken decrypts the user's cached Forge OAuth2 access token,
 // refreshing it transparently when near expiry.
-func (s *Service) GetUserGiteaAccessToken(ctx context.Context, userID int64) (string, bool, error) {
+func (s *Service) GetUserForgeAccessToken(ctx context.Context, userID int64) (string, bool, error) {
 	if userID <= 0 {
 		return "", false, nil
 	}
@@ -301,15 +303,15 @@ func (s *Service) GetUserGiteaAccessToken(ctx context.Context, userID int64) (st
 	}
 	now := s.now()
 	if expiresAt != nil && !expiresAt.IsZero() && now.Add(2*time.Minute).After(*expiresAt) {
-		if refreshEnc != "" && s.GiteaOAuthEnabled() {
+		if refreshEnc != "" && s.ForgeOAuthEnabled() {
 			refreshToken, rDecErr := s.decryptOAuthSecret(refreshEnc)
 			if rDecErr == nil && refreshToken != "" {
-				refreshed, rErr := s.refreshGiteaOAuthToken(ctx, refreshToken)
+				refreshed, rErr := s.refreshForgeOAuthToken(ctx, refreshToken)
 				if rErr == nil && refreshed.AccessToken != "" {
 					if refreshed.RefreshToken == "" {
 						refreshed.RefreshToken = refreshToken
 					}
-					s.persistGiteaOAuthToken(ctx, userID, refreshed)
+					s.persistForgeOAuthToken(ctx, userID, refreshed)
 					return refreshed.AccessToken, true, nil
 				}
 			}
@@ -372,7 +374,7 @@ func (s *Service) decryptOAuthSecret(ciphertext string) (string, error) {
 	return string(plain), nil
 }
 
-type giteaOAuthUser struct {
+type forgeOAuthUser struct {
 	ID        int64  `json:"id"`
 	Login     string `json:"login"`
 	FullName  string `json:"full_name"`
@@ -381,9 +383,9 @@ type giteaOAuthUser struct {
 	IsAdmin   bool   `json:"is_admin"`
 }
 
-func (s *Service) fetchGiteaUser(ctx context.Context, accessToken string) (giteaOAuthUser, error) {
-	var u giteaOAuthUser
-	userURL := strings.TrimSuffix(s.opts.GiteaURL, "/api/v1") + "/api/v1/user"
+func (s *Service) fetchForgeUser(ctx context.Context, accessToken string) (forgeOAuthUser, error) {
+	var u forgeOAuthUser
+	userURL := strings.TrimSuffix(s.opts.ForgeURL, "/api/v1") + "/api/v1/user"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, userURL, nil)
 	if err != nil {
 		return u, err
@@ -400,7 +402,7 @@ func (s *Service) fetchGiteaUser(ctx context.Context, accessToken string) (gitea
 		return u, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return u, fmt.Errorf("gitea user profile returned %d", resp.StatusCode)
+		return u, fmt.Errorf("forge user profile returned %d", resp.StatusCode)
 	}
 	if err := json.Unmarshal(body, &u); err != nil {
 		return u, err

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/mqclient"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
 func TestMCPServerStdioProtocolAndTools(t *testing.T) {
@@ -18,10 +18,11 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/diagnostics/brief":
 			_ = json.NewEncoder(w).Encode(generated.DiagnosticBriefResponse{
-				Version:  "v0.6.0",
-				BotLogin: "merge-queue-bot",
-				GiteaURL: "https://gitea.example.com",
-				Window:   "7d",
+				Version:   "v0.7.0",
+				BotLogin:  "merge-queue-bot",
+				ForgeType: "gitea",
+				ForgeURL:  "https://forge.example.com",
+				Window:    "7d",
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policies/global":
 			_ = json.NewEncoder(w).Encode(generated.GlobalPolicy{Version: 2, Enabled: true})
@@ -40,7 +41,7 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 	}))
 	defer apiSrv.Close()
 
-	cli := mqclient.New(apiSrv.URL, "mqk_test", apiSrv.Client())
+	cli := railclient.New(apiSrv.URL, "mrk_test", apiSrv.Client())
 	srv := New(cli, "v0.6.0-test")
 
 	input := strings.Join([]string{
@@ -87,7 +88,7 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 	}
 
 	// Verify mq_diagnose, mq_patch_policy, mq_link_repo, mq_operate_queue succeeded without isError.
-	for i, wantSubstr := range []string{`"v0.6.0"`, `"batch_enabled": true`, `"acme/app"`, `"retried #9"`} {
+	for i, wantSubstr := range []string{`"v0.7.0"`, `"batch_enabled": true`, `"acme/app"`, `"retried #9"`} {
 		var callResp struct {
 			Result toolCallResult `json:"result"`
 		}

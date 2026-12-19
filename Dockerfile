@@ -24,7 +24,7 @@ COPY backend/ ./
 COPY --from=web-build /src/frontend/dist ./internal/webui/dist
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
-    -o /out/mergequeue ./cmd/mergequeue
+    -o /out/mergeraild ./cmd/mergeraild
 
 FROM alpine:3.25
 RUN apk add --no-cache git ca-certificates tzdata \
@@ -32,12 +32,12 @@ RUN apk add --no-cache git ca-certificates tzdata \
     && adduser -u 65532 -S -G nonroot -h /home/nonroot nonroot
 ARG VCS_REF=unknown
 ARG VERSION=dev
-LABEL org.opencontainers.image.source="https://github.com/GeWuYou/gitea-merge-queue" \
+LABEL org.opencontainers.image.source="https://github.com/GeWuYou/mergerail" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="MIT"
-COPY --from=go-build /out/mergequeue /mergequeue
+COPY --from=go-build /out/mergeraild /mergeraild
 EXPOSE 8090
 USER 65532:65532
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD ["/mergequeue", "--healthcheck"]
-ENTRYPOINT ["/mergequeue"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD ["/mergeraild", "--healthcheck"]
+ENTRYPOINT ["/mergeraild"]
