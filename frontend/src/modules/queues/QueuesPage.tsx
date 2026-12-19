@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/controls'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { QueueHistoryTable } from './QueueHistoryTable'
+import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -370,9 +371,7 @@ export function QueuesPage() {
                             <div className="flex items-center flex-wrap gap-1.5 text-xs">
                               <span className="text-[var(--app-fg-muted)]">{t.queues.batchMembers}:</span>
                               {q.active_batch.member_prs.map((n) => (
-                                <Badge key={n} variant="info">
-                                  #{n}
-                                </Badge>
+                                <QueueDiagnosticButton key={n} repo={q.repo_full_name} pr={n} compact />
                               ))}
                             </div>
 
@@ -435,19 +434,21 @@ export function QueuesPage() {
                                   </Badge>
                                 )}
                               </div>
-                              {canOperate && (
-                                <Button
-                                  size="sm"
-                                  variant="danger"
-                                  className="w-full sm:w-auto shrink-0"
-                                  onClick={() =>
-                                    setEjectTarget({ full: q.repo_full_name, pr: q.active_head!.pr_number })
-                                  }
-                                >
-                                  <XCircle className="h-3.5 w-3.5" />
-                                  <span>{t.dashboard.eject}</span>
-                                </Button>
-                              )}
+                              <div className="flex flex-wrap gap-2">
+                                <QueueDiagnosticButton repo={q.repo_full_name} pr={q.active_head.pr_number} />
+                                {canOperate && (
+                                  <Button
+                                    size="sm"
+                                    variant="danger"
+                                    onClick={() =>
+                                      setEjectTarget({ full: q.repo_full_name, pr: q.active_head!.pr_number })
+                                    }
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" />
+                                    <span>{t.dashboard.eject}</span>
+                                  </Button>
+                                )}
+                              </div>
                             </div>
 
                             <StateStepper state={q.active_head.state} />
@@ -546,10 +547,11 @@ export function QueuesPage() {
                                         </span>
                                       )}
                                     </div>
-                                    <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--app-border)]/60">
+                                    <div className="flex flex-wrap items-center sm:justify-end gap-1.5 pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--app-border)]/60">
                                       <span className="font-mono text-xs text-[var(--app-fg-faint)] mr-1">
                                         w={item.priority_weight}
                                       </span>
+                                      <QueueDiagnosticButton repo={q.repo_full_name} pr={item.pr_number} />
                                       {canOperate && (
                                         <div className="flex items-center gap-1.5">
                                           <Button

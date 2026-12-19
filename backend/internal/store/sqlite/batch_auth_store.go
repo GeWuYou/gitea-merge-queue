@@ -17,7 +17,7 @@ const activeBatchStatesSQL = `('BUILDING', 'WAITING_CI', 'MERGING')`
 const batchSelectCols = `id, repo_full_name, base_branch, base_sha, batch_branch, batch_pr_number, batch_pr_url,
        batch_head_sha, state, member_prs_json, member_commits_json,
        last_error, last_ci_summary, last_ci_url,
-       created_at, state_entered_at, updated_at, completed_at`
+       created_at, state_entered_at, updated_at, completed_at, ci_observation_json`
 
 func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domain.QueueBatch, error) {
 	now := time.Now().UTC()
@@ -36,12 +36,12 @@ func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domai
 			repo_full_name, base_branch, base_sha, batch_branch, batch_pr_number, batch_pr_url,
 			batch_head_sha, state, member_prs_json, member_commits_json,
 			last_error, last_ci_summary, last_ci_url,
-			created_at, state_entered_at, updated_at, completed_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			created_at, state_entered_at, updated_at, completed_at, ci_observation_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		batch.RepoFullName, batch.BaseBranch, batch.BaseSHA, batch.BatchBranch, batch.BatchPRNumber, batch.BatchPRURL,
 		batch.BatchHeadSHA, string(batch.State), membersJSON, commitsJSON,
 		batch.LastError, batch.LastCISummary, batch.LastCIURL,
-		formatTime(batch.CreatedAt), formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt))
+		formatTime(batch.CreatedAt), formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt), marshalCIObservation(batch.CIObservation))
 	if err != nil {
 		if strings.Contains(err.Error(), "idx_queue_batches_single_active") {
 			return domain.QueueBatch{}, domain.ErrActiveHeadExists
@@ -65,12 +65,12 @@ func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error 
 			base_sha = ?, batch_branch = ?, batch_pr_number = ?, batch_pr_url = ?,
 			batch_head_sha = ?, state = ?, member_prs_json = ?, member_commits_json = ?,
 			last_error = ?, last_ci_summary = ?, last_ci_url = ?,
-			state_entered_at = ?, updated_at = ?, completed_at = ?
+			state_entered_at = ?, updated_at = ?, completed_at = ?, ci_observation_json = ?
 		WHERE id = ?`,
 		batch.BaseSHA, batch.BatchBranch, batch.BatchPRNumber, batch.BatchPRURL,
 		batch.BatchHeadSHA, string(batch.State), marshalInts(batch.MemberPRs), marshalIntStringMap(batch.MemberCommits),
 		batch.LastError, batch.LastCISummary, batch.LastCIURL,
-		formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt), batch.ID)
+		formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt), marshalCIObservation(batch.CIObservation), batch.ID)
 	return err
 }
 
@@ -121,12 +121,12 @@ func scanBatches(rows *sql.Rows) ([]domain.QueueBatch, error) {
 	out := make([]domain.QueueBatch, 0)
 	for rows.Next() {
 		var b domain.QueueBatch
-		var stateStr, membersRaw, commitsRaw, createdAt, enteredAt, updatedAt, completedAt string
+		var stateStr, membersRaw, commitsRaw, createdAt, enteredAt, updatedAt, completedAt, ciRaw string
 		if err := rows.Scan(
 			&b.ID, &b.RepoFullName, &b.BaseBranch, &b.BaseSHA, &b.BatchBranch, &b.BatchPRNumber, &b.BatchPRURL,
 			&b.BatchHeadSHA, &stateStr, &membersRaw, &commitsRaw,
 			&b.LastError, &b.LastCISummary, &b.LastCIURL,
-			&createdAt, &enteredAt, &updatedAt, &completedAt,
+			&createdAt, &enteredAt, &updatedAt, &completedAt, &ciRaw,
 		); err != nil {
 			return nil, err
 		}
@@ -140,6 +140,7 @@ func scanBatches(rows *sql.Rows) ([]domain.QueueBatch, error) {
 		b.StateEnteredAt = parseTime(enteredAt)
 		b.UpdatedAt = parseTime(updatedAt)
 		b.CompletedAt = parseOptionalTime(completedAt)
+		_ = json.Unmarshal([]byte(ciRaw), &b.CIObservation)
 		out = append(out, b)
 	}
 	return out, rows.Err()

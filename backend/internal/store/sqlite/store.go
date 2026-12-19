@@ -359,7 +359,7 @@ const queueItemSelectCols = `id, repo_full_name, pr_number, base_branch, head_br
        title, author, html_url, state, priority_weight, priority_label, depends_on_json,
        author_push_count, conflict_check_count, branch_update_count, batch_id, force_serial, eject_category, merged_by_queue,
        last_error, last_ci_summary, last_ci_url, merge_attempt_method,
-       enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at`
+       enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at, ci_observation_json`
 
 func (s *Store) ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, error) {
 	rows, err := s.db.QueryContext(ctx, `
@@ -442,13 +442,13 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 			title, author, html_url, state, priority_weight, priority_label, depends_on_json,
 			author_push_count, conflict_check_count, branch_update_count, batch_id, force_serial, eject_category, merged_by_queue,
 			last_error, last_ci_summary, last_ci_url, merge_attempt_method,
-			enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at, ci_observation_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		item.RepoFullName, item.PRNumber, item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel, depsJSON,
 		item.AuthorPushCount, item.ConflictCheckCount, item.BranchUpdateCount, item.BatchID, boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
 		item.LastError, item.LastCISummary, item.LastCIURL, item.MergeAttemptMethod,
-		formatTime(item.EnqueuedAt), formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt))
+		formatTime(item.EnqueuedAt), formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), marshalCIObservation(item.CIObservation))
 	if err != nil {
 		if strings.Contains(err.Error(), "idx_queue_items_single_active") ||
 			strings.Contains(err.Error(), "queue_items.repo_full_name, queue_items.base_branch") {
@@ -477,7 +477,7 @@ func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) erro
 			branch_update_count = ?, batch_id = ?, force_serial = ?, eject_category = ?, merged_by_queue = ?,
 			last_error = ?, last_ci_summary = ?, last_ci_url = ?, merge_attempt_method = ?,
 			promoted_at = ?, ci_started_at = ?, completed_at = ?,
-			state_entered_at = ?, updated_at = ?
+			state_entered_at = ?, updated_at = ?, ci_observation_json = ?
 		WHERE id = ?`,
 		item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel,
@@ -485,7 +485,7 @@ func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) erro
 		item.BranchUpdateCount, item.BatchID, boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
 		item.LastError, item.LastCISummary, item.LastCIURL, item.MergeAttemptMethod,
 		formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt),
-		formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), item.ID)
+		formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), marshalCIObservation(item.CIObservation), item.ID)
 	if err != nil && (strings.Contains(err.Error(), "idx_queue_items_single_active") ||
 		strings.Contains(err.Error(), "queue_items.repo_full_name, queue_items.base_branch")) {
 		return domain.ErrActiveHeadExists
@@ -853,14 +853,14 @@ func scanQueueItems(rows *sql.Rows) ([]domain.QueueItem, error) {
 	items := make([]domain.QueueItem, 0)
 	for rows.Next() {
 		var it domain.QueueItem
-		var stateStr, depsRaw, ejectCat, enqAt, promAt, ciAt, compAt, stateAt, updAt string
+		var stateStr, depsRaw, ejectCat, enqAt, promAt, ciAt, compAt, stateAt, updAt, ciRaw string
 		var forceSerialInt, mergedByQueueInt int
 		if err := rows.Scan(
 			&it.ID, &it.RepoFullName, &it.PRNumber, &it.BaseBranch, &it.HeadBranch, &it.HeadSHA, &it.BaseSHA, &it.BotUpdatedSHA,
 			&it.Title, &it.Author, &it.HTMLURL, &stateStr, &it.PriorityWeight, &it.PriorityLabel, &depsRaw,
 			&it.AuthorPushCount, &it.ConflictCheckCount, &it.BranchUpdateCount, &it.BatchID, &forceSerialInt, &ejectCat, &mergedByQueueInt,
 			&it.LastError, &it.LastCISummary, &it.LastCIURL, &it.MergeAttemptMethod,
-			&enqAt, &promAt, &ciAt, &compAt, &stateAt, &updAt,
+			&enqAt, &promAt, &ciAt, &compAt, &stateAt, &updAt, &ciRaw,
 		); err != nil {
 			return nil, err
 		}
@@ -878,9 +878,18 @@ func scanQueueItems(rows *sql.Rows) ([]domain.QueueItem, error) {
 		it.CompletedAt = parseOptionalTime(compAt)
 		it.StateEnteredAt = parseTime(stateAt)
 		it.UpdatedAt = parseTime(updAt)
+		_ = json.Unmarshal([]byte(ciRaw), &it.CIObservation)
 		items = append(items, it)
 	}
 	return items, rows.Err()
+}
+
+func marshalCIObservation(obs domain.CIObservation) string {
+	if obs.Reason == "" {
+		return ""
+	}
+	b, _ := json.Marshal(obs)
+	return string(b)
 }
 
 func boolToInt(b bool) int {

@@ -36,19 +36,17 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 	if err != nil {
 		return nil, err
 	}
-	diags, err := s.engine.RepoDiagnostics(ctx)
-	if err != nil {
-		// Degrade gracefully if Gitea is temporarily unreachable so diagnostics still work.
-		diags = nil
+	var diags []scheduler.RepoDiagnostic
+	if repoFilter == "" {
+		// Keep local queue and analytics data available if the Forge is unreachable.
+		diags, _ = s.engine.RepoDiagnostics(ctx)
+	} else if owner, repo, ok := strings.Cut(repoFilter, "/"); ok && owner != "" && repo != "" && !strings.Contains(repo, "/") {
+		if diagnostic, err := s.engine.InspectRepoDiagnostic(ctx, owner, repo); err == nil {
+			diags = []scheduler.RepoDiagnostic{diagnostic}
+		}
 	}
-
-	filteredDiags := make([]scheduler.RepoDiagnostic, 0, len(diags))
 	repoDTOs := make([]generated.RepoDiagnostic, 0, len(diags))
 	for _, d := range diags {
-		if repoFilter != "" && !strings.EqualFold(repoFilter, d.FullName) {
-			continue
-		}
-		filteredDiags = append(filteredDiags, d)
 		repoDTOs = append(repoDTOs, s.toRepoDiagnosticDTO(d))
 	}
 
@@ -85,7 +83,7 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 		botLogin = u.Login
 	}
 
-	recs := buildDiagnosticRecommendations(gp, analyticsResp, filteredDiags)
+	recs := buildDiagnosticRecommendations(gp, analyticsResp, diags)
 
 	return generated.GetDiagnosticBrief200JSONResponse{
 		GeneratedAt:      time.Now().UTC(),

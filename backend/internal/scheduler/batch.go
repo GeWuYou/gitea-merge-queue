@@ -221,9 +221,12 @@ func (e *Engine) stepBatchWaitingCI(
 		eval, err = EvaluateChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.StateEnteredAt, eff, now)
 	}
 	if err != nil {
+		batch.CIObservation = observeChecks(batch.CIObservation, CheckEvaluation{}, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt, now)
+		_ = e.store.UpdateBatch(ctx, batch)
 		e.logger.Warn("evaluate batch checks failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
 	}
+	batch.CIObservation = observeChecks(batch.CIObservation, eval, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt, now)
 	batch.LastCISummary = eval.Summary
 	if eval.URL != "" {
 		batch.LastCIURL = eval.URL

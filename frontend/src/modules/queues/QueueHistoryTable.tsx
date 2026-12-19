@@ -12,6 +12,7 @@ import { api, type QueueHistoryItem } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 import { AppSelect, ConfirmDialog, EmptyState, Input, Skeleton } from '@/components/ui/controls'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
@@ -194,8 +195,8 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                     </div>
                   </div>
 
-                  {(item.last_ci_url || (canOperate && item.state === 'EJECTED')) && (
-                    <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <QueueDiagnosticButton repo={item.repo_full_name} pr={item.pr_number} attemptId={item.id} />
                       {item.last_ci_url && (
                         <Button variant="outline" size="sm" className="flex-1" asChild>
                           <a href={item.last_ci_url} target="_blank" rel="noreferrer">
@@ -216,8 +217,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                           <span>{t.queues.retry}</span>
                         </Button>
                       )}
-                    </div>
-                  )}
+                  </div>
                 </article>
               )
             })}
@@ -310,6 +310,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
 
                     <td className="px-5 py-3.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        <QueueDiagnosticButton repo={item.repo_full_name} pr={item.pr_number} attemptId={item.id} />
                         {item.last_ci_url && (
                           <Button variant="ghost" size="sm" asChild>
                             <a href={item.last_ci_url} target="_blank" rel="noreferrer">

@@ -619,9 +619,12 @@ func (e *Engine) stepWaitingCI(
 		eval, err = EvaluateChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, item.StateEnteredAt, eff, now)
 	}
 	if err != nil {
+		item.CIObservation = observeChecks(item.CIObservation, CheckEvaluation{}, item.HeadSHA, item.BaseSHA, item.StateEnteredAt, now)
+		_ = e.store.UpdateQueueItem(ctx, item)
 		e.logger.Warn("evaluate checks failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
 		return
 	}
+	item.CIObservation = observeChecks(item.CIObservation, eval, item.HeadSHA, item.BaseSHA, item.StateEnteredAt, now)
 	item.LastCISummary = eval.Summary
 	if eval.URL != "" {
 		item.LastCIURL = eval.URL

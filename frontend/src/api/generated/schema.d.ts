@@ -465,6 +465,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/queues/{owner}/{repo}/items/{pr}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Explain the recorded state of a single pull request queue attempt */
+        get: operations["getQueueItemDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/queues/{owner}/{repo}/items/{pr}/eject": {
         parameters: {
             query?: never;
@@ -969,6 +986,50 @@ export interface components {
         QueueState: "QUEUED" | "WAITING_DEP" | "CHECKING_HEAD" | "UPDATING" | "AUTO_RESOLVE" | "WAITING_CI" | "MERGING" | "MERGED" | "EJECTED" | "REMOVED";
         /** @enum {string} */
         EjectCategory: "ci_failed" | "conflict" | "ci_timeout" | "ci_missing" | "active_push" | "manual" | "update_failed" | "merge_rejected" | "other";
+        /** @enum {string} */
+        QueueDiagnosticReason: "waiting_dependencies" | "runner_pool_full" | "checks_not_seen" | "checks_running" | "ci_failed" | "merge_confirmation_pending" | "candidate_confirmation_pending" | "merged" | "ejected" | "removed" | "unknown";
+        /** @enum {string} */
+        QueueDiagnosticAction: "review_dependencies" | "wait_for_slot" | "inspect_ci" | "wait_for_confirmation" | "inspect_events" | "none";
+        QueueDiagnosticEvidence: {
+            /** @enum {string} */
+            kind: "queue" | "pool" | "ci" | "candidate" | "event";
+            message: string;
+            /** Format: date-time */
+            observed_at?: string;
+            url?: string;
+        };
+        QueueDiagnosticPool: {
+            name: string;
+            active: number;
+            max_active: number;
+        };
+        QueueItemDiagnostics: {
+            /** Format: int64 */
+            attempt_id: number;
+            repo_full_name: string;
+            pr_number: number;
+            state: components["schemas"]["QueueState"];
+            reason: components["schemas"]["QueueDiagnosticReason"];
+            /**
+             * Format: date-time
+             * @description Time of the evidence supporting the reported reason. For unknown, the time of the diagnostic evaluation.
+             */
+            observed_at: string;
+            /**
+             * Format: date-time
+             * @description Earliest known observation of the reason. Omitted when its start is unknown.
+             */
+            since?: string;
+            /** @description Head of the recorded pull request attempt, when known. */
+            head_sha?: string;
+            candidate_pr_number?: number;
+            candidate_sha?: string;
+            /** @description Dependencies recorded for this attempt. Some may already be merged. */
+            dependencies?: number[];
+            pool?: components["schemas"]["QueueDiagnosticPool"];
+            evidence: components["schemas"]["QueueDiagnosticEvidence"][];
+            next_action: components["schemas"]["QueueDiagnosticAction"];
+        };
         QueueItem: {
             id: number;
             repo_full_name: string;
@@ -2152,6 +2213,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    getQueueItemDiagnostics: {
+        parameters: {
+            query?: {
+                /** @description Exact queue item ID from history. Defaults to the current or most recent attempt. */
+                attempt_id?: number;
+            };
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+                pr: components["parameters"]["PRParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Explanation based on local queue evidence */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueItemDiagnostics"];
+                };
+            };
+            /** @description Queue attempt not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

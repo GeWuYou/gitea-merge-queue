@@ -607,6 +607,12 @@ func TestScenario5_CIFailureAndAntiFalseGreenMissingTimeout(t *testing.T) {
 	}
 	if it2, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 2); it2 == nil || it2.State != domain.StateWaitingCI {
 		t.Fatalf("expected #2 waiting for CI to appear, got %+v", it2)
+	} else if observed := it2.CIObservation; observed.Reason != "checks_not_seen" || observed.HeadSHA != "h2" || !observed.ObservedAt.Equal(now) {
+		t.Fatalf("expected missing CI evidence for #2's checked head, got %+v", observed)
+	}
+	failed, err := st.GetQueueDiagnosticSnapshot(ctx, "gewuyou/CoreGrid", 1, 0, false)
+	if err != nil || failed == nil || failed.Item.CIObservation.Reason != "ci_failed" || failed.Item.CIObservation.HeadSHA != "h1" {
+		t.Fatalf("failed CI evidence was not preserved: %+v, %v", failed, err)
 	}
 
 	// Advance clock past CIAppearTimeoutSec -> anti-false-green ejects #2 instead of merging!

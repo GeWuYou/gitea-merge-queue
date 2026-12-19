@@ -1,0 +1,197 @@
+package handler
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/store"
+)
+
+func (s *Server) GetQueueItemDiagnostics(ctx context.Context, request generated.GetQueueItemDiagnosticsRequestObject) (generated.GetQueueItemDiagnosticsResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
+		return nil, err
+	}
+	repo := request.Owner + "/" + request.Repo
+	pools := s.policy.Pools()
+	pool := policy.ResolveRunnerPool(pools, repo)
+	var attemptID int64
+	if request.Params.AttemptID != nil {
+		attemptID = *request.Params.AttemptID
+		if attemptID < 1 {
+			return queueDiagnosticsNotFound(), nil
+		}
+	}
+	snapshot, err := s.store.GetQueueDiagnosticSnapshot(requestContext(ctx), repo, request.Pr, attemptID, pool != nil)
+	if err != nil {
+		return nil, err
+	}
+	if snapshot == nil {
+		return queueDiagnosticsNotFound(), nil
+	}
+	eff := s.policy.EffectiveLocal(request.Owner, request.Repo, snapshot.DefaultBranch)
+	if eff.Paused || !eff.Enabled || eff.DryRun || !eff.IsRepoAllowed(repo) {
+		pool = nil
+	}
+	out := s.explainQueueItem(*snapshot, eff, pool, pools)
+	return generated.GetQueueItemDiagnostics200JSONResponse(out), nil
+}
+
+func queueDiagnosticsNotFound() generated.GetQueueItemDiagnostics404JSONResponse {
+	return generated.GetQueueItemDiagnostics404JSONResponse{Code: "not_found", Message: "queue attempt not found"}
+}
+
+func (s *Server) explainQueueItem(
+	snapshot store.QueueDiagnosticSnapshot, eff domain.EffectivePolicy, pool *domain.RunnerPool, pools []domain.RunnerPool,
+) generated.QueueItemDiagnostics {
+	item, batch := snapshot.Item, snapshot.Batch
+	out := generated.QueueItemDiagnostics{
+		AttemptID: item.ID, RepoFullName: item.RepoFullName, PrNumber: item.PRNumber,
+		State: generated.QueueState(item.State), HeadSha: strPtrOrNil(item.HeadSHA),
+		Reason: generated.QueueDiagnosticReasonUnknown, NextAction: generated.InspectEvents,
+		ObservedAt: snapshot.ObservedAt, Evidence: []generated.QueueDiagnosticEvidence{},
+	}
+	if batch != nil {
+		if batch.BatchPRNumber > 0 {
+			out.CandidatePrNumber = intPtr(batch.BatchPRNumber)
+		}
+		out.CandidateSha = strPtrOrNil(batch.BatchHeadSHA)
+	}
+	switch {
+	case item.State.IsTerminal():
+		s.explainTerminal(item, &out)
+	case item.State == domain.StateMerging && item.MergeAttemptMethod != "",
+		batch != nil && batch.State == domain.BatchMerging && batch.LastError != "":
+		out.Reason = generated.QueueDiagnosticReasonMergeConfirmationPending
+		out.NextAction = generated.WaitForConfirmation
+		out.Evidence = append(out.Evidence, queueEvidence("queue", "A merge attempt remains recorded for Forge readback.", snapshot.ObservedAt, ""))
+	case batch != nil && batch.State == domain.BatchBuilding && batch.BatchHeadSHA != "" && batch.LastError != "":
+		out.Reason = generated.QueueDiagnosticReasonCandidateConfirmationPending
+		out.NextAction = generated.WaitForConfirmation
+		out.Evidence = append(out.Evidence, queueEvidence("candidate", "Candidate creation or cleanup remains recorded for Forge readback.", snapshot.ObservedAt, s.diagnosticURL(batch.BatchPRURL)))
+	case item.State == domain.StateWaitingDep && len(item.DependsOn) > 0:
+		out.Reason = generated.QueueDiagnosticReasonWaitingDependencies
+		out.NextAction = generated.ReviewDependencies
+		out.Dependencies = &item.DependsOn
+		out.Since = timePtrOrNil(item.StateEnteredAt)
+		if !item.StateEnteredAt.IsZero() {
+			out.ObservedAt = item.StateEnteredAt
+		}
+		out.Evidence = append(out.Evidence, queueEvidence("queue", "The recorded attempt is waiting for dependencies.", item.StateEnteredAt, ""))
+	case item.State == domain.StateQueued && pool != nil && batch == nil:
+		explainRunnerCapacity(snapshot, pool, pools, &out)
+	case item.State == domain.StateWaitingCI && eff.Enabled && !eff.Paused && !eff.DryRun && eff.IsRepoAllowed(item.RepoFullName):
+		s.explainCI(item, batch, snapshot.ObservedAt, eff.ReconcileActiveSec, &out)
+	}
+	if out.Reason == generated.QueueDiagnosticReasonUnknown {
+		out.Evidence = append(out.Evidence, queueEvidence("queue", "The local scheduler snapshot does not establish a current blocker.", snapshot.ObservedAt, ""))
+	}
+	for _, event := range snapshot.Events {
+		out.Evidence = append(out.Evidence, queueEvidence("event", event.Kind+" · "+event.ToState, event.CreatedAt, ""))
+	}
+	return out
+}
+
+func (s *Server) explainTerminal(item domain.QueueItem, out *generated.QueueItemDiagnostics) {
+	out.Since = timePtrOrNil(item.CompletedAt)
+	if !item.CompletedAt.IsZero() {
+		out.ObservedAt = item.CompletedAt
+	}
+	msg := "The recorded attempt reached " + string(item.State) + "."
+	link := ""
+	kind := generated.QueueDiagnosticEvidenceKind("queue")
+	switch item.State {
+	case domain.StateMerged:
+		out.Reason = generated.QueueDiagnosticReasonMerged
+		out.NextAction = generated.None
+	case domain.StateRemoved:
+		out.Reason = generated.QueueDiagnosticReasonRemoved
+	case domain.StateEjected:
+		out.Reason = generated.QueueDiagnosticReasonEjected
+		switch item.EjectCategory {
+		case domain.EjectCIFailed, domain.EjectCIMissing:
+			kind = "ci"
+			out.Reason = generated.QueueDiagnosticReasonCiFailed
+			if item.EjectCategory == domain.EjectCIMissing {
+				out.Reason = generated.QueueDiagnosticReasonChecksNotSeen
+			}
+			out.NextAction = generated.InspectCi
+			if obs := item.CIObservation; strings.EqualFold(obs.HeadSHA, item.HeadSHA) && obs.Reason == string(out.Reason) {
+				msg = obs.Summary
+				link = s.diagnosticURL(obs.URL)
+			} else {
+				msg = "The recorded ejection was classified as " + string(item.EjectCategory) + "."
+			}
+		}
+	}
+	out.Evidence = append(out.Evidence, queueEvidence(kind, msg, out.ObservedAt, link))
+}
+
+func explainRunnerCapacity(snapshot store.QueueDiagnosticSnapshot, pool *domain.RunnerPool, pools []domain.RunnerPool, out *generated.QueueItemDiagnostics) {
+	item := snapshot.Item
+	active := 0
+	for _, slot := range snapshot.Slots {
+		if strings.EqualFold(slot.RepoFullName, item.RepoFullName) && slot.BaseBranch == item.BaseBranch {
+			// This branch has its own active work. Capacity alone does not explain this attempt.
+			return
+		}
+		if assigned := policy.ResolveRunnerPool(pools, slot.RepoFullName); assigned != nil && strings.EqualFold(assigned.Name, pool.Name) {
+			active++
+		}
+	}
+	if active >= pool.MaxActive {
+		out.Reason = generated.QueueDiagnosticReasonRunnerPoolFull
+		out.NextAction = generated.WaitForSlot
+		out.Pool = &generated.QueueDiagnosticPool{Name: pool.Name, Active: active, MaxActive: pool.MaxActive}
+		out.Evidence = append(out.Evidence, queueEvidence("pool", fmt.Sprintf("%s: %d/%d active slots", pool.Name, active, pool.MaxActive), snapshot.ObservedAt, ""))
+	}
+}
+
+func (s *Server) explainCI(
+	item domain.QueueItem, batch *domain.QueueBatch, now time.Time, reconcileSec int, out *generated.QueueItemDiagnostics,
+) {
+	obs, headSHA, baseSHA, enteredAt := item.CIObservation, item.HeadSHA, item.BaseSHA, item.StateEnteredAt
+	if batch != nil {
+		if batch.State != domain.BatchWaitingCI || item.BatchID != batch.ID {
+			return
+		}
+		obs, headSHA, baseSHA, enteredAt = batch.CIObservation, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt
+	} else if item.BatchID != 0 {
+		return
+	}
+	freshFor := max(30*time.Second, 2*time.Duration(reconcileSec)*time.Second)
+	if headSHA == "" || !strings.EqualFold(obs.HeadSHA, headSHA) || !strings.EqualFold(obs.BaseSHA, baseSHA) ||
+		obs.ObservedAt.IsZero() || obs.ObservedAt.Before(enteredAt) || obs.ObservedAt.After(now) || now.Sub(obs.ObservedAt) > freshFor {
+		return
+	}
+	reason := generated.QueueDiagnosticReason(obs.Reason)
+	switch reason {
+	case generated.QueueDiagnosticReasonChecksNotSeen, generated.QueueDiagnosticReasonChecksRunning, generated.QueueDiagnosticReasonCiFailed:
+		out.Reason = reason
+		out.NextAction = generated.InspectCi
+		out.ObservedAt = obs.ObservedAt
+		out.Since = timePtrOrNil(obs.Since)
+		out.Evidence = append(out.Evidence, queueEvidence("ci", obs.Summary, obs.ObservedAt, s.diagnosticURL(obs.URL)))
+	}
+}
+
+func queueEvidence(kind generated.QueueDiagnosticEvidenceKind, message string, observedAt time.Time, link string) generated.QueueDiagnosticEvidence {
+	return generated.QueueDiagnosticEvidence{
+		Kind: kind, Message: message, ObservedAt: timePtrOrNil(observedAt), URL: strPtrOrNil(link),
+	}
+}
+
+func (s *Server) diagnosticURL(raw string) string {
+	rewritten := s.rewritePublicURL(raw)
+	link, err := url.Parse(rewritten)
+	if err != nil || link.User != nil || link.Host == "" || (link.Scheme != "https" && link.Scheme != "http") {
+		return ""
+	}
+	return rewritten
+}

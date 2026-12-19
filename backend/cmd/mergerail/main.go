@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/mcpserver"
@@ -339,6 +340,34 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 			}
 		}
 		return nil
+	case "diagnose":
+		fs := flag.NewFlagSet("queues diagnose", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		attempt := fs.Int64("attempt-id", 0, "Inspect the exact queue attempt ID from history")
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 2 || *attempt < 0 {
+			return fmt.Errorf("usage: mergerail queues diagnose [--attempt-id ID] [--json] <owner/repo> <pr>")
+		}
+		owner, repo, err := parseRepoArg(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		pr, err := strconv.Atoi(fs.Arg(1))
+		if err != nil || pr < 1 {
+			return fmt.Errorf("pr must be a positive integer")
+		}
+		result, err := cli.QueueItemDiagnostics(ctx, owner, repo, pr, *attempt)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, result)
+		}
+		printQueueItemDiagnostics(stdout, result)
+		return nil
 	case "history":
 		fs := flag.NewFlagSet("queues history", flag.ContinueOnError)
 		fs.SetOutput(stderr)
@@ -426,6 +455,28 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	default:
 		return fmt.Errorf("unknown queues subcommand %q", args[0])
 	}
+}
+
+func printQueueItemDiagnostics(w io.Writer, result generated.QueueItemDiagnostics) {
+	outf(w, "%s #%d (attempt %d): %s / %s\n", result.RepoFullName, result.PrNumber, result.AttemptID, result.State, result.Reason)
+	outf(w, "Observed %s\n", result.ObservedAt.Format(time.RFC3339))
+	if result.Since != nil {
+		outf(w, "Since %s\n", result.Since.Format(time.RFC3339))
+	}
+	if result.Dependencies != nil {
+		outf(w, "Recorded dependencies: %v\n", *result.Dependencies)
+	}
+	if result.CandidateSha != nil {
+		outf(w, "Candidate: %s\n", *result.CandidateSha)
+	}
+	for _, evidence := range result.Evidence {
+		outf(w, "  %s — %s", evidence.Kind, evidence.Message)
+		if evidence.URL != nil {
+			outf(w, " (%s)", *evidence.URL)
+		}
+		outln(w, "")
+	}
+	outf(w, "Next: %s\n", result.NextAction)
 }
 
 func runRepos(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
@@ -1217,7 +1268,7 @@ Commands:
   diagnose   Fetch AI-ready diagnostic brief and recommendations
   overview   Show queue overview and runner pool utilization
   analytics  Show merge queue analytics summary and repo breakdown
-  queues     list | history | reconcile-all | reconcile | pause | resume | abort-batch | retry | promote | eject
+  queues     list | history | diagnose | reconcile-all | reconcile | pause | resume | abort-batch | retry | promote | eject
   repos      list | available | link | unlink | sync-labels | enable-batch-prereqs
   policy     get | set | repo (list | get | set | delete)
   pools      list | upsert | delete

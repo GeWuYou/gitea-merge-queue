@@ -15,6 +15,7 @@ export type DiagnosticBriefResponse = components['schemas']['DiagnosticBriefResp
 export type DiagnosticRecommendation = components['schemas']['DiagnosticRecommendation']
 export type QueueListResponse = components['schemas']['QueueListResponse']
 export type QueueHistoryResponse = components['schemas']['QueueHistoryResponse']
+export type QueueItemDiagnostics = components['schemas']['QueueItemDiagnostics']
 export type QueueHistoryItem = components['schemas']['QueueHistoryItem']
 export type RepoQueueView = components['schemas']['RepoQueueView']
 export type ActiveBatchView = components['schemas']['ActiveBatchView']
@@ -449,6 +450,11 @@ export const api = {
     return request<AnalyticsResponse>(`/api/v1/analytics${suffix}`)
   },
   listQueues: () => request<QueueListResponse>('/api/v1/queues'),
+  getQueueItemDiagnostics: (owner: string, repo: string, pr: number, attemptId?: number, signal?: AbortSignal) =>
+    request<QueueItemDiagnostics>(
+      `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/diagnostics${attemptId === undefined ? '' : `?attempt_id=${attemptId}`}`,
+      { signal },
+    ),
   listQueueHistory: (params?: { repo?: string; state?: string; limit?: number; offset?: number }) => {
     const qs = new URLSearchParams()
     if (params?.repo) qs.set('repo', params.repo)
