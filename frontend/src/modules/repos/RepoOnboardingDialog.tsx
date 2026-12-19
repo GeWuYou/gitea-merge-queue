@@ -74,9 +74,10 @@ export function RepoOnboardingDialog({
   const [repoInput, setRepoInput] = useState('')
   const [invalidRepo, setInvalidRepo] = useState(false)
   const headingFocus = useRef<HTMLSpanElement>(null)
+  const repoKey = fullName.toLowerCase()
 
   const diagnostics = useQuery({
-    queryKey: ['repo-onboarding', fullName],
+    queryKey: ['repo-onboarding', repoKey],
     queryFn: () => api.getDiagnosticBrief({ repo: fullName, window: '24h' }),
     enabled: Boolean(fullName),
     retry: false,
@@ -84,7 +85,7 @@ export function RepoOnboardingDialog({
     refetchOnReconnect: false,
   })
   const observations = useQuery({
-    queryKey: ['repo-onboarding', fullName, rehearsalKind],
+    queryKey: ['repo-onboarding', repoKey, rehearsalKind],
     queryFn: () => api.listEvents({ repo: fullName, kind: rehearsalKind, limit: 1 }),
     enabled: Boolean(fullName) && canReadEvents,
     retry: false,
@@ -92,13 +93,15 @@ export function RepoOnboardingDialog({
     refetchOnReconnect: false,
   })
 
-  const matchesRepo = (name: string) => name.toLowerCase() === fullName.toLowerCase()
+  const matchesRepo = (name: string) => name.toLowerCase() === repoKey
   const brief = diagnostics.isError ? undefined : diagnostics.data
   const repo = brief?.repos?.find((entry) => matchesRepo(entry.full_name))
   const queue = brief?.live_queues?.find((entry) => matchesRepo(entry.repo_full_name))
   const pool = brief?.pools?.find((entry) => entry.enabled && entry.name === repo?.pool_name)
   const protection = repo?.has_branch_protection
   const contexts = protection && repo.status_check_enabled ? repo.status_check_contexts.filter(Boolean) : []
+  const receivedWebhook = brief?.repo_webhook_evidence
+  const webhook = receivedWebhook && matchesRepo(receivedWebhook.repo_full_name) ? receivedWebhook : undefined
   const observation = canReadEvents && !observations.isError
     ? observations.data?.events?.find((event) =>
       matchesRepo(event.repo_full_name) &&
@@ -159,7 +162,7 @@ export function RepoOnboardingDialog({
       return
     }
     setInvalidRepo(false)
-    if (name === fullName) refresh()
+    if (name.toLowerCase() === repoKey) refresh()
     else setFullName(name)
   }
 
@@ -246,7 +249,32 @@ export function RepoOnboardingDialog({
               ? { label: t.confirmed, variant: 'success', detail: t.poolLimit.replace('{pool}', pool.name).replace('{count}', String(pool.max_active)) }
               : { label: repo ? t.missing : t.pending, variant: 'warning', detail: repo ? t.poolMissing : t.poolUnconfirmed }} />
             {repo && <SetupCheck title={t.modeTitle} status={queueMode(repo, brief.global_policy.enabled, t)} />}
-            <SetupCheck title={t.webhookTitle} status={{ label: t.pending, variant: 'neutral', detail: t.webhookManual }} />
+            <SetupCheck
+              title={t.webhookTitle}
+              status={{
+                label: webhook ? (webhook.stale ? t.webhookStale : t.webhookAccepted) : t.pending,
+                variant: webhook ? (webhook.stale ? 'warning' : 'info') : 'neutral',
+                detail: (
+                  <div className="space-y-1.5">
+                    {webhook ? (
+                      <>
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                          <code>{webhook.event}</code>
+                          <time dateTime={webhook.received_at}>{new Date(webhook.received_at).toLocaleString(locale)}</time>
+                        </div>
+                        {webhook.stale && <p>{t.webhookStaleDetail}</p>}
+                      </>
+                    ) : <p>{t.webhookUnverified}</p>}
+                    <p>{t.webhookManual}</p>
+                    {repo?.html_url && (
+                      <a className="text-[var(--app-primary-text)] underline" href={repo.html_url} target="_blank" rel="noreferrer">
+                        {t.webhookForgeLink}
+                      </a>
+                    )}
+                  </div>
+                ),
+              }}
+            />
             <SetupCheck title={t.rehearsalTitle} status={rehearsal} />
           </ul>
         )}
