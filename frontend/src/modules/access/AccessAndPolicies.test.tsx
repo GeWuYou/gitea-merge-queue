@@ -296,4 +296,118 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
     expect(upsertSpy).toHaveBeenCalledTimes(1)
   })
+
+  it('edits collapsible Advanced Policy Settings and expanded RepoOverride fields including pr_status_comment_enabled', async () => {
+    vi.spyOn(api, 'getGlobalPolicy').mockResolvedValue({
+      version: 5,
+      enabled: true,
+      dry_run: false,
+      enrollment_mode: 'label',
+      merge_method: 'auto',
+      update_style: 'merge',
+      delete_branch_after_merge: 'repo_default',
+      required_checks_mode: 'explicit',
+      explicit_required_checks: ['ci / test'],
+      on_active_push: 'reverify',
+      max_active_push_retries: 2,
+      ci_timeout_min: 30,
+      ci_appear_timeout_sec: 120,
+      reconcile_active_sec: 10,
+      reconcile_idle_sec: 60,
+      cancel_superseded_main_ci: true,
+      cancel_queued_pr_ci: false,
+      pr_status_comment_enabled: false,
+      batch_enabled: false,
+      batch_max_size: 3,
+      batch_min_wait_sec: 15,
+      batch_fallback_strategy: 'bisect',
+      batch_commit_style: 'merge',
+      labels: { queue: 'merge-queue', failed: 'merge-queue:failed', paused: 'merge-queue:paused' },
+      priority_weights: { 'priority/urgent': 0 },
+      repo_allowlist: ['*'],
+      repo_denylist: [],
+      superseded_main_workflows: ['ci.yml'],
+      hold_labels: ['wip'],
+    })
+    vi.spyOn(api, 'listPools').mockResolvedValue({ pools: [] })
+    vi.spyOn(api, 'listRepoOverrides').mockResolvedValue({
+      overrides: [
+        {
+          repo_full_name: 'acme/api',
+          paused: false,
+          ci_timeout_min: 45,
+          update_style: 'rebase',
+          delete_branch_after_merge: 'true',
+          batch_max_size: 4,
+          pr_status_comment_enabled: true,
+        },
+      ],
+    })
+    const updateGlobalSpy = vi.spyOn(api, 'updateGlobalPolicy').mockImplementation(async (p) => p)
+    const upsertOverrideSpy = vi.spyOn(api, 'upsertRepoOverride').mockImplementation(async (_o, _r, ov) => ov)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/policies']}>
+        <QueryClientProvider client={client}>
+          <PoliciesPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    // Expand collapsible Advanced Policy Settings
+    const toggleBtn = await screen.findByTestId('toggle-advanced-policy')
+    expect(screen.queryByTestId('advanced-policy-fields')).not.toBeInTheDocument()
+    fireEvent.click(toggleBtn)
+    expect(await screen.findByTestId('advanced-policy-fields')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Live PR Status Comments' }))
+    fireEvent.change(screen.getByLabelText(/Max Active Push Retries/i), { target: { value: '5' } })
+    fireEvent.change(screen.getByLabelText(/Explicit Required Checks/i), { target: { value: 'ci / test, ci / lint' } })
+    fireEvent.change(screen.getByLabelText(/Label Priority Weights/i), { target: { value: 'priority/urgent=0\nhotfix=5' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Global Policy' }))
+    await waitFor(() => {
+      expect(updateGlobalSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pr_status_comment_enabled: true,
+          max_active_push_retries: 5,
+          explicit_required_checks: ['ci / test', 'ci / lint'],
+          priority_weights: { 'priority/urgent': 0, hotfix: 5 },
+        }),
+      )
+    })
+
+    // Switch to Repo Overrides tab and edit expanded fields
+    const reposTab = screen.getByRole('tab', { name: /Repo Overrides/i })
+    fireEvent.mouseDown(reposTab)
+    fireEvent.click(reposTab)
+
+    expect(await screen.findByText('PR Status: Enabled')).toBeInTheDocument()
+    expect(screen.getByText('CI Timeout: 45m')).toBeInTheDocument()
+    expect(screen.getByText('Batch Max: 4')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const ciInput = screen.getByLabelText(/CI Timeout \(min\)/i)
+    const batchMaxInput = screen.getByLabelText(/Max Batch Size/i)
+    expect(ciInput).toHaveValue(45)
+    expect(batchMaxInput).toHaveValue(4)
+
+    fireEvent.change(ciInput, { target: { value: '60' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
+    await waitFor(() => {
+      expect(upsertOverrideSpy).toHaveBeenCalledWith(
+        'acme',
+        'api',
+        expect.objectContaining({
+          repo_full_name: 'acme/api',
+          ci_timeout_min: 60,
+          update_style: 'rebase',
+          delete_branch_after_merge: 'true',
+          batch_max_size: 4,
+          pr_status_comment_enabled: true,
+        }),
+      )
+    })
+  })
 })

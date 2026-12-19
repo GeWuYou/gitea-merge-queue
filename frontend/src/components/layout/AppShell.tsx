@@ -16,6 +16,7 @@ import {
   PanelLeftOpen,
   ScrollText,
   Search,
+  Settings,
   Sliders,
   Sun,
 } from 'lucide-react'
@@ -38,6 +39,7 @@ import { CommandPalette } from './CommandPalette'
 import { LocaleMenu } from './LocaleMenu'
 import { UpdateDialog } from './UpdateDialog'
 import { UserAccountMenu } from './UserAccountMenu'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore, type AccentPreset } from '@/stores/uiStore'
@@ -71,6 +73,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()
+  const { isAdmin } = useAuthCapabilities()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const { data: overview } = useQuery({
@@ -123,10 +126,13 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           ...(authRequired
             ? [{ to: '/access', label: t.nav.access, icon: KeyRound, end: false, badge: 0 }]
             : []),
+          ...(isAdmin
+            ? [{ to: '/settings', label: t.nav.settings, icon: Settings, end: false, badge: 0 }]
+            : []),
         ],
       },
     ],
-    [t, liveQueueCount, authRequired],
+    [t, liveQueueCount, authRequired, isAdmin],
   )
 
   const currentPageLabel = useMemo(() => {
