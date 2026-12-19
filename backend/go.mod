@@ -1,4 +1,4 @@
-module github.com/GeWuYou/gitea-merge-queue
+module github.com/GeWuYou/mergerail
 
 go 1.26.0
 

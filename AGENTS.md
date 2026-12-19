@@ -1,23 +1,23 @@
 # AGENTS.md
 
-Contributor and AI agent guide for `gitea-merge-queue` (aligned with the Aruhaia full-stack architecture, adapted for Go + React `shadcn/ui`).
+Contributor and AI agent guide for `mergerail` (aligned with the Aruhaia full-stack architecture, adapted for Go + React `shadcn/ui`).
 
 ## Architecture Boundaries
 
 - **OpenAPI (`openapi/openapi.yaml`)**: Single source of truth for `/api/v1/*` HTTP contracts. Run `just generate-api` to regenerate both Go strict handlers (`backend/internal/api/generated/api.gen.go`) and TypeScript types (`frontend/src/api/generated/schema.d.ts`). Never hand-edit generated files.
 - **Backend (`backend/`)**: Go 1.26, Gin (`gin.New()`, `ContextWithFallback = true`), pure-Go SQLite (`modernc.org/sqlite`) with WAL mode and forward-only migrations.
-  - `backend/cmd/mergequeue/`: process entry (`main.go`) and explicit constructor assembly (`assemble_*.go`). Zero `init()` side effects.
+  - `backend/cmd/mergeraild/`: process entry (`main.go`) and explicit constructor assembly (`assemble_*.go`). Zero `init()` side effects.
   - `backend/internal/api/generated/`: `oapi-codegen` strict server interface & wire DTOs.
   - `backend/internal/requestid/` & `backend/internal/httpresponse/`: canonical UUIDv7 request IDs, structured JSON `RequestLog`, panic `Recovery`, and safe error envelope.
-  - `backend/internal/router/`: Gin router wiring strict API handlers, raw `POST /webhook` (preserving raw bytes for HMAC-SHA256 verification), capability-guarded `GET /metrics` (`metrics.read`), Gitea OAuth2 browser routes (`/api/v1/auth/oauth/gitea/start|callback`), dual-token auth middleware, and embedded SPA fallback.
-  - `backend/internal/auth/`: Standard Dual-Token Auth (in-memory HS256 Access JWT + rotating HttpOnly opaque Refresh Token with atomic family reuse detection), Gitea OAuth2 + PKCE (`MQ_GITEA_PUBLIC_URL` vs internal `MQ_GITEA_URL`), break-glass `MQ_ADMIN_TOKEN`, revocable `mqk_...` Service API Tokens, R1 3-role × 11-capability RBAC (`Authorize`), Origin CSRF guard, and per-IP sliding-window rate limiter.
+  - `backend/internal/router/`: Gin router wiring strict API handlers, raw `POST /webhook` (preserving raw bytes for HMAC-SHA256 verification), capability-guarded `GET /metrics` (`metrics.read`), Gitea OAuth2 browser routes (`/api/v1/auth/oauth/forge/start|callback`), dual-token auth middleware, and embedded SPA fallback.
+  - `backend/internal/auth/`: Standard Dual-Token Auth (in-memory HS256 Access JWT + rotating HttpOnly opaque Refresh Token with atomic family reuse detection), Gitea OAuth2 + PKCE (`MERGERAIL_FORGE_PUBLIC_URL` vs internal `MERGERAIL_FORGE_URL`), break-glass `MERGERAIL_ADMIN_TOKEN`, revocable `mrk_...` Service API Tokens, R1 3-role × 11-capability RBAC (`Authorize`), Origin CSRF guard, and per-IP sliding-window rate limiter.
   - `backend/internal/domain/`: pure domain models, queue & batch state machine enums, structured `EjectCategory` classification, stage timing helpers (`LeadTimeSec`/`WaitTimeSec`/`CITimeSec`), sentinel errors (`ErrForbidden`, `ErrTokenReused`, `ErrLastAdmin`), policy merging & validation. Must not import Gin, generated DTOs, or SQL drivers.
   - `backend/internal/forge/`: Forge provider port (`Client`) and Gitea REST v1 adapter (`forge/gitea`), including ephemeral batch PR creation/close, branch deletion, `manually-merged` close, and repo merge-setting updates.
   - `backend/internal/gitops/`: Isolated local git workspace builder (`ExecBuilder`) for speculative batch branches (`mq-batch-<id>`), passing credentials via `GIT_CONFIG_COUNT` env vars (never argv or `.git/config`) with `core.hooksPath=/dev/null` and single-PR conflict ejection.
   - `backend/internal/store/`: Persistence port (`Store`) and pure-Go SQLite adapter (`store/sqlite`, forward-only migrations `001_init.sql`..`004_auth_and_rbac.sql`, 30-day rolling `webhook_deliveries` retention, expired `auth_sessions` pruning).
   - `backend/internal/policy/`: Dynamic runtime policy manager (Global + Runner Pools + Per-Repo Overrides + optional `.gitea/merge-queue.toml`). Hot read paths (`/api/v1/analytics`, `/metrics`) MUST call `EffectiveLocal(...)` to guarantee zero outbound Gitea HTTP calls.
   - `backend/internal/scheduler/`: Serial + Speculative Batching + Runner-Pool-throttled merge queue engine, preempted queued-PR CI cancellation (`cancel_queued_pr_ci`), dual-source CI check evaluator, `Depends-On` parser, superseded `main` CI canceller, background reconciler, stage telemetry & `ManualRetry`.
-  - `backend/internal/metrics/`: Zero-dependency Prometheus / OpenMetrics v0.0.4 `/metrics` exporter (`MQ_METRICS_ENABLED`, default `true`, guarded by `metrics.read`).
+  - `backend/internal/metrics/`: Zero-dependency Prometheus / OpenMetrics v0.0.4 `/metrics` exporter (`MERGERAIL_METRICS_ENABLED`, default `true`, guarded by `metrics.read`).
   - `backend/internal/resolver/`: Phase-2 conflict resolver extension port (`NoopResolver` default).
   - `backend/internal/webhook/`: HMAC-SHA256 Gitea webhook receiver, delivery outcome recorder, & debounced wakeup dispatcher.
   - `backend/internal/handler/`: `generated.StrictServerInterface` implementation mapping DTOs to domain services (`overview`, `analytics`, `queues`, `repos`, `policies`, `events`, `auth`, `access`, `system_update`). Always unwrap `*gin.Context` via `requestContext(ctx)` before passing to `database/sql` transactions/queries so pooled Gin contexts never race with `sql.Rows.awaitDone`.

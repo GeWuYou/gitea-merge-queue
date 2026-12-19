@@ -1,4 +1,4 @@
-package mqclient
+package railclient
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
 
 func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
@@ -23,10 +23,11 @@ func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/diagnostics/brief":
 			_ = json.NewEncoder(w).Encode(generated.DiagnosticBriefResponse{
-				Version:  "v0.6.0",
-				BotLogin: "merge-queue-bot",
-				GiteaURL: "https://gitea.example.com",
-				Window:   "7d",
+				Version:   "v0.7.0",
+				BotLogin:  "merge-queue-bot",
+				ForgeType: "gitea",
+				ForgeURL:  "https://forge.example.com",
+				Window:    "7d",
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policies/global":
 			v := int(putCount.Load()) + 1
@@ -59,14 +60,14 @@ func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cli := New(srv.URL, "mqk_test_token_123", srv.Client())
+	cli := New(srv.URL, "mrk_test_token_123", srv.Client())
 	ctx := context.Background()
 
 	brief, err := cli.DiagnosticBrief(ctx, "7d", "")
 	if err != nil {
 		t.Fatalf("DiagnosticBrief: %v", err)
 	}
-	if brief.Version != "v0.6.0" || gotAuth != "Bearer mqk_test_token_123" {
+	if brief.Version != "v0.7.0" || gotAuth != "Bearer mrk_test_token_123" {
 		t.Fatalf("unexpected brief=%+v auth=%q", brief, gotAuth)
 	}
 
@@ -96,10 +97,10 @@ func TestConfigSaveLoadPermissions(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 
-	if err := SaveConfig(Config{URL: "https://mq.example.com/", Token: "mqk_sample"}); err != nil {
+	if err := SaveConfig(Config{URL: "https://mq.example.com/", Token: "mrk_sample"}); err != nil {
 		t.Fatalf("SaveConfig: %v", err)
 	}
-	p := filepath.Join(tmp, "mqctl", "config.json")
+	p := filepath.Join(tmp, "mergerail", "config.json")
 	info, err := os.Stat(p)
 	if err != nil {
 		t.Fatalf("stat config: %v", err)
@@ -108,7 +109,7 @@ func TestConfigSaveLoadPermissions(t *testing.T) {
 		t.Fatalf("expected 0600 permissions, got %o", info.Mode().Perm())
 	}
 	cfg, err := LoadConfig()
-	if err != nil || cfg.URL != "https://mq.example.com" || cfg.Token != "mqk_sample" {
+	if err != nil || cfg.URL != "https://mq.example.com" || cfg.Token != "mrk_sample" {
 		t.Fatalf("unexpected loaded config: %+v err=%v", cfg, err)
 	}
 	if err := DeleteConfig(); err != nil {

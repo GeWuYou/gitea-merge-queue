@@ -4,13 +4,13 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/config"
-	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
-	"github.com/GeWuYou/gitea-merge-queue/internal/gitops"
-	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
-	"github.com/GeWuYou/gitea-merge-queue/internal/resolver"
-	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/GeWuYou/mergerail/internal/config"
+	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/gitops"
+	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/resolver"
+	"github.com/GeWuYou/mergerail/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 type engineWebhookBridge struct {
@@ -44,6 +44,6 @@ func assembleQueue(
 		return nil, nil, err
 	}
 	eng := scheduler.NewEngine(st, fc, pm, resolver.NoopResolver{}, logger).
-		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.GiteaURL, cfg.GiteaToken))
+		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.ForgeURL, cfg.ForgeToken))
 	return pm, eng, nil
 }

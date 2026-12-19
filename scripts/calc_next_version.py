@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic Conventional Commits SemVer calculator for gitea-merge-queue.
+"""Deterministic Conventional Commits SemVer calculator for MergeRail.
 
 Scans commits between the latest reachable stable vX.Y.Z tag and target ref
 and calculates the next SemVer release tag without requiring external PATs.

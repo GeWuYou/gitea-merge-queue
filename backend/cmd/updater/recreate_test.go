@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
+	"github.com/GeWuYou/mergerail/internal/updater"
 )
 
 func TestExecutorHappyPathAndDocker29Negotiation(t *testing.T) {
@@ -32,13 +32,13 @@ func TestExecutorHappyPathAndDocker29Negotiation(t *testing.T) {
 			_, _ = w.Write([]byte(`{"status":"Pull complete"}` + "\n"))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tag"):
 			w.WriteHeader(http.StatusCreated)
-		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/gitea-merge-queue/json":
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/mergerail/json":
 			_, _ = w.Write([]byte(`{
 				"Id": "11112222333344445555",
-				"Name": "/gitea-merge-queue",
-				"Config": {"Hostname": "111122223333", "Image": "ghcr.io/gewuyou/gitea-merge-queue:0.1.0", "Env": ["A=1"]},
+				"Name": "/mergerail",
+				"Config": {"Hostname": "111122223333", "Image": "ghcr.io/gewuyou/mergerail:0.1.0", "Env": ["A=1"]},
 				"HostConfig": {"Memory": 268435456},
-				"NetworkSettings": {"Networks": {"gitea_gitea": {"Aliases": ["gitea-merge-queue", "111122223333"]}}}
+				"NetworkSettings": {"Networks": {"gitea_gitea": {"Aliases": ["mergerail", "111122223333"]}}}
 			}`))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop"):
 			w.WriteHeader(http.StatusNoContent)
@@ -71,15 +71,15 @@ func TestExecutorHappyPathAndDocker29Negotiation(t *testing.T) {
 		FromVersion:   "v0.1.0",
 		TargetVersion: "0.2.0",
 		TargetTag:     "v0.2.0",
-		ImageRef:      "ghcr.io/gewuyou/gitea-merge-queue@" + digest,
+		ImageRef:      "ghcr.io/gewuyou/mergerail@" + digest,
 		ImageDigest:   digest,
 	}
 
 	exec := &Executor{
 		docker:          NewDockerClientWithHTTP(dockerSrv.URL, dockerSrv.Client()),
 		healthClient:    healthSrv.Client(),
-		targetContainer: "gitea-merge-queue",
-		allowedImage:    "ghcr.io/gewuyou/gitea-merge-queue",
+		targetContainer: "mergerail",
+		allowedImage:    "ghcr.io/gewuyou/mergerail",
 		healthURL:       healthSrv.URL,
 		stateDir:        t.TempDir(),
 		healthTimeout:   2 * time.Second,
@@ -111,12 +111,12 @@ func TestExecutorAutomaticRollbackOnUnhealthyNewContainer(t *testing.T) {
 			_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
 		case strings.HasSuffix(r.URL.Path, "/tag"):
 			w.WriteHeader(http.StatusCreated)
-		case r.URL.Path == "/v1.51/containers/gitea-merge-queue/json":
+		case r.URL.Path == "/v1.51/containers/mergerail/json":
 			_, _ = w.Write([]byte(`{"Id":"abc123456789","Config":{"Image":"old"},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`))
 		case strings.HasSuffix(r.URL.Path, "/stop"):
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(r.URL.Path, "/rename"):
-			if strings.Contains(r.URL.Path, "rollback") && r.URL.Query().Get("name") == "gitea-merge-queue" {
+			if strings.Contains(r.URL.Path, "rollback") && r.URL.Query().Get("name") == "mergerail" {
 				rolledBackRename = true
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -143,8 +143,8 @@ func TestExecutorAutomaticRollbackOnUnhealthyNewContainer(t *testing.T) {
 	exec := &Executor{
 		docker:          NewDockerClientWithHTTP(dockerSrv.URL, dockerSrv.Client()),
 		healthClient:    badHealth.Client(),
-		targetContainer: "gitea-merge-queue",
-		allowedImage:    "ghcr.io/gewuyou/gitea-merge-queue",
+		targetContainer: "mergerail",
+		allowedImage:    "ghcr.io/gewuyou/mergerail",
 		healthURL:       badHealth.URL,
 		stateDir:        t.TempDir(),
 		healthTimeout:   120 * time.Millisecond,
@@ -156,7 +156,7 @@ func TestExecutorAutomaticRollbackOnUnhealthyNewContainer(t *testing.T) {
 		FromVersion:   "v0.1.0",
 		TargetVersion: "0.2.0",
 		TargetTag:     "v0.2.0",
-		ImageRef:      "ghcr.io/gewuyou/gitea-merge-queue@" + digest,
+		ImageRef:      "ghcr.io/gewuyou/mergerail@" + digest,
 		ImageDigest:   digest,
 	})
 	if res.State != updater.StateRolledBack || !rolledBackRename || !restartedOld {
@@ -165,7 +165,7 @@ func TestExecutorAutomaticRollbackOnUnhealthyNewContainer(t *testing.T) {
 }
 
 func TestExecutorRejectsDisallowedImage(t *testing.T) {
-	exec := &Executor{allowedImage: "ghcr.io/gewuyou/gitea-merge-queue"}
+	exec := &Executor{allowedImage: "ghcr.io/gewuyou/mergerail"}
 	err := exec.ValidatePayload(updater.ApplyPayload{
 		OperationID:   "op-3",
 		TargetVersion: "0.2.0",

@@ -1,14 +1,14 @@
 <div align="center">
-  <img src="docs/assets/logo.png" alt="Gitea Merge Queue Logo" width="112" height="112" />
-  <h1>Gitea Merge Queue</h1>
+  <img src="docs/assets/logo.png" alt="MergeRail Logo" width="112" height="112" />
+  <h1>MergeRail</h1>
   <p>
-    <strong>A lightweight, self-hosted, dynamically tunable Merge Queue for Gitea — built for personal runners and high-velocity AI-agent PR workflows.</strong>
+    <strong>A lightweight, self-hosted, AI-native speculative Merge Queue for Gitea &amp; Forgejo — built for personal runners and high-velocity AI-agent PR workflows.</strong>
   </p>
 
   <p>
-    <a href="https://github.com/GeWuYou/gitea-merge-queue/releases"><img src="https://img.shields.io/github/v/release/GeWuYou/gitea-merge-queue?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
-    <a href="https://github.com/GeWuYou/gitea-merge-queue/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/GeWuYou/gitea-merge-queue/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
-    <a href="https://github.com/GeWuYou/gitea-merge-queue/pkgs/container/gitea-merge-queue"><img src="https://img.shields.io/badge/GHCR-multi--arch%20amd64%2Farm64-0ea5e9?style=flat-square&logo=docker&logoColor=white" alt="GHCR Multi-Arch" /></a>
+    <a href="https://github.com/GeWuYou/mergerail/releases"><img src="https://img.shields.io/github/v/release/GeWuYou/mergerail?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
+    <a href="https://github.com/GeWuYou/mergerail/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/GeWuYou/mergerail/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
+    <a href="https://github.com/GeWuYou/mergerail/pkgs/container/mergerail"><img src="https://img.shields.io/badge/GHCR-multi--arch%20amd64%2Farm64-0ea5e9?style=flat-square&logo=docker&logoColor=white" alt="GHCR Multi-Arch" /></a>
     <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.24+-00add8?style=flat-square&logo=go&logoColor=white" alt="Go 1.24+" /></a>
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19%20%2B%20Tailwind%20v4-61dafb?style=flat-square&logo=react&logoColor=0e121d" alt="React 19" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16805a?style=flat-square" alt="MIT License" /></a>
@@ -30,17 +30,17 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/dashboard-light.png" />
-    <img src="docs/assets/dashboard-light.png" alt="Gitea Merge Queue Console" width="100%" />
+    <img src="docs/assets/dashboard-light.png" alt="MergeRail Console" width="100%" />
   </picture>
 </div>
 
 ---
 
-## Why Gitea Merge Queue?
+## Why MergeRail?
 
 Running parallel AI coding agents against a self-hosted Gitea instance produces bursts of pull requests — yet a personal or single-host CI runner cannot survive speculative merge trains that multiply builds simultaneously.
 
-**Gitea Merge Queue** ships as a single static Go binary (~15 MB, pure-Go SQLite WAL, embedded React 19 workbench) that orchestrates strict serial verification per repository and cross-repository **Runner Pools** so your runners stay fast, predictable, and never congested.
+**MergeRail** ships as a single static Go binary (~15 MB, pure-Go SQLite WAL, embedded React 19 workbench) that orchestrates strict serial verification per repository and cross-repository **Runner Pools** so your runners stay fast, predictable, and never congested.
 
 | Capability | What It Solves |
 | :--- | :--- |
@@ -53,7 +53,7 @@ Running parallel AI coding agents against a self-hosted Gitea instance produces 
 | **Completed History, One-Click Retry & Mobile UI** | Dedicated `/queues` dual-tab workbench with stage timers, ETA estimates, one-click retry for ejected PRs, and full mobile/tablet responsive card layouts. |
 | **Speculative Batching Mode (`Batching`)** | Pack 2–N queued PRs into one ephemeral `mq-batch-<id>` PR, eject only conflicting PRs locally, run **1 CI pass** instead of N, fast-forward merge to `main`, and auto-fallback to `serial` or `bisect` on failure. |
 | **Preempted Queued-PR CI Cancellation** | Optional `cancel_queued_pr_ci` cancels in-flight `pull_request` workflows for waiting queued PRs while an active head or batch holds the runner slot. |
-| **Dual-Token Auth, Gitea OAuth2 & R1 RBAC** | Short-lived in-memory HS256 Access JWT + rotating HttpOnly Refresh Token cookie with family reuse detection, Gitea OAuth2 + PKCE sign-in, `viewer`/`operator`/`admin` capability RBAC, and revocable scoped `mqk_...` Service API Tokens. |
+| **Dual-Token Auth, Gitea OAuth2 & R1 RBAC** | Short-lived in-memory HS256 Access JWT + rotating HttpOnly Refresh Token cookie with family reuse detection, Gitea OAuth2 + PKCE sign-in, `viewer`/`operator`/`admin` capability RBAC, and revocable scoped `mrk_...` Service API Tokens. |
 | **One-Click Verified Self-Update** | Click the version pill / Check Updates button under the brand header to verify SHA-256 GitHub Release manifests, run a SQLite `VACUUM INTO` hot backup, upgrade via an optional sidecar, and auto-rollback on unhealthy boot. |
 
 ---
@@ -130,18 +130,18 @@ Configure `enrollment_mode` globally or per repository under **Policies & Pools*
 ### 1. Prepare Environment & Compose
 
 ```bash
-mkdir -p gitea-merge-queue && cd gitea-merge-queue
-curl -fsSLO https://raw.githubusercontent.com/GeWuYou/gitea-merge-queue/main/deployments/docker-compose.yml
-curl -fsSLO https://raw.githubusercontent.com/GeWuYou/gitea-merge-queue/main/deployments/config.example.yaml
+mkdir -p mergerail && cd mergerail
+curl -fsSLO https://raw.githubusercontent.com/GeWuYou/mergerail/main/deployments/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/GeWuYou/mergerail/main/deployments/config.example.yaml
 ```
 
 Create a `.env` file (never commit secrets):
 
 ```dotenv
-MQ_GITEA_URL=https://gitea.example.com
-MQ_GITEA_TOKEN=<dedicated-merge-queue-bot-pat>
-MQ_WEBHOOK_SECRET=<openssl-rand-hex-32>
-MQ_ADMIN_TOKEN=<openssl-rand-hex-24>
+MERGERAIL_FORGE_URL=https://gitea.example.com
+MERGERAIL_FORGE_TOKEN=<dedicated-merge-queue-bot-pat>
+MERGERAIL_WEBHOOK_SECRET=<openssl-rand-hex-32>
+MERGERAIL_ADMIN_TOKEN=<openssl-rand-hex-24>
 ```
 
 ### 2. Launch the Container
@@ -151,27 +151,27 @@ MQ_ADMIN_TOKEN=<openssl-rand-hex-24>
 docker compose up -d
 
 # Or enable the verified one-click self-update sidecar (recommended)
-MQ_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
+MERGERAIL_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
   docker compose --profile self-update up -d
 ```
 
-Open `http://127.0.0.1:8090`, sign in with `MQ_ADMIN_TOKEN`, inspect your repositories under **Repositories**, and toggle **Dry-Run** off when ready.
+Open `http://127.0.0.1:8090`, sign in with `MERGERAIL_ADMIN_TOKEN`, inspect your repositories under **Repositories**, and toggle **Dry-Run** off when ready.
 
 ### 3. Connect Gitea Once (All Repositories)
 
 Create **one System Webhook** in Gitea Site Administration (`Site Admin → System Webhooks → Add Webhook`):
 
-- **Target URL**: `http://gitea-merge-queue:8090/webhook/gitea` (or your reverse-proxy HTTPS URL)
-- **Secret**: `MQ_WEBHOOK_SECRET`
+- **Target URL**: `http://mergerail:8090/webhook/gitea` (or your reverse-proxy HTTPS URL)
+- **Secret**: `MERGERAIL_WEBHOOK_SECRET`
 - **Events**: `Pull Request`, `Pull Request Label`, `Pull Request Sync`, `Push`, `Status` / `Workflow Run`
 
-See [docs/gitea-setup.md](docs/gitea-setup.md) for dedicated bot account setup and recommended Branch Protection settings.
+See [docs/forge-setup.md](docs/forge-setup.md) for dedicated bot account setup and recommended Branch Protection settings.
 
 ---
 
 ## One-Click Verified Self-Update
 
-When deployed with `--profile self-update`, an isolated `gitea-merge-queue-updater` sidecar handles upgrades cleanly while keeping the main queue container rootless (`nonroot`) and free of Docker socket privileges:
+When deployed with `--profile self-update`, an isolated `mergerail-updater` sidecar handles upgrades cleanly while keeping the main queue container rootless (`nonroot`) and free of Docker socket privileges:
 
 1. **Release Discovery**: Click the top-left version badge to fetch the latest GitHub Release and verify `release-manifest.json` against `release-manifest.json.sha256` (binding exact `vX.Y.Z` tag and immutable `ghcr.io/...@sha256:...` digest).
 2. **Hot SQLite Backup**: Creates a WAL-consistent snapshot via `VACUUM INTO` under `/data/backups/` before touching containers.
@@ -198,7 +198,7 @@ Versions are calculated deterministically from Conventional Commits via [`script
 | Document | Description |
 | :--- | :--- |
 | [docs/security-and-auth.md](docs/security-and-auth.md) | Dual-Token session lifecycle, Gitea OAuth2 + PKCE, R1 Capability RBAC, Service API Tokens, and hardened Nginx reverse proxy |
-| [docs/gitea-setup.md](docs/gitea-setup.md) | Bot account, PAT scopes, Gitea System Webhook, Batch prerequisites, and Branch Protection checklist |
+| [docs/forge-setup.md](docs/forge-setup.md) | Bot account, PAT scopes, Gitea System Webhook, Batch prerequisites, and Branch Protection checklist |
 | [docs/architecture.md](docs/architecture.md) | State machine invariants, anti-false-green checks, telemetry schema, and SQLite WAL architecture |
 | [docs/observability-and-ui.md](docs/observability-and-ui.md) | Prometheus `/metrics` catalog, Analytics APIs, ECharts conventions, and responsive UI contract |
 | [docs/dynamic-tuning.md](docs/dynamic-tuning.md) | Runner Pools, 3-layer policy inheritance, and `.gitea/merge-queue.toml` reference |

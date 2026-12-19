@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/scheduler"
 )
 
 func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDiagnosticBriefRequestObject) (generated.GetDiagnosticBriefResponseObject, error) {
@@ -82,7 +82,8 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 		GeneratedAt:      time.Now().UTC(),
 		Version:          s.version,
 		BotLogin:         botLogin,
-		GiteaURL:         s.rewritePublicURL(s.giteaURL),
+		ForgeType:        s.forgeType,
+		ForgeURL:         s.rewritePublicURL(s.forgeURL),
 		Window:           analyticsResp.Window,
 		GlobalPolicy:     toGlobalPolicyDTO(gp),
 		Pools:            poolViews,
@@ -107,7 +108,7 @@ func buildDiagnosticRecommendations(
 			Code:            "dry_run_active",
 			Title:           "Global dry-run mode is active",
 			Message:         "Merge queue is running in dry-run mode; branches are not updated and pull requests are not merged automatically.",
-			SuggestedAction: "Set global dry_run=false via `mqctl policy set --dry-run false` once verification is complete.",
+			SuggestedAction: "Set global dry_run=false via `mergerail policy set --dry-run false` once verification is complete.",
 		})
 	}
 
@@ -117,7 +118,7 @@ func buildDiagnosticRecommendations(
 			Code:            "queued_pr_ci_cancellation_disabled",
 			Title:           "Preempted queued PR CI cancellation is disabled",
 			Message:         "Waiting PRs continue consuming CI runner slots while an active head or batch is already testing on the same base branch.",
-			SuggestedAction: "Enable `cancel_queued_pr_ci` via `mqctl policy set --cancel-queued-pr-ci true` to prioritize active queue verification.",
+			SuggestedAction: "Enable `cancel_queued_pr_ci` via `mergerail policy set --cancel-queued-pr-ci true` to prioritize active queue verification.",
 		})
 	}
 
@@ -127,7 +128,7 @@ func buildDiagnosticRecommendations(
 			Code:            "webhook_signature_failures",
 			Title:           "Webhook HMAC signature failures detected",
 			Message:         fmt.Sprintf("%d webhook delivery(ies) failed HMAC verification in the last 24h.", analytics.Webhook.InvalidSig24H),
-			SuggestedAction: "Verify that Gitea's webhook secret matches MQ_WEBHOOK_SECRET on the merge queue server.",
+			SuggestedAction: "Verify that your forge webhook secret matches MERGERAIL_WEBHOOK_SECRET on the MergeRail server.",
 		})
 	}
 
@@ -187,7 +188,7 @@ func buildDiagnosticRecommendations(
 				Repo:            &repoName,
 				Title:           "Speculative batching is disabled on a compatible repository",
 				Message:         fmt.Sprintf("%s satisfies all speculative batch prerequisites (FF-only, manual merge, autodetect) while batch_enabled=false.", d.FullName),
-				SuggestedAction: "Enable speculative batching via `mqctl policy set --batch-enabled true --batch-max-size 3 --batch-min-wait 15` to coalesce bursts into single CI runs.",
+				SuggestedAction: "Enable speculative batching via `mergerail policy set --batch-enabled true --batch-max-size 3 --batch-min-wait 15` to coalesce bursts into single CI runs.",
 			})
 		}
 	}

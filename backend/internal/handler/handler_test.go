@@ -14,18 +14,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
-	"github.com/GeWuYou/gitea-merge-queue/internal/handler"
-	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
-	"github.com/GeWuYou/gitea-merge-queue/internal/metrics"
-	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
-	"github.com/GeWuYou/gitea-merge-queue/internal/router"
-	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store/sqlite"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/handler"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
+	"github.com/GeWuYou/mergerail/internal/metrics"
+	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/router"
+	"github.com/GeWuYou/mergerail/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/store/sqlite"
 	"github.com/gin-gonic/gin"
 )
 
@@ -150,7 +150,7 @@ func TestAnalyticsHistoryReconcileRetryAndPrometheusMetrics(t *testing.T) {
 	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{
 		WebEnabled:     false,
 		MetricsEnabled: true,
-		MetricsHandler: metrics.NewHandler("v0.4.0", st, pm, eng),
+		MetricsHandler: metrics.NewHandler("v0.4.0", "gitea", st, pm, eng),
 	})
 
 	// 1. Empty DB analytics must return zero-division-safe nil rates and durations.
@@ -284,11 +284,11 @@ func TestAnalyticsHistoryReconcileRetryAndPrometheusMetrics(t *testing.T) {
 	}
 	metricsBody := rec.Body.String()
 	for _, needle := range []string{
-		`mergequeue_info{version="v0.4.0",bot_login="merge-queue-bot"} 1`,
-		`mergequeue_events_total{kind="merged"} 2`,
-		`mergequeue_ejected_by_category_total{category="conflict"} 1`,
-		`mergequeue_webhook_deliveries_total{outcome="accepted"} 1`,
-		`mergequeue_lead_time_seconds_avg`,
+		`mergerail_info{version="v0.4.0",forge_type="gitea",bot_login="merge-queue-bot"} 1`,
+		`mergerail_events_total{kind="merged"} 2`,
+		`mergerail_ejected_by_category_total{category="conflict"} 1`,
+		`mergerail_webhook_deliveries_total{outcome="accepted"} 1`,
+		`mergerail_lead_time_seconds_avg`,
 	} {
 		if !strings.Contains(metricsBody, needle) {
 			t.Fatalf("expected /metrics to contain %q, got:\n%s", needle, metricsBody)
@@ -326,10 +326,10 @@ func TestDualTokenAuthFlowAndRBACMatrix(t *testing.T) {
 	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{
 		WebEnabled:     false,
 		MetricsEnabled: true,
-		MetricsHandler: metrics.NewHandler("v0.5.0", st, pm, eng),
+		MetricsHandler: metrics.NewHandler("v0.5.0", "gitea", st, pm, eng),
 	})
 
-	// 1. Login via MQ_ADMIN_TOKEN issues Access JWT + HttpOnly opaque mq_refresh cookie (never raw admin-secret!).
+	// 1. Login via MERGERAIL_ADMIN_TOKEN issues Access JWT + HttpOnly opaque mergerail_refresh cookie (never raw admin-secret!).
 	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"token":"admin-secret"}`))
 	loginReq.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -354,7 +354,7 @@ func TestDualTokenAuthFlowAndRBACMatrix(t *testing.T) {
 		t.Fatalf("expected HttpOnly %s cookie scoped to %s, got %+v", auth.RefreshCookieName, auth.RefreshCookiePath, refreshCookie)
 	}
 	if refreshCookie.Value == "admin-secret" || refreshCookie.Value == "" {
-		t.Fatal("refresh cookie must be opaque random token, never raw MQ_ADMIN_TOKEN")
+		t.Fatal("refresh cookie must be opaque random token, never raw MERGERAIL_ADMIN_TOKEN")
 	}
 
 	// 2. Refresh rotates cookie and returns new JWT; replaying old cookie returns 401 token_reused.
@@ -586,7 +586,7 @@ func TestRepoLinkUnlinkAvailableAndDiagnosticBrief(t *testing.T) {
 				AllowFastForwardOnlyMerge: true,
 				AllowManualMerge:          true,
 				AutodetectManualMerge:     true,
-				HTMLURL:                   "http://gitea:3000/acme/app",
+				HTMLURL:                   "http://forge:3000/acme/app",
 			},
 		},
 		userRepos: []forge.Repository{
@@ -594,7 +594,7 @@ func TestRepoLinkUnlinkAvailableAndDiagnosticBrief(t *testing.T) {
 				FullName:      "acme/private-svc",
 				DefaultBranch: "main",
 				Private:       true,
-				HTMLURL:       "http://gitea:3000/acme/private-svc",
+				HTMLURL:       "http://forge:3000/acme/private-svc",
 			},
 		},
 		bps: map[string][]forge.BranchProtection{
@@ -626,16 +626,17 @@ func TestRepoLinkUnlinkAvailableAndDiagnosticBrief(t *testing.T) {
 
 	authSvc, err := auth.NewService(ctx, st, auth.Options{
 		AdminToken:     "admin-secret",
-		GiteaURL:       "http://gitea:3000",
-		GiteaPublicURL: "https://gitea.example.com",
+		ForgeType:      "forgejo",
+		ForgeURL:       "http://forge:3000",
+		ForgePublicURL: "https://forge.example.com",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := handler.NewServer("v0.6.0-test", "http://gitea:3000", "admin-secret", st, pm, eng, nil).WithAuthService(authSvc)
+	srv := handler.NewServer("v0.7.0-test", "http://forge:3000", "admin-secret", st, pm, eng, nil).WithForgeType("forgejo").WithAuthService(authSvc)
 	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
 
-	// 1. Diagnostic brief returns public GiteaURL + actionable recommendations.
+	// 1. Diagnostic brief returns public ForgeURL + forge_type + actionable recommendations.
 	diagReq := httptest.NewRequest(http.MethodGet, "/api/v1/diagnostics/brief?window=7d", nil)
 	diagReq.Header.Set("Authorization", "Bearer admin-secret")
 	rec := httptest.NewRecorder()
@@ -647,8 +648,8 @@ func TestRepoLinkUnlinkAvailableAndDiagnosticBrief(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &brief); err != nil {
 		t.Fatal(err)
 	}
-	if brief.GiteaURL != "https://gitea.example.com" {
-		t.Fatalf("expected rewritten public gitea_url, got %q", brief.GiteaURL)
+	if brief.ForgeURL != "https://forge.example.com" || brief.ForgeType != "forgejo" {
+		t.Fatalf("expected rewritten public forge_url and forge_type=forgejo, got url=%q type=%q", brief.ForgeURL, brief.ForgeType)
 	}
 	recCodes := make(map[string]bool)
 	for _, rc := range brief.Recommendations {
@@ -689,7 +690,7 @@ func TestRepoLinkUnlinkAvailableAndDiagnosticBrief(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &avail); err != nil {
 		t.Fatal(err)
 	}
-	if len(avail.Repos) != 1 || avail.Repos[0].HTMLURL == nil || *avail.Repos[0].HTMLURL != "https://gitea.example.com/acme/app" {
+	if len(avail.Repos) != 1 || avail.Repos[0].HTMLURL == nil || *avail.Repos[0].HTMLURL != "https://forge.example.com/acme/app" {
 		t.Fatalf("unexpected available repos: %+v", avail.Repos)
 	}
 

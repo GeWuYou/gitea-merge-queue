@@ -72,15 +72,15 @@ export function EnginePulseCard({
     >
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-[var(--app-border)]/70">
-          <span className="text-xs text-[var(--app-fg-muted)]">{t.dashboard.giteaInstance}</span>
-          {overview?.gitea_url ? (
+          <span className="text-xs text-[var(--app-fg-muted)]">{t.dashboard.forgeInstance}</span>
+          {overview?.forge_url ? (
             <a
-              href={overview.gitea_url}
+              href={overview.forge_url}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 font-mono text-xs text-[var(--app-primary-text)] hover:underline truncate max-w-[200px]"
             >
-              <span className="truncate">{overview.gitea_url.replace(/^https?:\/\//, '')}</span>
+              <span className="truncate">{overview.forge_url.replace(/^https?:\/\//, '')}</span>
               <ExternalLink className="h-3 w-3 shrink-0" />
             </a>
           ) : (

@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
-	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/updater"
 )
 
 func (s *Server) GetSystemUpdate(ctx context.Context, _ generated.GetSystemUpdateRequestObject) (generated.GetSystemUpdateResponseObject, error) {

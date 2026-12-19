@@ -3,7 +3,7 @@ package requestid
 import (
 	"strings"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/gin-gonic/gin"
 )
 

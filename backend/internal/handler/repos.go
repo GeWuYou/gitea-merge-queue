@@ -6,11 +6,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
-	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/scheduler"
 )
 
 func (s *Server) ListRepos(ctx context.Context, _ generated.ListReposRequestObject) (generated.ListReposResponseObject, error) {
@@ -63,7 +63,7 @@ func (s *Server) ListAvailableRepos(ctx context.Context, request generated.ListA
 
 	oauthAvailable := false
 	if s.authSvc != nil && actor.UserID > 0 {
-		if userToken, ok, tErr := s.authSvc.GetUserGiteaAccessToken(ctx, actor.UserID); tErr == nil && ok && userToken != "" {
+		if userToken, ok, tErr := s.authSvc.GetUserForgeAccessToken(ctx, actor.UserID); tErr == nil && ok && userToken != "" {
 			if userRepos, uErr := s.engine.ForgeClient().ListUserReposWithToken(ctx, userToken); uErr == nil {
 				oauthAvailable = true
 				for _, r := range userRepos {
@@ -225,7 +225,7 @@ func (s *Server) LinkRepo(ctx context.Context, request generated.LinkRepoRequest
 		botCanAccess = true
 	} else if grantBot && botLogin != "" {
 		if s.authSvc != nil && actor.UserID > 0 {
-			if userToken, ok, _ := s.authSvc.GetUserGiteaAccessToken(ctx, actor.UserID); ok && userToken != "" {
+			if userToken, ok, _ := s.authSvc.GetUserForgeAccessToken(ctx, actor.UserID); ok && userToken != "" {
 				if addErr := s.engine.ForgeClient().AddCollaboratorWithToken(ctx, userToken, owner, repoName, botLogin, botPerm); addErr != nil {
 					warnings = append(warnings, fmt.Sprintf("Failed to grant %s collaborator access (%s) via OAuth: %v", botLogin, botPerm, addErr))
 				} else {

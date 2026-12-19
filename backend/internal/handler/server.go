@@ -6,14 +6,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
-	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
-	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
-	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/updater"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,19 +22,20 @@ const SessionCookieName = auth.RefreshCookieName
 
 // Server implements generated.StrictServerInterface backed by domain services.
 type Server struct {
-	version  string
-	giteaURL string
-	store    store.Store
-	policy   *policy.Manager
-	engine   *scheduler.Engine
-	updater  *updater.Service
-	authSvc  *auth.Service
+	version   string
+	forgeType string
+	forgeURL  string
+	store     store.Store
+	policy    *policy.Manager
+	engine    *scheduler.Engine
+	updater   *updater.Service
+	authSvc   *auth.Service
 }
 
 var _ generated.StrictServerInterface = (*Server)(nil)
 
 // NewServer constructs the strict API handler.
-func NewServer(version, giteaURL, adminToken string, st store.Store, pm *policy.Manager, eng *scheduler.Engine, upd *updater.Service) *Server {
+func NewServer(version, forgeURL, adminToken string, st store.Store, pm *policy.Manager, eng *scheduler.Engine, upd *updater.Service) *Server {
 	if upd == nil {
 		upd = updater.NewService(updater.Options{
 			Build:        updater.BuildInfo{Version: version, GitCommit: "unknown", BuildTime: "unknown"},
@@ -43,17 +45,27 @@ func NewServer(version, giteaURL, adminToken string, st store.Store, pm *policy.
 	}
 	authSvc, _ := auth.NewService(context.Background(), st, auth.Options{
 		AdminToken: strings.TrimSpace(adminToken),
-		GiteaURL:   giteaURL,
+		ForgeType:  forge.TypeGitea,
+		ForgeURL:   forgeURL,
 	})
 	return &Server{
-		version:  version,
-		giteaURL: giteaURL,
-		store:    st,
-		policy:   pm,
-		engine:   eng,
-		updater:  upd,
-		authSvc:  authSvc,
+		version:   version,
+		forgeType: forge.TypeGitea,
+		forgeURL:  forgeURL,
+		store:     st,
+		policy:    pm,
+		engine:    eng,
+		updater:   upd,
+		authSvc:   authSvc,
 	}
+}
+
+// WithForgeType sets the normalized forge type ("gitea" or "forgejo") reported in API responses.
+func (s *Server) WithForgeType(forgeType string) *Server {
+	if normalized, err := forge.ParseType(forgeType); err == nil {
+		s.forgeType = normalized
+	}
+	return s
 }
 
 // WithAuthService injects a configured auth.Service (OAuth2, JWT secret, trusted origins, TTLs).
@@ -90,7 +102,7 @@ func (s *Server) GetReady(ctx context.Context, _ generated.GetReadyRequestObject
 		reqID := diagnostics.RequestID(ctx)
 		return generated.GetReady503JSONResponse{
 			Code:      "not_ready",
-			Message:   "database or gitea connectivity check failed",
+			Message:   "database or forge connectivity check failed",
 			RequestID: strPtrOrNil(reqID),
 		}, nil
 	}
@@ -102,7 +114,7 @@ func (s *Server) GetReady(ctx context.Context, _ generated.GetReadyRequestObject
 	}, nil
 }
 
-// ValidateAdminToken checks a supplied token against MQ_ADMIN_TOKEN in constant time.
+// ValidateAdminToken checks a supplied token against MERGERAIL_ADMIN_TOKEN in constant time.
 func (s *Server) ValidateAdminToken(candidate string) bool {
 	if s.authSvc == nil {
 		return false
@@ -118,7 +130,7 @@ func (s *Server) AuthRequired() bool {
 	return s.authSvc != nil && s.authSvc.AuthRequired()
 }
 
-// AuthenticateGin resolves the request Actor via Bearer JWT, Service API Token, or legacy MQ_ADMIN_TOKEN.
+// AuthenticateGin resolves the request Actor via Bearer JWT, Service API Token, or legacy MERGERAIL_ADMIN_TOKEN.
 func (s *Server) AuthenticateGin(c *gin.Context) (*auth.Actor, error) {
 	if s.authSvc == nil {
 		return nil, domain.ErrUnauthorized

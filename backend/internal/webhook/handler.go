@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/gin-gonic/gin"
 )
 
@@ -91,20 +91,17 @@ func (h *Handler) record(event, eventType, action, repo, outcome, msg string) {
 	}
 }
 
-// Handle processes POST /webhook without blocking Gitea delivery.
+// Handle processes POST /webhook without blocking Forge delivery (Gitea & Forgejo).
 func (h *Handler) Handle(c *gin.Context) {
-	event := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Gitea-Event")))
-	eventType := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Gitea-Event-Type")))
+	event := strings.ToLower(firstHeader(c, "X-Forgejo-Event", "X-Gitea-Event"))
+	eventType := strings.ToLower(firstHeader(c, "X-Forgejo-Event-Type", "X-Gitea-Event-Type"))
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 2<<20))
 	if err != nil {
 		h.record(event, eventType, "", "", "bad_request", "unable to read webhook body")
 		h.writer.WriteError(c, http.StatusBadRequest, "bad_request", "unable to read webhook body")
 		return
 	}
-	sig := c.GetHeader("X-Gitea-Signature")
-	if sig == "" {
-		sig = c.GetHeader("X-Hub-Signature-256")
-	}
+	sig := firstHeader(c, "X-Forgejo-Signature", "X-Gitea-Signature", "X-Hub-Signature-256")
 	if !VerifySignature(h.secret, body, sig) {
 		h.record(event, eventType, "", "", "invalid_signature", "webhook signature verification failed")
 		h.writer.WriteError(c, http.StatusUnauthorized, "invalid_signature", "webhook signature verification failed")
@@ -164,6 +161,15 @@ func (h *Handler) Handle(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
+}
+
+func firstHeader(c *gin.Context, names ...string) string {
+	for _, name := range names {
+		if v := strings.TrimSpace(c.GetHeader(name)); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func extractOwnerRepo(fullName, name string, ownerObj *struct {

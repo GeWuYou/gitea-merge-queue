@@ -1,55 +1,55 @@
 # Observability, Dashboard & Responsive UI Contract
 
-This document is the authoritative design and operational reference for `gitea-merge-queue` telemetry, Prometheus `/metrics`, Apache ECharts analytics, and mobile/tablet responsive behavior. Future UI or observability changes must preserve these invariants.
+This document is the authoritative design and operational reference for `mergerail` telemetry, Prometheus `/metrics`, Apache ECharts analytics, and mobile/tablet responsive behavior. Future UI or observability changes must preserve these invariants.
 
 ---
 
 ## 1. Prometheus / OpenMetrics (`GET /metrics`)
 
-`gitea-merge-queue` exposes a zero-dependency OpenMetrics v0.0.4 endpoint (`text/plain; version=0.0.4; charset=utf-8`) implemented in `backend/internal/metrics/prometheus.go`.
+`mergerail` exposes a zero-dependency OpenMetrics v0.0.4 endpoint (`text/plain; version=0.0.4; charset=utf-8`) implemented in `backend/internal/metrics/prometheus.go`.
 
-- **Toggle**: Controlled by `MQ_METRICS_ENABLED` (default `true`; returns `404` when `false`).
-- **Authentication**: Protected by the standard Dual-Token / RBAC authentication layer (`metrics.read` capability required). Recommended for Prometheus: mint a revocable `mqk_...` Service API Token scoped exclusively to `["metrics.read"]` under `/access` (backward-compatible `Bearer <MQ_ADMIN_TOKEN>` also remains supported).
+- **Toggle**: Controlled by `MERGERAIL_METRICS_ENABLED` (default `true`; returns `404` when `false`).
+- **Authentication**: Protected by the standard Dual-Token / RBAC authentication layer (`metrics.read` capability required). Recommended for Prometheus: mint a revocable `mrk_...` Service API Token scoped exclusively to `["metrics.read"]` under `/access` (backward-compatible `Bearer <MERGERAIL_ADMIN_TOKEN>` also remains supported).
 - **Zero-HTTP Read Invariant**: `/metrics` and `/api/v1/analytics` MUST evaluate repository policy via `policy.Manager.EffectiveLocal(...)` (SQLite + in-memory cache only) and never trigger outbound Gitea HTTP calls.
 
 ### Exported Metrics
 
 | Metric | Type | Labels | Description |
 | :--- | :--- | :--- | :--- |
-| `mergequeue_info` | gauge | `version`, `bot_login` | Build version and resolved Gitea bot identity (`1`) |
-| `mergequeue_uptime_seconds` | gauge | — | Process uptime in seconds |
-| `mergequeue_engine_enabled` | gauge | — | Global scheduling switch (`1` enabled, `0` disabled) |
-| `mergequeue_engine_dry_run` | gauge | — | Global dry-run flag (`1` dry-run, `0` live) |
-| `mergequeue_active_heads` | gauge | — | Active head PR count across all repositories |
-| `mergequeue_queued_items` | gauge | — | Waiting PR count across all repositories |
-| `mergequeue_managed_repos` | gauge | — | Discovered repositories allowed by allowlist/denylist |
-| `mergequeue_paused_repos` | gauge | — | Managed repositories currently paused |
-| `mergequeue_unprotected_repos` | gauge | — | Managed repositories missing default branch protection (passively observed) |
-| `mergequeue_pool_max_active` | gauge | `pool` | Configured `max_active` concurrency cap per runner pool |
-| `mergequeue_pool_active` | gauge | `pool` | Active heads currently occupying slots in each pool |
-| `mergequeue_pool_queued` | gauge | `pool` | Queued PRs waiting behind each pool |
-| `mergequeue_events_total` | counter | `kind` | Cumulative audit events by kind (`enqueued`, `branch_updated`, `merged`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, `queued_pr_ci_cancelled`, `batch_created`, `batch_merged`, `batch_fallback`, `batch_aborted`, etc.) |
-| `mergequeue_active_batches` | gauge | — | Active speculative batches currently in `BUILDING` / `WAITING_CI` / `MERGING` |
-| `mergequeue_repo_events_total` | counter | `repo`, `kind` | Cumulative key queue events per repository |
-| `mergequeue_ejected_by_category_total` | counter | `category` | Cumulative ejected PRs by structured root-cause category (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`) |
-| `mergequeue_webhook_deliveries_total` | counter | `outcome` | Recorded webhook deliveries over the 30-day rolling retention window (`accepted`, `ignored`, `invalid_signature`, `bad_request`) |
-| `mergequeue_lead_time_seconds_avg` | gauge | — | Average end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
-| `mergequeue_lead_time_seconds_p50` | gauge | — | Median (P50) end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
-| `mergequeue_go_goroutines` | gauge | — | Current Go goroutine count |
-| `mergequeue_go_mem_alloc_bytes` | gauge | — | Allocated Go heap bytes |
+| `mergerail_info` | gauge | `version`, `bot_login` | Build version and resolved Gitea bot identity (`1`) |
+| `mergerail_uptime_seconds` | gauge | — | Process uptime in seconds |
+| `mergerail_engine_enabled` | gauge | — | Global scheduling switch (`1` enabled, `0` disabled) |
+| `mergerail_engine_dry_run` | gauge | — | Global dry-run flag (`1` dry-run, `0` live) |
+| `mergerail_active_heads` | gauge | — | Active head PR count across all repositories |
+| `mergerail_queued_items` | gauge | — | Waiting PR count across all repositories |
+| `mergerail_managed_repos` | gauge | — | Discovered repositories allowed by allowlist/denylist |
+| `mergerail_paused_repos` | gauge | — | Managed repositories currently paused |
+| `mergerail_unprotected_repos` | gauge | — | Managed repositories missing default branch protection (passively observed) |
+| `mergerail_pool_max_active` | gauge | `pool` | Configured `max_active` concurrency cap per runner pool |
+| `mergerail_pool_active` | gauge | `pool` | Active heads currently occupying slots in each pool |
+| `mergerail_pool_queued` | gauge | `pool` | Queued PRs waiting behind each pool |
+| `mergerail_events_total` | counter | `kind` | Cumulative audit events by kind (`enqueued`, `branch_updated`, `merged`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, `queued_pr_ci_cancelled`, `batch_created`, `batch_merged`, `batch_fallback`, `batch_aborted`, etc.) |
+| `mergerail_active_batches` | gauge | — | Active speculative batches currently in `BUILDING` / `WAITING_CI` / `MERGING` |
+| `mergerail_repo_events_total` | counter | `repo`, `kind` | Cumulative key queue events per repository |
+| `mergerail_ejected_by_category_total` | counter | `category` | Cumulative ejected PRs by structured root-cause category (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`) |
+| `mergerail_webhook_deliveries_total` | counter | `outcome` | Recorded webhook deliveries over the 30-day rolling retention window (`accepted`, `ignored`, `invalid_signature`, `bad_request`) |
+| `mergerail_lead_time_seconds_avg` | gauge | — | Average end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
+| `mergerail_lead_time_seconds_p50` | gauge | — | Median (P50) end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
+| `mergerail_go_goroutines` | gauge | — | Current Go goroutine count |
+| `mergerail_go_mem_alloc_bytes` | gauge | — | Allocated Go heap bytes |
 
 ### Prometheus Scrape Example
 
 ```yaml
 scrape_configs:
-  - job_name: gitea-merge-queue
+  - job_name: mergerail
     scrape_interval: 30s
     metrics_path: /metrics
     authorization:
       type: Bearer
-      credentials: "<MQ_ADMIN_TOKEN>"
+      credentials: "<MERGERAIL_ADMIN_TOKEN>"
     static_configs:
-      - targets: ["gitea-merge-queue:8090"]
+      - targets: ["mergerail:8090"]
 ```
 
 ---
@@ -73,10 +73,10 @@ All `/api/v1/*` routes are defined in `openapi/openapi.yaml`:
 
 ### Route & Navigation Conventions
 - **`/` (`仪表盘` / `Dashboard`)**: Answers *"What value is the merge queue delivering right now?"* — 8-KPI Bento impact summary (including saved queued-PR CI & superseded main CI), ECharts throughput trend, ECharts ejection root-cause donut, per-repo leaderboard, compact active-queue snapshot, and engine/webhook pulse. Note: in zh-CN, always label the primary nav item and heading **`仪表盘`** (never `首页仪表盘` or `合并队列仪表盘`).
-- **Top-Left Brand vs. Check Updates Separation**: Clicking the Logo or `Gitea Merge Queue` brand title ALWAYS navigates to `/` (expanded sidebar, collapsed sidebar, header breadcrumb, and mobile drawer). The version pill / `检查更新` trigger is a separate `<button>` that opens `UpdateDialog` (with a dedicated update icon button in the collapsed sidebar footer).
+- **Top-Left Brand vs. Check Updates Separation**: Clicking the Logo or `MergeRail` brand title ALWAYS navigates to `/` (expanded sidebar, collapsed sidebar, header breadcrumb, and mobile drawer). The version pill / `检查更新` trigger is a separate `<button>` that opens `UpdateDialog` (with a dedicated update icon button in the collapsed sidebar footer).
 - **`/queues` (Live Queues & Completed History)**: Operational workbench with two URL-synced tabs (`Live Queues` and `?tab=history` Completed History), active speculative **Batch card** (with member PRs, batch PR link, and Abort-to-Serial button), live stage elapsed timers, repo-averaged ETA estimates, and one-click retry for ejected PRs.
 - **`/repos` (Repository Diagnostics)**: Displays Branch Protection status and **Batch Readiness** badges (`FF-Only`, `Manual Merge`, `Approvals=0`) with one-click **Enable Batch Prerequisites**.
-- **`/access` (Access Control)**: Capability-aware management console for Users & Roles (`viewer`/`operator`/`admin`), Active Refresh Sessions (revoke per family), and revocable Service API Tokens (`mqk_...`). Viewer accounts see a read-only banner and mutating buttons are hidden.
+- **`/access` (Access Control)**: Capability-aware management console for Users & Roles (`viewer`/`operator`/`admin`), Active Refresh Sessions (revoke per family), and revocable Service API Tokens (`mrk_...`). Viewer accounts see a read-only banner and mutating buttons are hidden.
 
 ### Apache ECharts Rules
 - Always use **Apache ECharts (`echarts/core`)** with modular on-demand imports and `SVGRenderer` via `frontend/src/components/charts/EChart.tsx` and `frontend/src/components/charts/useChartPalette.ts`.

@@ -1,6 +1,6 @@
 [remote.github]
 owner = "GeWuYou"
-repo = "gitea-merge-queue"
+repo = "mergerail"
 
 [changelog]
 header = ""

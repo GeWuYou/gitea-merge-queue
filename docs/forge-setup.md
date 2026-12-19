@@ -1,4 +1,6 @@
-# Gitea Setup Guide
+# Forge Setup Guide (Gitea & Forgejo)
+
+MergeRail natively supports **Gitea** (`MERGERAIL_FORGE_TYPE=gitea`, default) and **Forgejo** (`MERGERAIL_FORGE_TYPE=forgejo`). Both `X-Forgejo-*` and `X-Gitea-*` webhook headers are verified automatically, and in-repo configuration is probed in order: `.mergerail.toml` → `.forgejo/merge-queue.toml` → `.gitea/merge-queue.toml`.
 
 ## 1. Create a Dedicated Bot Account & PAT
 
@@ -22,19 +24,19 @@ docker exec -u git gitea gitea admin user generate-access-token \
 
 ## 2. Allow Internal Docker Webhook Delivery
 
-By default Gitea restricts outbound webhooks to public external hosts and checks **both** the hostname and resolved private IP. When running `gitea-merge-queue` as a Docker sidecar on the Gitea network, add the container name and Docker bridge subnet (or `private`) to `app.ini` and restart Gitea:
+By default Gitea restricts outbound webhooks to public external hosts and checks **both** the hostname and resolved private IP. When running `mergerail` as a Docker sidecar on the Gitea network, add the container name and Docker bridge subnet (or `private`) to `app.ini` and restart Gitea:
 
 ```ini
 [webhook]
-ALLOWED_HOST_LIST = external,gitea-merge-queue,172.21.0.0/16
+ALLOWED_HOST_LIST = external,mergerail,172.21.0.0/16
 ```
 
 ## 3. Configure a Global System Webhook
 
 In Gitea Admin Panel → **System Webhooks** (`/admin/hooks` — when creating via REST API pass `?type=system` and `"is_system_webhook": "true"` in `config` so Gitea does not create a Default Webhook), create one Gitea webhook:
-- **Target URL**: `http://gitea-merge-queue:8090/webhook`
+- **Target URL**: `http://mergerail:8090/webhook`
 - **HTTP Method**: `POST`, **Content Type**: `application/json`
-- **Secret**: matches `MQ_WEBHOOK_SECRET`
+- **Secret**: matches `MERGERAIL_WEBHOOK_SECRET`
 - **Events**: `pull_request`, `pull_request_label`, `pull_request_sync`, `push`, `status`, `workflow_run`
 
 ## 4. Recommended Branch Protection
@@ -57,4 +59,4 @@ To enable **Batch Mode** (`batch_enabled: true`) on a repository:
 
 ## 6. Optional Gitea OAuth2 Sign-In
 
-To sign into the Merge Queue console with your Gitea account (Dual-Token + PKCE + R1 RBAC), register a confidential OAuth2 app in Gitea pointing to `https://<your-mq-domain>/api/v1/auth/oauth/gitea/callback`. See [docs/security-and-auth.md](docs/security-and-auth.md) for full configuration and Nginx reverse-proxy templates.
+To sign into the Merge Queue console with your Gitea account (Dual-Token + PKCE + R1 RBAC), register a confidential OAuth2 app in Gitea pointing to `https://<your-mq-domain>/api/v1/auth/oauth/forge/callback`. See [docs/security-and-auth.md](docs/security-and-auth.md) for full configuration and Nginx reverse-proxy templates.

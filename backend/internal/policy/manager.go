@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/config"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/GeWuYou/mergerail/internal/config"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 // OnChangeFunc is invoked asynchronously after any live policy mutation.

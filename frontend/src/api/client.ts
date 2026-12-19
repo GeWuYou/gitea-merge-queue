@@ -335,7 +335,8 @@ export const api = {
         return {
           auth_required: outcome.data.auth_required,
           authenticated: outcome.data.authenticated,
-          oauth_gitea_enabled: status.oauth_gitea_enabled,
+          oauth_forge_enabled: status.oauth_forge_enabled,
+          forge_type: status.forge_type,
           admin_token_enabled: status.admin_token_enabled,
           user: outcome.data.user,
           capabilities: outcome.data.capabilities,

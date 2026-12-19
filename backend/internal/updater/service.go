@@ -93,7 +93,7 @@ func NewService(opts Options) *Service {
 	}
 	opts.GitHubAPIBase = strings.TrimRight(opts.GitHubAPIBase, "/")
 	if strings.TrimSpace(opts.Repo) == "" {
-		opts.Repo = "GeWuYou/gitea-merge-queue"
+		opts.Repo = "GeWuYou/mergerail"
 	}
 	if opts.Channel != "beta" {
 		opts.Channel = "stable"
@@ -250,7 +250,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 
 	var backupPath string
 	if s.opts.Store != nil && strings.TrimSpace(s.opts.BackupDir) != "" {
-		backupName := fmt.Sprintf("mergequeue-pre-%s-%d.db", sanitizeFilename(info.LatestTag), now.Unix())
+		backupName := fmt.Sprintf("mergerail-pre-%s-%d.db", sanitizeFilename(info.LatestTag), now.Unix())
 		backupPath = filepath.Join(s.opts.BackupDir, backupName)
 		if err := s.opts.Store.Backup(ctx, backupPath); err != nil {
 			status.State = StateFailed
@@ -304,7 +304,7 @@ func (s *Service) dispatchToExecutor(ctx context.Context, payload ApplyPayload) 
 	req.Header.Set("Content-Type", "application/json")
 	if tok := strings.TrimSpace(s.opts.ExecutorToken); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
-		req.Header.Set("X-MQ-Signature", "sha256="+SignPayload(body, tok))
+		req.Header.Set("X-MergeRail-Signature", "sha256="+SignPayload(body, tok))
 	}
 	resp, err := s.opts.HTTPClient.Do(req)
 	if err != nil {
@@ -434,7 +434,7 @@ func (s *Service) fetchGitHubReleases(ctx context.Context) ([]githubRelease, err
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "gitea-merge-queue/"+s.opts.Build.Version)
+	req.Header.Set("User-Agent", "mergerail/"+s.opts.Build.Version)
 	if tok := strings.TrimSpace(s.opts.GitHubToken); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
@@ -536,7 +536,7 @@ func (s *Service) downloadLimited(ctx context.Context, rawURL string, maxBytes i
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "gitea-merge-queue/"+s.opts.Build.Version)
+	req.Header.Set("User-Agent", "mergerail/"+s.opts.Build.Version)
 	if tok := strings.TrimSpace(s.opts.GitHubToken); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}

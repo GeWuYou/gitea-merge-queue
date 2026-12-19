@@ -122,7 +122,7 @@ const EJECT_CATEGORY_MAP: Record<EjectCategory, { zh: string; en: string; colorK
   active_push: { zh: '活跃期推送踢出', en: 'Pushed While Active', colorKey: 'primary' },
   manual: { zh: '人工手动踢出', en: 'Manually Ejected', colorKey: 'fgMuted' },
   update_failed: { zh: '更新分支失败', en: 'Branch Update Failed', colorKey: 'warning' },
-  merge_rejected: { zh: 'Gitea 拒绝合并', en: 'Merge Rejected', colorKey: 'danger' },
+  merge_rejected: { zh: 'Forge 拒绝合并', en: 'Merge Rejected', colorKey: 'danger' },
   other: { zh: '其他原因', en: 'Other', colorKey: 'fgMuted' },
 }
 

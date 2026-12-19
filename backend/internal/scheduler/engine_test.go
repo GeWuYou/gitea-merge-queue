@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/config"
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
-	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
-	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store"
-	"github.com/GeWuYou/gitea-merge-queue/internal/store/sqlite"
+	"github.com/GeWuYou/mergerail/internal/config"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/store/sqlite"
 )
 
 type fakeForge struct {

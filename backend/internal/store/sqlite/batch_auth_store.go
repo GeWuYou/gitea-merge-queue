@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
 const activeBatchStatesSQL = `('BUILDING', 'WAITING_CI', 'MERGING')`

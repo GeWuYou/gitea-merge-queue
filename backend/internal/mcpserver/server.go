@@ -8,20 +8,20 @@ import (
 	"io"
 	"strings"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
-	"github.com/GeWuYou/gitea-merge-queue/internal/mqclient"
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
 const protocolVersion = "2024-11-05"
 
-// Server implements a zero-dependency JSON-RPC 2.0 stdio MCP server backed by mqclient.Client.
+// Server implements a zero-dependency JSON-RPC 2.0 stdio MCP server backed by railclient.Client.
 type Server struct {
-	client  *mqclient.Client
+	client  *railclient.Client
 	version string
 }
 
 // New constructs a new MCP server.
-func New(client *mqclient.Client, version string) *Server {
+func New(client *railclient.Client, version string) *Server {
 	if strings.TrimSpace(version) == "" {
 		version = "dev"
 	}
@@ -117,7 +117,7 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse
 					"tools": map[string]any{},
 				},
 				"serverInfo": map[string]any{
-					"name":    "gitea-merge-queue",
+					"name":    "mergerail",
 					"version": s.version,
 				},
 			},
@@ -301,7 +301,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			RepoDenylist           *[]string `json:"repo_denylist"`
 		}
 		if err = json.Unmarshal(rawArgs, &a); err == nil {
-			data, err = s.client.PatchGlobalPolicy(ctx, mqclient.PolicyPatch{
+			data, err = s.client.PatchGlobalPolicy(ctx, railclient.PolicyPatch{
 				Enabled:                a.Enabled,
 				DryRun:                 a.DryRun,
 				EnrollmentMode:         a.EnrollmentMode,

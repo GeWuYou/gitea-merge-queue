@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
 // cancelSupersededMainCI cancels redundant intermediate push-to-main workflow runs

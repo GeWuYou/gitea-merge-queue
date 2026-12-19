@@ -111,7 +111,7 @@ jobs:
           context: .
           file: Dockerfile
           push: false
-          tags: gitea-merge-queue:ci
+          tags: mergerail:ci
           cache-from: type=gha,scope=server
           cache-to: type=gha,mode=max,scope=server
       - uses: docker/build-push-action@v7
@@ -119,7 +119,7 @@ jobs:
           context: .
           file: Dockerfile.updater
           push: false
-          tags: gitea-merge-queue-updater:ci
+          tags: mergerail-updater:ci
           cache-from: type=gha,scope=updater
           cache-to: type=gha,mode=max,scope=updater
 

@@ -1,4 +1,4 @@
-# Contributing to gitea-merge-queue
+# Contributing to mergerail
 
 Thank you for contributing! This repository follows a strict PR-based workflow aligned with `GFramework`.
 

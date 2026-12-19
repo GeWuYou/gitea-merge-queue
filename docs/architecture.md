@@ -1,9 +1,9 @@
 # Architecture Overview
 
-`gitea-merge-queue` follows a strict layered Go architecture paired with an embedded React console:
+`mergerail` follows a strict layered Go architecture paired with an embedded React console:
 
 ```text
-cmd/mergequeue (explicit dependency assembly, zero init() magic)
+cmd/mergeraild (explicit dependency assembly, zero init() magic)
   ├── internal/router   (Gin wiring, Dual-Token Auth middleware, OAuth2 routes, /webhook, /metrics, Embedded SPA)
   ├── internal/auth     (HS256 Access JWT, rotating opaque Refresh sessions, Gitea OAuth2+PKCE, R1 11-capability RBAC, CSRF & rate limiter)
   ├── internal/handler  (Strict OpenAPI REST handlers: overview, analytics, queues, repos, policies, events, auth, access, system_update)

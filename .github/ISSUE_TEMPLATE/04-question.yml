@@ -39,6 +39,6 @@ body:
     id: environment
     attributes:
       label: "Relevant Environment / 相关环境"
-      placeholder: "gitea-merge-queue version, Gitea version, Docker/Compose mode"
+      placeholder: "mergerail version, Gitea version, Docker/Compose mode"
     validations:
       required: true
