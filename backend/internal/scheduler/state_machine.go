@@ -78,6 +78,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 			// Keep the target of any active merge intent stable until reconciled.
 			if !existing.State.IsActive() && existing.BaseBranch != pr.BaseBranch {
 				existing.BaseBranch = pr.BaseBranch
+				clearDryRunObservation(&existing)
 				changed = true
 			}
 			if existing.PriorityWeight != weight || existing.PriorityLabel != prioLabel {
@@ -95,6 +96,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 			// Non-active queued PRs absorb new pushes cleanly without resetting queue order.
 			if !existing.State.IsActive() && existing.HeadSHA != pr.HeadSHA {
 				existing.HeadSHA = pr.HeadSHA
+				clearDryRunObservation(&existing)
 				changed = true
 			}
 			if changed {
@@ -199,34 +201,35 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 	if err != nil {
 		return err
 	}
-	advanced := false
 	for i := range reloaded {
 		if !reloaded[i].State.IsActive() || reloaded[i].BatchID > 0 {
 			continue
 		}
-		advanced = true
+		if eff.DryRun && reloaded[i].MergeAttemptMethod == "" {
+			e.transition(ctx, &reloaded[i], domain.StateQueued, "dry_run_requeued", "Released the serial slot for dry-run observation")
+			continue
+		}
 		e.advanceActiveHead(ctx, owner, repo, repoInfo, eff, reloaded[i])
+	}
+	if eff.DryRun {
+		e.observeDryRun(ctx, owner, repo, eff, reloaded, prByNum)
+		return nil
 	}
 
 	// 5. Promote eligible queued PRs via speculative batching (when enabled & compatible)
 	// or bounded serial domino loop.
-	pool := e.policy.ResolvePool(fullName)
 	const maxDominoIterations = 16
 	for range maxDominoIterations {
 		reloaded, err = e.store.ListOpenQueueItemsByRepo(ctx, fullName)
 		if err != nil {
 			return err
 		}
-		allOpen, err := e.store.ListOpenQueueItems(ctx)
-		if err != nil {
-			return err
-		}
-		if e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, allOpen, pool) {
-			break
-		}
 		activeBatches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
 		if err != nil {
 			return err
+		}
+		if e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches) {
+			break
 		}
 		for _, batch := range activeBatches {
 			// An interrupted terminal transition may have detached some members
@@ -235,7 +238,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 				return item.State == domain.StateQueued && item.BaseBranch == batch.BaseBranch
 			})
 		}
-		decision := e.strategy.SelectNext(fullName, eff, reloaded, allOpen, pool, e.policy.ResolvePool)
+		decision := e.strategy.SelectNext(eff, reloaded)
 		if decision.Promote == nil {
 			break
 		}
@@ -243,7 +246,12 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		if head.PromotedAt.IsZero() {
 			head.PromotedAt = e.now()
 		}
-		e.transition(ctx, &head, domain.StateCheckingHead, "promoted_to_head", "Promoted to active queue head")
+		if !e.reserveRunnerSlot(ctx, fullName, func() bool {
+			clearDryRunObservation(&head)
+			return e.transition(ctx, &head, domain.StateCheckingHead, "promoted_to_head", "Promoted to active queue head")
+		}) {
+			break
+		}
 		e.advanceActiveHead(ctx, owner, repo, repoInfo, eff, head)
 		// Stop looping if the newly promoted head is still active (e.g., waiting for CI).
 		after, err := e.store.GetOpenQueueItem(ctx, fullName, head.PRNumber)
@@ -289,7 +297,6 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 			}
 		}
 	}
-	_ = advanced
 	return nil
 }
 
@@ -439,18 +446,6 @@ func (e *Engine) stepUpdating(
 	baseBranch forge.Branch,
 ) {
 	if eff.DryRun {
-		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName: item.RepoFullName,
-			PRNumber:     item.PRNumber,
-			Kind:         "dry_run_skip",
-			FromState:    string(item.State),
-			ToState:      string(domain.StateWaitingCI),
-			HeadSHA:      pr.HeadSHA,
-			Message:      fmt.Sprintf("[dry-run] Would call POST /pulls/%d/update?style=%s", item.PRNumber, eff.UpdateStyle),
-		})
-		item.BaseSHA = baseBranch.CommitID
-		item.CIStartedAt = e.now()
-		e.transition(ctx, &item, domain.StateWaitingCI, "dry_run_waiting_ci", "[dry-run] Monitoring existing CI without mutating branch")
 		return
 	}
 
@@ -728,21 +723,7 @@ func (e *Engine) stepMerging(
 	if eff.DryRun {
 		if item.MergeAttemptMethod != "" {
 			e.recordUnconfirmedMerge(ctx, &item, "Dry-run enabled while the previous merge write is unconfirmed")
-			return
 		}
-		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName: item.RepoFullName,
-			PRNumber:     item.PRNumber,
-			Kind:         "dry_run_merge_ready",
-			FromState:    string(domain.StateMerging),
-			ToState:      string(domain.StateWaitingCI),
-			HeadSHA:      item.HeadSHA,
-			Message:      fmt.Sprintf("[dry-run] Would merge PR #%d using %s (head=%s, delete_branch=%v)", item.PRNumber, mergeMethod, shortSHA(item.HeadSHA), deleteBranch),
-		})
-		// Stay in WAITING_CI under dry-run so we do not loop-merge.
-		item.State = domain.StateWaitingCI
-		item.UpdatedAt = e.now()
-		_ = e.store.UpdateQueueItem(ctx, item)
 		return
 	}
 
@@ -912,7 +893,7 @@ func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff 
 	}
 	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, item.RepoFullName)
 	if err == nil && len(remaining) > 0 {
-		if !e.usesVerifiedFastForward(eff) && eff.CancelSupersededMainCI && mergeSHA != "" {
+		if !eff.DryRun && !e.usesVerifiedFastForward(eff) && eff.CancelSupersededMainCI && mergeSHA != "" {
 			bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
 			go func() {
 				defer cancel()

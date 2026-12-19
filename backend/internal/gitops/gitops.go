@@ -34,6 +34,9 @@ type BuildBatchRequest struct {
 	AuthorName      string
 	AuthorEmail     string
 	Items           []BatchPRInput
+	// BeforePush records the candidate identity before Git can change the remote.
+	// If it fails, the builder must leave the remote untouched.
+	BeforePush func(BuildBatchResult) error
 }
 
 // BuiltMember records a PR successfully merged into the batch branch.
@@ -216,6 +219,11 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 
 	// Only push when >=2 PRs remain; caller may fall back to serial when 1 PR remains.
 	if len(result.Included) >= 2 || (req.SingleCandidate && len(result.Included) == 1) {
+		if req.BeforePush != nil {
+			if err := req.BeforePush(result); err != nil {
+				return BuildBatchResult{}, fmt.Errorf("record candidate before push: %w", err)
+			}
+		}
 		if _, err := b.runGit(ctx, repoDir, true, "push", "--force-with-lease=refs/heads/"+req.BatchBranch+":", "origin", fmt.Sprintf("HEAD:refs/heads/%s", req.BatchBranch)); err != nil {
 			return BuildBatchResult{}, fmt.Errorf("git push batch branch %s: %w", req.BatchBranch, err)
 		}

@@ -145,7 +145,10 @@ func (f *fakeForge) GetRepo(_ context.Context, owner, repo string) (forge.Reposi
 func (f *fakeForge) GetBranch(_ context.Context, owner, repo, branch string) (forge.Branch, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	sha := f.branches[f.key(owner, repo)+":"+branch]
+	sha, exists := f.branches[f.key(owner, repo)+":"+branch]
+	if !exists {
+		return forge.Branch{}, domain.ErrNotFound
+	}
 	return forge.Branch{Name: branch, CommitID: sha}, nil
 }
 
@@ -353,17 +356,18 @@ func (f *fakeForge) CreatePull(_ context.Context, owner, repo, title, body, head
 		headSHA = fmt.Sprintf("batch-head-%d", num)
 	}
 	pr := forge.PullRequest{
-		Number:     num,
-		State:      "open",
-		Title:      title,
-		Body:       body,
-		BaseBranch: base,
-		HeadBranch: head,
-		HeadSHA:    headSHA,
-		MergeBase:  f.branches[fullName+":"+base],
-		Mergeable:  true,
-		HTMLURL:    fmt.Sprintf("https://gitea.example/%s/pulls/%d", fullName, num),
-		Labels:     attached,
+		Number:           num,
+		State:            "open",
+		Title:            title,
+		Body:             body,
+		BaseBranch:       base,
+		HeadBranch:       head,
+		HeadRepoFullName: fullName,
+		HeadSHA:          headSHA,
+		MergeBase:        f.branches[fullName+":"+base],
+		Mergeable:        true,
+		HTMLURL:          fmt.Sprintf("https://gitea.example/%s/pulls/%d", fullName, num),
+		Labels:           attached,
 	}
 	cp := pr
 	f.pulls[f.prKey(owner, repo, num)] = &cp
@@ -713,6 +717,30 @@ func TestScenario8_CrossRepoRunnerPoolThrottlingAndDynamicResize(t *testing.T) {
 	nfItem, _ = st.GetOpenQueueItem(ctx, "gewuyou/NeonFrontline", 1)
 	if nfItem == nil || !nfItem.State.IsActive() {
 		t.Fatalf("expected NeonFrontline active after pool resize to 2, got %+v", nfItem)
+	}
+
+	// Lowering the limit must retain the two active heads while blocking new work.
+	if _, err := pm.UpsertPool(ctx, domain.RunnerPool{
+		Name: "gewuyou-ci", MaxActive: 1, Enabled: true, RepoPatterns: []string{"gewuyou/*"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ff.addRepo("gewuyou/Third", "main-0")
+	ff.addPR("gewuyou/Third", forge.PullRequest{Number: 1, HeadSHA: "third-1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/Third", "third-1", "CI", "pending")
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "Third"); err != nil {
+		t.Fatal(err)
+	}
+	allOpen, err := st.ListOpenQueueItems(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slots := CountPoolActive(allOpen, nil, pm.ResolvePool("gewuyou/Third"), pm.ResolvePool); slots != 2 {
+		t.Fatalf("lowering the limit changed in-flight occupancy: %d", slots)
+	}
+	third, err := st.GetOpenQueueItem(ctx, "gewuyou/Third", 1)
+	if err != nil || third == nil || third.State != domain.StateQueued {
+		t.Fatalf("new repository was not held after lowering the limit: %+v, %v", third, err)
 	}
 }
 

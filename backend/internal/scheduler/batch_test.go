@@ -747,10 +747,10 @@ func TestPoolCountingDoesNotDoubleCountOrStarveDefaultPool(t *testing.T) {
 	}
 	defaultPool := pm.ResolvePool("other/svc")
 	cgPool := pm.ResolvePool("gewuyou/CoreGrid")
-	if got := CountPoolActive(openItems, cgPool, pm.ResolvePool); got != 1 {
+	if got := CountPoolActive(openItems, nil, cgPool, pm.ResolvePool); got != 1 {
 		t.Fatalf("expected gewuyou-ci active_count=1, got %d", got)
 	}
-	if got := CountPoolActive(openItems, defaultPool, pm.ResolvePool); got != 0 {
+	if got := CountPoolActive(openItems, nil, defaultPool, pm.ResolvePool); got != 0 {
 		t.Fatalf("expected default active_count=0 when only gewuyou/CoreGrid is active, got %d", got)
 	}
 

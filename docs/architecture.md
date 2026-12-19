@@ -31,6 +31,10 @@ Each `(repo_full_name, base_branch)` pair allows at most **one** active pipeline
   5. **Safety degradation**: Automatically degrades to serial mode if branch protection enforces `required_approvals > 0` or the repository lacks `allow_fast_forward_only_merge` / `allow_manual_merge` (`autodetect_manual_merge`).
 - **Preempted Queued-PR CI Cancellation (`cancel_queued_pr_ci`)**: When an active head or active batch occupies `(repo, base_branch)`, optional policy switch cancels in-flight `pull_request` / `pull_request_sync` Actions runs for waiting `QUEUED`/`WAITING_DEP` PRs (recording `queued_pr_ci_cancelled`) so single-host runners stay focused on the active pipeline.
 
+Runner pools limit admissions across repositories in one scheduler process. A short local critical section checks the current pool and commits the serial promotion or `BUILDING` batch row before Git or Forge calls can start. The scheduler, console and metrics count distinct active repository branches, including a batch under construction. A lower quota applies to new admissions while existing work drains.
+
+Dry-run records checks for a queued PR without acquiring a Runner pool slot. The observation shows when the live queue would need to update the branch or build a candidate. A previously sent merge remains tracked for readback and still holds its slot while its outcome is uncertain.
+
 ## Verified Fast-Forward and Recovery
 
 The explicit `merge_method: fast-forward-only` policy first checks the target
@@ -46,6 +50,8 @@ and target before any retry. A landed batch stays active while member PRs are
 being reconciled. If the target moves and the PR still cannot confirm an
 uncertain write, the queue holds the intent for reconciliation instead of
 trying another merge against the new target.
+
+The batch builder persists the candidate branch and commit before pushing. If pushing or opening the candidate PR was interrupted, reconciliation looks for the recorded identity before cleaning up and requeuing its members. An unavailable read or an identity mismatch keeps the batch visible for follow-up instead of releasing its slot on an assumption.
 
 ## Container Runtime
 

@@ -6,6 +6,8 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 )
 
@@ -13,12 +15,18 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	gp := s.policy.Global()
 	pools := s.policy.Pools()
 	openItems, err := s.store.ListOpenQueueItems(ctx)
 	if err != nil {
 		return nil, err
 	}
+	activeBatches, err := s.store.ListActiveBatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resolvePool := func(repo string) *domain.RunnerPool { return policy.ResolveRunnerPool(pools, repo) }
 	since := time.Now().UTC().Add(-24 * time.Hour)
 	merged24h, _ := s.store.CountEventsSince(ctx, "merged", since)
 	ejected24h, _ := s.store.CountEventsSince(ctx, "ejected", since)
@@ -52,8 +60,8 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 		poolViews = append(poolViews, generated.PoolStatus{
 			Name:         p.Name,
 			MaxActive:    p.MaxActive,
-			ActiveCount:  scheduler.CountPoolActive(openItems, &p, s.policy.ResolvePool),
-			QueuedCount:  scheduler.CountPoolQueued(openItems, &p, s.policy.ResolvePool),
+			ActiveCount:  scheduler.CountPoolActive(openItems, activeBatches, &p, resolvePool),
+			QueuedCount:  scheduler.CountPoolQueued(openItems, &p, resolvePool),
 			Enabled:      p.Enabled,
 			RepoPatterns: patterns,
 		})
@@ -64,14 +72,14 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 		botLogin = u.Login
 	}
 	return generated.GetOverview200JSONResponse{
-		Version:       s.version,
-		BotLogin:      botLogin,
-		ForgeType:     s.forgeType,
-		ForgeURL:      s.rewritePublicURL(s.forgeURL),
-		GlobalEnabled: gp.Enabled,
-		GlobalDryRun:  gp.DryRun,
-		ActiveHeads:   activeHeads,
-		TotalQueued:   totalQueued,
+		Version:            s.version,
+		BotLogin:           botLogin,
+		ForgeType:          s.forgeType,
+		ForgeURL:           s.rewritePublicURL(s.forgeURL),
+		GlobalEnabled:      gp.Enabled,
+		GlobalDryRun:       gp.DryRun,
+		ActiveHeads:        activeHeads,
+		TotalQueued:        totalQueued,
 		Merged24H:          merged24h,
 		Ejected24H:         ejected24h,
 		UptimeSec:          intPtr(rt.UptimeSec),
