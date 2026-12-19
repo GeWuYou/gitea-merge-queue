@@ -1,12 +1,20 @@
+import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { RefreshCw, ScrollText, Search, X } from 'lucide-react'
-import { api } from '@/api/client'
-import { AppPagination } from '@/components/ui/AppPagination'
+import { RefreshCw, ScrollText } from 'lucide-react'
+import { api, type AuditEvent } from '@/api/client'
+import {
+  AppDataTable,
+  AppListFilterToolbar,
+  AppListPanel,
+  AppTableColumnSettings,
+  useTableColumnSettings,
+  type AppliedFilterChip,
+  type DataTableColumn,
+} from '@/components/data'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { AppSelect, EmptyState, Input, PageHeader, Skeleton } from '@/components/ui/controls'
+import { AppSelect, EmptyState, Input, PageHeader } from '@/components/ui/controls'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
 import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -31,21 +39,24 @@ export function AuditLogPage() {
   const pageSizeRaw = Number.parseInt(searchParams.get('pageSize') ?? String(DEFAULT_PAGE_SIZE), 10)
   const pageSize = (PAGE_SIZES as readonly number[]).includes(pageSizeRaw) ? pageSizeRaw : DEFAULT_PAGE_SIZE
 
-  const updateParams = (patch: Record<string, string | null>) => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        for (const [k, v] of Object.entries(patch)) {
-          if (!v) next.delete(k)
-          else next.set(k, v)
-        }
-        return next
-      },
-      { replace: true },
-    )
-  }
+  const updateParams = useCallback(
+    (patch: Record<string, string | null>) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          for (const [k, v] of Object.entries(patch)) {
+            if (!v) next.delete(k)
+            else next.set(k, v)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setSearchParams],
+  )
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['events', repoFilter, kindFilter, validPR ?? 0, page, pageSize],
     queryFn: () =>
       api.listEvents({
@@ -60,15 +71,99 @@ export function AuditLogPage() {
 
   const events = data?.events ?? []
   const total = data?.total ?? events.length
-  const hasFilters = Boolean(repoFilter || kindFilter || validPR)
 
-  const kindOptions = [
-    { value: '', label: t.events.filterKind },
-    ...ALL_EVENT_KINDS.map((k) => ({
-      value: k,
-      label: getEventMeta(k, locale).label,
-    })),
-  ]
+  const kindOptions = useMemo(
+    () => [
+      { value: '', label: t.events.filterKind },
+      ...ALL_EVENT_KINDS.map((k) => ({
+        value: k,
+        label: getEventMeta(k, locale).label,
+      })),
+    ],
+    [locale, t.events.filterKind],
+  )
+
+  const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
+    const chips: AppliedFilterChip[] = []
+    if (repoFilter.trim()) {
+      chips.push({
+        key: 'repo',
+        label: t.events.repo,
+        value: repoFilter.trim(),
+        onRemove: () => updateParams({ repo: null, page: null }),
+      })
+    }
+    if (kindFilter) {
+      chips.push({
+        key: 'kind',
+        label: t.events.kind,
+        value: getEventMeta(kindFilter, locale).label,
+        onRemove: () => updateParams({ kind: null, page: null }),
+      })
+    }
+    if (validPR) {
+      chips.push({
+        key: 'pr',
+        label: t.events.filterPrLabel,
+        value: `#${validPR}`,
+        onRemove: () => updateParams({ pr: null, page: null }),
+      })
+    }
+    return chips
+  }, [kindFilter, locale, repoFilter, t.events.filterPrLabel, t.events.kind, t.events.repo, updateParams, validPR])
+
+  const columns = useMemo<DataTableColumn<AuditEvent>[]>(
+    () => [
+      {
+        key: 'time',
+        label: t.events.time,
+        pinned: true,
+        cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
+        render: (ev) => (
+          <time dateTime={ev.created_at} title={formatDateTime(ev.created_at, locale)}>
+            {formatRelativeTime(ev.created_at, locale)}
+          </time>
+        ),
+      },
+      {
+        key: 'repo',
+        label: t.events.repo,
+        cellClassName: 'whitespace-nowrap font-mono text-xs font-semibold text-[var(--app-fg)]',
+        render: (ev) => `${ev.repo_full_name}${ev.pr_number > 0 ? `#${ev.pr_number}` : ''}`,
+      },
+      {
+        key: 'kind',
+        label: t.events.kind,
+        cellClassName: 'whitespace-nowrap',
+        render: (ev) => {
+          const meta = getEventMeta(ev.kind, locale)
+          return <Badge variant={meta.tone}>{meta.label}</Badge>
+        },
+      },
+      {
+        key: 'actor',
+        label: t.events.actor,
+        cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]',
+        render: (ev) => (ev.actor ? `@${ev.actor}` : t.status.bot),
+      },
+      {
+        key: 'transition',
+        label: t.events.transition,
+        cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]',
+        render: (ev) =>
+          `${ev.from_state || ev.to_state ? `${ev.from_state || '·'} → ${ev.to_state || '·'}` : '—'}${ev.head_sha ? ` (${shortSha(ev.head_sha)})` : ''}`,
+      },
+      {
+        key: 'message',
+        label: t.events.message,
+        cellClassName: 'text-sm text-[var(--app-fg)]',
+        render: (ev) => ev.message,
+      },
+    ],
+    [locale, t.events, t.status.bot],
+  )
+
+  const columnSettings = useTableColumnSettings('audit-log', columns)
 
   return (
     <div className="space-y-6">
@@ -91,164 +186,108 @@ export function AuditLogPage() {
         }
       />
 
-      <Card className="overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--app-border)] flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
-          <div className="relative w-full sm:flex-1 sm:max-w-sm">
-            <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
-            <Input
-              value={repoFilter}
-              onChange={(e) => updateParams({ repo: e.target.value, page: null })}
-              placeholder={t.events.filterRepo}
-              className="pl-9"
-            />
-          </div>
-          <AppSelect
-            value={kindFilter}
-            onValueChange={(v) => updateParams({ kind: v, page: null })}
-            className="w-full sm:w-56"
-            ariaLabel={t.events.filterKind}
-            options={kindOptions}
+      <AppListPanel
+        toolbar={
+          <AppListFilterToolbar
+            searchValue={repoFilter}
+            onSearchChange={(val) => updateParams({ repo: val, page: null })}
+            searchPlaceholder={t.events.filterRepo}
+            filters={
+              <>
+                <AppSelect
+                  value={kindFilter}
+                  onValueChange={(v) => updateParams({ kind: v, page: null })}
+                  className="w-full sm:w-52"
+                  ariaLabel={t.events.filterKind}
+                  options={kindOptions}
+                />
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  value={prParam}
+                  onChange={(e) =>
+                    updateParams({ pr: e.target.value.replace(/[^0-9]/g, '') || null, page: null })
+                  }
+                  placeholder={t.events.filterPrPlaceholder}
+                  aria-label={t.events.filterPrLabel}
+                  className="w-full sm:w-28 font-mono text-xs tabular-nums"
+                />
+              </>
+            }
+            trailing={<AppTableColumnSettings controller={columnSettings} />}
+            appliedFilters={appliedFilters}
+            onResetAll={() => updateParams({ repo: null, kind: null, pr: null, page: null })}
           />
-          {hasFilters && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full sm:w-auto"
-              onClick={() => updateParams({ repo: null, kind: null, pr: null, page: null })}
-            >
-              <X className="h-3.5 w-3.5" />
-              <span>{t.events.clearFilters}</span>
-            </Button>
-          )}
-        </div>
-
-        {isLoading ? (
-          <div className="p-4 sm:p-5 space-y-3">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </div>
-        ) : events.length === 0 ? (
-          <div className="p-5 sm:p-6">
-            <EmptyState icon={ScrollText} title={t.events.empty} />
-          </div>
-        ) : (
-          <>
-            {/* Mobile & Tablet Compact Event Cards (< lg, Aruhaia AppDataTable pattern) */}
-            <div className="lg:hidden p-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5" data-testid="audit-events-mobile-cards">
-              {events.map((ev) => {
-                const meta = getEventMeta(ev.kind, locale)
-                return (
-                  <article
-                    key={ev.id}
-                    className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2"
+        }
+      >
+        <AppDataTable
+          columns={columns}
+          columnSettings={columnSettings}
+          rows={events}
+          rowKey={(ev) => ev.id}
+          loading={isLoading}
+          error={isError ? t.dataTable.errorTitle : undefined}
+          onRetry={() => void refetch()}
+          empty={<EmptyState icon={ScrollText} title={t.events.empty} />}
+          mobileCardsTestId="audit-events-mobile-cards"
+          renderMobileCard={(ev) => {
+            const meta = getEventMeta(ev.kind, locale)
+            return (
+              <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center flex-wrap gap-1.5">
+                    <Badge variant={meta.tone}>{meta.label}</Badge>
+                    {ev.actor && (
+                      <Badge variant="neutral" className="font-mono text-[10px]">
+                        @{ev.actor}
+                      </Badge>
+                    )}
+                  </div>
+                  <time
+                    dateTime={ev.created_at}
+                    className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0"
+                    title={formatDateTime(ev.created_at, locale)}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center flex-wrap gap-1.5">
-                        <Badge variant={meta.tone} title={ev.kind}>
-                          {meta.label}
-                        </Badge>
-                        {ev.actor && (
-                          <Badge variant="neutral" className="font-mono text-[10px]">
-                            @{ev.actor}
-                          </Badge>
-                        )}
-                      </div>
-                      <span
-                        className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0"
-                        title={formatDateTime(ev.created_at, locale)}
-                      >
-                        {formatRelativeTime(ev.created_at, locale)}
+                    {formatRelativeTime(ev.created_at, locale)}
+                  </time>
+                </div>
+                <div className="space-y-1 font-mono text-xs">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="font-semibold text-[var(--app-fg)] break-all">
+                      {ev.repo_full_name}
+                      {ev.pr_number > 0 ? `#${ev.pr_number}` : ''}
+                    </span>
+                    {ev.head_sha && (
+                      <span className="text-[11px] text-[var(--app-fg-faint)] shrink-0">
+                        {shortSha(ev.head_sha)}
                       </span>
+                    )}
+                  </div>
+                  {(ev.from_state || ev.to_state) && (
+                    <div className="text-[11px] text-[var(--app-fg-muted)]">
+                      {ev.from_state || '·'} → {ev.to_state || '·'}
                     </div>
-                    <div className="space-y-1 font-mono text-xs">
-                      <div className="flex items-center justify-between gap-2 min-w-0">
-                        <span className="font-semibold text-[var(--app-fg)] break-all">
-                          {ev.repo_full_name}
-                          {ev.pr_number > 0 ? `#${ev.pr_number}` : ''}
-                        </span>
-                        {ev.head_sha && (
-                          <span className="text-[11px] text-[var(--app-fg-faint)] shrink-0">
-                            {shortSha(ev.head_sha)}
-                          </span>
-                        )}
-                      </div>
-                      {(ev.from_state || ev.to_state) && (
-                        <div className="text-[11px] text-[var(--app-fg-muted)]">
-                          {ev.from_state || '·'} → {ev.to_state || '·'}
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">{ev.message}</p>
-                  </article>
-                )
-              })}
-            </div>
-
-            {/* Desktop Table (>= lg) */}
-            <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-left text-sm">
-              <thead className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-xs text-[var(--app-fg-muted)]">
-                <tr>
-                  <th className="px-5 py-3 font-semibold">{t.events.time}</th>
-                  <th className="px-5 py-3 font-semibold">{t.events.repo}</th>
-                  <th className="px-5 py-3 font-semibold">{t.events.kind}</th>
-                  <th className="px-5 py-3 font-semibold">{t.events.actor}</th>
-                  <th className="px-5 py-3 font-semibold">{t.events.transition}</th>
-                  <th className="px-5 py-3 font-semibold">{t.events.message}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--app-border)]">
-                {events.map((ev) => {
-                  const meta = getEventMeta(ev.kind, locale)
-                  return (
-                    <tr key={ev.id} className="hover:bg-[var(--app-surface-hover)] transition-colors">
-                      <td
-                        className="px-5 py-3.5 whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums"
-                        title={formatDateTime(ev.created_at, locale)}
-                      >
-                        {formatRelativeTime(ev.created_at, locale)}
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap font-mono text-xs font-semibold text-[var(--app-fg)]">
-                        {ev.repo_full_name}
-                        {ev.pr_number > 0 ? `#${ev.pr_number}` : ''}
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap">
-                        <Badge variant={meta.tone} title={ev.kind}>
-                          {meta.label}
-                        </Badge>
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]">
-                        {ev.actor ? `@${ev.actor}` : t.status.bot}
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]">
-                        {ev.from_state || ev.to_state ? `${ev.from_state || '·'} → ${ev.to_state || '·'}` : '—'}
-                        {ev.head_sha ? ` (${shortSha(ev.head_sha)})` : ''}
-                      </td>
-                      <td className="px-5 py-3.5 text-sm text-[var(--app-fg)]">{ev.message}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        <AppPagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          pageSizes={PAGE_SIZES}
-          onPageChange={(p) => updateParams({ page: p <= 1 ? null : String(p) })}
-          onPageSizeChange={(size) =>
-            updateParams({
-              pageSize: size === DEFAULT_PAGE_SIZE ? null : String(size),
-              page: null,
-            })
-          }
+                  )}
+                </div>
+                <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">{ev.message}</p>
+              </article>
+            )
+          }}
+          pagination={{
+            mode: 'server',
+            page,
+            pageSize,
+            total,
+            pageSizes: PAGE_SIZES,
+            onPageChange: (p) => updateParams({ page: p <= 1 ? null : String(p) }),
+            onPageSizeChange: (size) =>
+              updateParams({
+                pageSize: size === DEFAULT_PAGE_SIZE ? null : String(size),
+                page: null,
+              }),
+          }}
         />
-      </Card>
+      </AppListPanel>
     </div>
   )
 }

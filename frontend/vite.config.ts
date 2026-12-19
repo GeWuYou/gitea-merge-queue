@@ -10,6 +10,9 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    manifest: true,
+  },
   server: {
     port: 5173,
     proxy: {
@@ -20,5 +23,8 @@ export default defineConfig({
   test: {
     environment: 'happy-dom',
     setupFiles: ['./src/test/setup.ts'],
+    css: {
+      include: [/tokens\.css$/],
+    },
   },
 })

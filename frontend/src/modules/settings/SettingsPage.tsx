@@ -31,6 +31,7 @@ import {
 } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { AppCheckbox } from '@/components/ui/checkbox'
 import { DomainCard } from '@/components/ui/card'
 import { AppSelect, EmptyState, Input, Label, PageHeader, Switch } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
@@ -733,13 +734,12 @@ export function SettingsPage() {
                       <p className="text-xs text-[var(--app-fg-muted)]">{t.settings.updates.notifySecretHint}</p>
                       {data.notify_webhook_secret_configured && (
                         <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer select-none pt-1">
-                          <input
-                            type="checkbox"
-                            className="rounded border-[var(--app-border-control)] accent-[var(--app-primary)]"
+                          <AppCheckbox
                             checked={clearSecret}
-                            onChange={(e) => {
-                              setClearSecret(e.target.checked)
-                              if (e.target.checked) setSecretInput('')
+                            ariaLabel={t.settings.updates.clearSecretLabel}
+                            onCheckedChange={(next) => {
+                              setClearSecret(next)
+                              if (next) setSecretInput('')
                             }}
                           />
                           <span>{t.settings.updates.clearSecretLabel}</span>
@@ -757,11 +757,10 @@ export function SettingsPage() {
                               key={ev}
                               className="flex items-center gap-2.5 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-3 py-2.5 text-xs sm:text-sm text-[var(--app-fg)] cursor-pointer select-none"
                             >
-                              <input
-                                type="checkbox"
-                                className="rounded border-[var(--app-border-control)] accent-[var(--app-primary)]"
+                              <AppCheckbox
                                 checked={checked}
-                                onChange={() => toggleNotifyEvent(ev)}
+                                ariaLabel={t.settings.updates.events[ev]}
+                                onCheckedChange={() => toggleNotifyEvent(ev)}
                               />
                               <span className="min-w-0 truncate">{t.settings.updates.events[ev]}</span>
                             </label>

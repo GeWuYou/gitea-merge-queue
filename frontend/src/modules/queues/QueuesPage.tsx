@@ -85,7 +85,7 @@ export function QueuesPage() {
     staleTime: 30_000,
   })
 
-  const queues = queuesData?.queues ?? []
+  const queues = useMemo(() => queuesData?.queues ?? [], [queuesData?.queues])
   const hasAnyActive = queues.some((q) => Boolean(q.active_head) || Boolean(q.active_batch))
 
   useEffect(() => {

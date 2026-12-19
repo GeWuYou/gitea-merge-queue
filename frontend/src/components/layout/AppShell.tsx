@@ -3,22 +3,18 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUpCircle,
-  Check,
   ChevronRight,
   FolderGit2,
   GitMerge,
   KeyRound,
   LayoutDashboard,
   Menu,
-  Moon,
-  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   ScrollText,
   Search,
   Settings,
   Sliders,
-  Sun,
 } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
@@ -29,12 +25,10 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Tooltip,
   TooltipProvider,
 } from '@/components/ui/controls'
+import { AppearanceMenu } from './AppearanceMenu'
 import { CommandPalette } from './CommandPalette'
 import { LocaleMenu } from './LocaleMenu'
 import { UpdateDialog } from './UpdateDialog'
@@ -42,26 +36,15 @@ import { UserAccountMenu } from './UserAccountMenu'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
-import { useUIStore, type AccentPreset } from '@/stores/uiStore'
+import { useUIStore } from '@/stores/uiStore'
 
 interface AppShellProps {
   authRequired: boolean
   user?: UserProfile
 }
 
-const ACCENT_SWATCHES: { id: AccentPreset; color: string }[] = [
-  { id: 'cobalt', color: '#2563eb' },
-  { id: 'sakura', color: '#d43261' },
-  { id: 'astral', color: '#6254d8' },
-  { id: 'emerald', color: '#16805a' },
-]
-
 export function AppShell({ authRequired, user }: AppShellProps) {
   const {
-    theme,
-    setTheme,
-    accent,
-    setAccent,
     locale,
     sidebarCollapsed,
     toggleSidebar,
@@ -415,78 +398,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
               </Button>
 
               {/* Appearance & Theme Popover */}
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label={t.appearance.title} title={t.appearance.title}>
-                    <Palette className="h-4.5 w-4.5" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="space-y-4">
-                  <div className="text-sm font-semibold text-[var(--app-fg)]">{t.appearance.title}</div>
-
-                  <div className="space-y-2">
-                    <div className="text-xs font-medium text-[var(--app-fg-muted)]">{t.appearance.mode}</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setTheme('light')}
-                        className={cn(
-                          'flex items-center justify-center gap-2 rounded-lg border py-2 text-xs font-medium transition-all cursor-pointer',
-                          theme === 'light'
-                            ? 'border-[var(--app-primary)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]'
-                            : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-                        )}
-                      >
-                        <Sun className="h-3.5 w-3.5" />
-                        <span>{t.appearance.light}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTheme('dark')}
-                        className={cn(
-                          'flex items-center justify-center gap-2 rounded-lg border py-2 text-xs font-medium transition-all cursor-pointer',
-                          theme === 'dark'
-                            ? 'border-[var(--app-primary)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]'
-                            : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-                        )}
-                      >
-                        <Moon className="h-3.5 w-3.5" />
-                        <span>{t.appearance.dark}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="text-xs font-medium text-[var(--app-fg-muted)]">{t.appearance.accent}</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {ACCENT_SWATCHES.map((sw) => {
-                        const active = accent === sw.id
-                        return (
-                          <button
-                            key={sw.id}
-                            type="button"
-                            onClick={() => setAccent(sw.id)}
-                            className={cn(
-                              'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-medium transition-all cursor-pointer',
-                              active
-                                ? 'border-[var(--app-primary)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]'
-                                : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
-                            )}
-                          >
-                            <span
-                              className="h-4 w-4 rounded-full shrink-0 flex items-center justify-center text-white"
-                              style={{ backgroundColor: sw.color }}
-                            >
-                              {active && <Check className="h-2.5 w-2.5" />}
-                            </span>
-                            <span className="truncate">{t.appearance.presets[sw.id]}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
+              <AppearanceMenu />
 
               {/* Language Dropdown */}
               <LocaleMenu />

@@ -17,6 +17,7 @@ import { api, ApiError, type CLIAuthApproveResponse, type UserRole } from '@/api
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { AppCheckbox } from '@/components/ui/checkbox'
 import { Card, CardContent } from '@/components/ui/card'
 import { AppSelect, Label } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
@@ -625,11 +626,11 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
                     key={cap}
                     className="flex items-start gap-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 px-3 py-2 cursor-pointer hover:bg-[var(--app-surface-muted)]/60 transition-colors"
                   >
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 h-4 w-4 rounded border-[var(--app-border)] accent-[var(--app-primary)]"
+                    <AppCheckbox
+                      className="mt-0.5"
                       checked={checked}
-                      onChange={() => toggleCapability(cap)}
+                      onCheckedChange={() => toggleCapability(cap)}
+                      ariaLabel={cap}
                     />
                     <span className="min-w-0 space-y-0.5">
                       <span className="block font-mono text-xs font-medium text-[var(--app-fg)]">{cap}</span>

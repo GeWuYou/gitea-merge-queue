@@ -53,7 +53,36 @@
   --app-danger: #c82333;
   --app-info: #2459b8;
   --app-on-primary: #ffffff;
+  --app-on-danger: #ffffff;
+  --app-switch-thumb: #ffffff;
   --app-scrim: rgb(15 23 42 / 45%);
+
+  /* Accent Swatch Previews (Light) */
+  --app-swatch-cobalt: #2563eb;
+  --app-swatch-sakura: #d43261;
+  --app-swatch-astral: #6254d8;
+  --app-swatch-emerald: #16805a;
+
+  /* Fixed Data-Viz Chart Palette (Accent-Independent, Light) */
+  --app-chart-merged: #14704d;
+  --app-chart-updates: #0284c7;
+  --app-chart-updates-soft: color-mix(in srgb, var(--app-chart-updates) 11%, var(--app-surface));
+  --app-chart-updates-border: color-mix(in srgb, var(--app-chart-updates) 28%, transparent);
+  --app-chart-ejected: #dc2626;
+  --app-chart-saved-ci: #d97706;
+  --app-chart-timeout: #7c3aed;
+  --app-chart-missing: #0891b2;
+  --app-chart-push: #db2777;
+  --app-chart-rejected: #9f1239;
+  --app-chart-neutral: #64748b;
+
+  /* Component Surface & Layout Tokens (Light) */
+  --app-auth-card-bg: rgb(255 255 255 / 78%);
+  --app-auth-card-border: rgb(227 231 240 / 88%);
+  --app-auth-card-shadow: 0 24px 64px rgb(15 23 42 / 12%), 0 2px 10px rgb(15 23 42 / 6%);
+  --app-table-column-popover-w: 18rem;
+  --app-table-column-popover-max-h: 22rem;
+  --app-list-status-min-h: 12rem;
 
   /* Default Accent Preset: Cobalt Ops */
   --app-primary: #2563eb;
@@ -151,7 +180,33 @@
   --app-danger: #f58c96;
   --app-info: #7aa8ff;
   --app-on-primary: #0b1120;
+  --app-on-danger: #ffffff;
+  --app-switch-thumb: #ffffff;
   --app-scrim: rgb(4 8 18 / 65%);
+
+  /* Accent Swatch Previews (Dark) */
+  --app-swatch-cobalt: #60a5fa;
+  --app-swatch-sakura: #f67da0;
+  --app-swatch-astral: #b5a3ff;
+  --app-swatch-emerald: #5dd3a2;
+
+  /* Fixed Data-Viz Chart Palette (Accent-Independent, Dark) */
+  --app-chart-merged: #5dd3a2;
+  --app-chart-updates: #38bdf8;
+  --app-chart-updates-soft: color-mix(in srgb, var(--app-chart-updates) 14%, var(--app-surface));
+  --app-chart-updates-border: color-mix(in srgb, var(--app-chart-updates) 32%, transparent);
+  --app-chart-ejected: #fb7185;
+  --app-chart-saved-ci: #fbbf24;
+  --app-chart-timeout: #c084fc;
+  --app-chart-missing: #22d3ee;
+  --app-chart-push: #f472b6;
+  --app-chart-rejected: #f87171;
+  --app-chart-neutral: #94a3b8;
+
+  /* Component Surface Tokens (Dark) */
+  --app-auth-card-bg: rgb(22 28 44 / 72%);
+  --app-auth-card-border: rgb(57 72 107 / 62%);
+  --app-auth-card-shadow: 0 28px 72px rgb(0 0 0 / 56%), 0 2px 12px rgb(0 0 0 / 32%);
 
   /* Default Dark Accent: Cobalt Ops */
   --app-primary: #60a5fa;

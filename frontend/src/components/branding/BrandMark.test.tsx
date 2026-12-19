@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { BrandMark } from './BrandMark'
+import { BRAND_MARK_PATHS, BRAND_MARK_VIEWBOX } from './brandMarkGeometry'
 import { useUIStore } from '@/stores/uiStore'
 
 describe('BrandMark & dynamic theme favicon / lang sync', () => {
@@ -10,7 +11,7 @@ describe('BrandMark & dynamic theme favicon / lang sync', () => {
     useUIStore.getState().setAccent('cobalt')
   })
 
-  it('renders crisp geometric SVG bound to CSS theme variables with unique gradient IDs across instances', () => {
+  it('renders Precision Switch Rail geometric SVG bound to CSS theme variables with unique gradient IDs', () => {
     const { container } = render(
       <div>
         <BrandMark ariaLabel="MergeRail Primary" />
@@ -20,21 +21,24 @@ describe('BrandMark & dynamic theme favicon / lang sync', () => {
 
     const svgs = container.querySelectorAll('svg')
     expect(svgs).toHaveLength(2)
-    expect(svgs[0].getAttribute('viewBox')).toBe('0 0 36 36')
+    expect(svgs[0].getAttribute('viewBox')).toBe(BRAND_MARK_VIEWBOX)
 
-    const gradients = container.querySelectorAll('linearGradient')
-    expect(gradients).toHaveLength(2)
-    expect(gradients[0].id).toBeTruthy()
-    expect(gradients[1].id).toBeTruthy()
-    expect(gradients[0].id).not.toBe(gradients[1].id)
+    const bgGradients = container.querySelectorAll('linearGradient[id^="mergerail-brand-grad-"]')
+    expect(bgGradients).toHaveLength(2)
+    expect(bgGradients[0].id).toBeTruthy()
+    expect(bgGradients[1].id).toBeTruthy()
+    expect(bgGradients[0].id).not.toBe(bgGradients[1].id)
 
     const html = container.innerHTML
     expect(html).toContain('var(--app-primary)')
     expect(html).toContain('var(--app-accent-secondary)')
     expect(html).toContain('var(--app-on-primary)')
+    expect(html).toContain(BRAND_MARK_PATHS.mainRail)
+    expect(html).toContain(BRAND_MARK_PATHS.railhead)
+    expect(html).toContain(BRAND_MARK_PATHS.switchRail)
   })
 
-  it('syncs dynamic SVG favicon on theme/accent changes and documentElement.lang on locale changes', () => {
+  it('syncs dynamic SVG favicon from live CSS tokens on theme/accent changes and documentElement.lang on locale changes', () => {
     useUIStore.getState().setTheme('dark')
     useUIStore.getState().setAccent('sakura')
 
@@ -44,7 +48,9 @@ describe('BrandMark & dynamic theme favicon / lang sync', () => {
     expect(iconLink?.href).toContain('data:image/svg+xml')
     const decodedHref = decodeURIComponent(iconLink?.href ?? '')
     expect(decodedHref).toContain('#f67da0')
+    expect(decodedHref).toContain('#7aa8ff')
     expect(decodedHref).toContain('#210711')
+    expect(decodedHref).toContain(BRAND_MARK_PATHS.railhead)
 
     useUIStore.getState().setLocale('en')
     expect(document.documentElement.lang).toBe('en')

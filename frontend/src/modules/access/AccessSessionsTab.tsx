@@ -1,0 +1,102 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Globe, Laptop, Terminal, Trash2 } from 'lucide-react'
+import { api, type AuthSessionView, type UserRole } from '@/api/client'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { DomainCard } from '@/components/ui/card'
+import { EmptyState } from '@/components/ui/controls'
+import { formatDateOnly, formatRelativeTime } from '@/lib/utils'
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
+
+export interface AccessSessionsTabProps {
+  sessions: readonly AuthSessionView[]
+  roleLabel: (role: UserRole) => string
+}
+
+export function AccessSessionsTab({ sessions, roleLabel }: AccessSessionsTabProps) {
+  const { locale, showToast } = useUIStore()
+  const t = getMessages(locale)
+  const qc = useQueryClient()
+
+  const revokeSessionMut = useMutation({
+    mutationFn: (familyId: string) => api.revokeAuthSession(familyId),
+    onSuccess: () => {
+      showToast('success', t.access.sessionRevoked)
+      void qc.invalidateQueries({ queryKey: ['access-sessions'] })
+    },
+    onError: (e: Error) => showToast('error', e.message),
+  })
+
+  return (
+    <DomainCard title={t.access.tabSessions} icon={Laptop}>
+      {sessions.length === 0 ? (
+        <EmptyState icon={Laptop} title={t.access.noSessions} />
+      ) : (
+        <div className="space-y-2.5">
+          {sessions.map((s) => {
+            const isCli = s.session_kind === 'cli'
+            const scopesSummary =
+              s.scopes && s.scopes.length > 0 ? s.scopes.join(', ') : t.access.scopeAllRole
+            return (
+              <div
+                key={s.family_id}
+                data-testid={`session-row-${s.family_id}`}
+                className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center flex-wrap gap-2">
+                    <span className="font-mono text-xs font-semibold text-[var(--app-fg)]">{s.username}</span>
+                    {isCli ? (
+                      <Badge variant="info">
+                        <Terminal className="h-3 w-3" />
+                        <span>{t.access.sessionKindCli}</span>
+                      </Badge>
+                    ) : (
+                      <Badge variant="neutral">
+                        <Globe className="h-3 w-3" />
+                        <span>{t.access.sessionKindWeb}</span>
+                      </Badge>
+                    )}
+                    {isCli && s.role_cap && (
+                      <Badge variant="primary">
+                        {t.access.sessionRoleCap}: {roleLabel(s.role_cap)}
+                      </Badge>
+                    )}
+                    <Badge variant="neutral" className="font-mono text-[10px]">
+                      {s.ip || t.access.localIp}
+                    </Badge>
+                    {s.current && <Badge variant="success">{t.access.sessionCurrent}</Badge>}
+                  </div>
+                  <div className="text-xs text-[var(--app-fg-muted)] break-all line-clamp-1">
+                    {isCli ? s.client_name || s.user_agent || '—' : s.user_agent || '—'}
+                  </div>
+                  {isCli && (
+                    <div className="text-[11px] text-[var(--app-fg-muted)] break-words">
+                      <span className="font-medium">{t.access.sessionScopes}:</span>{' '}
+                      <span className="font-mono">{scopesSummary}</span>
+                    </div>
+                  )}
+                  <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
+                    {formatRelativeTime(s.created_at, locale)} · {t.access.sessionExpires}{' '}
+                    {formatDateOnly(s.expires_at, locale)}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  className="w-full sm:w-auto shrink-0"
+                  onClick={() => revokeSessionMut.mutate(s.family_id)}
+                  disabled={revokeSessionMut.isPending}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{t.access.sessionRevoke}</span>
+                </Button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </DomainCard>
+  )
+}

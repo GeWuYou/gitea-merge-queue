@@ -19,7 +19,7 @@ const buttonVariants = cva(
         danger:
           'bg-[var(--app-danger-soft)] text-[var(--app-danger)] border border-[var(--app-danger-border)] hover:brightness-95 dark:hover:brightness-110',
         dangerSolid:
-          'bg-[var(--app-danger)] text-white hover:opacity-90 shadow-xs',
+          'bg-[var(--app-danger)] text-[var(--app-on-danger)] hover:opacity-90 shadow-xs',
       },
       size: {
         default: 'h-9 px-3.5 text-sm',

@@ -3,7 +3,7 @@ import { zhCN } from './zh-CN'
 
 export type Locale = 'zh-CN' | 'en'
 
-export const locales = {
+const locales = {
   'zh-CN': zhCN,
   en,
 } as const
