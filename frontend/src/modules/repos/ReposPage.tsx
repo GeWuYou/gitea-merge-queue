@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckCircle2,
+  ClipboardCheck,
   ExternalLink,
   FolderGit2,
   History,
@@ -41,6 +42,7 @@ import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { RepoOnboardingDialog } from './RepoOnboardingDialog'
 
 export function ReposPage() {
   const { locale, showToast } = useUIStore()
@@ -52,6 +54,9 @@ export function ReposPage() {
   const [query, setQuery] = useState('')
   const [linkOpen, setLinkOpen] = useState(false)
   const [unlinkTarget, setUnlinkTarget] = useState<string | null>(null)
+  const [onboardingTarget, setOnboardingTarget] = useState<string | null>(null)
+  const [recentlyLinked, setRecentlyLinked] = useState<string | null>(null)
+  const onboardingTrigger = useRef<HTMLButtonElement | null>(null)
 
   // Link dialog state
   const [availSearch, setAvailSearch] = useState('')
@@ -60,7 +65,7 @@ export function ReposPage() {
   const [botPermission, setBotPermission] = useState<'admin' | 'write'>('admin')
   const [enrollOverride, setEnrollOverride] = useState<'inherit' | 'auto_ready' | 'label'>('inherit')
   const [poolName, setPoolName] = useState('__default__')
-  const [dryRun, setDryRun] = useState(false)
+  const [dryRun, setDryRun] = useState(true)
   const [syncLabels, setSyncLabels] = useState(false)
   const [enableBatch, setEnableBatch] = useState(false)
 
@@ -113,6 +118,7 @@ export function ReposPage() {
       showToast('success', `${t.repos.linkSuccess}: ${res.repo_full_name}${suffix}`)
       setLinkOpen(false)
       setSelectedRepo('')
+      setRecentlyLinked(res.repo_full_name)
       void qc.invalidateQueries({ queryKey: ['repos'] })
       void qc.invalidateQueries({ queryKey: ['repos-available'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
@@ -128,9 +134,10 @@ export function ReposPage() {
       const [owner, repo] = fullName.split('/')
       return api.unlinkRepo(owner, repo)
     },
-    onSuccess: () => {
+    onSuccess: (_, fullName) => {
       showToast('success', t.repos.unlinkSuccess)
       setUnlinkTarget(null)
+      if (recentlyLinked?.toLowerCase() === fullName.toLowerCase()) setRecentlyLinked(null)
       void qc.invalidateQueries({ queryKey: ['repos'] })
       void qc.invalidateQueries({ queryKey: ['repos-available'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
@@ -172,6 +179,11 @@ export function ReposPage() {
     setGrantBot(!r.bot_accessible)
   }
 
+  function openOnboarding(fullName: string, trigger: HTMLButtonElement) {
+    onboardingTrigger.current = trigger
+    setOnboardingTarget(fullName)
+  }
+
   function handleLinkSubmit() {
     const trimmed = selectedRepo.trim()
     const parts = trimmed.split('/')
@@ -202,13 +214,23 @@ export function ReposPage() {
         title={t.repos.title}
         description={t.repos.subtitle}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {canLinkRepos && (
-              <Button size="sm" onClick={() => setLinkOpen(true)}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setDryRun(true)
+                  setLinkOpen(true)
+                }}
+              >
                 <Link2 className="h-3.5 w-3.5" />
                 <span>{t.repos.linkRepo}</span>
               </Button>
             )}
+            <Button variant="outline" size="sm" onClick={(event) => openOnboarding('', event.currentTarget)}>
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              {t.repos.onboarding.action}
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -221,6 +243,18 @@ export function ReposPage() {
           </div>
         }
       />
+
+      {recentlyLinked && (
+        <Card className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3.5">
+          <p className="min-w-0 text-sm text-[var(--app-fg-muted)] [overflow-wrap:anywhere]">
+            {t.repos.onboarding.afterLink.replace('{repo}', () => recentlyLinked)}
+          </p>
+          <Button size="sm" variant="outline" onClick={(event) => openOnboarding(recentlyLinked, event.currentTarget)}>
+            <ClipboardCheck className="h-3.5 w-3.5" />
+            {t.repos.onboarding.checkLinked}
+          </Button>
+        </Card>
+      )}
 
       {/* Summary Cards (compact 3-col row on mobile) */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
@@ -349,6 +383,15 @@ export function ReposPage() {
                   </div>
 
                   <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--app-border)]/70">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="flex-1"
+                      onClick={(event) => openOnboarding(r.full_name, event.currentTarget)}
+                    >
+                      <ClipboardCheck className="h-3.5 w-3.5" />
+                      {t.repos.onboarding.action}
+                    </Button>
                     <Button size="sm" variant="ghost" className="flex-1" asChild>
                       <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
                         <History className="h-3.5 w-3.5" />
@@ -477,8 +520,16 @@ export function ReposPage() {
                           </Badge>
                         </div>
                       </td>
-                      <td className="px-5 py-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
+                      <td className="px-5 py-4 text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={(event) => openOnboarding(r.full_name, event.currentTarget)}
+                          >
+                            <ClipboardCheck className="h-3.5 w-3.5" />
+                            {t.repos.onboarding.action}
+                          </Button>
                           <Button size="sm" variant="ghost" asChild>
                             <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
                               <History className="h-3.5 w-3.5" />
@@ -654,6 +705,7 @@ export function ReposPage() {
                 <Switch checked={dryRun} onCheckedChange={setDryRun} />
                 <span>{t.repos.linkDryRun}</span>
               </label>
+              {!dryRun && <p className="text-xs text-[var(--app-warning)]">{t.repos.linkDryRunOff}</p>}
               <label className="text-xs text-[var(--app-fg)] cursor-pointer flex items-center gap-2">
                 <Switch checked={syncLabels} onCheckedChange={setSyncLabels} />
                 <span>{t.repos.linkSyncLabels}</span>
@@ -676,6 +728,14 @@ export function ReposPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {onboardingTarget !== null && (
+        <RepoOnboardingDialog
+          initialRepo={onboardingTarget}
+          onClose={() => setOnboardingTarget(null)}
+          onRestoreFocus={() => onboardingTrigger.current?.focus()}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(unlinkTarget)}
