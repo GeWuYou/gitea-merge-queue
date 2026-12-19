@@ -59,6 +59,7 @@ type Engine struct {
 	policy         *policy.Manager
 	resolver       resolver.ConflictResolver
 	gitBuilder     gitops.Builder
+	prStatuses     *prStatusPublisher
 	strategy       SchedulingStrategy
 	logger         *slog.Logger
 
@@ -214,6 +215,10 @@ func (e *Engine) Start(ctx context.Context) {
 		e.logger.Warn("initial gitea identity probe failed; will retry", "error", err)
 	} else {
 		e.logger.Info("authenticated gitea bot identity", "bot_login", u.Login, "bot_id", u.ID, "is_admin", u.IsAdmin)
+	}
+
+	if e.prStatuses != nil {
+		go e.prStatuses.run(ctx, e)
 	}
 
 	// Worker pool processing debounced per-repo wakeups.

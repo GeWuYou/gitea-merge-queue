@@ -53,6 +53,16 @@ trying another merge against the new target.
 
 The batch builder persists the candidate branch and commit before pushing. If pushing or opening the candidate PR was interrupted, reconciliation looks for the recorded identity before cleaning up and requeuing its members. An unavailable read or an identity mismatch keeps the batch visible for follow-up instead of releasing its slot on an assumption.
 
+## Optional Forge PR status comment
+
+Set `MERGERAIL_PR_STATUS_REPOS` to a comma-separated list of exact `owner/repo` names, then restart MergeRail. The setting defaults to empty. Only opted-in, managed repositories with a live, unpaused queue publish status. Use a dedicated Forge service account with permission to read and write PR comments.
+
+MergeRail publishes one summary for a tracked PR. It updates the summary as the PR enters or leaves the queue, waits on dependencies or CI, builds a candidate, or awaits a Forge write confirmation. The summary contains fixed status text and relevant commit IDs. Existing ejection and batch-fallback comments keep their configured behavior.
+
+Comment delivery runs outside merge scheduling. The worker coalesces updates, skips unchanged content and looks up the comment by both its marker and the authenticated bot account ID. It reuses the same comment across restarts. If a create response is lost, the running worker searches for the prior write and will not send a second create while its outcome remains unknown. Missed or failed comment delivery does not change queue decisions or branch protection.
+
+The connector uses the shared issue-comment endpoints for [Gitea](https://docs.gitea.com/api/operations/issue-edit-comment/) and [Forgejo](https://try.next.forgejo.org/swagger.v1.json).
+
 ## Container Runtime
 
 The runtime image uses `alpine:3.21` with `git`, `ca-certificates`, and `tzdata` running as **exact `nonroot` UID/GID `65532:65532`** (preserving full `/data` volume ownership compatibility with prior distroless images) and recommended `mem_limit: 512m` for local git batch merges.

@@ -40,6 +40,9 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 	})
 
 	eff := e.policy.Effective(ctx, owner, repo, repoInfo.DefaultBranch)
+	if e.prStatuses != nil && e.prStatuses.includes(fullName) && livePRStatusPolicy(eff, fullName) {
+		defer e.submitLivePRStatuses(ctx, fullName, repoInfo.DefaultBranch, eff.ReconcileActiveSec)
+	}
 	openPRs, err := e.forge.ListOpenPulls(ctx, owner, repo)
 	if err != nil {
 		return fmt.Errorf("list open pulls %s: %w", fullName, err)
@@ -1088,6 +1091,9 @@ func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next do
 		Message:      msg,
 		CreatedAt:    now,
 	})
+	if next.IsTerminal() && e.prStatuses != nil {
+		e.prStatuses.submit(*item, nil, "", now, 0)
+	}
 	return true
 }
 
