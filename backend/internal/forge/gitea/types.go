@@ -37,9 +37,14 @@ type apiLabel struct {
 	Color string `json:"color"`
 }
 
+type apiPRRepo struct {
+	FullName string `json:"full_name"`
+}
+
 type apiPRBranch struct {
-	Ref string `json:"ref"`
-	SHA string `json:"sha"`
+	Ref  string     `json:"ref"`
+	SHA  string     `json:"sha"`
+	Repo *apiPRRepo `json:"repo,omitempty"`
 }
 
 type apiPullRequest struct {

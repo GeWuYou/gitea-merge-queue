@@ -84,7 +84,7 @@ func (c *Client) GetRepo(ctx context.Context, owner, repo string) (forge.Reposit
 
 func (c *Client) GetBranch(ctx context.Context, owner, repo, branch string) (forge.Branch, error) {
 	var b apiBranch
-	p := fmt.Sprintf("/repos/%s/%s/branches/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(branch))
+	p := fmt.Sprintf("/repos/%s/%s/branches/%s", url.PathEscape(owner), url.PathEscape(repo), escapeBranchPath(branch))
 	if err := c.doJSON(ctx, http.MethodGet, p, nil, &b); err != nil {
 		return forge.Branch{}, err
 	}
@@ -211,7 +211,7 @@ func (c *Client) ClosePull(ctx context.Context, owner, repo string, number int) 
 }
 
 func (c *Client) DeleteBranch(ctx context.Context, owner, repo, branch string) error {
-	p := fmt.Sprintf("/repos/%s/%s/branches/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(branch))
+	p := fmt.Sprintf("/repos/%s/%s/branches/%s", url.PathEscape(owner), url.PathEscape(repo), escapeBranchPath(branch))
 	status, _, err := c.doRaw(ctx, http.MethodDelete, p, nil, nil)
 	if status == http.StatusNotFound {
 		return nil
@@ -569,24 +569,42 @@ func toPR(pr apiPullRequest) forge.PullRequest {
 	for _, l := range pr.Labels {
 		labels = append(labels, forge.Label{ID: l.ID, Name: l.Name, Color: l.Color})
 	}
-	return forge.PullRequest{
-		Number:         pr.Number,
-		State:          pr.State,
-		Title:          pr.Title,
-		Body:           pr.Body,
-		Author:         author,
-		Draft:          pr.Draft,
-		Mergeable:      pr.Mergeable,
-		Merged:         pr.Merged,
-		MergeBase:      pr.MergeBase,
-		MergeCommitSHA: mergeSHA,
-		BaseBranch:     pr.Base.Ref,
-		BaseSHA:        pr.Base.SHA,
-		HeadBranch:     pr.Head.Ref,
-		HeadSHA:        pr.Head.SHA,
-		HTMLURL:        pr.HTMLURL,
-		Labels:         labels,
+	baseRepo := ""
+	if pr.Base.Repo != nil {
+		baseRepo = pr.Base.Repo.FullName
 	}
+	headRepo := ""
+	if pr.Head.Repo != nil {
+		headRepo = pr.Head.Repo.FullName
+	}
+	return forge.PullRequest{
+		Number:           pr.Number,
+		State:            pr.State,
+		Title:            pr.Title,
+		Body:             pr.Body,
+		Author:           author,
+		Draft:            pr.Draft,
+		Mergeable:        pr.Mergeable,
+		Merged:           pr.Merged,
+		MergeBase:        pr.MergeBase,
+		MergeCommitSHA:   mergeSHA,
+		BaseBranch:       pr.Base.Ref,
+		BaseSHA:          pr.Base.SHA,
+		BaseRepoFullName: baseRepo,
+		HeadBranch:       pr.Head.Ref,
+		HeadSHA:          pr.Head.SHA,
+		HeadRepoFullName: headRepo,
+		HTMLURL:          pr.HTMLURL,
+		Labels:           labels,
+	}
+}
+
+func escapeBranchPath(branch string) string {
+	parts := strings.Split(branch, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
 }
 
 // IsConflict reports whether an error indicates a merge conflict.

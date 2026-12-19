@@ -255,13 +255,30 @@ func (e *Engine) mergeActiveBatch(
 			commitSHA = c
 		}
 		pr, getErr := e.forge.GetPull(ctx, owner, repo, prNum)
-		if getErr == nil && !pr.Merged {
-			if mErr := e.forge.MarkPullManuallyMerged(ctx, owner, repo, prNum, commitSHA, deleteBranch); mErr != nil {
+		mergedOK := false
+		if getErr == nil {
+			if pr.Merged {
+				mergedOK = true
+			} else if mErr := e.forge.MarkPullManuallyMerged(ctx, owner, repo, prNum, commitSHA, deleteBranch); mErr != nil {
 				e.logger.Warn("mark batch member manually-merged failed",
 					"repo", batch.RepoFullName, "batch", batch.ID, "pr", prNum, "error", mErr)
 				_ = e.forge.CreateIssueComment(ctx, owner, repo, prNum,
 					fmt.Sprintf("✅ **Merged via Batch #%d** (`%s` via PR #%d). Automatic `manually-merged` close was rejected (%v); please verify PR state.",
 						batch.ID, shortSHA(commitSHA), batch.BatchPRNumber, mErr))
+			} else {
+				mergedOK = true
+			}
+		}
+		if deleteBranch && mergedOK {
+			fallbackBranch := ""
+			if it, ok := itemByPR[prNum]; ok {
+				fallbackBranch = it.HeadBranch
+			}
+			if memberBranch, ok := batchMemberBranchToDelete(pr, fallbackBranch, batch.RepoFullName, batch.BaseBranch, repoInfo.DefaultBranch); ok {
+				if dErr := e.forge.DeleteBranch(ctx, owner, repo, memberBranch); dErr != nil {
+					e.logger.Warn("delete merged batch member branch failed",
+						"repo", batch.RepoFullName, "batch", batch.ID, "pr", prNum, "branch", memberBranch, "error", dErr)
+				}
 			}
 		}
 		if it, ok := itemByPR[prNum]; ok {
@@ -302,6 +319,29 @@ func (e *Engine) mergeActiveBatch(
 		}
 		e.NotifyRepo(owner, repo)
 	}
+}
+
+func batchMemberBranchToDelete(pr forge.PullRequest, fallbackBranch, repoFullName, baseBranch, defaultBranch string) (string, bool) {
+	if pr.HeadRepoFullName != "" && !strings.EqualFold(pr.HeadRepoFullName, repoFullName) {
+		return "", false
+	}
+	if pr.HeadRepoFullName != "" && pr.BaseRepoFullName != "" && !strings.EqualFold(pr.HeadRepoFullName, pr.BaseRepoFullName) {
+		return "", false
+	}
+	branch := strings.TrimSpace(pr.HeadBranch)
+	if strings.HasPrefix(branch, "refs/") {
+		return "", false
+	}
+	if branch == "" {
+		branch = strings.TrimSpace(fallbackBranch)
+	}
+	if branch == "" || strings.HasPrefix(branch, "refs/") {
+		return "", false
+	}
+	if branch == baseBranch || (defaultBranch != "" && branch == defaultBranch) {
+		return "", false
+	}
+	return branch, true
 }
 
 func (e *Engine) cleanupBatchRemote(ctx context.Context, owner, repo string, batch domain.QueueBatch) {
