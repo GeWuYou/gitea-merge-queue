@@ -17,6 +17,22 @@ interface AuthGateProps {
   passkeyEnabled?: boolean
   passkeyAvailable?: boolean
   onAuthenticated: () => void
+  onOAuthRedirect?: (url: string) => void
+}
+
+export function buildForgeOAuthStartURL(pathname: string, search: string): string {
+  const rawPath = pathname || '/'
+  if (!rawPath.startsWith('/') || rawPath.startsWith('//') || rawPath.includes('\\')) {
+    return '/api/v1/auth/oauth/forge/start'
+  }
+  const params = new URLSearchParams(search || '')
+  params.delete('auth_error')
+  const cleanSearch = params.toString()
+  const target = cleanSearch ? `${rawPath}?${cleanSearch}` : rawPath
+  if (target === '/') {
+    return '/api/v1/auth/oauth/forge/start'
+  }
+  return `/api/v1/auth/oauth/forge/start?return_to=${encodeURIComponent(target)}`
 }
 
 export function AuthGate({
@@ -26,6 +42,7 @@ export function AuthGate({
   passkeyEnabled = false,
   passkeyAvailable = false,
   onAuthenticated,
+  onOAuthRedirect,
 }: AuthGateProps) {
   const { locale, theme, toggleTheme } = useUIStore()
   const t = getMessages(locale)
@@ -73,7 +90,15 @@ export function AuthGate({
   }
 
   function handleForgeOAuth() {
-    window.location.href = '/api/v1/auth/oauth/forge/start'
+    const startUrl =
+      typeof window === 'undefined'
+        ? '/api/v1/auth/oauth/forge/start'
+        : buildForgeOAuthStartURL(window.location.pathname, window.location.search)
+    if (onOAuthRedirect) {
+      onOAuthRedirect(startUrl)
+      return
+    }
+    window.location.href = startUrl
   }
 
   return (

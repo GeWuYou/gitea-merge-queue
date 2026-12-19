@@ -109,10 +109,22 @@ type Store interface {
 	GetUserGiteaOAuthToken(ctx context.Context, userID int64) (accessEnc, refreshEnc string, expiresAt *time.Time, err error)
 
 	CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error)
+	FindAuthSessionByTokenHash(ctx context.Context, tokenHash string) (*domain.AuthSession, error)
+	GetAuthSessionFamilyStatus(ctx context.Context, familyID string) (*domain.AuthSessionFamilyStatus, error)
 	RotateAuthSession(ctx context.Context, oldTokenHash, newTokenHash string, newExpiresAt time.Time, userAgent, ip string) (rotated domain.AuthSession, reusedFamilyID string, err error)
 	RevokeAuthSessionFamily(ctx context.Context, familyID string) error
 	ListActiveAuthSessions(ctx context.Context, userID int64) ([]domain.AuthSession, error)
 	DeleteExpiredAuthSessions(ctx context.Context, before time.Time) error
+
+	// CLI/MCP browser OAuth2 & device authorization requests
+	CreateCLIAuthRequest(ctx context.Context, req domain.CLIAuthRequest) (domain.CLIAuthRequest, error)
+	GetCLIAuthRequestByID(ctx context.Context, id string) (*domain.CLIAuthRequest, error)
+	GetCLIAuthRequestByDeviceHash(ctx context.Context, deviceCodeHash string) (*domain.CLIAuthRequest, error)
+	GetCLIAuthRequestByAuthCodeHash(ctx context.Context, authCodeHash string) (*domain.CLIAuthRequest, error)
+	ApproveCLIAuthRequest(ctx context.Context, id string, userID int64, role string, scopes []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time) (domain.CLIAuthRequest, error)
+	DenyCLIAuthRequest(ctx context.Context, id string) error
+	ConsumeCLIAuthRequest(ctx context.Context, id string) (domain.CLIAuthRequest, error)
+	PruneExpiredCLIAuthRequests(ctx context.Context, before time.Time) error
 
 	CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain.APIToken, error)
 	FindAPITokenByHash(ctx context.Context, tokenHash string) (*domain.APIToken, error)

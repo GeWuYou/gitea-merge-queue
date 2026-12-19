@@ -278,6 +278,125 @@ export interface paths {
         patch: operations["renamePasskey"];
         trace?: never;
     };
+    "/api/v1/auth/cli/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a CLI/MCP browser authorization request (loopback PKCE or device flow) */
+        post: operations["startCLIAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/cli/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch details of a CLI/MCP authorization request for the browser consent screen */
+        get: operations["getCLIAuthRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/cli/requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a pending CLI/MCP authorization request with capped role and capability scopes */
+        post: operations["approveCLIAuthRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/cli/requests/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny a pending CLI/MCP authorization request */
+        post: operations["denyCLIAuthRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/cli/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange a one-time loopback authorization code and PKCE verifier for a CLI dual-token session */
+        post: operations["exchangeCLIAuthCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/cli/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll a device-mode CLI/MCP authorization request with PKCE verifier */
+        post: operations["pollCLIAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/cli/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate a CLI/MCP refresh token and issue a fresh short-lived Access JWT */
+        post: operations["refreshCLIAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -906,9 +1025,83 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             current: boolean;
+            /** @enum {string} */
+            session_kind?: "web" | "cli";
+            client_name?: string;
+            role_cap?: components["schemas"]["UserRole"];
+            scopes?: string[];
         };
         AuthSessionListResponse: {
             sessions: components["schemas"]["AuthSessionView"][];
+        };
+        /** @enum {string} */
+        CLIAuthMode: "loopback" | "device";
+        CLIAuthStartRequest: {
+            client_name: string;
+            mode?: components["schemas"]["CLIAuthMode"];
+            loopback_uri?: string;
+            code_challenge: string;
+            /** @enum {string} */
+            code_challenge_method?: "S256";
+            requested_preset?: string;
+        };
+        CLIAuthStartResponse: {
+            request_id: string;
+            user_code: string;
+            device_code: string;
+            authorize_url: string;
+            expires_in: number;
+            poll_interval_sec: number;
+        };
+        CLIAuthRequestView: {
+            request_id: string;
+            user_code: string;
+            client_name: string;
+            requested_ip: string;
+            requested_preset?: string;
+            mode: components["schemas"]["CLIAuthMode"];
+            /** @enum {string} */
+            status: "pending" | "approved" | "denied" | "consumed" | "expired";
+            /** Format: date-time */
+            expires_at: string;
+        };
+        CLIAuthApproveRequest: {
+            role: components["schemas"]["UserRole"];
+            scopes?: string[];
+            expires_in_days?: number;
+        };
+        CLIAuthApproveResponse: {
+            ok: boolean;
+            mode: components["schemas"]["CLIAuthMode"];
+            callback_url?: string;
+        };
+        CLIAuthExchangeRequest: {
+            code: string;
+            code_verifier: string;
+        };
+        CLIAuthPollRequest: {
+            device_code: string;
+            code_verifier: string;
+        };
+        CLIRefreshRequest: {
+            refresh_token: string;
+        };
+        CLITokenResponse: {
+            access_token: string;
+            token_type: string;
+            expires_in: number;
+            refresh_token: string;
+            /** Format: date-time */
+            refresh_expires_at: string;
+            user: components["schemas"]["UserProfile"];
+            role: components["schemas"]["UserRole"];
+            capabilities: string[];
+        };
+        CLIAuthPollResponse: {
+            /** @enum {string} */
+            status: "approved" | "authorization_pending" | "slow_down" | "access_denied" | "expired_token";
+            poll_interval_sec?: number;
+            token?: components["schemas"]["CLITokenResponse"];
         };
         PasskeyChallengeResponse: {
             challenge_id: string;
@@ -1969,6 +2162,253 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyView"];
+                };
+            };
+        };
+    };
+    startCLIAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CLIAuthStartRequest"];
+            };
+        };
+        responses: {
+            /** @description CLI authorization request created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CLIAuthStartResponse"];
+                };
+            };
+            /** @description Invalid CLI authorization parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many CLI authorization attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCLIAuthRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CLI authorization request details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CLIAuthRequestView"];
+                };
+            };
+            /** @description Authorization request not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    approveCLIAuthRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CLIAuthApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description CLI authorization approved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CLIAuthApproveResponse"];
+                };
+            };
+        };
+    };
+    denyCLIAuthRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CLI authorization denied */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    exchangeCLIAuthCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CLIAuthExchangeRequest"];
+            };
+        };
+        responses: {
+            /** @description CLI dual-token session issued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CLITokenResponse"];
+                };
+            };
+            /** @description Invalid, expired, or already-consumed authorization code or PKCE verifier */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many exchange attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    pollCLIAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CLIAuthPollRequest"];
+            };
+        };
+        responses: {
+            /** @description CLI device authorization poll status (with token payload once approved) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CLIAuthPollResponse"];
+                };
+            };
+            /** @description Invalid device code or PKCE verifier */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many poll attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    refreshCLIAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CLIRefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description CLI session rotated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CLITokenResponse"];
+                };
+            };
+            /** @description Invalid, expired, non-CLI, revoked, or replayed refresh token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many refresh attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

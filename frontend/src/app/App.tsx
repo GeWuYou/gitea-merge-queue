@@ -10,6 +10,7 @@ import { PoliciesPage } from '@/modules/policies/PoliciesPage'
 import { ReposPage } from '@/modules/repos/ReposPage'
 import { AuditLogPage } from '@/modules/events/AuditLogPage'
 import { AccessControlPage } from '@/modules/access/AccessControlPage'
+import { CliAuthorizePage } from '@/modules/access/CliAuthorizePage'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -95,6 +96,9 @@ function AppContent() {
           <Route path="/repos" element={<ReposPage />} />
           <Route path="/events" element={<AuditLogPage />} />
           <Route path="/access" element={<AccessControlPage />} />
+          <Route path="/auth/cli" element={<CliAuthorizePage />} />
+          <Route path="/cli/authorize/:requestId" element={<CliAuthorizePage />} />
+          <Route path="/cli/authorize" element={<CliAuthorizePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

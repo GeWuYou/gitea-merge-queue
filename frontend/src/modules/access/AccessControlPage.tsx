@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Fingerprint,
+  Globe,
   KeyRound,
   Laptop,
   Pencil,
@@ -236,6 +237,15 @@ export function AccessControlPage() {
   ]
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mergerail.example.com'
+  const browserCliLoginCmd = `mergerail auth login --url "${origin}"`
+  const zeroSecretMcpSnippet = JSON.stringify(
+    {
+      command: 'mergerail',
+      args: ['mcp'],
+    },
+    null,
+    2,
+  )
   const cliSnippet = createdPlain
     ? `mergerail auth login --url "${origin}" --token "${createdPlain}"\nmergerail diagnose`
     : ''
@@ -433,39 +443,67 @@ export function AccessControlPage() {
               <EmptyState icon={Laptop} title={t.access.noSessions} />
             ) : (
               <div className="space-y-2.5">
-                {sessions.map((s) => (
-                  <div
-                    key={s.family_id}
-                    className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center flex-wrap gap-2">
-                        <span className="font-mono text-xs font-semibold text-[var(--app-fg)]">{s.username}</span>
-                        <Badge variant="neutral" className="font-mono text-[10px]">
-                          {s.ip || t.access.localIp}
-                        </Badge>
-                        {s.current && <Badge variant="success">{t.access.sessionCurrent}</Badge>}
-                      </div>
-                      <div className="text-xs text-[var(--app-fg-muted)] break-all line-clamp-1">
-                        {s.user_agent || '—'}
-                      </div>
-                      <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
-                        {formatRelativeTime(s.created_at, locale)} · {t.access.sessionExpires}{' '}
-                        {formatDateOnly(s.expires_at, locale)}
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      className="w-full sm:w-auto shrink-0"
-                      onClick={() => revokeSessionMut.mutate(s.family_id)}
-                      disabled={revokeSessionMut.isPending}
+                {sessions.map((s) => {
+                  const isCli = s.session_kind === 'cli'
+                  const scopesSummary =
+                    s.scopes && s.scopes.length > 0 ? s.scopes.join(', ') : t.access.scopeAllRole
+                  return (
+                    <div
+                      key={s.family_id}
+                      data-testid={`session-row-${s.family_id}`}
+                      className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>{t.access.sessionRevoke}</span>
-                    </Button>
-                  </div>
-                ))}
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center flex-wrap gap-2">
+                          <span className="font-mono text-xs font-semibold text-[var(--app-fg)]">{s.username}</span>
+                          {isCli ? (
+                            <Badge variant="info">
+                              <Terminal className="h-3 w-3" />
+                              <span>{t.access.sessionKindCli}</span>
+                            </Badge>
+                          ) : (
+                            <Badge variant="neutral">
+                              <Globe className="h-3 w-3" />
+                              <span>{t.access.sessionKindWeb}</span>
+                            </Badge>
+                          )}
+                          {isCli && s.role_cap && (
+                            <Badge variant="primary">
+                              {t.access.sessionRoleCap}: {roleLabel(s.role_cap)}
+                            </Badge>
+                          )}
+                          <Badge variant="neutral" className="font-mono text-[10px]">
+                            {s.ip || t.access.localIp}
+                          </Badge>
+                          {s.current && <Badge variant="success">{t.access.sessionCurrent}</Badge>}
+                        </div>
+                        <div className="text-xs text-[var(--app-fg-muted)] break-all line-clamp-1">
+                          {isCli ? s.client_name || s.user_agent || '—' : s.user_agent || '—'}
+                        </div>
+                        {isCli && (
+                          <div className="text-[11px] text-[var(--app-fg-muted)] break-words">
+                            <span className="font-medium">{t.access.sessionScopes}:</span>{' '}
+                            <span className="font-mono">{scopesSummary}</span>
+                          </div>
+                        )}
+                        <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
+                          {formatRelativeTime(s.created_at, locale)} · {t.access.sessionExpires}{' '}
+                          {formatDateOnly(s.expires_at, locale)}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        className="w-full sm:w-auto shrink-0"
+                        onClick={() => revokeSessionMut.mutate(s.family_id)}
+                        disabled={revokeSessionMut.isPending}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{t.access.sessionRevoke}</span>
+                      </Button>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </DomainCard>
@@ -616,6 +654,69 @@ export function AccessControlPage() {
         </TabsContent>
 
         <TabsContent value="tokens" className="space-y-5">
+          {/* Recommended Browser OAuth2 CLI / MCP Banner */}
+          <div
+            data-testid="cli-browser-oauth-banner"
+            className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] p-4 sm:p-5 space-y-4"
+          >
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="primary">
+                  <Terminal className="h-3 w-3" />
+                  <span>{t.access.cliAuthBannerBadge}</span>
+                </Badge>
+                <h2 className="text-sm font-semibold text-[var(--app-fg)]">{t.access.cliAuthBannerTitle}</h2>
+              </div>
+              <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.access.cliAuthBannerDesc}</p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--app-fg)]">{t.access.cliAuthBannerCmdLabel}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleCopyText('browser-cli-cmd', browserCliLoginCmd)}
+                  >
+                    {copiedKey === 'browser-cli-cmd' ? (
+                      <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{copiedKey === 'browser-cli-cmd' ? t.status.copied : t.access.cliAuthBannerCopyCmd}</span>
+                  </Button>
+                </div>
+                <pre className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2.5 text-xs font-mono text-[var(--app-fg)] overflow-x-auto select-all">
+                  {browserCliLoginCmd}
+                </pre>
+              </div>
+
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--app-fg)]">{t.access.cliAuthBannerMcpLabel}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleCopyText('browser-mcp-json', zeroSecretMcpSnippet)}
+                  >
+                    {copiedKey === 'browser-mcp-json' ? (
+                      <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{copiedKey === 'browser-mcp-json' ? t.status.copied : t.access.cliAuthBannerCopyMcp}</span>
+                  </Button>
+                </div>
+                <pre className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2.5 text-xs font-mono text-[var(--app-fg)] overflow-x-auto select-all">
+                  {zeroSecretMcpSnippet}
+                </pre>
+              </div>
+            </div>
+          </div>
+
           <DomainCard title={t.access.createToken} icon={KeyRound}>
             {/* AI Agent Quick Presets */}
             <div className="mb-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">

@@ -123,6 +123,7 @@ type Actor struct {
 	Role            Role
 	AuthMethod      string // "jwt" | "api_token" | "admin_token" | "anonymous_local"
 	SessionFamilyID string
+	SessionKind     string // "web" | "cli" | ""
 	Scopes          []Capability
 	Capabilities    []Capability
 }

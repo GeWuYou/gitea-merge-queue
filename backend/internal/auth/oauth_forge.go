@@ -26,6 +26,32 @@ type oauthStatePayload struct {
 	State        string `json:"s"`
 	CodeVerifier string `json:"v"`
 	ExpiresAt    int64  `json:"e"`
+	ReturnTo     string `json:"r,omitempty"`
+}
+
+// SanitizeReturnTo validates an optional post-login relative redirect target.
+// Rejects protocol-relative URLs, absolute URLs, backslashes, control characters, and values > 512 chars.
+func SanitizeReturnTo(raw string) string {
+	rt := strings.TrimSpace(raw)
+	if rt == "" || len(rt) > 512 {
+		return "/"
+	}
+	if !strings.HasPrefix(rt, "/") || strings.HasPrefix(rt, "//") {
+		return "/"
+	}
+	if strings.ContainsAny(rt, "\r\n\\") {
+		return "/"
+	}
+	for i := 0; i < len(rt); i++ {
+		if rt[i] < 0x20 || rt[i] == 0x7f {
+			return "/"
+		}
+	}
+	u, err := url.Parse(rt)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return "/"
+	}
+	return rt
 }
 
 // StartForgeOAuth initiates the OAuth2 Authorization Code + PKCE flow against the configured Forge (Gitea/Forgejo).
@@ -51,6 +77,7 @@ func (s *Service) StartForgeOAuth(c *gin.Context) {
 		State:        state,
 		CodeVerifier: verifier,
 		ExpiresAt:    s.now().Add(10 * time.Minute).Unix(),
+		ReturnTo:     SanitizeReturnTo(c.Query("return_to")),
 	}
 	rawJSON, _ := json.Marshal(payload)
 	encoded := base64.RawURLEncoding.EncodeToString(rawJSON)
@@ -178,7 +205,7 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 	})
 
 	SetRefreshCookie(c.Writer, c.Request, pair.RefreshToken, s.RefreshTTLSeconds())
-	c.Redirect(http.StatusFound, "/")
+	c.Redirect(http.StatusFound, SanitizeReturnTo(payload.ReturnTo))
 }
 
 func (s *Service) oauthCallbackURL(r *http.Request) string {

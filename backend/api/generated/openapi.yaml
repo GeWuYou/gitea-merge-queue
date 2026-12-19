@@ -355,6 +355,198 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResult'
+  /api/v1/auth/cli/start:
+    post:
+      tags: [auth]
+      operationId: startCLIAuth
+      summary: Start a CLI/MCP browser authorization request (loopback PKCE or device flow)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CLIAuthStartRequest'
+      responses:
+        '201':
+          description: CLI authorization request created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CLIAuthStartResponse'
+        '400':
+          description: Invalid CLI authorization parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many CLI authorization attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/cli/requests/{id}:
+    get:
+      tags: [auth]
+      operationId: getCLIAuthRequest
+      summary: Fetch details of a CLI/MCP authorization request for the browser consent screen
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CLI authorization request details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CLIAuthRequestView'
+        '404':
+          description: Authorization request not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/cli/requests/{id}/approve:
+    post:
+      tags: [auth]
+      operationId: approveCLIAuthRequest
+      summary: Approve a pending CLI/MCP authorization request with capped role and capability scopes
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CLIAuthApproveRequest'
+      responses:
+        '200':
+          description: CLI authorization approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CLIAuthApproveResponse'
+  /api/v1/auth/cli/requests/{id}/deny:
+    post:
+      tags: [auth]
+      operationId: denyCLIAuthRequest
+      summary: Deny a pending CLI/MCP authorization request
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CLI authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/auth/cli/exchange:
+    post:
+      tags: [auth]
+      operationId: exchangeCLIAuthCode
+      summary: Exchange a one-time loopback authorization code and PKCE verifier for a CLI dual-token session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CLIAuthExchangeRequest'
+      responses:
+        '200':
+          description: CLI dual-token session issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CLITokenResponse'
+        '401':
+          description: Invalid, expired, or already-consumed authorization code or PKCE verifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many exchange attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/cli/poll:
+    post:
+      tags: [auth]
+      operationId: pollCLIAuth
+      summary: Poll a device-mode CLI/MCP authorization request with PKCE verifier
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CLIAuthPollRequest'
+      responses:
+        '200':
+          description: CLI device authorization poll status (with token payload once approved)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CLIAuthPollResponse'
+        '401':
+          description: Invalid device code or PKCE verifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many poll attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/cli/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshCLIAuth
+      summary: Rotate a CLI/MCP refresh token and issue a fresh short-lived Access JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CLIRefreshRequest'
+      responses:
+        '200':
+          description: CLI session rotated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CLITokenResponse'
+        '401':
+          description: Invalid, expired, non-CLI, revoked, or replayed refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many refresh attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/users:
     get:
       tags: [auth]
@@ -1305,6 +1497,17 @@ components:
           format: date-time
         current:
           type: boolean
+        session_kind:
+          type: string
+          enum: [web, cli]
+        client_name:
+          type: string
+        role_cap:
+          $ref: '#/components/schemas/UserRole'
+        scopes:
+          type: array
+          items:
+            type: string
     AuthSessionListResponse:
       type: object
       required: [sessions]
@@ -1313,6 +1516,144 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AuthSessionView'
+    CLIAuthMode:
+      type: string
+      enum: [loopback, device]
+    CLIAuthStartRequest:
+      type: object
+      required: [client_name, code_challenge]
+      properties:
+        client_name:
+          type: string
+        mode:
+          $ref: '#/components/schemas/CLIAuthMode'
+        loopback_uri:
+          type: string
+        code_challenge:
+          type: string
+        code_challenge_method:
+          type: string
+          enum: [S256]
+        requested_preset:
+          type: string
+    CLIAuthStartResponse:
+      type: object
+      required: [request_id, user_code, device_code, authorize_url, expires_in, poll_interval_sec]
+      properties:
+        request_id:
+          type: string
+        user_code:
+          type: string
+        device_code:
+          type: string
+        authorize_url:
+          type: string
+        expires_in:
+          type: integer
+        poll_interval_sec:
+          type: integer
+    CLIAuthRequestView:
+      type: object
+      required: [request_id, user_code, client_name, requested_ip, mode, status, expires_at]
+      properties:
+        request_id:
+          type: string
+        user_code:
+          type: string
+        client_name:
+          type: string
+        requested_ip:
+          type: string
+        requested_preset:
+          type: string
+        mode:
+          $ref: '#/components/schemas/CLIAuthMode'
+        status:
+          type: string
+          enum: [pending, approved, denied, consumed, expired]
+        expires_at:
+          type: string
+          format: date-time
+    CLIAuthApproveRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          $ref: '#/components/schemas/UserRole'
+        scopes:
+          type: array
+          items:
+            type: string
+        expires_in_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+    CLIAuthApproveResponse:
+      type: object
+      required: [ok, mode]
+      properties:
+        ok:
+          type: boolean
+        mode:
+          $ref: '#/components/schemas/CLIAuthMode'
+        callback_url:
+          type: string
+    CLIAuthExchangeRequest:
+      type: object
+      required: [code, code_verifier]
+      properties:
+        code:
+          type: string
+        code_verifier:
+          type: string
+    CLIAuthPollRequest:
+      type: object
+      required: [device_code, code_verifier]
+      properties:
+        device_code:
+          type: string
+        code_verifier:
+          type: string
+    CLIRefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+    CLITokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in, refresh_token, refresh_expires_at, user, role, capabilities]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+        expires_in:
+          type: integer
+        refresh_token:
+          type: string
+        refresh_expires_at:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/UserProfile'
+        role:
+          $ref: '#/components/schemas/UserRole'
+        capabilities:
+          type: array
+          items:
+            type: string
+    CLIAuthPollResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [approved, authorization_pending, slow_down, access_denied, expired_token]
+        poll_interval_sec:
+          type: integer
+        token:
+          $ref: '#/components/schemas/CLITokenResponse'
     PasskeyChallengeResponse:
       type: object
       required: [challenge_id, public_key]

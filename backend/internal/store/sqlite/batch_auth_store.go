@@ -413,15 +413,53 @@ func (s *Store) GetUserGiteaOAuthToken(ctx context.Context, userID int64) (strin
 
 // --- Auth Sessions (Refresh Token Rotation + Family Reuse Detection) ---
 
+func marshalStringSlice(list []string) string {
+	if len(list) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func unmarshalStringSlice(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return []string{}
+	}
+	return out
+}
+
+func normalizeSessionKind(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "cli":
+		return "cli"
+	default:
+		return "web"
+	}
+}
+
 func (s *Store) CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error) {
 	if sess.CreatedAt.IsZero() {
 		sess.CreatedAt = time.Now().UTC()
 	}
+	sess.SessionKind = normalizeSessionKind(sess.SessionKind)
+	scopesJSON := marshalStringSlice(sess.Scopes)
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO auth_sessions (family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at, expires_at, user_agent, ip, created_at)
-		VALUES (?, ?, ?, ?, '', '', ?, ?, ?, ?)`,
+		INSERT INTO auth_sessions (
+			family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at,
+			expires_at, user_agent, ip, created_at,
+			session_kind, client_name, role_cap, scopes_json
+		)
+		VALUES (?, ?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?)`,
 		sess.FamilyID, sess.UserID, sess.TokenHash, sess.RotatedFromID,
-		formatTime(sess.ExpiresAt), sess.UserAgent, sess.IP, formatTime(sess.CreatedAt))
+		formatTime(sess.ExpiresAt), sess.UserAgent, sess.IP, formatTime(sess.CreatedAt),
+		sess.SessionKind, sess.ClientName, sess.RoleCap, scopesJSON)
 	if err != nil {
 		return domain.AuthSession{}, err
 	}
@@ -431,6 +469,58 @@ func (s *Store) CreateAuthSession(ctx context.Context, sess domain.AuthSession) 
 	}
 	sess.ID = id
 	return sess, nil
+}
+
+func (s *Store) FindAuthSessionByTokenHash(ctx context.Context, tokenHash string) (*domain.AuthSession, error) {
+	var cur domain.AuthSession
+	var consumedAt, revokedAt, expiresAt, createdAt, scopesRaw string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at,
+		       expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json
+		FROM auth_sessions WHERE token_hash = ? LIMIT 1`, tokenHash).Scan(
+		&cur.ID, &cur.FamilyID, &cur.UserID, &cur.TokenHash, &cur.RotatedFromID,
+		&consumedAt, &revokedAt, &expiresAt, &cur.UserAgent, &cur.IP, &createdAt,
+		&cur.SessionKind, &cur.ClientName, &cur.RoleCap, &scopesRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	cur.SessionKind = normalizeSessionKind(cur.SessionKind)
+	cur.ConsumedAt = parseOptionalTime(consumedAt)
+	cur.RevokedAt = parseOptionalTime(revokedAt)
+	cur.ExpiresAt = parseTime(expiresAt)
+	cur.CreatedAt = parseTime(createdAt)
+	cur.Scopes = unmarshalStringSlice(scopesRaw)
+	return &cur, nil
+}
+
+func (s *Store) GetAuthSessionFamilyStatus(ctx context.Context, familyID string) (*domain.AuthSessionFamilyStatus, error) {
+	familyID = strings.TrimSpace(familyID)
+	if familyID == "" {
+		return &domain.AuthSessionFamilyStatus{Active: false}, nil
+	}
+	nowStr := formatTime(time.Now().UTC())
+	var st domain.AuthSessionFamilyStatus
+	var scopesRaw string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT family_id, user_id, session_kind, client_name, role_cap, scopes_json
+		FROM auth_sessions
+		WHERE family_id = ? AND consumed_at = '' AND revoked_at = '' AND expires_at > ?
+		ORDER BY id DESC
+		LIMIT 1`, familyID, nowStr).Scan(
+		&st.FamilyID, &st.UserID, &st.SessionKind, &st.ClientName, &st.RoleCap, &scopesRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &domain.AuthSessionFamilyStatus{FamilyID: familyID, Active: false}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	st.Active = true
+	st.SessionKind = normalizeSessionKind(st.SessionKind)
+	st.Scopes = unmarshalStringSlice(scopesRaw)
+	return &st, nil
 }
 
 func (s *Store) RotateAuthSession(
@@ -446,12 +536,14 @@ func (s *Store) RotateAuthSession(
 	defer func() { _ = tx.Rollback() }()
 
 	var cur domain.AuthSession
-	var consumedAt, revokedAt, expiresAt, createdAt string
+	var consumedAt, revokedAt, expiresAt, createdAt, scopesRaw string
 	err = tx.QueryRowContext(ctx, `
-		SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at, expires_at, user_agent, ip, created_at
+		SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at,
+		       expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json
 		FROM auth_sessions WHERE token_hash = ? LIMIT 1`, oldTokenHash).Scan(
 		&cur.ID, &cur.FamilyID, &cur.UserID, &cur.TokenHash, &cur.RotatedFromID,
-		&consumedAt, &revokedAt, &expiresAt, &cur.UserAgent, &cur.IP, &createdAt)
+		&consumedAt, &revokedAt, &expiresAt, &cur.UserAgent, &cur.IP, &createdAt,
+		&cur.SessionKind, &cur.ClientName, &cur.RoleCap, &scopesRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.AuthSession{}, "", domain.ErrUnauthorized
 	}
@@ -460,6 +552,8 @@ func (s *Store) RotateAuthSession(
 	}
 	now := time.Now().UTC()
 	cur.ExpiresAt = parseTime(expiresAt)
+	cur.SessionKind = normalizeSessionKind(cur.SessionKind)
+	cur.Scopes = unmarshalStringSlice(scopesRaw)
 
 	// Reuse detection: an already-consumed or revoked token was replayed -> revoke entire family!
 	if consumedAt != "" || revokedAt != "" {
@@ -480,7 +574,8 @@ func (s *Store) RotateAuthSession(
 		return domain.AuthSession{}, "", domain.ErrUnauthorized
 	}
 
-	// Atomically consume old token and issue successor in the same family.
+	// Atomically consume old token and issue successor in the same family,
+	// preserving session_kind, client_name, role_cap, and scopes_json!
 	res, err := tx.ExecContext(ctx,
 		`UPDATE auth_sessions SET consumed_at = ? WHERE id = ? AND consumed_at = '' AND revoked_at = ''`,
 		formatTime(now), cur.ID)
@@ -502,9 +597,14 @@ func (s *Store) RotateAuthSession(
 		ip = cur.IP
 	}
 	ins, err := tx.ExecContext(ctx, `
-		INSERT INTO auth_sessions (family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at, expires_at, user_agent, ip, created_at)
-		VALUES (?, ?, ?, ?, '', '', ?, ?, ?, ?)`,
-		cur.FamilyID, cur.UserID, newTokenHash, cur.ID, formatTime(newExpiresAt), userAgent, ip, formatTime(now))
+		INSERT INTO auth_sessions (
+			family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at,
+			expires_at, user_agent, ip, created_at,
+			session_kind, client_name, role_cap, scopes_json
+		)
+		VALUES (?, ?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?)`,
+		cur.FamilyID, cur.UserID, newTokenHash, cur.ID, formatTime(newExpiresAt), userAgent, ip, formatTime(now),
+		cur.SessionKind, cur.ClientName, cur.RoleCap, marshalStringSlice(cur.Scopes))
 	if err != nil {
 		return domain.AuthSession{}, "", err
 	}
@@ -525,6 +625,10 @@ func (s *Store) RotateAuthSession(
 		UserAgent:     userAgent,
 		IP:            ip,
 		CreatedAt:     now,
+		SessionKind:   cur.SessionKind,
+		ClientName:    cur.ClientName,
+		RoleCap:       cur.RoleCap,
+		Scopes:        cur.Scopes,
 	}, "", nil
 }
 
@@ -538,7 +642,8 @@ func (s *Store) RevokeAuthSessionFamily(ctx context.Context, familyID string) er
 func (s *Store) ListActiveAuthSessions(ctx context.Context, userID int64) ([]domain.AuthSession, error) {
 	nowStr := formatTime(time.Now().UTC())
 	query := `
-		SELECT s.id, s.family_id, s.user_id, u.username, s.rotated_from_id, s.expires_at, s.user_agent, s.ip, s.created_at
+		SELECT s.id, s.family_id, s.user_id, u.username, s.rotated_from_id, s.expires_at, s.user_agent, s.ip, s.created_at,
+		       s.session_kind, s.client_name, s.role_cap, s.scopes_json
 		FROM auth_sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.consumed_at = '' AND s.revoked_at = '' AND s.expires_at > ?`
@@ -558,12 +663,18 @@ func (s *Store) ListActiveAuthSessions(ctx context.Context, userID int64) ([]dom
 	out := make([]domain.AuthSession, 0)
 	for rows.Next() {
 		var sess domain.AuthSession
-		var expStr, crtStr string
-		if err := rows.Scan(&sess.ID, &sess.FamilyID, &sess.UserID, &sess.Username, &sess.RotatedFromID, &expStr, &sess.UserAgent, &sess.IP, &crtStr); err != nil {
+		var expStr, crtStr, scopesRaw string
+		if err := rows.Scan(
+			&sess.ID, &sess.FamilyID, &sess.UserID, &sess.Username, &sess.RotatedFromID,
+			&expStr, &sess.UserAgent, &sess.IP, &crtStr,
+			&sess.SessionKind, &sess.ClientName, &sess.RoleCap, &scopesRaw,
+		); err != nil {
 			return nil, err
 		}
 		sess.ExpiresAt = parseTime(expStr)
 		sess.CreatedAt = parseTime(crtStr)
+		sess.SessionKind = normalizeSessionKind(sess.SessionKind)
+		sess.Scopes = unmarshalStringSlice(scopesRaw)
 		out = append(out, sess)
 	}
 	return out, rows.Err()

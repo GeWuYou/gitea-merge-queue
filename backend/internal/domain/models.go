@@ -280,6 +280,61 @@ type AuthSession struct {
 	UserAgent     string    `json:"user_agent"`
 	IP            string    `json:"ip"`
 	CreatedAt     time.Time `json:"created_at"`
+	SessionKind   string    `json:"session_kind"`
+	ClientName    string    `json:"client_name,omitempty"`
+	RoleCap       string    `json:"role_cap,omitempty"`
+	Scopes        []string  `json:"scopes,omitempty"`
+}
+
+// AuthSessionFamilyStatus describes the active state and scope caps of a session family.
+type AuthSessionFamilyStatus struct {
+	FamilyID    string
+	UserID      int64
+	Active      bool
+	SessionKind string
+	ClientName  string
+	RoleCap     string
+	Scopes      []string
+}
+
+// CLIAuthRequestStatus represents the lifecycle state of a CLI/MCP browser authorization request.
+type CLIAuthRequestStatus string
+
+const (
+	CLIAuthStatusPending  CLIAuthRequestStatus = "pending"
+	CLIAuthStatusApproved CLIAuthRequestStatus = "approved"
+	CLIAuthStatusDenied   CLIAuthRequestStatus = "denied"
+	CLIAuthStatusConsumed CLIAuthRequestStatus = "consumed"
+	CLIAuthStatusExpired  CLIAuthRequestStatus = "expired"
+)
+
+// CLIAuthRequest tracks a pending or resolved CLI/MCP browser OAuth2/device authorization request.
+type CLIAuthRequest struct {
+	ID                  string               `json:"id"`
+	UserCode            string               `json:"user_code"`
+	DeviceCodeHash      string               `json:"-"`
+	CodeChallenge       string               `json:"-"`
+	LoopbackURI         string               `json:"loopback_uri,omitempty"`
+	ClientName          string               `json:"client_name"`
+	RequestedIP         string               `json:"requested_ip"`
+	RequestedPreset     string               `json:"requested_preset,omitempty"`
+	Status              CLIAuthRequestStatus `json:"status"`
+	ApprovedUserID      int64                `json:"approved_user_id,omitempty"`
+	ApprovedRole        string               `json:"approved_role,omitempty"`
+	ApprovedScopes      []string             `json:"approved_scopes,omitempty"`
+	ApprovedExpiresDays int                  `json:"approved_expires_in_days,omitempty"`
+	AuthCodeHash        string               `json:"-"`
+	AuthCodeExpiresAt   time.Time            `json:"auth_code_expires_at,omitempty"`
+	ExpiresAt           time.Time            `json:"expires_at"`
+	CreatedAt           time.Time            `json:"created_at"`
+}
+
+// Mode returns "loopback" when a validated loopback callback URI is bound, otherwise "device".
+func (r CLIAuthRequest) Mode() string {
+	if strings.TrimSpace(r.LoopbackURI) != "" {
+		return "loopback"
+	}
+	return "device"
 }
 
 // APIToken represents a revocable service/automation API token (mrk_...).
