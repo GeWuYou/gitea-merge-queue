@@ -32,7 +32,7 @@ jobs:
           test ! -d backend/internal/webui/dist/assets
       - name: TruffleHog OSS
         if: github.event_name == 'pull_request'
-        uses: trufflesecurity/trufflehog@v3.100.1
+        uses: trufflesecurity/trufflehog@v3.100.2
         with:
           path: .
           base: ${{ github.event.pull_request.base.sha }}
