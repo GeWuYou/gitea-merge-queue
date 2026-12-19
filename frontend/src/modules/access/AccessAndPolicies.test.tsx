@@ -88,7 +88,10 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByTestId('access-users-mobile-cards')).toBeInTheDocument()
+    const mobileCards = await screen.findByTestId('access-users-mobile-cards')
+    expect(mobileCards).toBeInTheDocument()
+    expect(await screen.findByRole('combobox', { name: 'Role: admin' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Status: admin' })).toBeInTheDocument()
 
     // Switch to tokens tab -> URL updates to ?tab=tokens and revoked tokens are hidden by default
     const tokensTab = screen.getByRole('tab', { name: /Service API Tokens/i })
@@ -146,12 +149,17 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
           repo_full_name: 'acme/core-engine',
           paused: true,
           enrollment_mode: 'auto_ready',
-          merge_method: 'squash',
+          merge_method: 'fast-forward-only',
+          update_style: 'rebase',
+          required_checks_mode: 'explicit',
+          ci_timeout_min: 45,
+          batch_max_size: 5,
           dry_run: true,
           batch_enabled: true,
         },
       ],
     })
+    const upsertSpy = vi.spyOn(api, 'upsertRepoOverride').mockImplementation(async (_o, _r, ov) => ov)
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
@@ -181,8 +189,38 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       expect(screen.getByText('acme/core-engine')).toBeInTheDocument()
     })
 
-    // Click Edit button on override card -> populates repo input
+    // Click Edit button on override card -> populates repo input and preserves untouched fields on PUT
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-    expect(screen.getByPlaceholderText('acme/core-engine')).toHaveValue('acme/core-engine')
+    const repoInput = screen.getByPlaceholderText('acme/core-engine')
+    expect(repoInput).toHaveValue('acme/core-engine')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
+    await waitFor(() => {
+      expect(upsertSpy).toHaveBeenCalledWith(
+        'acme',
+        'core-engine',
+        expect.objectContaining({
+          repo_full_name: 'acme/core-engine',
+          merge_method: 'fast-forward-only',
+          update_style: 'rebase',
+          required_checks_mode: 'explicit',
+          ci_timeout_min: 45,
+          batch_max_size: 5,
+          paused: true,
+          dry_run: true,
+          batch_enabled: true,
+        }),
+      )
+    })
+
+    // Form resets cleanly after save
+    await waitFor(() => {
+      expect(repoInput).toHaveValue('')
+    })
+
+    // Rejects malformed a/b/c format
+    fireEvent.change(repoInput, { target: { value: 'a/b/c' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
+    expect(upsertSpy).toHaveBeenCalledTimes(1)
   })
 })

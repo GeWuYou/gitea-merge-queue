@@ -11,6 +11,7 @@ export interface AppPaginationProps {
   pageSize: number
   total: number
   onPageChange: (page: number) => void
+  /** Called when page size changes; callers own resetting page to 1 atomically. */
   onPageSizeChange?: (pageSize: number) => void
   pageSizes?: readonly number[]
   disabled?: boolean
@@ -74,9 +75,6 @@ export function AppPagination({
     const nextSize = Number.parseInt(raw, 10)
     if (!Number.isFinite(nextSize) || nextSize <= 0 || nextSize === safePageSize) return
     onPageSizeChange?.(nextSize)
-    if (currentPage !== 1) {
-      onPageChange(1)
-    }
   }
 
   function handleJumpKeyDown(e: KeyboardEvent<HTMLInputElement>) {

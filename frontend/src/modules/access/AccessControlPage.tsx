@@ -345,6 +345,7 @@ export function AccessControlPage() {
                     <div className="flex items-center gap-2">
                       <AppSelect
                         value={u.role}
+                        ariaLabel={`${t.access.colRole}: ${u.username}`}
                         onValueChange={(nextRole) =>
                           updateUserMut.mutate({ id: u.id, role: nextRole as UserRole, disabled: u.disabled })
                         }
@@ -357,6 +358,7 @@ export function AccessControlPage() {
                       />
                       <Switch
                         checked={!u.disabled}
+                        aria-label={`${t.access.colStatus}: ${u.username}`}
                         onCheckedChange={(enabled) =>
                           updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })
                         }

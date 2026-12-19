@@ -133,12 +133,23 @@ export function PoliciesPage() {
     onError: (e: Error) => showToast('error', e.message),
   })
 
+  function resetOverrideEditor() {
+    setOvRepo('')
+    setOvEnrollmentMode('')
+    setOvMergeMethod('')
+    setOvDryRun('inherit')
+    setOvCancelMain('inherit')
+    setOvCancelQueued('inherit')
+    setOvBatchEnabled('inherit')
+    setOvPaused(false)
+  }
+
   const saveOverrideMut = useMutation({
     mutationFn: ({ owner, repo, ov }: { owner: string; repo: string; ov: RepoOverride }) =>
       api.upsertRepoOverride(owner, repo, ov),
     onSuccess: () => {
       showToast('success', t.policies.saved)
-      setOvRepo('')
+      resetOverrideEditor()
       void qc.invalidateQueries({ queryKey: ['policy-repos'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
     },
@@ -196,13 +207,20 @@ export function PoliciesPage() {
 
   function handleSaveOverride(e: React.FormEvent) {
     e.preventDefault()
-    const [owner, repo] = ovRepo.trim().split('/')
-    if (!owner || !repo) {
+    const parts = ovRepo.trim().split('/')
+    const owner = parts[0]?.trim()
+    const repo = parts[1]?.trim()
+    if (parts.length !== 2 || !owner || !repo) {
       showToast('error', t.policies.invalidRepoFormat)
       return
     }
+    const fullName = `${owner}/${repo}`
+    const existing = (overridesData?.overrides ?? []).find(
+      (item) => item.repo_full_name.toLowerCase() === fullName.toLowerCase(),
+    )
     const ov: RepoOverride = {
-      repo_full_name: `${owner}/${repo}`,
+      ...(existing ?? {}),
+      repo_full_name: fullName,
       paused: ovPaused,
       enrollment_mode: ovEnrollmentMode || undefined,
       merge_method: ovMergeMethod || undefined,
@@ -691,9 +709,12 @@ export function PoliciesPage() {
                   onValueChange={setOvMergeMethod}
                   options={[
                     { value: '', label: t.policies.inheritGlobal },
+                    { value: 'auto', label: t.policies.mergeMethodAuto },
                     { value: 'merge', label: t.policies.mergeMethodMerge },
                     { value: 'squash', label: t.policies.mergeMethodSquash },
                     { value: 'rebase', label: t.policies.mergeMethodRebase },
+                    { value: 'rebase-merge', label: t.policies.mergeMethodRebaseMerge },
+                    { value: 'fast-forward-only', label: t.policies.mergeMethodFastForward },
                   ]}
                 />
               </div>
