@@ -362,6 +362,9 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     expect(await screen.findByTestId('advanced-policy-fields')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('switch', { name: 'Live PR Status Comments' }))
+    fireEvent.change(screen.getByLabelText(/Queue Enrollment Label/i), { target: { value: 'mq:ready' } })
+    fireEvent.change(screen.getByLabelText(/Ejected \/ Failed Label/i), { target: { value: 'mq:failed' } })
+    fireEvent.change(screen.getByLabelText(/Paused \/ Hold Label/i), { target: { value: 'mq:paused' } })
     fireEvent.change(screen.getByLabelText(/Max Active Push Retries/i), { target: { value: '5' } })
     fireEvent.change(screen.getByLabelText(/Explicit Required Checks/i), { target: { value: 'ci / test, ci / lint' } })
     fireEvent.change(screen.getByLabelText(/Label Priority Weights/i), { target: { value: 'priority/urgent=0\nhotfix=5' } })
@@ -371,6 +374,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       expect(updateGlobalSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           pr_status_comment_enabled: true,
+          labels: { queue: 'mq:ready', failed: 'mq:failed', paused: 'mq:paused' },
           max_active_push_retries: 5,
           explicit_required_checks: ['ci / test', 'ci / lint'],
           priority_weights: { 'priority/urgent': 0, hotfix: 5 },
@@ -378,7 +382,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       )
     })
 
-    // Switch to Repo Overrides tab and edit expanded fields
+    // Switch to Repo Overrides tab and edit expanded fields + tri-state pr_status_comment_enabled
     const reposTab = screen.getByRole('tab', { name: /Repo Overrides/i })
     fireEvent.mouseDown(reposTab)
     fireEvent.click(reposTab)
@@ -393,6 +397,11 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     expect(ciInput).toHaveValue(45)
     expect(batchMaxInput).toHaveValue(4)
 
+    // Switch tri-state PR Status Comments override from Enabled -> Disabled (false)
+    const prStatusSelect = screen.getByRole('combobox', { name: 'PR Status Comments' })
+    fireEvent.click(prStatusSelect)
+    fireEvent.click(await screen.findByRole('option', { name: 'Disabled' }))
+
     fireEvent.change(ciInput, { target: { value: '60' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
     await waitFor(() => {
@@ -405,7 +414,21 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
           update_style: 'rebase',
           delete_branch_after_merge: 'true',
           batch_max_size: 4,
-          pr_status_comment_enabled: true,
+          pr_status_comment_enabled: false,
+        }),
+      )
+    })
+
+    // Creating a fresh override with untouched tri-state leaves pr_status_comment_enabled as null (inherit)
+    fireEvent.change(screen.getByPlaceholderText('acme/core-engine'), { target: { value: 'acme/web' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
+    await waitFor(() => {
+      expect(upsertOverrideSpy).toHaveBeenLastCalledWith(
+        'acme',
+        'web',
+        expect.objectContaining({
+          repo_full_name: 'acme/web',
+          pr_status_comment_enabled: null,
         }),
       )
     })

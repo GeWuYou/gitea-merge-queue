@@ -81,6 +81,8 @@ export function SettingsPage() {
     queryKey: ['system-settings'],
     queryFn: api.getSystemSettings,
     enabled: authResolved && isAdmin,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 
   const [form, setForm] = useState<SystemSettings | null>(null)
