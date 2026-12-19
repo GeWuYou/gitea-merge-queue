@@ -1,0 +1,110 @@
+# Observability, Dashboard & Responsive UI Contract
+
+This document is the authoritative design and operational reference for `gitea-merge-queue` telemetry, Prometheus `/metrics`, Apache ECharts analytics, and mobile/tablet responsive behavior. Future UI or observability changes must preserve these invariants.
+
+---
+
+## 1. Prometheus / OpenMetrics (`GET /metrics`)
+
+`gitea-merge-queue` exposes a zero-dependency OpenMetrics v0.0.4 endpoint (`text/plain; version=0.0.4; charset=utf-8`) implemented in `backend/internal/metrics/prometheus.go`.
+
+- **Toggle**: Controlled by `MQ_METRICS_ENABLED` (default `true`; returns `404` when `false`).
+- **Authentication**: Protected by the same `MQ_ADMIN_TOKEN` Bearer token / admin session middleware as `/api/v1/*` whenever `MQ_ADMIN_TOKEN` is configured.
+- **Zero-HTTP Read Invariant**: `/metrics` and `/api/v1/analytics` MUST evaluate repository policy via `policy.Manager.EffectiveLocal(...)` (SQLite + in-memory cache only) and never trigger outbound Gitea HTTP calls.
+
+### Exported Metrics
+
+| Metric | Type | Labels | Description |
+| :--- | :--- | :--- | :--- |
+| `mergequeue_info` | gauge | `version`, `bot_login` | Build version and resolved Gitea bot identity (`1`) |
+| `mergequeue_uptime_seconds` | gauge | — | Process uptime in seconds |
+| `mergequeue_engine_enabled` | gauge | — | Global scheduling switch (`1` enabled, `0` disabled) |
+| `mergequeue_engine_dry_run` | gauge | — | Global dry-run flag (`1` dry-run, `0` live) |
+| `mergequeue_active_heads` | gauge | — | Active head PR count across all repositories |
+| `mergequeue_queued_items` | gauge | — | Waiting PR count across all repositories |
+| `mergequeue_managed_repos` | gauge | — | Discovered repositories allowed by allowlist/denylist |
+| `mergequeue_paused_repos` | gauge | — | Managed repositories currently paused |
+| `mergequeue_unprotected_repos` | gauge | — | Managed repositories missing default branch protection (passively observed) |
+| `mergequeue_pool_max_active` | gauge | `pool` | Configured `max_active` concurrency cap per runner pool |
+| `mergequeue_pool_active` | gauge | `pool` | Active heads currently occupying slots in each pool |
+| `mergequeue_pool_queued` | gauge | `pool` | Queued PRs waiting behind each pool |
+| `mergequeue_events_total` | counter | `kind` | Cumulative audit events by kind (`enqueued`, `branch_updated`, `merged`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, etc.) |
+| `mergequeue_repo_events_total` | counter | `repo`, `kind` | Cumulative key queue events per repository |
+| `mergequeue_ejected_by_category_total` | counter | `category` | Cumulative ejected PRs by structured root-cause category (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`) |
+| `mergequeue_webhook_deliveries_total` | counter | `outcome` | Recorded webhook deliveries over the 30-day rolling retention window (`accepted`, `ignored`, `invalid_signature`, `bad_request`) |
+| `mergequeue_lead_time_seconds_avg` | gauge | — | Average end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
+| `mergequeue_lead_time_seconds_p50` | gauge | — | Median (P50) end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
+| `mergequeue_go_goroutines` | gauge | — | Current Go goroutine count |
+| `mergequeue_go_mem_alloc_bytes` | gauge | — | Allocated Go heap bytes |
+
+### Prometheus Scrape Example
+
+```yaml
+scrape_configs:
+  - job_name: gitea-merge-queue
+    scrape_interval: 30s
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials: "<MQ_ADMIN_TOKEN>"
+    static_configs:
+      - targets: ["gitea-merge-queue:8090"]
+```
+
+---
+
+## 2. Analytics & Operational APIs
+
+All `/api/v1/*` routes are defined in `openapi/openapi.yaml`:
+
+- `GET /api/v1/analytics?window=24h|7d|30d|all&repo=&tz_offset_min=0`
+  - Returns value KPIs (`merged_by_queue`, `merged_externally`, `automation_rate`, `branch_updates`, `ejected_total`, `merge_success_rate`, `cancelled_main_ci`, `automated_actions`, `avg_lead_time_sec`, `p50_lead_time_sec`, `avg_wait_time_sec`, `avg_ci_time_sec`), time-bucketed throughput series, per-repository leaderboard, ejection root-cause breakdown, webhook health stats, and runtime pulse.
+- `GET /api/v1/queues/history?repo=&state=&limit=20&offset=0`
+  - Paginated completed queue items (`MERGED`, `EJECTED`, `REMOVED`) with per-stage timing (`lead_time_sec`, `wait_time_sec`, `ci_time_sec`), `branch_update_count`, `eject_category`, and `merged_by_queue`.
+- `POST /api/v1/queues/reconcile-all`
+  - Triggers an immediate asynchronous reconciliation pass across all eligible repositories.
+- `POST /api/v1/queues/{owner}/{repo}/items/{pr}/retry`
+  - Re-enrolls an ejected PR back into the queue (clears `merge-queue:failed` / adds queue label as appropriate); returns `409 Conflict` if the PR is already queued or no longer open.
+
+---
+
+## 3. Dashboard Information Architecture & ECharts Conventions
+
+### Route Separation
+- **`/` (Dashboard Overview)**: Answers *"What value is the merge queue delivering right now?"* — 8-KPI Bento impact summary, ECharts throughput trend, ECharts ejection root-cause donut, per-repo leaderboard, compact active-queue snapshot, and engine/webhook pulse.
+- **`/queues` (Live Queues & Completed History)**: Operational workbench with two URL-synced tabs (`Live Queues` and `?tab=history` Completed History), live stage elapsed timers, repo-averaged ETA estimates, reconcile/pause/promote/eject controls, and one-click retry for ejected PRs.
+
+### Apache ECharts Rules
+- Always use **Apache ECharts (`echarts/core`)** with modular on-demand imports and `SVGRenderer` via `frontend/src/components/charts/EChart.tsx` and `frontend/src/components/charts/useChartPalette.ts`.
+- Never hand-code raw SVG charts or import the full monolithic `echarts` bundle.
+- Read colors dynamically from CSS variables (`--app-primary`, `--app-success`, `--app-warning`, `--app-danger`, `--app-border`, `--app-fg-muted`, etc.) so charts automatically match Light/Dark mode and all 4 accent presets (*Cobalt*, *Sakura*, *Astral*, *Emerald*).
+- Never use ECharts 6 deprecated `grid.containLabel: true`; use `grid: { ..., outerBoundsMode: 'same' }` instead.
+- Observe container width (`ResizeObserver` / `onWidthChange`) and switch to compact mobile layout (`< 480px`: shorter height, wrapping left-aligned legend, adjusted grid top) so legends and axes never collide.
+
+---
+
+## 4. Responsive Breakpoint & Layout Contract
+
+The React console follows the Aruhaia responsive design system so phone (`360px` / `390px`), tablet (`768px`), and desktop (`1440px`) viewports remain clean and overflow-free.
+
+### Viewport Tiers
+| Tier | Width | Navigation | Data Presentation |
+| :--- | :--- | :--- | :--- |
+| **Mobile** | `< 640px` (`< sm`) | Top bar + slide-out Drawer (`AppShell`) | Stacked toolbars, 2-col KPI Bento, single-column mobile card lists |
+| **Tablet** | `640px – 1023px` (`sm`–`md`) | Top bar + slide-out Drawer (full-width main canvas) | 2-column card grids for wide tables (`QueueHistoryTable`, `ReposPage`, `AuditLogPage`); compact 5-col table on `RepoImpactCard` |
+| **Desktop** | `>= 1024px` (`lg+`) | Collapsible left sidebar (`248px` / `72px`) | Full multi-column tables + 4×2 KPI Bento + 12-col asymmetric chart grid |
+
+### Mandatory Table-to-Card Fallbacks
+Every data table must pair its desktop `<table>` with a structured narrow-viewport card list tagged with `data-testid="*-mobile-cards"`:
+- `RepoImpactCard`: `md:hidden` (`data-testid="repo-impact-mobile-cards"`) / `hidden md:block`
+- `QueueHistoryTable`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="queue-history-mobile-cards"`) / `hidden lg:block`
+- `ReposPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="repos-mobile-cards"`) / `hidden lg:block`
+- `AuditLogPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="audit-events-mobile-cards"`) / `hidden lg:block`
+
+### Shared Control Anti-Overflow Invariants
+1. **`PageHeader`**: Split grid `grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]` so titles and action rows never force horizontal scroll.
+2. **`TabsList`**: Use `flex-wrap sm:flex-nowrap` so multi-tab headers never clip the last tab on `360px` screens.
+3. **`AppSelect`**: Trigger enforces `text-left min-w-0 [&>span]:truncate [&>span]:text-left [&>span]:min-w-0` so long option labels stay single-line left-aligned with clean ellipsis.
+4. **Wrapping metadata rows**: Never put `shrink-0` on flex containers that hold timestamps, CI summaries, or action links inside cards; use `min-w-0 max-w-full flex-wrap`.
+5. **`StateStepper`**: Hide horizontal connector lines below `sm:` (`hidden sm:inline-block`) so wrapped pills never show dangling dashes.
+6. **Zero Overflow Gate**: `document.documentElement.scrollWidth <= window.innerWidth` and `main.scrollWidth <= main.clientWidth + 2` across `360×800`, `390×844`, `768×1024`, and `1440×900` on all routes.

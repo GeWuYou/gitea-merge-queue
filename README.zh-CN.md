@@ -51,23 +51,25 @@
 | **智能多米诺推进与冗余 CI 回收** | 已对齐 `main` 的 PR 自动跳过 `/update`；连续排空多个 PR 时自动取消被新提交覆盖的中间态 `main` CI，极大节省算力。 |
 | **防假绿门禁与乐观锁防漂移** | 自动读取 Gitea 分支保护必填检查；`ci_appear_timeout_sec` 防止 0 检查假绿误合；合并时校验 `head_commit_id` 杜绝合入未测代码。 |
 | **优先级插队与堆叠 PR 依赖** | 支持 `priority/urgent`、`priority/high`、`ci` 非抢占式插队，以及 PR 正文 `Depends-On: #123` 前置依赖拓扑排序。 |
+| **首页价值仪表盘、ECharts 与 Prometheus `/metrics`** | 直观量化自动合入数、自动更新分支次数、拦截问题 PR、节省冗余 `main` CI 次数、端到端/排队/CI 耗时与 Webhook 健康度，并内置零依赖 OpenMetrics `/metrics` 指标端点。 |
+| **完成历史、一键重试与全端响应式适配** | 独立 `/queues` 实时队列与历史双标签工作台，支持阶段实时计时、ETA 预估与被踢出 PR 一键重试；手机/平板端自动切换抽屉导航与卡片列表布局。 |
 | **左上角一键验签自动更新** | 点击控制台左上角版本号即可自动检查 GitHub Release、校验 SHA-256 签名清单、`VACUUM INTO` 热备份 SQLite、平滑重启并在失败时自动回滚。 |
 
 ---
 
 ## 控制台界面预览
 
-采用通透浅色（**浅色通透 Airy Light**）与深海蓝灰（**深海蓝灰 Deep Slate**）双主题工作台，内置 4 套主题强调色（星海蓝 / 绯樱粉 / 星夜紫 / 松林绿）、`⌘K` 快捷命令面板与完整中英双语切换。
+采用通透浅色（**浅色通透 Airy Light**）与深海蓝灰（**深海蓝灰 Deep Slate**）双主题响应式工作台，内置 4 套主题强调色（星海蓝 / 绯樱粉 / 星夜紫 / 松林绿）、Apache ECharts 动态配色图表、手机/平板卡片自适应、`⌘K` 快捷命令面板与完整中英双语切换。
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/assets/dashboard-light.png" alt="实时队列 — 浅色模式" />
-      <p align="center"><sub><strong>实时合并队列（浅色模式）</strong> — 活跃队首流水线、Runner 算力池配额与实时调度轨迹</sub></p>
+      <img src="docs/assets/dashboard-light.png" alt="首页仪表盘 — 浅色模式" />
+      <p align="center"><sub><strong>首页仪表盘（浅色模式）</strong> — 8 项核心价值 KPI、ECharts 吞吐趋势图、拦截归因分布与实时队列快照</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/assets/dashboard-dark.png" alt="实时队列 — 深色模式" />
-      <p align="center"><sub><strong>实时合并队列（深色模式）</strong> — 多层次深海蓝灰表面，高对比度状态遥测</sub></p>
+      <img src="docs/assets/dashboard-dark.png" alt="首页仪表盘 — 深色模式" />
+      <p align="center"><sub><strong>首页仪表盘（深色模式）</strong> — 多层次深海蓝灰表面与跟随主题配色的 ECharts SVG 遥测图表</sub></p>
     </td>
   </tr>
   <tr>
@@ -195,7 +197,8 @@ MQ_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
 | 文档 | 说明 |
 | :--- | :--- |
 | [docs/gitea-setup.md](docs/gitea-setup.md) | 专用机器人账号、PAT 权限、System Webhook 与分支保护配置指南 |
-| [docs/architecture.md](docs/architecture.md) | 状态机不变量、防假绿校验与 SQLite WAL 表结构设计 |
+| [docs/architecture.md](docs/architecture.md) | 状态机不变量、防假绿校验、遥测指标与 SQLite WAL 表结构设计 |
+| [docs/observability-and-ui.md](docs/observability-and-ui.md) | Prometheus `/metrics` 指标清单、分析 API、ECharts 规范与全端响应式设计契约 |
 | [docs/dynamic-tuning.md](docs/dynamic-tuning.md) | Runner 算力池、三层热继承策略与 `.gitea/merge-queue.toml` 参考 |
 | [docs/self-update.md](docs/self-update.md) | 签名清单校验、Sidecar 安全协议、备份与自动回滚机制 |
 | [docs/conflict-resolver-spec.md](docs/conflict-resolver-spec.md) | 面向 AI / Worktree 自动解冲突的 `ConflictResolver` 插件接口规范 |

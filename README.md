@@ -49,23 +49,25 @@ Running parallel AI coding agents against a self-hosted Gitea instance produces 
 | **Smart Domino Progression** | Skips `/update` when a PR is already up-to-date, cancels superseded intermediate `main` CI runs when draining bursts, and immediately promotes the next PR. |
 | **Anti-False-Green & Head Lock** | Enforces Gitea Branch Protection required checks, rejects empty-check merges after `ci_appear_timeout_sec`, and passes `head_commit_id` optimistic locking on merge. |
 | **Priority & Stacked PR Dependencies** | Non-preemptive priority labels (`priority/urgent`, `priority/high`, `ci`) plus `Depends-On: #123` ordering for stacked agent branches. |
+| **Value Dashboard, ECharts & Prometheus `/metrics`** | Quantify auto-merges, automated branch updates, guarded ejections, cancelled redundant `main` CI runs, lead/wait/CI durations, and webhook health via modular Apache ECharts SVG charts and a zero-dep OpenMetrics `/metrics` endpoint. |
+| **Completed History, One-Click Retry & Mobile UI** | Dedicated `/queues` dual-tab workbench with stage timers, ETA estimates, one-click retry for ejected PRs, and full mobile/tablet responsive card layouts. |
 | **One-Click Verified Self-Update** | Click the top-left version pill to verify SHA-256 GitHub Release manifests, run a SQLite `VACUUM INTO` hot backup, upgrade via an optional sidecar, and auto-rollback on unhealthy boot. |
 
 ---
 
 ## Console Gallery
 
-Modern dual-theme workbench (**Airy Light** & **Deep Slate Dark**) with 4 accent presets (*Cobalt Ops*, *Sakura Air*, *Astral Violet*, *Emerald CI*), `⌘K` command palette, and full Chinese / English i18n.
+Modern dual-theme, fully responsive workbench (**Airy Light** & **Deep Slate Dark**) with 4 accent presets (*Cobalt Ops*, *Sakura Air*, *Astral Violet*, *Emerald CI*), Apache ECharts telemetry, mobile/tablet drawer & card-list layouts, `⌘K` command palette, and full Chinese / English i18n.
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/assets/dashboard-light.png" alt="Live Queues — Airy Light" />
-      <p align="center"><sub><strong>Live Queues (Airy Light)</strong> — Active head stepper, Runner Pools, and live activity timeline</sub></p>
+      <img src="docs/assets/dashboard-light.png" alt="Dashboard Overview — Airy Light" />
+      <p align="center"><sub><strong>Dashboard Overview (Airy Light)</strong> — 8-KPI value impact Bento, ECharts throughput trend, ejection breakdown, and live queue snapshot</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/assets/dashboard-dark.png" alt="Live Queues — Deep Slate Dark" />
-      <p align="center"><sub><strong>Live Queues (Deep Slate)</strong> — Layered navy surfaces tuned for high-contrast telemetry</sub></p>
+      <img src="docs/assets/dashboard-dark.png" alt="Dashboard Overview — Deep Slate Dark" />
+      <p align="center"><sub><strong>Dashboard Overview (Deep Slate)</strong> — Layered navy surfaces with theme-adaptive ECharts SVG telemetry</sub></p>
     </td>
   </tr>
   <tr>
@@ -193,7 +195,8 @@ Versions are calculated deterministically from Conventional Commits via [`script
 | Document | Description |
 | :--- | :--- |
 | [docs/gitea-setup.md](docs/gitea-setup.md) | Bot account, PAT scopes, Gitea System Webhook, and Branch Protection checklist |
-| [docs/architecture.md](docs/architecture.md) | State machine invariants, anti-false-green checks, and SQLite WAL schema |
+| [docs/architecture.md](docs/architecture.md) | State machine invariants, anti-false-green checks, telemetry schema, and SQLite WAL architecture |
+| [docs/observability-and-ui.md](docs/observability-and-ui.md) | Prometheus `/metrics` catalog, Analytics APIs, ECharts conventions, and responsive UI contract |
 | [docs/dynamic-tuning.md](docs/dynamic-tuning.md) | Runner Pools, 3-layer policy inheritance, and `.gitea/merge-queue.toml` reference |
 | [docs/self-update.md](docs/self-update.md) | Signed release manifest verification, sidecar protocol, backup & rollback |
 | [docs/conflict-resolver-spec.md](docs/conflict-resolver-spec.md) | `ConflictResolver` plugin interface for future AI / worktree auto-resolution |
