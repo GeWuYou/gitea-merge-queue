@@ -61,12 +61,19 @@ On each participating repository's `main` branch:
    label enrollment, apply its configured queue label.
 4. In Forge, check the repository or system webhook delivery log for a delivery
    from that PR to MergeRail with a 2xx response. Refresh **Setup check** to see
-   the rehearsal record with its PR number, commit, time, and audit link. Queue
-   observations can also come from reconciliation, so they do not confirm
-   webhook delivery. A past observation is a reason to rehearse again.
+   the last accepted delivery recorded for this repository and the rehearsal
+   record with its PR number, commit, time, and audit link. Receipts older than
+   24 hours are shown as past receipts. If the receipt is absent or old, trigger
+   another delivery and check it in Forge. Use the Forge delivery log to confirm
+   the current hook and test PR before enabling live merges. Queue observations
+   can come from reconciliation, so confirm delivery separately.
 5. After confirming delivery and the rehearsal, go to **Policies → Repository
    Overrides**, edit this repository, set `dry_run` to `false`, and save. Live
    candidates still need their own merge verification.
+
+The repository list shows when its snapshot was loaded. Use **Refresh** to
+request current settings while the page is open. Repository changes made from
+the list also refresh it after they succeed.
 
 ## 5. Speculative Batching Prerequisites
 

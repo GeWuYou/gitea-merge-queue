@@ -1417,7 +1417,19 @@ export interface components {
             ejection_reasons: components["schemas"]["EjectionReasonStat"][];
             live_queues: components["schemas"]["RepoQueueView"][];
             repos: components["schemas"]["RepoDiagnostic"][];
+            /** @description Last accepted delivery recorded for the requested repository. Omitted for unfiltered requests or when no retained evidence is available. */
+            repo_webhook_evidence?: components["schemas"]["RepoWebhookEvidence"];
             recommendations: components["schemas"]["DiagnosticRecommendation"][];
+        };
+        /** @description Historical webhook acceptance observed by MergeRail. Check Forge delivery history for the current hook configuration and test delivery. */
+        RepoWebhookEvidence: {
+            repo_full_name: string;
+            /** @description Recorded event type, falling back to the event name when no distinct type was supplied. */
+            event: string;
+            /** Format: date-time */
+            received_at: string;
+            /** @description Whether the receipt is older than 24 hours at the time of the brief. */
+            stale: boolean;
         };
         SyncLabelsResponse: {
             created: string[];

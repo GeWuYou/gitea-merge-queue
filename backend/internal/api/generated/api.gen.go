@@ -846,9 +846,12 @@ type DiagnosticBriefResponse struct {
 	LiveQueues       []RepoQueueView            `json:"live_queues"`
 	Pools            []PoolStatus               `json:"pools"`
 	Recommendations  []DiagnosticRecommendation `json:"recommendations"`
-	Repos            []RepoDiagnostic           `json:"repos"`
-	Version          string                     `json:"version"`
-	Window           string                     `json:"window"`
+
+	// RepoWebhookEvidence Historical webhook acceptance observed by MergeRail. Check Forge delivery history for the current hook configuration and test delivery.
+	RepoWebhookEvidence *RepoWebhookEvidence `json:"repo_webhook_evidence,omitempty"`
+	Repos               []RepoDiagnostic     `json:"repos"`
+	Version             string               `json:"version"`
+	Window              string               `json:"window"`
 }
 
 // DiagnosticRecommendation defines model for DiagnosticRecommendation.
@@ -1300,6 +1303,17 @@ type RepoQueueView struct {
 	Paused         bool             `json:"paused"`
 	PoolName       string           `json:"pool_name"`
 	RepoFullName   string           `json:"repo_full_name"`
+}
+
+// RepoWebhookEvidence Historical webhook acceptance observed by MergeRail. Check Forge delivery history for the current hook configuration and test delivery.
+type RepoWebhookEvidence struct {
+	// Event Recorded event type, falling back to the event name when no distinct type was supplied.
+	Event        string    `json:"event"`
+	ReceivedAt   time.Time `json:"received_at"`
+	RepoFullName string    `json:"repo_full_name"`
+
+	// Stale Whether the receipt is older than 24 hours at the time of the brief.
+	Stale bool `json:"stale"`
 }
 
 // RunnerPool defines model for RunnerPool.

@@ -83,6 +83,7 @@ type Store interface {
 	// Webhook telemetry
 	AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error
 	GetWebhookStats(ctx context.Context, since time.Time) (domain.WebhookStats, error)
+	LatestAcceptedWebhookDelivery(ctx context.Context, repoFullName string) (*domain.WebhookDelivery, error)
 	CountWebhookDeliveriesByOutcome(ctx context.Context) (map[string]int, error)
 	PruneWebhookDeliveries(ctx context.Context, before time.Time) error
 

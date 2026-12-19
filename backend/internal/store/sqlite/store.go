@@ -730,6 +730,32 @@ func (s *Store) AppendWebhookDelivery(ctx context.Context, d domain.WebhookDeliv
 	return err
 }
 
+// LatestAcceptedWebhookDelivery returns the last recorded acceptance for one repository.
+func (s *Store) LatestAcceptedWebhookDelivery(ctx context.Context, repoFullName string) (*domain.WebhookDelivery, error) {
+	if repoFullName == "" {
+		return nil, nil
+	}
+	var delivery domain.WebhookDelivery
+	var createdAt string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, event, event_type, action, repo_full_name, outcome, message, created_at
+		FROM webhook_deliveries
+		WHERE repo_full_name = ? COLLATE NOCASE AND outcome = 'accepted'
+		ORDER BY id DESC
+		LIMIT 1`, repoFullName).Scan(
+		&delivery.ID, &delivery.Event, &delivery.EventType, &delivery.Action,
+		&delivery.RepoFullName, &delivery.Outcome, &delivery.Message, &createdAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	delivery.CreatedAt = parseTime(createdAt)
+	return &delivery, nil
+}
+
 func (s *Store) GetWebhookStats(ctx context.Context, since time.Time) (domain.WebhookStats, error) {
 	var st domain.WebhookStats
 	rows, err := s.db.QueryContext(ctx, `
