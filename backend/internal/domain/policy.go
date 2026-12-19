@@ -35,6 +35,7 @@ type GlobalPolicy struct {
 	ReconcileIdleSec       int            `json:"reconcile_idle_sec" yaml:"reconcile_idle_sec"`
 	CancelSupersededMainCI bool           `json:"cancel_superseded_main_ci" yaml:"cancel_superseded_main_ci"`
 	CancelQueuedPRCI       bool           `json:"cancel_queued_pr_ci" yaml:"cancel_queued_pr_ci"`
+	PRStatusCommentEnabled bool           `json:"pr_status_comment_enabled" yaml:"pr_status_comment_enabled"`
 	SupersededMainWorkflow []string       `json:"superseded_main_workflows" yaml:"superseded_main_workflows"`
 	BatchEnabled           bool           `json:"batch_enabled" yaml:"batch_enabled"`
 	BatchMaxSize           int            `json:"batch_max_size" yaml:"batch_max_size"`
@@ -73,6 +74,7 @@ type RepoOverride struct {
 	CITimeoutMin           *int      `json:"ci_timeout_min,omitempty" yaml:"ci_timeout_min,omitempty" toml:"ci_timeout_min"`
 	CancelSupersededMainCI *bool     `json:"cancel_superseded_main_ci,omitempty" yaml:"cancel_superseded_main_ci,omitempty" toml:"cancel_superseded_main_ci"`
 	CancelQueuedPRCI       *bool     `json:"cancel_queued_pr_ci,omitempty" yaml:"cancel_queued_pr_ci,omitempty" toml:"cancel_queued_pr_ci"`
+	PRStatusCommentEnabled *bool     `json:"pr_status_comment_enabled,omitempty" yaml:"pr_status_comment_enabled,omitempty" toml:"pr_status_comment_enabled"`
 	SupersededMainWorkflow []string  `json:"superseded_main_workflows,omitempty" yaml:"superseded_main_workflows,omitempty" toml:"superseded_main_workflows"`
 	BatchEnabled           *bool     `json:"batch_enabled,omitempty" yaml:"batch_enabled,omitempty" toml:"batch_enabled"`
 	BatchMaxSize           *int      `json:"batch_max_size,omitempty" yaml:"batch_max_size,omitempty" toml:"batch_max_size"`
@@ -275,6 +277,9 @@ func (e EffectivePolicy) ApplyOverride(o *RepoOverride) EffectivePolicy {
 	}
 	if o.CancelQueuedPRCI != nil {
 		e.CancelQueuedPRCI = *o.CancelQueuedPRCI
+	}
+	if o.PRStatusCommentEnabled != nil {
+		e.PRStatusCommentEnabled = *o.PRStatusCommentEnabled
 	}
 	if len(o.SupersededMainWorkflow) > 0 {
 		e.SupersededMainWorkflow = append([]string(nil), o.SupersededMainWorkflow...)

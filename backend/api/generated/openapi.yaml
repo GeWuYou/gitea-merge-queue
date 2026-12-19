@@ -1317,6 +1317,129 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UpdateOperationStatus'
+  /api/v1/system/settings:
+    get:
+      tags: [system]
+      operationId: getSystemSettings
+      summary: Read dynamic instance system settings and read-only runtime diagnostics (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current system settings and runtime diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemSettingsResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      tags: [system]
+      operationId: updateSystemSettings
+      summary: Update dynamic instance system settings with optimistic CAS version check (admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemSettingsUpdateRequest'
+      responses:
+        '200':
+          description: Updated system settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemSettingsResponse'
+        '400':
+          description: Invalid settings payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Settings version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/system/settings/probe-forge:
+    post:
+      tags: [system]
+      operationId: probeForgeConnection
+      summary: Probe configured Forge API connectivity and latency (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Forge probe result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForgeProbeResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/system/settings/backup:
+    post:
+      tags: [system]
+      operationId: createSystemBackup
+      summary: Create a timestamped WAL-consistent SQLite backup in the managed backups directory (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: SQLite backup metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemBackupResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/system/settings/notify/test:
+    post:
+      tags: [system]
+      operationId: sendTestNotification
+      summary: Send a live test notification using saved webhook notification settings (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Test webhook delivery result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotifyTestResponse'
+        '400':
+          description: Notification webhook URL is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   securitySchemes:
     bearerAuth:
@@ -2494,6 +2617,8 @@ components:
           type: boolean
         cancel_queued_pr_ci:
           type: boolean
+        pr_status_comment_enabled:
+          type: boolean
         superseded_main_workflows:
           type: array
           items:
@@ -2588,6 +2713,9 @@ components:
           type: boolean
           nullable: true
         cancel_queued_pr_ci:
+          type: boolean
+          nullable: true
+        pr_status_comment_enabled:
           type: boolean
           nullable: true
         superseded_main_workflows:
@@ -3041,3 +3169,221 @@ components:
           type: string
         force_when_busy:
           type: boolean
+    SystemLogLevel:
+      type: string
+      enum: [debug, info, warn, error]
+    SystemUpdateChannel:
+      type: string
+      enum: [stable, prerelease]
+    NotifyEventType:
+      type: string
+      enum: [pr_ejected, batch_fallback, webhook_signature_error, update_available]
+    SystemSettings:
+      type: object
+      required:
+        - access_token_ttl_min
+        - refresh_token_ttl_days
+        - cli_refresh_token_ttl_days
+        - default_oauth_role
+        - webauthn_enabled
+        - log_level
+        - webhook_retention_days
+        - audit_retention_days
+        - update_check_enabled
+        - update_channel
+        - notify_webhook_url
+        - notify_events
+      properties:
+        access_token_ttl_min:
+          type: integer
+          minimum: 5
+          maximum: 120
+        refresh_token_ttl_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        cli_refresh_token_ttl_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        default_oauth_role:
+          $ref: '#/components/schemas/UserRole'
+        webauthn_enabled:
+          type: boolean
+        log_level:
+          $ref: '#/components/schemas/SystemLogLevel'
+        webhook_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        audit_retention_days:
+          type: integer
+          minimum: 7
+          maximum: 3650
+        update_check_enabled:
+          type: boolean
+        update_channel:
+          $ref: '#/components/schemas/SystemUpdateChannel'
+        notify_webhook_url:
+          type: string
+        notify_events:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotifyEventType'
+    SystemSettingsWrite:
+      type: object
+      required:
+        - access_token_ttl_min
+        - refresh_token_ttl_days
+        - cli_refresh_token_ttl_days
+        - default_oauth_role
+        - webauthn_enabled
+        - log_level
+        - webhook_retention_days
+        - audit_retention_days
+        - update_check_enabled
+        - update_channel
+        - notify_webhook_url
+        - notify_events
+      properties:
+        access_token_ttl_min:
+          type: integer
+          minimum: 5
+          maximum: 120
+        refresh_token_ttl_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        cli_refresh_token_ttl_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        default_oauth_role:
+          $ref: '#/components/schemas/UserRole'
+        webauthn_enabled:
+          type: boolean
+        log_level:
+          $ref: '#/components/schemas/SystemLogLevel'
+        webhook_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        audit_retention_days:
+          type: integer
+          minimum: 7
+          maximum: 3650
+        update_check_enabled:
+          type: boolean
+        update_channel:
+          $ref: '#/components/schemas/SystemUpdateChannel'
+        notify_webhook_url:
+          type: string
+        notify_webhook_secret:
+          type: string
+          description: Write-only HMAC-SHA256 secret; omit or leave empty to preserve the existing secret unless clear_notify_webhook_secret is true
+        notify_events:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotifyEventType'
+    SystemSettingsResponse:
+      type: object
+      required:
+        - version
+        - updated_at
+        - settings
+        - notify_webhook_secret_configured
+        - forge_type
+        - forge_url
+        - webhook_url
+        - oauth_callback_url
+        - auth_mode
+        - sqlite_path
+        - env_pr_status_repos
+      properties:
+        version:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
+        settings:
+          $ref: '#/components/schemas/SystemSettings'
+        notify_webhook_secret_configured:
+          type: boolean
+        forge_type:
+          type: string
+        forge_url:
+          type: string
+        webhook_url:
+          type: string
+        oauth_callback_url:
+          type: string
+        auth_mode:
+          type: string
+          enum: [disabled, admin_token, oauth, oauth_and_admin_token]
+        sqlite_path:
+          type: string
+        env_pr_status_repos:
+          type: array
+          items:
+            type: string
+    SystemSettingsUpdateRequest:
+      type: object
+      required:
+        - expected_version
+        - settings
+      properties:
+        expected_version:
+          type: integer
+        settings:
+          $ref: '#/components/schemas/SystemSettingsWrite'
+        clear_notify_webhook_secret:
+          type: boolean
+    ForgeProbeResponse:
+      type: object
+      required:
+        - ok
+        - forge_type
+        - latency_ms
+      properties:
+        ok:
+          type: boolean
+        forge_type:
+          type: string
+        latency_ms:
+          type: integer
+          format: int64
+        bot_login:
+          type: string
+        message:
+          type: string
+    SystemBackupResponse:
+      type: object
+      required:
+        - filename
+        - size_bytes
+        - created_at
+      properties:
+        filename:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+    NotifyTestResponse:
+      type: object
+      required:
+        - ok
+        - status_code
+        - latency_ms
+      properties:
+        ok:
+          type: boolean
+        status_code:
+          type: integer
+        latency_ms:
+          type: integer
+          format: int64
+        error:
+          type: string

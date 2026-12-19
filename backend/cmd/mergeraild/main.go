@@ -19,6 +19,9 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/config"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/notify"
+	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/gin-gonic/gin"
 )
 
@@ -63,14 +66,41 @@ func main() {
 	}
 	defer func() { _ = st.Close() }()
 
-	pm, eng, err := assembleQueue(ctx, cfg, st, fc, logger)
+	settingsDefaults := domain.DefaultSystemSettings()
+	settingsDefaults.AccessTokenTTLMin = cfg.AccessTokenTTLMin
+	settingsDefaults.RefreshTokenTTLDays = cfg.RefreshTokenTTLDays
+	settingsDefaults.WebAuthnEnabled = cfg.WebAuthnEnabled
+	settingsDefaults.LogLevel = cfg.LogLevel
+	settingsDefaults.UpdateCheckEnabled = cfg.UpdateCheckEnabled
+	if cfg.UpdateChannel == "beta" {
+		settingsDefaults.UpdateChannel = "prerelease"
+	} else {
+		settingsDefaults.UpdateChannel = "stable"
+	}
+	settingsMgr, err := settings.NewManager(ctx, st, settingsDefaults)
+	if err != nil {
+		logger.Error("initialize system settings failed", "error", err)
+		os.Exit(1)
+	}
+	diagnostics.SetLevel(settingsMgr.Current().LogLevel)
+	settingsMgr.OnChange(func(s domain.SystemSettings) {
+		diagnostics.SetLevel(s.LogLevel)
+	})
+
+	notifier := notify.NewWebhookNotifier(logger, nil)
+	notifier.ApplySettings(settingsMgr.Current())
+	settingsMgr.OnChange(notifier.ApplySettings)
+	notifier.Start(ctx)
+	defer notifier.Close()
+
+	pm, eng, err := assembleQueue(ctx, cfg, st, fc, settingsMgr, notifier, logger)
 	if err != nil {
 		logger.Error("initialize queue engine failed", "error", err)
 		os.Exit(1)
 	}
 	eng.Start(ctx)
 
-	httpSrv := assembleHTTP(cfg, st, pm, eng, errWriter, logger)
+	httpSrv := assembleHTTP(cfg, st, pm, eng, settingsMgr, notifier, errWriter, logger)
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("mergeraild listening",

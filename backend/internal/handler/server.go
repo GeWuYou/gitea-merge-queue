@@ -11,8 +11,10 @@ import (
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/notify"
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/GeWuYou/mergerail/internal/store"
 	"github.com/GeWuYou/mergerail/internal/updater"
 	"github.com/gin-gonic/gin"
@@ -20,16 +22,28 @@ import (
 
 const SessionCookieName = auth.RefreshCookieName
 
+// RuntimeInfo carries read-only deployment metadata surfaced in admin /settings diagnostics.
+type RuntimeInfo struct {
+	PublicURL        string
+	ForgeURL         string
+	ForgePublicURL   string
+	SQLitePath       string
+	EnvPRStatusRepos []string
+}
+
 // Server implements generated.StrictServerInterface backed by domain services.
 type Server struct {
-	version   string
-	forgeType string
-	forgeURL  string
-	store     store.Store
-	policy    *policy.Manager
-	engine    *scheduler.Engine
-	updater   *updater.Service
-	authSvc   *auth.Service
+	version     string
+	forgeType   string
+	forgeURL    string
+	store       store.Store
+	policy      *policy.Manager
+	engine      *scheduler.Engine
+	updater     *updater.Service
+	authSvc     *auth.Service
+	settings    *settings.Manager
+	notifier    *notify.WebhookNotifier
+	runtimeInfo RuntimeInfo
 }
 
 var _ generated.StrictServerInterface = (*Server)(nil)
@@ -48,6 +62,15 @@ func NewServer(version, forgeURL, adminToken string, st store.Store, pm *policy.
 		ForgeType:  forge.TypeGitea,
 		ForgeURL:   forgeURL,
 	})
+	var settingsMgr *settings.Manager
+	if st != nil {
+		settingsMgr, _ = settings.NewManager(context.Background(), st, domain.DefaultSystemSettings())
+	}
+	notifier := notify.NewWebhookNotifier(nil, nil)
+	if settingsMgr != nil {
+		notifier.ApplySettings(settingsMgr.Current())
+		settingsMgr.OnChange(notifier.ApplySettings)
+	}
 	return &Server{
 		version:   version,
 		forgeType: forge.TypeGitea,
@@ -57,7 +80,34 @@ func NewServer(version, forgeURL, adminToken string, st store.Store, pm *policy.
 		engine:    eng,
 		updater:   upd,
 		authSvc:   authSvc,
+		settings:  settingsMgr,
+		notifier:  notifier,
+		runtimeInfo: RuntimeInfo{
+			ForgeURL: forgeURL,
+		},
 	}
+}
+
+// WithSettingsManager injects the shared runtime system settings manager.
+func (s *Server) WithSettingsManager(m *settings.Manager) *Server {
+	if m != nil {
+		s.settings = m
+	}
+	return s
+}
+
+// WithNotifier injects the shared outbound webhook notifier.
+func (s *Server) WithNotifier(n *notify.WebhookNotifier) *Server {
+	if n != nil {
+		s.notifier = n
+	}
+	return s
+}
+
+// WithRuntimeInfo configures read-only deployment info shown in admin /settings diagnostics.
+func (s *Server) WithRuntimeInfo(info RuntimeInfo) *Server {
+	s.runtimeInfo = info
+	return s
 }
 
 // WithForgeType sets the normalized forge type ("gitea" or "forgejo") reported in API responses.

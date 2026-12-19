@@ -2,18 +2,22 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/config"
+	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/handler"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/metrics"
+	"github.com/GeWuYou/mergerail/internal/notify"
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/router"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/GeWuYou/mergerail/internal/store"
 	"github.com/GeWuYou/mergerail/internal/updater"
 	"github.com/GeWuYou/mergerail/internal/webhook"
@@ -25,6 +29,8 @@ func assembleHTTP(
 	st store.Store,
 	pm *policy.Manager,
 	eng *scheduler.Engine,
+	settingsMgr *settings.Manager,
+	notifier *notify.WebhookNotifier,
 	errWriter *httpresponse.Writer,
 	logger *slog.Logger,
 ) *http.Server {
@@ -45,6 +51,26 @@ func assembleHTTP(
 		Store:         st,
 		Logger:        logger,
 	})
+	if settingsMgr != nil {
+		cur := settingsMgr.Current()
+		upd.ApplyRuntimeConfig(cur.UpdateCheckEnabled, cur.UpdateChannel)
+		settingsMgr.OnChange(func(s domain.SystemSettings) {
+			upd.ApplyRuntimeConfig(s.UpdateCheckEnabled, s.UpdateChannel)
+		})
+	}
+	if notifier != nil {
+		upd.WithUpdateAvailableCallback(func(latestVersion, latestTag, releaseURL string) {
+			notifier.Notify(
+				domain.NotifyEventUpdateAvailable,
+				fmt.Sprintf("New MergeRail release available: %s", latestTag),
+				map[string]any{
+					"version":     latestVersion,
+					"tag":         latestTag,
+					"release_url": releaseURL,
+				},
+			)
+		})
+	}
 	webAuthnEnabled := cfg.WebAuthnEnabled
 	authSvc, authErr := auth.NewService(context.Background(), st, auth.Options{
 		AdminToken:             cfg.AdminToken,
@@ -67,8 +93,24 @@ func assembleHTTP(
 	if authErr != nil {
 		logger.Error("failed to initialize auth service", "error", authErr)
 	}
-	apiSrv := handler.NewServer(version, cfg.ForgeURL, cfg.AdminToken, st, pm, eng, upd).WithForgeType(cfg.ForgeType).WithAuthService(authSvc)
-	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).WithRecorder(st)
+	if authSvc != nil && settingsMgr != nil {
+		authSvc.WithSettingsProvider(settingsMgr)
+	}
+	apiSrv := handler.NewServer(version, cfg.ForgeURL, cfg.AdminToken, st, pm, eng, upd).
+		WithForgeType(cfg.ForgeType).
+		WithAuthService(authSvc).
+		WithSettingsManager(settingsMgr).
+		WithNotifier(notifier).
+		WithRuntimeInfo(handler.RuntimeInfo{
+			PublicURL:        cfg.PublicURL,
+			ForgeURL:         cfg.ForgeURL,
+			ForgePublicURL:   cfg.ForgePublicURL,
+			SQLitePath:       cfg.SQLitePath,
+			EnvPRStatusRepos: cfg.PRStatusRepos,
+		})
+	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
+		WithRecorder(st).
+		WithEventNotifier(notifier)
 	var webHandler http.Handler
 	if cfg.WebEnabled {
 		webHandler = webui.NewHandler()

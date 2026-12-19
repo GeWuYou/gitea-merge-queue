@@ -88,6 +88,9 @@ func (s *Service) PasskeyEnabled() bool {
 	if s == nil {
 		return false
 	}
+	if cfg, ok := s.currentSettings(); ok {
+		return cfg.WebAuthnEnabled
+	}
 	if s.opts.WebAuthnEnabled != nil && !*s.opts.WebAuthnEnabled {
 		return false
 	}

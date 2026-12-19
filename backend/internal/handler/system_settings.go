@@ -1,0 +1,298 @@
+package handler
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/gin-gonic/gin"
+)
+
+func (s *Server) GetSystemSettings(ctx context.Context, _ generated.GetSystemSettingsRequestObject) (generated.GetSystemSettingsResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+		return nil, err
+	}
+	reqCtx := requestContext(ctx)
+	if s.settings == nil {
+		return nil, fmt.Errorf("system settings manager unavailable")
+	}
+	rec := s.settings.Get(reqCtx)
+	return generated.GetSystemSettings200JSONResponse(s.toSystemSettingsResponse(ctx, rec)), nil
+}
+
+func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.UpdateSystemSettingsRequestObject) (generated.UpdateSystemSettingsResponseObject, error) {
+	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return generated.UpdateSystemSettings400JSONResponse{
+			Code:      "bad_request",
+			Message:   "missing request body",
+			RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
+		}, nil
+	}
+	if s.settings == nil {
+		return nil, fmt.Errorf("system settings manager unavailable")
+	}
+	reqCtx := requestContext(ctx)
+	clearSecret := request.Body.ClearNotifyWebhookSecret != nil && *request.Body.ClearNotifyWebhookSecret
+	next := fromSystemSettingsWriteDTO(request.Body.Settings)
+	secretProvided := strings.TrimSpace(next.NotifyWebhookSecret) != ""
+
+	saved, err := s.settings.Update(reqCtx, request.Body.ExpectedVersion, next, clearSecret)
+	if err != nil {
+		reqID := strPtrOrNil(diagnostics.RequestID(ctx))
+		if isErr(err, domain.ErrVersionConflict) {
+			return generated.UpdateSystemSettings409JSONResponse{
+				Code:      "version_conflict",
+				Message:   "system settings were modified concurrently; refresh and retry",
+				RequestID: reqID,
+			}, nil
+		}
+		if isErr(err, domain.ErrInvalidPolicy) {
+			return generated.UpdateSystemSettings400JSONResponse{
+				Code:      "invalid_settings",
+				Message:   err.Error(),
+				RequestID: reqID,
+			}, nil
+		}
+		return nil, err
+	}
+
+	secretStatus := "unchanged"
+	if clearSecret {
+		secretStatus = "cleared"
+	} else if secretProvided {
+		secretStatus = "rotated"
+	}
+	_ = s.store.AppendEvent(reqCtx, domain.AuditEvent{
+		RepoFullName: "_system",
+		Kind:         "system_settings_updated",
+		Actor:        actor.Username,
+		Message: fmt.Sprintf(
+			"Updated system settings to v%d (log_level=%s, webauthn=%v, update_channel=%s, notify_secret=%s)",
+			saved.Version,
+			saved.Settings.LogLevel,
+			saved.Settings.WebAuthnEnabled,
+			saved.Settings.UpdateChannel,
+			secretStatus,
+		),
+	})
+	return generated.UpdateSystemSettings200JSONResponse(s.toSystemSettingsResponse(ctx, saved)), nil
+}
+
+func (s *Server) ProbeForgeConnection(ctx context.Context, _ generated.ProbeForgeConnectionRequestObject) (generated.ProbeForgeConnectionResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+		return nil, err
+	}
+	reqCtx := requestContext(ctx)
+	start := time.Now()
+	user, err := s.engine.ProbeForge(reqCtx)
+	latencyMs := time.Since(start).Milliseconds()
+	if err != nil {
+		msg := err.Error()
+		return generated.ProbeForgeConnection200JSONResponse{
+			Ok:        false,
+			ForgeType: s.forgeType,
+			LatencyMs: latencyMs,
+			Message:   &msg,
+		}, nil
+	}
+	msg := "connected"
+	return generated.ProbeForgeConnection200JSONResponse{
+		Ok:        true,
+		ForgeType: s.forgeType,
+		LatencyMs: latencyMs,
+		BotLogin:  strPtrOrNil(user.Login),
+		Message:   &msg,
+	}, nil
+}
+
+func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSystemBackupRequestObject) (generated.CreateSystemBackupResponseObject, error) {
+	actor, err := s.authorize(ctx, auth.CapUsersManage)
+	if err != nil {
+		return nil, err
+	}
+	reqCtx := requestContext(ctx)
+	now := time.Now().UTC()
+	backupDir := s.resolveSafeBackupDir()
+	filename := fmt.Sprintf("mergerail-backup-%s.db", now.Format("20060102-150405.000"))
+	destPath := filepath.Join(backupDir, filename)
+
+	if err := s.store.Backup(reqCtx, destPath); err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(destPath)
+	if err != nil {
+		return nil, fmt.Errorf("stat backup file: %w", err)
+	}
+	_ = s.store.AppendEvent(reqCtx, domain.AuditEvent{
+		RepoFullName: "_system",
+		Kind:         "system_backup_created",
+		Actor:        actor.Username,
+		Message:      fmt.Sprintf("Created SQLite backup %s (%d bytes)", filename, fi.Size()),
+	})
+	return generated.CreateSystemBackup200JSONResponse{
+		Filename:  filename,
+		SizeBytes: fi.Size(),
+		CreatedAt: now,
+	}, nil
+}
+
+func (s *Server) SendTestNotification(ctx context.Context, _ generated.SendTestNotificationRequestObject) (generated.SendTestNotificationResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+		return nil, err
+	}
+	reqCtx := requestContext(ctx)
+	if s.notifier == nil {
+		return generated.SendTestNotification400JSONResponse{
+			Code:      "notifier_unavailable",
+			Message:   "notification webhook service is not initialized",
+			RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
+		}, nil
+	}
+	res, err := s.notifier.SendTest(reqCtx)
+	if err != nil {
+		if isErr(err, domain.ErrInvalidPolicy) {
+			return generated.SendTestNotification400JSONResponse{
+				Code:      "webhook_not_configured",
+				Message:   err.Error(),
+				RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
+			}, nil
+		}
+		return nil, err
+	}
+	return generated.SendTestNotification200JSONResponse{
+		Ok:         res.OK,
+		StatusCode: res.StatusCode,
+		LatencyMs:  res.LatencyMs,
+		Error:      strPtrOrNil(res.Error),
+	}, nil
+}
+
+func (s *Server) resolveSafeBackupDir() string {
+	p := strings.TrimSpace(s.runtimeInfo.SQLitePath)
+	if p == "" || p == ":memory:" || strings.HasPrefix(p, "file:") {
+		return filepath.Join(os.TempDir(), "mergerail-backups")
+	}
+	return filepath.Join(filepath.Dir(p), "backups")
+}
+
+func (s *Server) resolvePublicBaseURL(ctx context.Context) string {
+	if base := strings.TrimRight(strings.TrimSpace(s.runtimeInfo.PublicURL), "/"); base != "" {
+		return base
+	}
+	if gc, ok := ctx.(*gin.Context); ok && gc != nil && gc.Request != nil && strings.TrimSpace(gc.Request.Host) != "" {
+		scheme := "http"
+		if auth.IsRequestHTTPS(gc.Request) {
+			scheme = "https"
+		}
+		return scheme + "://" + strings.TrimSpace(gc.Request.Host)
+	}
+	return ""
+}
+
+func (s *Server) resolveAuthMode() generated.SystemSettingsResponseAuthMode {
+	if s.authSvc == nil || !s.authSvc.AuthRequired() {
+		return generated.SystemSettingsResponseAuthModeDisabled
+	}
+	oauth := s.authSvc.ForgeOAuthEnabled()
+	admin := s.authSvc.AdminTokenEnabled()
+	switch {
+	case oauth && admin:
+		return generated.SystemSettingsResponseAuthModeOauthAndAdminToken
+	case oauth:
+		return generated.SystemSettingsResponseAuthModeOauth
+	default:
+		return generated.SystemSettingsResponseAuthModeAdminToken
+	}
+}
+
+func (s *Server) toSystemSettingsResponse(ctx context.Context, rec domain.SystemSettingsRecord) generated.SystemSettingsResponse {
+	baseURL := s.resolvePublicBaseURL(ctx)
+	webhookURL := "/webhook"
+	oauthCallbackURL := "/api/v1/auth/oauth/forge/callback"
+	if baseURL != "" {
+		webhookURL = baseURL + "/webhook"
+		oauthCallbackURL = baseURL + "/api/v1/auth/oauth/forge/callback"
+	}
+
+	forgeURL := s.runtimeInfo.ForgePublicURL
+	if strings.TrimSpace(forgeURL) == "" {
+		forgeURL = s.rewritePublicURL(s.forgeURL)
+	}
+	sqlitePath := s.runtimeInfo.SQLitePath
+	if strings.TrimSpace(sqlitePath) == "" {
+		sqlitePath = ":memory:"
+	}
+	envRepos := append([]string(nil), s.runtimeInfo.EnvPRStatusRepos...)
+	if envRepos == nil {
+		envRepos = []string{}
+	}
+
+	events := make([]generated.NotifyEventType, 0, len(rec.Settings.NotifyEvents))
+	for _, ev := range rec.Settings.NotifyEvents {
+		events = append(events, generated.NotifyEventType(ev))
+	}
+
+	return generated.SystemSettingsResponse{
+		Version:                       rec.Version,
+		UpdatedAt:                     rec.UpdatedAt,
+		NotifyWebhookSecretConfigured: strings.TrimSpace(rec.Settings.NotifyWebhookSecret) != "",
+		ForgeType:                     s.forgeType,
+		ForgeURL:                      forgeURL,
+		WebhookURL:                    webhookURL,
+		OauthCallbackURL:              oauthCallbackURL,
+		AuthMode:                      s.resolveAuthMode(),
+		SqlitePath:                    sqlitePath,
+		EnvPrStatusRepos:              envRepos,
+		Settings: generated.SystemSettings{
+			AccessTokenTTLMin:      rec.Settings.AccessTokenTTLMin,
+			RefreshTokenTTLDays:    rec.Settings.RefreshTokenTTLDays,
+			CliRefreshTokenTTLDays: rec.Settings.CLIRefreshTokenTTLDays,
+			DefaultOauthRole:       generated.UserRole(rec.Settings.DefaultOAuthRole),
+			WebauthnEnabled:        rec.Settings.WebAuthnEnabled,
+			LogLevel:               generated.SystemLogLevel(rec.Settings.LogLevel),
+			WebhookRetentionDays:   rec.Settings.WebhookRetentionDays,
+			AuditRetentionDays:     rec.Settings.AuditRetentionDays,
+			UpdateCheckEnabled:     rec.Settings.UpdateCheckEnabled,
+			UpdateChannel:          generated.SystemUpdateChannel(rec.Settings.UpdateChannel),
+			NotifyWebhookURL:       rec.Settings.NotifyWebhookURL,
+			NotifyEvents:           events,
+		},
+	}
+}
+
+func fromSystemSettingsWriteDTO(dto generated.SystemSettingsWrite) domain.SystemSettings {
+	secret := ""
+	if dto.NotifyWebhookSecret != nil {
+		secret = *dto.NotifyWebhookSecret
+	}
+	events := make([]string, 0, len(dto.NotifyEvents))
+	for _, ev := range dto.NotifyEvents {
+		events = append(events, string(ev))
+	}
+	return domain.SystemSettings{
+		AccessTokenTTLMin:      dto.AccessTokenTTLMin,
+		RefreshTokenTTLDays:    dto.RefreshTokenTTLDays,
+		CLIRefreshTokenTTLDays: dto.CliRefreshTokenTTLDays,
+		DefaultOAuthRole:       domain.UserRole(dto.DefaultOauthRole),
+		WebAuthnEnabled:        dto.WebauthnEnabled,
+		LogLevel:               string(dto.LogLevel),
+		WebhookRetentionDays:   dto.WebhookRetentionDays,
+		AuditRetentionDays:     dto.AuditRetentionDays,
+		UpdateCheckEnabled:     dto.UpdateCheckEnabled,
+		UpdateChannel:          string(dto.UpdateChannel),
+		NotifyWebhookURL:       dto.NotifyWebhookURL,
+		NotifyWebhookSecret:    secret,
+		NotifyEvents:           events,
+	}
+}

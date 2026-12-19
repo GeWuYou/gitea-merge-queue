@@ -175,19 +175,19 @@ func (e CLIAuthStartRequestCodeChallengeMethod) Valid() bool {
 
 // Defines values for DiagnosticRecommendationSeverity.
 const (
-	Action  DiagnosticRecommendationSeverity = "action"
-	Info    DiagnosticRecommendationSeverity = "info"
-	Warning DiagnosticRecommendationSeverity = "warning"
+	DiagnosticRecommendationSeverityAction  DiagnosticRecommendationSeverity = "action"
+	DiagnosticRecommendationSeverityInfo    DiagnosticRecommendationSeverity = "info"
+	DiagnosticRecommendationSeverityWarning DiagnosticRecommendationSeverity = "warning"
 )
 
 // Valid indicates whether the value is a known member of the DiagnosticRecommendationSeverity enum.
 func (e DiagnosticRecommendationSeverity) Valid() bool {
 	switch e {
-	case Action:
+	case DiagnosticRecommendationSeverityAction:
 		return true
-	case Info:
+	case DiagnosticRecommendationSeverityInfo:
 		return true
-	case Warning:
+	case DiagnosticRecommendationSeverityWarning:
 		return true
 	default:
 		return false
@@ -437,6 +437,30 @@ func (e LinkRepoRequestEnrollmentMode) Valid() bool {
 	}
 }
 
+// Defines values for NotifyEventType.
+const (
+	BatchFallback         NotifyEventType = "batch_fallback"
+	PrEjected             NotifyEventType = "pr_ejected"
+	UpdateAvailable       NotifyEventType = "update_available"
+	WebhookSignatureError NotifyEventType = "webhook_signature_error"
+)
+
+// Valid indicates whether the value is a known member of the NotifyEventType enum.
+func (e NotifyEventType) Valid() bool {
+	switch e {
+	case BatchFallback:
+		return true
+	case PrEjected:
+		return true
+	case UpdateAvailable:
+		return true
+	case WebhookSignatureError:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueueDiagnosticAction.
 const (
 	InspectCi           QueueDiagnosticAction = "inspect_ci"
@@ -581,21 +605,87 @@ func (e QueueState) Valid() bool {
 	}
 }
 
+// Defines values for SystemLogLevel.
+const (
+	SystemLogLevelDebug SystemLogLevel = "debug"
+	SystemLogLevelError SystemLogLevel = "error"
+	SystemLogLevelInfo  SystemLogLevel = "info"
+	SystemLogLevelWarn  SystemLogLevel = "warn"
+)
+
+// Valid indicates whether the value is a known member of the SystemLogLevel enum.
+func (e SystemLogLevel) Valid() bool {
+	switch e {
+	case SystemLogLevelDebug:
+		return true
+	case SystemLogLevelError:
+		return true
+	case SystemLogLevelInfo:
+		return true
+	case SystemLogLevelWarn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SystemSettingsResponseAuthMode.
+const (
+	SystemSettingsResponseAuthModeAdminToken         SystemSettingsResponseAuthMode = "admin_token"
+	SystemSettingsResponseAuthModeDisabled           SystemSettingsResponseAuthMode = "disabled"
+	SystemSettingsResponseAuthModeOauth              SystemSettingsResponseAuthMode = "oauth"
+	SystemSettingsResponseAuthModeOauthAndAdminToken SystemSettingsResponseAuthMode = "oauth_and_admin_token"
+)
+
+// Valid indicates whether the value is a known member of the SystemSettingsResponseAuthMode enum.
+func (e SystemSettingsResponseAuthMode) Valid() bool {
+	switch e {
+	case SystemSettingsResponseAuthModeAdminToken:
+		return true
+	case SystemSettingsResponseAuthModeDisabled:
+		return true
+	case SystemSettingsResponseAuthModeOauth:
+		return true
+	case SystemSettingsResponseAuthModeOauthAndAdminToken:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SystemUpdateChannel.
+const (
+	SystemUpdateChannelPrerelease SystemUpdateChannel = "prerelease"
+	SystemUpdateChannelStable     SystemUpdateChannel = "stable"
+)
+
+// Valid indicates whether the value is a known member of the SystemUpdateChannel enum.
+func (e SystemUpdateChannel) Valid() bool {
+	switch e {
+	case SystemUpdateChannelPrerelease:
+		return true
+	case SystemUpdateChannelStable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateExecutorMode.
 const (
-	Disabled UpdateExecutorMode = "disabled"
-	Sidecar  UpdateExecutorMode = "sidecar"
-	Webhook  UpdateExecutorMode = "webhook"
+	UpdateExecutorModeDisabled UpdateExecutorMode = "disabled"
+	UpdateExecutorModeSidecar  UpdateExecutorMode = "sidecar"
+	UpdateExecutorModeWebhook  UpdateExecutorMode = "webhook"
 )
 
 // Valid indicates whether the value is a known member of the UpdateExecutorMode enum.
 func (e UpdateExecutorMode) Valid() bool {
 	switch e {
-	case Disabled:
+	case UpdateExecutorModeDisabled:
 		return true
-	case Sidecar:
+	case UpdateExecutorModeSidecar:
 		return true
-	case Webhook:
+	case UpdateExecutorModeWebhook:
 		return true
 	default:
 		return false
@@ -604,16 +694,16 @@ func (e UpdateExecutorMode) Valid() bool {
 
 // Defines values for UpdateInfoResponseChannel.
 const (
-	Beta   UpdateInfoResponseChannel = "beta"
-	Stable UpdateInfoResponseChannel = "stable"
+	UpdateInfoResponseChannelBeta   UpdateInfoResponseChannel = "beta"
+	UpdateInfoResponseChannelStable UpdateInfoResponseChannel = "stable"
 )
 
 // Valid indicates whether the value is a known member of the UpdateInfoResponseChannel enum.
 func (e UpdateInfoResponseChannel) Valid() bool {
 	switch e {
-	case Beta:
+	case UpdateInfoResponseChannelBeta:
 		return true
-	case Stable:
+	case UpdateInfoResponseChannelStable:
 		return true
 	default:
 		return false
@@ -1108,6 +1198,15 @@ type ErrorResponse struct {
 	RequestID *string `json:"request_id,omitempty"`
 }
 
+// ForgeProbeResponse defines model for ForgeProbeResponse.
+type ForgeProbeResponse struct {
+	BotLogin  *string `json:"bot_login,omitempty"`
+	ForgeType string  `json:"forge_type"`
+	LatencyMs int64   `json:"latency_ms"`
+	Message   *string `json:"message,omitempty"`
+	Ok        bool    `json:"ok"`
+}
+
 // GlobalPolicy defines model for GlobalPolicy.
 type GlobalPolicy struct {
 	BatchCommitStyle        *GlobalPolicyBatchCommitStyle      `json:"batch_commit_style,omitempty"`
@@ -1129,6 +1228,7 @@ type GlobalPolicy struct {
 	MaxActivePushRetries    int                                `json:"max_active_push_retries"`
 	MergeMethod             GlobalPolicyMergeMethod            `json:"merge_method"`
 	OnActivePush            GlobalPolicyOnActivePush           `json:"on_active_push"`
+	PrStatusCommentEnabled  *bool                              `json:"pr_status_comment_enabled,omitempty"`
 	PriorityWeights         map[string]int                     `json:"priority_weights"`
 	ReconcileActiveSec      int                                `json:"reconcile_active_sec"`
 	ReconcileIdleSec        int                                `json:"reconcile_idle_sec"`
@@ -1217,6 +1317,17 @@ type LoginResponse struct {
 	ExpiresIn     int          `json:"expires_in"`
 	TokenType     string       `json:"token_type"`
 	User          *UserProfile `json:"user,omitempty"`
+}
+
+// NotifyEventType defines model for NotifyEventType.
+type NotifyEventType string
+
+// NotifyTestResponse defines model for NotifyTestResponse.
+type NotifyTestResponse struct {
+	Error      *string `json:"error,omitempty"`
+	LatencyMs  int64   `json:"latency_ms"`
+	Ok         bool    `json:"ok"`
+	StatusCode int     `json:"status_code"`
 }
 
 // OverviewResponse defines model for OverviewResponse.
@@ -1486,6 +1597,7 @@ type RepoOverride struct {
 	MergeMethod             *string    `json:"merge_method,omitempty"`
 	OnActivePush            *string    `json:"on_active_push,omitempty"`
 	Paused                  bool       `json:"paused"`
+	PrStatusCommentEnabled  *bool      `json:"pr_status_comment_enabled"`
 	RepoFullName            string     `json:"repo_full_name"`
 	RequiredChecksMode      *string    `json:"required_checks_mode,omitempty"`
 	SupersededMainWorkflows *[]string  `json:"superseded_main_workflows,omitempty"`
@@ -1541,6 +1653,79 @@ type SyncLabelsResponse struct {
 	Created  []string `json:"created"`
 	Existing []string `json:"existing"`
 }
+
+// SystemBackupResponse defines model for SystemBackupResponse.
+type SystemBackupResponse struct {
+	CreatedAt time.Time `json:"created_at"`
+	Filename  string    `json:"filename"`
+	SizeBytes int64     `json:"size_bytes"`
+}
+
+// SystemLogLevel defines model for SystemLogLevel.
+type SystemLogLevel string
+
+// SystemSettings defines model for SystemSettings.
+type SystemSettings struct {
+	AccessTokenTTLMin      int                 `json:"access_token_ttl_min"`
+	AuditRetentionDays     int                 `json:"audit_retention_days"`
+	CliRefreshTokenTTLDays int                 `json:"cli_refresh_token_ttl_days"`
+	DefaultOauthRole       UserRole            `json:"default_oauth_role"`
+	LogLevel               SystemLogLevel      `json:"log_level"`
+	NotifyEvents           []NotifyEventType   `json:"notify_events"`
+	NotifyWebhookURL       string              `json:"notify_webhook_url"`
+	RefreshTokenTTLDays    int                 `json:"refresh_token_ttl_days"`
+	UpdateChannel          SystemUpdateChannel `json:"update_channel"`
+	UpdateCheckEnabled     bool                `json:"update_check_enabled"`
+	WebauthnEnabled        bool                `json:"webauthn_enabled"`
+	WebhookRetentionDays   int                 `json:"webhook_retention_days"`
+}
+
+// SystemSettingsResponse defines model for SystemSettingsResponse.
+type SystemSettingsResponse struct {
+	AuthMode                      SystemSettingsResponseAuthMode `json:"auth_mode"`
+	EnvPrStatusRepos              []string                       `json:"env_pr_status_repos"`
+	ForgeType                     string                         `json:"forge_type"`
+	ForgeURL                      string                         `json:"forge_url"`
+	NotifyWebhookSecretConfigured bool                           `json:"notify_webhook_secret_configured"`
+	OauthCallbackURL              string                         `json:"oauth_callback_url"`
+	Settings                      SystemSettings                 `json:"settings"`
+	SqlitePath                    string                         `json:"sqlite_path"`
+	UpdatedAt                     time.Time                      `json:"updated_at"`
+	Version                       int                            `json:"version"`
+	WebhookURL                    string                         `json:"webhook_url"`
+}
+
+// SystemSettingsResponseAuthMode defines model for SystemSettingsResponse.AuthMode.
+type SystemSettingsResponseAuthMode string
+
+// SystemSettingsUpdateRequest defines model for SystemSettingsUpdateRequest.
+type SystemSettingsUpdateRequest struct {
+	ClearNotifyWebhookSecret *bool               `json:"clear_notify_webhook_secret,omitempty"`
+	ExpectedVersion          int                 `json:"expected_version"`
+	Settings                 SystemSettingsWrite `json:"settings"`
+}
+
+// SystemSettingsWrite defines model for SystemSettingsWrite.
+type SystemSettingsWrite struct {
+	AccessTokenTTLMin      int               `json:"access_token_ttl_min"`
+	AuditRetentionDays     int               `json:"audit_retention_days"`
+	CliRefreshTokenTTLDays int               `json:"cli_refresh_token_ttl_days"`
+	DefaultOauthRole       UserRole          `json:"default_oauth_role"`
+	LogLevel               SystemLogLevel    `json:"log_level"`
+	NotifyEvents           []NotifyEventType `json:"notify_events"`
+
+	// NotifyWebhookSecret Write-only HMAC-SHA256 secret; omit or leave empty to preserve the existing secret unless clear_notify_webhook_secret is true
+	NotifyWebhookSecret  *string             `json:"notify_webhook_secret,omitempty"`
+	NotifyWebhookURL     string              `json:"notify_webhook_url"`
+	RefreshTokenTTLDays  int                 `json:"refresh_token_ttl_days"`
+	UpdateChannel        SystemUpdateChannel `json:"update_channel"`
+	UpdateCheckEnabled   bool                `json:"update_check_enabled"`
+	WebauthnEnabled      bool                `json:"webauthn_enabled"`
+	WebhookRetentionDays int                 `json:"webhook_retention_days"`
+}
+
+// SystemUpdateChannel defines model for SystemUpdateChannel.
+type SystemUpdateChannel string
 
 // UpdateExecutorMode defines model for UpdateExecutorMode.
 type UpdateExecutorMode string
@@ -1734,6 +1919,9 @@ type EjectQueueItemJSONRequestBody = EjectRequest
 // LinkRepoJSONRequestBody defines body for LinkRepo for application/json ContentType.
 type LinkRepoJSONRequestBody = LinkRepoRequest
 
+// UpdateSystemSettingsJSONRequestBody defines body for UpdateSystemSettings for application/json ContentType.
+type UpdateSystemSettingsJSONRequestBody = SystemSettingsUpdateRequest
+
 // ApplySystemUpdateJSONRequestBody defines body for ApplySystemUpdate for application/json ContentType.
 type ApplySystemUpdateJSONRequestBody = ApplyUpdateRequest
 
@@ -1907,6 +2095,21 @@ type ServerInterface interface {
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
+	// (GET /api/v1/system/settings)
+	GetSystemSettings(c *gin.Context)
+	// UpdateSystemSettings Update dynamic instance system settings with optimistic CAS version check (admin only)
+	// (PUT /api/v1/system/settings)
+	UpdateSystemSettings(c *gin.Context)
+	// CreateSystemBackup Create a timestamped WAL-consistent SQLite backup in the managed backups directory (admin only)
+	// (POST /api/v1/system/settings/backup)
+	CreateSystemBackup(c *gin.Context)
+	// SendTestNotification Send a live test notification using saved webhook notification settings (admin only)
+	// (POST /api/v1/system/settings/notify/test)
+	SendTestNotification(c *gin.Context)
+	// ProbeForgeConnection Probe configured Forge API connectivity and latency (admin only)
+	// (POST /api/v1/system/settings/probe-forge)
+	ProbeForgeConnection(c *gin.Context)
 	// GetSystemUpdate Get current build metadata, latest upstream release info, and self-update status
 	// (GET /api/v1/system/update)
 	GetSystemUpdate(c *gin.Context)
@@ -3271,6 +3474,71 @@ func (siw *ServerInterfaceWrapper) SyncRepoLabels(c *gin.Context) {
 	siw.Handler.SyncRepoLabels(c, owner, repo)
 }
 
+// GetSystemSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetSystemSettings(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSystemSettings(c)
+}
+
+// UpdateSystemSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSystemSettings(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateSystemSettings(c)
+}
+
+// CreateSystemBackup operation middleware
+func (siw *ServerInterfaceWrapper) CreateSystemBackup(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateSystemBackup(c)
+}
+
+// SendTestNotification operation middleware
+func (siw *ServerInterfaceWrapper) SendTestNotification(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SendTestNotification(c)
+}
+
+// ProbeForgeConnection operation middleware
+func (siw *ServerInterfaceWrapper) ProbeForgeConnection(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ProbeForgeConnection(c)
+}
+
 // GetSystemUpdate operation middleware
 func (siw *ServerInterfaceWrapper) GetSystemUpdate(c *gin.Context) {
 
@@ -3449,6 +3717,11 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/system/update/check", wrapper.CheckSystemUpdate)
 	router.POST(options.BaseURL+"/api/v1/system/update/apply", wrapper.ApplySystemUpdate)
 	router.GET(options.BaseURL+"/api/v1/system/update/status", wrapper.GetSystemUpdateStatus)
+	router.GET(options.BaseURL+"/api/v1/system/settings", wrapper.GetSystemSettings)
+	router.PUT(options.BaseURL+"/api/v1/system/settings", wrapper.UpdateSystemSettings)
+	router.POST(options.BaseURL+"/api/v1/system/settings/probe-forge", wrapper.ProbeForgeConnection)
+	router.POST(options.BaseURL+"/api/v1/system/settings/backup", wrapper.CreateSystemBackup)
+	router.POST(options.BaseURL+"/api/v1/system/settings/notify/test", wrapper.SendTestNotification)
 }
 
 type GetAnalyticsRequestObject struct {
@@ -4992,6 +5265,224 @@ func (response SyncRepoLabels200JSONResponse) VisitSyncRepoLabelsResponse(w http
 	return err
 }
 
+type GetSystemSettingsRequestObject struct {
+}
+
+type GetSystemSettingsResponseObject interface {
+	VisitGetSystemSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetSystemSettings200JSONResponse SystemSettingsResponse
+
+func (response GetSystemSettings200JSONResponse) VisitGetSystemSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemSettings403JSONResponse ErrorResponse
+
+func (response GetSystemSettings403JSONResponse) VisitGetSystemSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSystemSettingsRequestObject struct {
+	Body *UpdateSystemSettingsJSONRequestBody
+}
+
+type UpdateSystemSettingsResponseObject interface {
+	VisitUpdateSystemSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdateSystemSettings200JSONResponse SystemSettingsResponse
+
+func (response UpdateSystemSettings200JSONResponse) VisitUpdateSystemSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSystemSettings400JSONResponse ErrorResponse
+
+func (response UpdateSystemSettings400JSONResponse) VisitUpdateSystemSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSystemSettings403JSONResponse ErrorResponse
+
+func (response UpdateSystemSettings403JSONResponse) VisitUpdateSystemSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSystemSettings409JSONResponse ErrorResponse
+
+func (response UpdateSystemSettings409JSONResponse) VisitUpdateSystemSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSystemBackupRequestObject struct {
+}
+
+type CreateSystemBackupResponseObject interface {
+	VisitCreateSystemBackupResponse(w http.ResponseWriter) error
+}
+
+type CreateSystemBackup200JSONResponse SystemBackupResponse
+
+func (response CreateSystemBackup200JSONResponse) VisitCreateSystemBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSystemBackup403JSONResponse ErrorResponse
+
+func (response CreateSystemBackup403JSONResponse) VisitCreateSystemBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendTestNotificationRequestObject struct {
+}
+
+type SendTestNotificationResponseObject interface {
+	VisitSendTestNotificationResponse(w http.ResponseWriter) error
+}
+
+type SendTestNotification200JSONResponse NotifyTestResponse
+
+func (response SendTestNotification200JSONResponse) VisitSendTestNotificationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendTestNotification400JSONResponse ErrorResponse
+
+func (response SendTestNotification400JSONResponse) VisitSendTestNotificationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendTestNotification403JSONResponse ErrorResponse
+
+func (response SendTestNotification403JSONResponse) VisitSendTestNotificationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProbeForgeConnectionRequestObject struct {
+}
+
+type ProbeForgeConnectionResponseObject interface {
+	VisitProbeForgeConnectionResponse(w http.ResponseWriter) error
+}
+
+type ProbeForgeConnection200JSONResponse ForgeProbeResponse
+
+func (response ProbeForgeConnection200JSONResponse) VisitProbeForgeConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProbeForgeConnection403JSONResponse ErrorResponse
+
+func (response ProbeForgeConnection403JSONResponse) VisitProbeForgeConnectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSystemUpdateRequestObject struct {
 }
 
@@ -5344,6 +5835,21 @@ type StrictServerInterface interface {
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(ctx context.Context, request SyncRepoLabelsRequestObject) (SyncRepoLabelsResponseObject, error)
+	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
+	// (GET /api/v1/system/settings)
+	GetSystemSettings(ctx context.Context, request GetSystemSettingsRequestObject) (GetSystemSettingsResponseObject, error)
+	// UpdateSystemSettings Update dynamic instance system settings with optimistic CAS version check (admin only)
+	// (PUT /api/v1/system/settings)
+	UpdateSystemSettings(ctx context.Context, request UpdateSystemSettingsRequestObject) (UpdateSystemSettingsResponseObject, error)
+	// CreateSystemBackup Create a timestamped WAL-consistent SQLite backup in the managed backups directory (admin only)
+	// (POST /api/v1/system/settings/backup)
+	CreateSystemBackup(ctx context.Context, request CreateSystemBackupRequestObject) (CreateSystemBackupResponseObject, error)
+	// SendTestNotification Send a live test notification using saved webhook notification settings (admin only)
+	// (POST /api/v1/system/settings/notify/test)
+	SendTestNotification(ctx context.Context, request SendTestNotificationRequestObject) (SendTestNotificationResponseObject, error)
+	// ProbeForgeConnection Probe configured Forge API connectivity and latency (admin only)
+	// (POST /api/v1/system/settings/probe-forge)
+	ProbeForgeConnection(ctx context.Context, request ProbeForgeConnectionRequestObject) (ProbeForgeConnectionResponseObject, error)
 	// GetSystemUpdate Get current build metadata, latest upstream release info, and self-update status
 	// (GET /api/v1/system/update)
 	GetSystemUpdate(ctx context.Context, request GetSystemUpdateRequestObject) (GetSystemUpdateResponseObject, error)
@@ -7091,6 +7597,144 @@ func (sh *strictHandler) SyncRepoLabels(ctx *gin.Context, owner OwnerParam, repo
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(SyncRepoLabelsResponseObject); ok {
 		if err := validResponse.VisitSyncRepoLabelsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSystemSettings operation middleware
+func (sh *strictHandler) GetSystemSettings(ctx *gin.Context) {
+	var request GetSystemSettingsRequestObject
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetSystemSettings(ctx, request.(GetSystemSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSystemSettings")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetSystemSettingsResponseObject); ok {
+		if err := validResponse.VisitGetSystemSettingsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateSystemSettings operation middleware
+func (sh *strictHandler) UpdateSystemSettings(ctx *gin.Context) {
+	var request UpdateSystemSettingsRequestObject
+
+	var body UpdateSystemSettingsJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.UpdateSystemSettings(ctx, request.(UpdateSystemSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSystemSettings")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(UpdateSystemSettingsResponseObject); ok {
+		if err := validResponse.VisitUpdateSystemSettingsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSystemBackup operation middleware
+func (sh *strictHandler) CreateSystemBackup(ctx *gin.Context) {
+	var request CreateSystemBackupRequestObject
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.CreateSystemBackup(ctx, request.(CreateSystemBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSystemBackup")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(CreateSystemBackupResponseObject); ok {
+		if err := validResponse.VisitCreateSystemBackupResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendTestNotification operation middleware
+func (sh *strictHandler) SendTestNotification(ctx *gin.Context) {
+	var request SendTestNotificationRequestObject
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.SendTestNotification(ctx, request.(SendTestNotificationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendTestNotification")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(SendTestNotificationResponseObject); ok {
+		if err := validResponse.VisitSendTestNotificationResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProbeForgeConnection operation middleware
+func (sh *strictHandler) ProbeForgeConnection(ctx *gin.Context) {
+	var request ProbeForgeConnectionRequestObject
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ProbeForgeConnection(ctx, request.(ProbeForgeConnectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProbeForgeConnection")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ProbeForgeConnectionResponseObject); ok {
+		if err := validResponse.VisitProbeForgeConnectionResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

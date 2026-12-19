@@ -162,3 +162,69 @@ func TestPRStatusDoesNotIncludeUnsafeRemoteDetails(t *testing.T) {
 		t.Fatalf("unexpected comment: %q", body)
 	}
 }
+
+func TestPRStatusHotReloadPolicyWithoutEnvRepos(t *testing.T) {
+	ctx := context.Background()
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.PRStatusCommentEnabled = false
+	eng, ff, _, _ := newTestHarness(t, gp, nil)
+	fc := &statusTestForge{fakeForge: ff}
+	eng.forge = fc
+	bot, err := eng.ProbeForge(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc.botID = bot.ID
+	// Initialize with EMPTY env repos — publisher must still be created for hot-reload!
+	eng.WithPRStatusRepos(nil)
+	if eng.prStatuses == nil {
+		t.Fatal("expected prStatusPublisher initialized even when MERGERAIL_PR_STATUS_REPOS is empty")
+	}
+
+	sha := strings.Repeat("c", 40)
+	fc.addRepo("acme/hot", "base")
+	fc.addPR("acme/hot", forge.PullRequest{Number: 1, HeadSHA: sha, MergeBase: "base", Mergeable: true, Labels: []forge.Label{{ID: 1, Name: "merge-queue"}}})
+	fc.setStatus("acme/hot", sha, "CI", "pending")
+	if err := eng.ReconcileRepo(ctx, "acme", "hot"); err != nil {
+		t.Fatal(err)
+	}
+	if len(eng.prStatuses.pending) != 0 {
+		t.Fatalf("expected no PR status comment when policy flag disabled, got %+v", eng.prStatuses.pending)
+	}
+
+	// Enable PRStatusCommentEnabled hot via global policy without restart.
+	cur := eng.policy.Global()
+	cur.PRStatusCommentEnabled = true
+	if _, err := eng.policy.UpdateGlobal(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.ReconcileRepo(ctx, "acme", "hot"); err != nil {
+		t.Fatal(err)
+	}
+	key := prStatusKey{repo: "acme/hot", number: 1}
+	req, ok := eng.prStatuses.pending[key]
+	if !ok {
+		t.Fatalf("expected PR status comment queued after hot-enabling policy, got %+v", eng.prStatuses.pending)
+	}
+	eng.prStatuses.receive(ctx, eng, key, req)
+	if fc.createCalls != 1 {
+		t.Fatalf("expected 1 created status comment, got %d", fc.createCalls)
+	}
+
+	// Per-repo override can disable it even when global is enabled.
+	disabled := false
+	if _, err := eng.policy.UpsertRepoOverride(ctx, domain.RepoOverride{
+		RepoFullName:           "acme/hot",
+		PRStatusCommentEnabled: &disabled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	eng.prStatuses.pending = make(map[prStatusKey]prStatusRequest)
+	if err := eng.ReconcileRepo(ctx, "acme", "hot"); err != nil {
+		t.Fatal(err)
+	}
+	if len(eng.prStatuses.pending) != 0 {
+		t.Fatalf("expected repo override false to suppress PR status comment, got %+v", eng.prStatuses.pending)
+	}
+}

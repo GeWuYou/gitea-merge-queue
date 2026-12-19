@@ -207,6 +207,7 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 		ReconcileIdleSec:        p.ReconcileIdleSec,
 		CancelSupersededMainCi:  p.CancelSupersededMainCI,
 		CancelQueuedPrCi:        boolPtr(p.CancelQueuedPRCI),
+		PrStatusCommentEnabled:  boolPtr(p.PRStatusCommentEnabled),
 		SupersededMainWorkflows: wfs,
 		BatchEnabled:            boolPtr(p.BatchEnabled),
 		BatchMaxSize:            intPtr(p.EffectiveBatchMaxSize()),
@@ -246,6 +247,10 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 	if dto.CancelQueuedPrCi != nil {
 		cancelQueuedPRCI = *dto.CancelQueuedPrCi
 	}
+	prStatusCommentEnabled := false
+	if dto.PrStatusCommentEnabled != nil {
+		prStatusCommentEnabled = *dto.PrStatusCommentEnabled
+	}
 	batchEnabled := false
 	if dto.BatchEnabled != nil {
 		batchEnabled = *dto.BatchEnabled
@@ -284,6 +289,7 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 		ReconcileIdleSec:       dto.ReconcileIdleSec,
 		CancelSupersededMainCI: dto.CancelSupersededMainCi,
 		CancelQueuedPRCI:       cancelQueuedPRCI,
+		PRStatusCommentEnabled: prStatusCommentEnabled,
 		SupersededMainWorkflow: append([]string(nil), dto.SupersededMainWorkflows...),
 		BatchEnabled:           batchEnabled,
 		BatchMaxSize:           batchMaxSize,
@@ -342,6 +348,7 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		CiTimeoutMin:            ov.CITimeoutMin,
 		CancelSupersededMainCi:  ov.CancelSupersededMainCI,
 		CancelQueuedPrCi:        ov.CancelQueuedPRCI,
+		PrStatusCommentEnabled:  ov.PRStatusCommentEnabled,
 		SupersededMainWorkflows: wfs,
 		BatchEnabled:            ov.BatchEnabled,
 		BatchMaxSize:            ov.BatchMaxSize,
@@ -360,6 +367,7 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 		CITimeoutMin:           dto.CiTimeoutMin,
 		CancelSupersededMainCI: dto.CancelSupersededMainCi,
 		CancelQueuedPRCI:       dto.CancelQueuedPrCi,
+		PRStatusCommentEnabled: dto.PrStatusCommentEnabled,
 		BatchEnabled:           dto.BatchEnabled,
 		BatchMaxSize:           dto.BatchMaxSize,
 		BatchMinWaitSec:        dto.BatchMinWaitSec,

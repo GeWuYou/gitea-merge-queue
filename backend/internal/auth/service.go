@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -59,6 +60,11 @@ type TokenPair struct {
 	Actor            Actor
 }
 
+// SettingsProvider supplies live dynamic runtime settings to the auth service.
+type SettingsProvider interface {
+	Current() domain.SystemSettings
+}
+
 // Service coordinates dual-token issuance, refresh rotation with reuse detection,
 // Gitea OAuth2, break-glass MERGERAIL_ADMIN_TOKEN, and revocable service API tokens.
 type Service struct {
@@ -67,6 +73,8 @@ type Service struct {
 	jwtSecret          []byte
 	httpClient         *http.Client
 	logger             *slog.Logger
+	settingsMu         sync.RWMutex
+	settings           SettingsProvider
 	loginLimiter       *RateLimiter
 	refreshLimiter     *RateLimiter
 	cliStartLimiter    *RateLimiter
@@ -183,9 +191,59 @@ func (s *Service) ForgeOAuthEnabled() bool {
 	return s.opts.ForgeOAuthClientID != "" && s.opts.ForgeOAuthClientSecret != "" && s.opts.ForgeURL != ""
 }
 
+// WithSettingsProvider attaches a dynamic runtime settings provider to the auth service.
+// When nil, static startup options are used.
+func (s *Service) WithSettingsProvider(p SettingsProvider) *Service {
+	s.settingsMu.Lock()
+	s.settings = p
+	s.settingsMu.Unlock()
+	return s
+}
+
+func (s *Service) currentSettings() (domain.SystemSettings, bool) {
+	if s == nil {
+		return domain.SystemSettings{}, false
+	}
+	s.settingsMu.RLock()
+	p := s.settings
+	s.settingsMu.RUnlock()
+	if p == nil {
+		return domain.SystemSettings{}, false
+	}
+	return p.Current(), true
+}
+
+func (s *Service) accessTokenTTL() time.Duration {
+	if cfg, ok := s.currentSettings(); ok && cfg.AccessTokenTTLMin > 0 {
+		return time.Duration(cfg.AccessTokenTTLMin) * time.Minute
+	}
+	return s.opts.AccessTokenTTL
+}
+
+func (s *Service) refreshTokenTTL() time.Duration {
+	if cfg, ok := s.currentSettings(); ok && cfg.RefreshTokenTTLDays > 0 {
+		return time.Duration(cfg.RefreshTokenTTLDays) * 24 * time.Hour
+	}
+	return s.opts.RefreshTokenTTL
+}
+
+func (s *Service) cliRefreshTokenDays() int {
+	if cfg, ok := s.currentSettings(); ok && cfg.CLIRefreshTokenTTLDays > 0 {
+		return cfg.CLIRefreshTokenTTLDays
+	}
+	return DefaultCLIRefreshDays
+}
+
+func (s *Service) defaultOAuthRole() Role {
+	if cfg, ok := s.currentSettings(); ok && IsValidRole(string(cfg.DefaultOAuthRole)) {
+		return Role(cfg.DefaultOAuthRole)
+	}
+	return RoleViewer
+}
+
 // RefreshTTLSeconds returns cookie max-age matching the server refresh session lifetime.
 func (s *Service) RefreshTTLSeconds() int {
-	return int(s.opts.RefreshTokenTTL.Seconds())
+	return int(s.refreshTokenTTL().Seconds())
 }
 
 // RewritePublicURL rewrites an internal Forge URL to the browser-reachable ForgePublicURL.
@@ -299,7 +357,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 	}
 	newHash := hashSecret(newRaw)
 	now := s.now()
-	newExp := now.Add(s.opts.RefreshTokenTTL)
+	newExp := now.Add(s.refreshTokenTTL())
 
 	rotated, reusedFamilyID, err := s.store.RotateAuthSession(ctx, oldHash, newHash, newExp, userAgent, ip)
 	if err != nil {
@@ -323,13 +381,14 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 		return TokenPair{}, domain.ErrUnauthorized
 	}
 
-	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, user.Role, rotated.FamilyID, now, s.opts.AccessTokenTTL)
+	accessTTL := s.accessTokenTTL()
+	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, user.Role, rotated.FamilyID, now, accessTTL)
 	if err != nil {
 		return TokenPair{}, err
 	}
 	return TokenPair{
 		AccessToken:      accessJWT,
-		ExpiresInSec:     int(s.opts.AccessTokenTTL.Seconds()),
+		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: newExp,
 		Actor:            actorFromUserWithCap(*user, "jwt", rotated.FamilyID, "web", "", nil),
@@ -534,7 +593,7 @@ func (s *Service) issueDualTokenSession(ctx context.Context, user domain.User, a
 	if err != nil {
 		return TokenPair{}, err
 	}
-	refreshExp := now.Add(s.opts.RefreshTokenTTL)
+	refreshExp := now.Add(s.refreshTokenTTL())
 	if _, err := s.store.CreateAuthSession(ctx, domain.AuthSession{
 		FamilyID:    familyID,
 		UserID:      user.ID,
@@ -547,13 +606,14 @@ func (s *Service) issueDualTokenSession(ctx context.Context, user domain.User, a
 	}); err != nil {
 		return TokenPair{}, err
 	}
-	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, user.Role, familyID, now, s.opts.AccessTokenTTL)
+	accessTTL := s.accessTokenTTL()
+	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, user.Role, familyID, now, accessTTL)
 	if err != nil {
 		return TokenPair{}, err
 	}
 	return TokenPair{
 		AccessToken:      accessJWT,
-		ExpiresInSec:     int(s.opts.AccessTokenTTL.Seconds()),
+		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
 		Actor:            actorFromUserWithCap(user, authMethod, familyID, "web", "", nil),

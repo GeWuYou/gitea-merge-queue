@@ -163,7 +163,7 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 		return
 	}
 
-	defaultRole := string(RoleViewer)
+	defaultRole := string(s.defaultOAuthRole())
 	if forgeUser.IsAdmin {
 		defaultRole = string(RoleAdmin)
 	}

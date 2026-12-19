@@ -41,13 +41,19 @@ type giteaWebhookPayload struct {
 	} `json:"sender"`
 }
 
+// EventNotifier dispatches asynchronous outbound operational alerts.
+type EventNotifier interface {
+	Notify(event, summary string, details map[string]any)
+}
+
 // Handler receives Gitea system/org/repo webhooks with raw-body HMAC-SHA256 verification.
 type Handler struct {
-	secret   string
-	notifier Notifier
-	recorder DeliveryRecorder
-	writer   *httpresponse.Writer
-	logger   *slog.Logger
+	secret        string
+	notifier      Notifier
+	recorder      DeliveryRecorder
+	eventNotifier EventNotifier
+	writer        *httpresponse.Writer
+	logger        *slog.Logger
 }
 
 // NewHandler creates a Gitea webhook handler.
@@ -66,6 +72,12 @@ func NewHandler(secret string, notifier Notifier, writer *httpresponse.Writer, l
 // WithRecorder attaches an optional DeliveryRecorder for webhook pulse telemetry.
 func (h *Handler) WithRecorder(r DeliveryRecorder) *Handler {
 	h.recorder = r
+	return h
+}
+
+// WithEventNotifier attaches an optional EventNotifier for webhook signature failure alerts.
+func (h *Handler) WithEventNotifier(n EventNotifier) *Handler {
+	h.eventNotifier = n
 	return h
 }
 
@@ -104,6 +116,17 @@ func (h *Handler) Handle(c *gin.Context) {
 	sig := firstHeader(c, "X-Forgejo-Signature", "X-Gitea-Signature", "X-Hub-Signature-256")
 	if !VerifySignature(h.secret, body, sig) {
 		h.record(event, eventType, "", "", "invalid_signature", "webhook signature verification failed")
+		if h.eventNotifier != nil {
+			h.eventNotifier.Notify(
+				domain.NotifyEventWebhookSignatureError,
+				"Inbound Forge webhook failed HMAC signature verification",
+				map[string]any{
+					"event":      event,
+					"event_type": eventType,
+					"remote_ip":  c.ClientIP(),
+				},
+			)
+		}
 		h.writer.WriteError(c, http.StatusUnauthorized, "invalid_signature", "webhook signature verification failed")
 		return
 	}
