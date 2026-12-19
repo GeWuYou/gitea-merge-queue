@@ -253,6 +253,46 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     })
   })
 
+  it('renders Passkey primary sign-in button when passkey_enabled and passkey_available are true', async () => {
+    useUIStore.getState().setLocale('en')
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+    Object.defineProperty(window, 'PublicKeyCredential', { value: class {}, configurable: true })
+    Object.defineProperty(navigator, 'credentials', {
+      value: { create: vi.fn(), get: vi.fn() },
+      configurable: true,
+    })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL) => {
+        const url = String(input)
+        if (url.includes('/auth/refresh')) {
+          return Promise.resolve({ ok: false, status: 401, text: async () => JSON.stringify({ code: 'unauthorized' }) })
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              auth_required: true,
+              authenticated: false,
+              oauth_forge_enabled: true,
+              forge_type: 'gitea',
+              admin_token_enabled: true,
+              passkey_enabled: true,
+              passkey_available: true,
+            }),
+        })
+      }),
+    )
+
+    render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sign in with Passkey/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Sign in with Gitea/i })).toBeInTheDocument()
+    })
+  })
+
   it('uses 仪表盘 nav label and separates Brand home navigation from Check Updates dialog', async () => {
     const fetchMock = createFetchMock()
     vi.stubGlobal('fetch', fetchMock)

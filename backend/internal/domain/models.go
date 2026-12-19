@@ -296,6 +296,26 @@ type APIToken struct {
 	CreatedAt   time.Time  `json:"created_at"`
 }
 
+// PasskeyCredential represents a WebAuthn / FIDO2 discoverable passkey bound to a console user.
+type PasskeyCredential struct {
+	ID              int64      `json:"id"`
+	UserID          int64      `json:"user_id"`
+	Username        string     `json:"username,omitempty"`
+	Name            string     `json:"name"`
+	CredentialID    string     `json:"credential_id"`
+	PublicKey       []byte     `json:"-"`
+	AttestationType string     `json:"attestation_type,omitempty"`
+	AAGUID          string     `json:"aaguid,omitempty"`
+	SignCount       uint32     `json:"sign_count"`
+	Transports      []string   `json:"transports"`
+	BackupEligible  bool       `json:"backup_eligible"`
+	BackupState     bool       `json:"backup_state"`
+	CloneWarning    bool       `json:"clone_warning"`
+	CredentialJSON  string     `json:"-"`
+	LastUsedAt      *time.Time `json:"last_used_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
 // KnownRepo stores discovered repository metadata for fast diagnostics and scheduling.
 type KnownRepo struct {
 	FullName          string    `json:"full_name"`

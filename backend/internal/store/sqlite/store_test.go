@@ -197,3 +197,91 @@ func TestMigration002LegacyBackfillAndWebhookTelemetry(t *testing.T) {
 		t.Fatalf("expected pruned counts accepted=1 invalid_signature=1, got %+v err=%v", counts, err)
 	}
 }
+
+func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "passkeys.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	alice, err := st.UpsertUserByExternal(ctx, domain.User{
+		Username:    "alice",
+		DisplayName: "Alice",
+		Source:      "gitea_oauth",
+		ExternalID:  "101",
+	}, "admin")
+	if err != nil {
+		t.Fatalf("create alice: %v", err)
+	}
+	bob, err := st.UpsertUserByExternal(ctx, domain.User{
+		Username:    "bob",
+		DisplayName: "Bob",
+		Source:      "gitea_oauth",
+		ExternalID:  "102",
+	}, "viewer")
+	if err != nil {
+		t.Fatalf("create bob: %v", err)
+	}
+
+	if cnt, err := st.CountPasskeys(ctx); err != nil || cnt != 0 {
+		t.Fatalf("expected 0 passkeys initially, got cnt=%d err=%v", cnt, err)
+	}
+
+	pk, err := st.CreatePasskey(ctx, domain.PasskeyCredential{
+		UserID:          alice.ID,
+		Username:        alice.Username,
+		Name:            "Workstation Key",
+		CredentialID:    "cred-abc-123",
+		PublicKey:       []byte{1, 2, 3, 4},
+		AttestationType: "none",
+		Transports:      []string{"internal", "hybrid"},
+		BackupEligible:  true,
+		BackupState:     true,
+		CredentialJSON:  `{"ID":"Y3JlZC1hYmMtMTIz"}`,
+	})
+	if err != nil || pk.ID <= 0 {
+		t.Fatalf("CreatePasskey: %+v err=%v", pk, err)
+	}
+
+	if cnt, err := st.CountPasskeys(ctx); err != nil || cnt != 1 {
+		t.Fatalf("expected 1 passkey, got cnt=%d err=%v", cnt, err)
+	}
+	fetched, err := st.GetPasskeyByCredentialID(ctx, "cred-abc-123")
+	if err != nil || fetched == nil || fetched.Username != "alice" || !fetched.BackupState {
+		t.Fatalf("GetPasskeyByCredentialID: %+v err=%v", fetched, err)
+	}
+
+	// Bob (non-admin) cannot rename or delete Alice's passkey.
+	if _, err := st.RenamePasskey(ctx, pk.ID, bob.ID, false, "Hijacked"); err == nil {
+		t.Fatal("expected non-owner rename to fail")
+	}
+	if err := st.DeletePasskey(ctx, pk.ID, bob.ID, false); err == nil {
+		t.Fatal("expected non-owner delete to fail")
+	}
+
+	// Alice can rename her own passkey.
+	renamed, err := st.RenamePasskey(ctx, pk.ID, alice.ID, false, "Laptop Touch ID")
+	if err != nil || renamed.Name != "Laptop Touch ID" {
+		t.Fatalf("RenamePasskey: %+v err=%v", renamed, err)
+	}
+
+	// Usage update records sign_count and last_used_at.
+	usedAt := time.Now().UTC().Truncate(time.Second)
+	if err := st.UpdatePasskeyUsage(ctx, pk.ID, 7, true, true, false, `{"updated":true}`, usedAt); err != nil {
+		t.Fatalf("UpdatePasskeyUsage: %v", err)
+	}
+	all, err := st.ListPasskeys(ctx, 0)
+	if err != nil || len(all) != 1 || all[0].SignCount != 7 || all[0].LastUsedAt == nil {
+		t.Fatalf("ListPasskeys after usage update: %+v err=%v", all, err)
+	}
+
+	// Admin (allowAny=true) can delete.
+	if err := st.DeletePasskey(ctx, pk.ID, bob.ID, true); err != nil {
+		t.Fatalf("admin DeletePasskey: %v", err)
+	}
+	if cnt, err := st.CountPasskeys(ctx); err != nil || cnt != 0 {
+		t.Fatalf("expected 0 passkeys after delete, got cnt=%d err=%v", cnt, err)
+	}
+}

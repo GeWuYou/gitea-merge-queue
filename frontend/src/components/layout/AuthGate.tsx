@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, GitBranch, Languages, Lock, Moon, Sun } from 'lucide-react'
+import { ChevronDown, ChevronUp, Fingerprint, GitBranch, Languages, Lock, Moon, Sun } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/controls'
+import { formatWebAuthnError, getPasskeyAssertion, isPasskeySupported } from '@/lib/webauthn'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -11,6 +12,8 @@ interface AuthGateProps {
   oauthForgeEnabled?: boolean
   forgeType?: string
   adminTokenEnabled?: boolean
+  passkeyEnabled?: boolean
+  passkeyAvailable?: boolean
   onAuthenticated: () => void
 }
 
@@ -18,11 +21,15 @@ export function AuthGate({
   oauthForgeEnabled = false,
   forgeType = 'gitea',
   adminTokenEnabled = true,
+  passkeyEnabled = false,
+  passkeyAvailable = false,
   onAuthenticated,
 }: AuthGateProps) {
   const { locale, toggleLocale, theme, toggleTheme } = useUIStore()
   const t = getMessages(locale)
   const forgeDisplayName = forgeType === 'forgejo' ? 'Forgejo' : 'Gitea'
+  const showPasskeyButton = passkeyEnabled && passkeyAvailable && isPasskeySupported()
+  const hasPrimaryAuth = showPasskeyButton || oauthForgeEnabled
   const [token, setToken] = useState('')
   const [error, setError] = useState(() => {
     if (typeof window === 'undefined') return ''
@@ -31,7 +38,8 @@ export function AuthGate({
     return errCode ? `${t.auth.oauthError.replace('{forge}', forgeDisplayName)}: ${errCode}` : ''
   })
   const [loading, setLoading] = useState(false)
-  const [showTokenForm, setShowTokenForm] = useState(!oauthForgeEnabled)
+  const [passkeyLoading, setPasskeyLoading] = useState(false)
+  const [showTokenForm, setShowTokenForm] = useState(!hasPrimaryAuth)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -44,6 +52,21 @@ export function AuthGate({
       setError(err instanceof ApiError ? t.auth.invalid : String(err))
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handlePasskeyLogin() {
+    setError('')
+    setPasskeyLoading(true)
+    try {
+      const challenge = await api.beginPasskeyLogin()
+      const assertion = await getPasskeyAssertion(challenge.public_key)
+      await api.finishPasskeyLogin(challenge.challenge_id, assertion)
+      onAuthenticated()
+    } catch (err) {
+      setError(formatWebAuthnError(err, t.auth))
+    } finally {
+      setPasskeyLoading(false)
     }
   }
 
@@ -88,12 +111,32 @@ export function AuthGate({
             </div>
           )}
 
-          {oauthForgeEnabled && (
+          {hasPrimaryAuth && (
             <div className="space-y-3">
-              <Button type="button" size="lg" className="w-full" onClick={handleForgeOAuth}>
-                <GitBranch className="h-4 w-4" />
-                <span>{t.auth.signInForge.replace('{forge}', forgeDisplayName)}</span>
-              </Button>
+              {showPasskeyButton && (
+                <Button
+                  type="button"
+                  size="lg"
+                  className="w-full"
+                  onClick={() => void handlePasskeyLogin()}
+                  disabled={passkeyLoading}
+                >
+                  <Fingerprint className="h-4 w-4" />
+                  <span>{passkeyLoading ? t.auth.passkeySigningIn : t.auth.signInPasskey}</span>
+                </Button>
+              )}
+              {oauthForgeEnabled && (
+                <Button
+                  type="button"
+                  size="lg"
+                  variant={showPasskeyButton ? 'outline' : 'default'}
+                  className="w-full"
+                  onClick={handleForgeOAuth}
+                >
+                  <GitBranch className="h-4 w-4" />
+                  <span>{t.auth.signInForge.replace('{forge}', forgeDisplayName)}</span>
+                </Button>
+              )}
               {adminTokenEnabled && (
                 <button
                   type="button"
@@ -120,7 +163,7 @@ export function AuthGate({
                     onChange={(e) => setToken(e.target.value)}
                     placeholder={t.auth.placeholder}
                     className="pl-9"
-                    autoFocus={!oauthForgeEnabled}
+                    autoFocus={!hasPrimaryAuth}
                     required
                   />
                 </div>
@@ -128,7 +171,7 @@ export function AuthGate({
               <Button
                 type="submit"
                 size="lg"
-                variant={oauthForgeEnabled ? 'outline' : 'default'}
+                variant={hasPrimaryAuth ? 'outline' : 'default'}
                 className="w-full"
                 disabled={loading || !token.trim()}
               >

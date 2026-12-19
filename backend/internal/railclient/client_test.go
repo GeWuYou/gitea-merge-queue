@@ -116,3 +116,65 @@ func TestConfigSaveLoadPermissions(t *testing.T) {
 		t.Fatalf("DeleteConfig: %v", err)
 	}
 }
+
+func TestRepoOverrideAndPasskeyClientMethods(t *testing.T) {
+	existingTimeout := 40
+	existingMerge := "merge"
+	var lastPut generated.RepoOverride
+	var deletedPasskey bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policies/repos":
+			_ = json.NewEncoder(w).Encode(generated.RepoOverrideListResponse{
+				Overrides: []generated.RepoOverride{{
+					RepoFullName: "acme/app",
+					MergeMethod:  &existingMerge,
+					CiTimeoutMin: &existingTimeout,
+				}},
+			})
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/policies/repos/acme/app":
+			_ = json.NewDecoder(r.Body).Decode(&lastPut)
+			_ = json.NewEncoder(w).Encode(lastPut)
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/policies/repos/acme/app":
+			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "deleted"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/passkeys":
+			_ = json.NewEncoder(w).Encode(generated.PasskeyListResponse{
+				Passkeys: []generated.PasskeyView{{ID: 3, Name: "MacBook", Username: "alice", BackupState: true, Transports: []string{"internal"}}},
+			})
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/auth/passkeys/3":
+			deletedPasskey = true
+			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "passkey deleted"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cli := New(srv.URL, "mrk_test", srv.Client())
+	ctx := context.Background()
+
+	newTimeout := 35
+	delBranch := "true"
+	saved, err := cli.PatchRepoOverride(ctx, "acme", "app", RepoOverridePatch{
+		CITimeoutMin:           &newTimeout,
+		DeleteBranchAfterMerge: &delBranch,
+	})
+	if err != nil {
+		t.Fatalf("PatchRepoOverride: %v", err)
+	}
+	if saved.MergeMethod == nil || *saved.MergeMethod != "merge" || saved.CiTimeoutMin == nil || *saved.CiTimeoutMin != 35 {
+		t.Fatalf("expected existing merge_method preserved and ci_timeout_min updated to 35, got %+v", saved)
+	}
+	if _, err := cli.DeleteRepoOverride(ctx, "acme", "app"); err != nil {
+		t.Fatalf("DeleteRepoOverride: %v", err)
+	}
+
+	pks, err := cli.ListPasskeys(ctx)
+	if err != nil || len(pks.Passkeys) != 1 || pks.Passkeys[0].Name != "MacBook" {
+		t.Fatalf("ListPasskeys: %+v err=%v", pks, err)
+	}
+	if _, err := cli.DeletePasskey(ctx, 3); err != nil || !deletedPasskey {
+		t.Fatalf("DeletePasskey: deleted=%v err=%v", deletedPasskey, err)
+	}
+}

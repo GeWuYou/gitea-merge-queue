@@ -45,6 +45,7 @@ func assembleHTTP(
 		Store:         st,
 		Logger:        logger,
 	})
+	webAuthnEnabled := cfg.WebAuthnEnabled
 	authSvc, authErr := auth.NewService(context.Background(), st, auth.Options{
 		AdminToken:             cfg.AdminToken,
 		JWTSecret:              cfg.JWTSecret,
@@ -55,8 +56,13 @@ func assembleHTTP(
 		ForgeOAuthClientID:     cfg.ForgeOAuthClientID,
 		ForgeOAuthClientSecret: cfg.ForgeOAuthClientSecret,
 		TrustedOrigins:         cfg.TrustedOrigins,
+		WebAuthnEnabled:        &webAuthnEnabled,
+		WebAuthnRPID:           cfg.WebAuthnRPID,
+		WebAuthnRPName:         cfg.WebAuthnRPName,
+		WebAuthnRPOrigins:      cfg.WebAuthnRPOrigins,
 		AccessTokenTTL:         time.Duration(cfg.AccessTokenTTLMin) * time.Minute,
 		RefreshTokenTTL:        time.Duration(cfg.RefreshTokenTTLDays) * 24 * time.Hour,
+		Logger:                 logger,
 	})
 	if authErr != nil {
 		logger.Error("failed to initialize auth service", "error", authErr)

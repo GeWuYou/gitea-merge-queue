@@ -29,6 +29,10 @@ type Config struct {
 	ForgeOAuthClientSecret string
 	JWTSecret              string
 	TrustedOrigins         []string
+	WebAuthnEnabled        bool
+	WebAuthnRPID           string
+	WebAuthnRPName         string
+	WebAuthnRPOrigins      []string
 	AccessTokenTTLMin      int
 	RefreshTokenTTLDays    int
 	SQLitePath             string
@@ -79,6 +83,10 @@ func Load() (Config, error) {
 		ForgeOAuthClientSecret: strings.TrimSpace(os.Getenv("MERGERAIL_FORGE_OAUTH_CLIENT_SECRET")),
 		JWTSecret:              strings.TrimSpace(os.Getenv("MERGERAIL_JWT_SECRET")),
 		TrustedOrigins:         envCSV("MERGERAIL_TRUSTED_ORIGINS"),
+		WebAuthnEnabled:        envBoolOrDefault("MERGERAIL_WEBAUTHN_ENABLED", true),
+		WebAuthnRPID:           strings.TrimSpace(os.Getenv("MERGERAIL_WEBAUTHN_RP_ID")),
+		WebAuthnRPName:         envOrDefault("MERGERAIL_WEBAUTHN_RP_NAME", "MergeRail"),
+		WebAuthnRPOrigins:      envCSV("MERGERAIL_WEBAUTHN_RP_ORIGINS"),
 		AccessTokenTTLMin:      envIntOrDefault("MERGERAIL_ACCESS_TOKEN_TTL_MIN", 15),
 		RefreshTokenTTLDays:    envIntOrDefault("MERGERAIL_REFRESH_TOKEN_TTL_DAYS", 7),
 		SQLitePath:             envOrDefault("MERGERAIL_SQLITE_PATH", "./data/mergerail.db"),

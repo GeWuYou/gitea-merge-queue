@@ -41,6 +41,8 @@ function AppContent() {
           oauth_forge_enabled: prev?.oauth_forge_enabled,
           forge_type: prev?.forge_type,
           admin_token_enabled: prev?.admin_token_enabled,
+          passkey_enabled: prev?.passkey_enabled,
+          passkey_available: prev?.passkey_available,
           user: event.data.user,
           capabilities: event.data.capabilities,
         }))
@@ -72,6 +74,8 @@ function AppContent() {
         oauthForgeEnabled={Boolean(auth.oauth_forge_enabled)}
         forgeType={auth.forge_type}
         adminTokenEnabled={auth.admin_token_enabled !== false}
+        passkeyEnabled={Boolean(auth.passkey_enabled)}
+        passkeyAvailable={Boolean(auth.passkey_available)}
         onAuthenticated={() => void qc.invalidateQueries({ queryKey: ['auth'] })}
       />
     )

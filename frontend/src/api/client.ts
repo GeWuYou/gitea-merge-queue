@@ -42,6 +42,9 @@ export type UserListResponse = components['schemas']['UserListResponse']
 export type UpdateUserRequest = components['schemas']['UpdateUserRequest']
 export type AuthSessionView = components['schemas']['AuthSessionView']
 export type AuthSessionListResponse = components['schemas']['AuthSessionListResponse']
+export type PasskeyChallengeResponse = components['schemas']['PasskeyChallengeResponse']
+export type PasskeyView = components['schemas']['PasskeyView']
+export type PasskeyListResponse = components['schemas']['PasskeyListResponse']
 export type APITokenView = components['schemas']['APITokenView']
 export type APITokenListResponse = components['schemas']['APITokenListResponse']
 export type CreateAPITokenRequest = components['schemas']['CreateAPITokenRequest']
@@ -72,6 +75,8 @@ const NO_AUTO_REFRESH_PATHS = new Set([
   '/api/v1/auth/refresh',
   '/api/v1/auth/logout',
   '/api/v1/auth/me',
+  '/api/v1/auth/passkeys/login/begin',
+  '/api/v1/auth/passkeys/login/finish',
 ])
 
 // Short-lived Access JWT is held strictly in memory (never localStorage/sessionStorage).
@@ -338,6 +343,8 @@ export const api = {
           oauth_forge_enabled: status.oauth_forge_enabled,
           forge_type: status.forge_type,
           admin_token_enabled: status.admin_token_enabled,
+          passkey_enabled: status.passkey_enabled,
+          passkey_available: status.passkey_available,
           user: outcome.data.user,
           capabilities: outcome.data.capabilities,
         }
@@ -377,6 +384,39 @@ export const api = {
   listAuthSessions: () => request<AuthSessionListResponse>('/api/v1/auth/sessions'),
   revokeAuthSession: (familyId: string) =>
     request<ActionResult>(`/api/v1/auth/sessions/${encodeURIComponent(familyId)}`, { method: 'DELETE' }),
+  beginPasskeyLogin: () =>
+    request<PasskeyChallengeResponse>('/api/v1/auth/passkeys/login/begin', { method: 'POST' }, false),
+  finishPasskeyLogin: async (challengeId: string, credential: Record<string, unknown>): Promise<LoginResponse> => {
+    const res = await request<LoginResponse>(
+      '/api/v1/auth/passkeys/login/finish',
+      {
+        method: 'POST',
+        body: JSON.stringify({ challenge_id: challengeId, credential }),
+      },
+      false,
+    )
+    applyAccessToken(res.access_token || null, res.expires_in)
+    if (res.access_token) {
+      broadcastAuthMessage({ type: 'refreshed', data: res, expiresAt: accessTokenExpiresAt })
+      emitAuthChange({ type: 'refreshed', data: res })
+    }
+    return res
+  },
+  listPasskeys: () => request<PasskeyListResponse>('/api/v1/auth/passkeys'),
+  beginPasskeyRegistration: () =>
+    request<PasskeyChallengeResponse>('/api/v1/auth/passkeys/register/begin', { method: 'POST' }),
+  finishPasskeyRegistration: (challengeId: string, name: string, credential: Record<string, unknown>) =>
+    request<PasskeyView>('/api/v1/auth/passkeys/register/finish', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_id: challengeId, name, credential }),
+    }),
+  renamePasskey: (id: number, name: string) =>
+    request<PasskeyView>(`/api/v1/auth/passkeys/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  deletePasskey: (id: number) =>
+    request<ActionResult>(`/api/v1/auth/passkeys/${id}`, { method: 'DELETE' }),
   listAPITokens: () => request<APITokenListResponse>('/api/v1/auth/tokens'),
   createAPIToken: (body: CreateAPITokenRequest) =>
     request<CreateAPITokenResponse>('/api/v1/auth/tokens', {
