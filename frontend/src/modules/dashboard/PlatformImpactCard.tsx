@@ -13,7 +13,7 @@ import type { AnalyticsResponse, OverviewResponse } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { DomainCard } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/controls'
-import { cn, formatDuration, formatNumber, formatPercent } from '@/lib/utils'
+import { cn, formatDateOnly, formatDuration, formatNumber, formatPercent, formatTimeOnly } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -42,9 +42,9 @@ export function PlatformImpactCard({
     {
       key: 'auto_merged',
       label: t.dashboard.kpiAutoMerged,
-      value: formatNumber(summary?.merged_by_queue ?? 0),
+      value: formatNumber(summary?.merged_by_queue ?? 0, locale),
       sub: t.dashboard.kpiAutoMergedSub
-        .replace('{ext}', formatNumber(summary?.merged_externally ?? 0))
+        .replace('{ext}', formatNumber(summary?.merged_externally ?? 0, locale))
         .replace('{rate}', formatPercent(summary?.automation_rate)),
       icon: GitMerge,
       iconClass: 'bg-[var(--app-success-soft)] text-[var(--app-success)] border-[var(--app-success-border)]',
@@ -53,7 +53,7 @@ export function PlatformImpactCard({
     {
       key: 'branch_updates',
       label: t.dashboard.kpiBranchUpdates,
-      value: formatNumber(summary?.branch_updates ?? 0),
+      value: formatNumber(summary?.branch_updates ?? 0, locale),
       sub: t.dashboard.kpiBranchUpdatesSub,
       icon: GitBranch,
       iconClass: 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border-[var(--app-primary-border)]',
@@ -62,7 +62,7 @@ export function PlatformImpactCard({
     {
       key: 'ejected',
       label: t.dashboard.kpiEjected,
-      value: formatNumber(summary?.ejected_total ?? 0),
+      value: formatNumber(summary?.ejected_total ?? 0, locale),
       sub: t.dashboard.kpiEjectedSub.replace('{rate}', formatPercent(summary?.merge_success_rate)),
       icon: ShieldAlert,
       iconClass: 'bg-[var(--app-danger-soft)] text-[var(--app-danger)] border-[var(--app-danger-border)]',
@@ -71,7 +71,7 @@ export function PlatformImpactCard({
     {
       key: 'saved_ci',
       label: t.dashboard.kpiSavedCI,
-      value: formatNumber(summary?.cancelled_main_ci ?? 0),
+      value: formatNumber(summary?.cancelled_main_ci ?? 0, locale),
       sub: t.dashboard.kpiSavedCISub,
       icon: Zap,
       iconClass: 'bg-[var(--app-warning-soft)] text-[var(--app-warning)] border-[var(--app-warning-border)]',
@@ -82,8 +82,8 @@ export function PlatformImpactCard({
       label: t.dashboard.kpiLiveLoad,
       value: `${activeHeads} / ${totalQueued}`,
       sub: t.dashboard.kpiLiveLoadSub
-        .replace('{managed}', formatNumber(rt?.managed_repos ?? overview?.managed_repos ?? 0))
-        .replace('{paused}', formatNumber(rt?.paused_repos ?? 0)),
+        .replace('{managed}', formatNumber(rt?.managed_repos ?? overview?.managed_repos ?? 0, locale))
+        .replace('{paused}', formatNumber(rt?.paused_repos ?? 0, locale)),
       icon: Activity,
       iconClass: 'bg-[var(--app-info-soft)] text-[var(--app-info)] border-[var(--app-info-border)]',
       valueClass: activeHeads > 0 ? 'text-[var(--app-primary-text)]' : 'text-[var(--app-fg)]',
@@ -94,7 +94,7 @@ export function PlatformImpactCard({
       value: formatDuration(summary?.avg_lead_time_sec),
       sub: t.dashboard.kpiLeadTimeSub
         .replace('{p50}', formatDuration(summary?.p50_lead_time_sec))
-        .replace('{samples}', formatNumber(summary?.lead_time_samples ?? 0)),
+        .replace('{samples}', formatNumber(summary?.lead_time_samples ?? 0, locale)),
       icon: Clock,
       iconClass: 'bg-[var(--app-surface-muted)] text-[var(--app-fg-muted)] border-[var(--app-border)]',
       valueClass: 'text-[var(--app-fg)]',
@@ -119,7 +119,7 @@ export function PlatformImpactCard({
     {
       key: 'automated_actions',
       label: t.dashboard.kpiAutomatedActions,
-      value: formatNumber(summary?.automated_actions ?? 0),
+      value: formatNumber(summary?.automated_actions ?? 0, locale),
       sub: t.dashboard.kpiAutomatedActionsSub,
       icon: Sparkles,
       iconClass: 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border-[var(--app-primary-border)]',
@@ -127,21 +127,8 @@ export function PlatformImpactCard({
     },
   ]
 
-  const generatedTimeText = analytics?.generated_at
-    ? new Date(analytics.generated_at).toLocaleTimeString(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      })
-    : ''
-
-  const observingSinceText = analytics?.data_since
-    ? new Date(analytics.data_since).toLocaleDateString(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      })
-    : ''
+  const generatedTimeText = analytics?.generated_at ? formatTimeOnly(analytics.generated_at, locale) : ''
+  const observingSinceText = analytics?.data_since ? formatDateOnly(analytics.data_since, locale) : ''
 
   return (
     <DomainCard

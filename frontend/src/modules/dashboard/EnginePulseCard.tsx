@@ -135,7 +135,7 @@ export function EnginePulseCard({
               }
               dot
             >
-              {formatNumber(webhook?.received_24h ?? 0)} / {formatNumber(webhook?.accepted_24h ?? 0)}
+              {formatNumber(webhook?.received_24h ?? 0, locale)} / {formatNumber(webhook?.accepted_24h ?? 0, locale)}
             </Badge>
           </div>
           <div className="flex items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">

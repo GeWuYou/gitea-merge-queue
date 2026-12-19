@@ -1,5 +1,6 @@
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import type { Locale } from '@/locales'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -10,7 +11,73 @@ export function shortSha(sha?: string | null): string {
   return sha.slice(0, 7)
 }
 
-export function formatRelativeTime(iso?: string | null, locale: 'zh-CN' | 'en' = 'en'): string {
+function toIntlLocale(locale: Locale): string {
+  return locale === 'zh-CN' ? 'zh-CN' : 'en-US'
+}
+
+function toValidDate(input?: string | number | Date | null): Date | null {
+  if (input === undefined || input === null || input === '') return null
+  const date = input instanceof Date ? input : new Date(input)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>()
+const numberFormatters = new Map<string, Intl.NumberFormat>()
+
+function getCachedDateTimeFormatter(
+  kind: 'datetime' | 'date' | 'time',
+  locale: Locale,
+): Intl.DateTimeFormat {
+  const intlLocale = toIntlLocale(locale)
+  const key = `${kind}:${intlLocale}`
+  let fmt = dateTimeFormatters.get(key)
+  if (!fmt) {
+    if (kind === 'datetime') {
+      fmt = new Intl.DateTimeFormat(intlLocale, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    } else if (kind === 'date') {
+      fmt = new Intl.DateTimeFormat(intlLocale, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    } else {
+      fmt = new Intl.DateTimeFormat(intlLocale, {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    }
+    dateTimeFormatters.set(key, fmt)
+  }
+  return fmt
+}
+
+export function formatDateTime(input?: string | number | Date | null, locale: Locale = 'en'): string {
+  const date = toValidDate(input)
+  if (!date) return '—'
+  return getCachedDateTimeFormatter('datetime', locale).format(date)
+}
+
+export function formatDateOnly(input?: string | number | Date | null, locale: Locale = 'en'): string {
+  const date = toValidDate(input)
+  if (!date) return '—'
+  return getCachedDateTimeFormatter('date', locale).format(date)
+}
+
+export function formatTimeOnly(input?: string | number | Date | null, locale: Locale = 'en'): string {
+  const date = toValidDate(input)
+  if (!date) return '—'
+  return getCachedDateTimeFormatter('time', locale).format(date)
+}
+
+export function formatRelativeTime(iso: string | null | undefined, locale: Locale): string {
   if (!iso) return '—'
   const ts = new Date(iso).getTime()
   if (Number.isNaN(ts)) return '—'
@@ -52,9 +119,15 @@ export function formatPercent(val?: number | null): string {
   return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}%`
 }
 
-export function formatNumber(n?: number | null): string {
+export function formatNumber(n?: number | null, locale: Locale = 'en'): string {
   if (n === undefined || n === null || !Number.isFinite(n)) return '—'
-  return new Intl.NumberFormat().format(n)
+  const intlLocale = toIntlLocale(locale)
+  let fmt = numberFormatters.get(intlLocale)
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(intlLocale)
+    numberFormatters.set(intlLocale, fmt)
+  }
+  return fmt.format(n)
 }
 
 export function formatElapsedSince(iso?: string | null, nowMs: number = Date.now()): string {

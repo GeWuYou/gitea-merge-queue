@@ -91,9 +91,10 @@ jobs:
         run: |
           bun run generate:api
           git diff --exit-code -- frontend/src/api/generated/schema.d.ts
-      - name: Typecheck, test, and build
+      - name: Governance, typecheck, test, and build
         working-directory: frontend
         run: |
+          bun run governance:check
           bun run typecheck
           bun run test
           bun run build

@@ -93,13 +93,13 @@ export function RepoImpactCard({
                     <div>
                       <div className="text-[10px] text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColMerged}</div>
                       <div className="text-sm font-bold tabular-nums text-[var(--app-success)]">
-                        {formatNumber(r.merged_by_queue)}
+                        {formatNumber(r.merged_by_queue, locale)}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColUpdates}</div>
                       <div className="text-sm font-semibold tabular-nums text-[var(--app-primary-text)]">
-                        {formatNumber(r.branch_updates)}
+                        {formatNumber(r.branch_updates, locale)}
                       </div>
                     </div>
                     <div>
@@ -110,13 +110,13 @@ export function RepoImpactCard({
                           r.ejected > 0 ? 'text-[var(--app-danger)]' : 'text-[var(--app-fg-muted)]',
                         )}
                       >
-                        {formatNumber(r.ejected)}
+                        {formatNumber(r.ejected, locale)}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-[var(--app-fg-faint)] truncate">{t.dashboard.repoColSavedCI}</div>
                       <div className="text-sm font-semibold tabular-nums text-[var(--app-warning)]">
-                        {formatNumber(r.cancelled_main_ci)}
+                        {formatNumber(r.cancelled_main_ci, locale)}
                       </div>
                     </div>
                   </div>
@@ -189,35 +189,37 @@ export function RepoImpactCard({
                     )}
                   >
                     <td className="px-5 py-3">
-                      <div className="flex items-center flex-wrap gap-1.5">
-                        <span className="font-mono text-xs font-semibold text-[var(--app-fg)]">
+                      <div className="space-y-1 min-w-0">
+                        <div className="font-mono text-xs font-semibold text-[var(--app-fg)] whitespace-nowrap">
                           {r.repo_full_name}
-                        </span>
-                        {r.pool_name && (
-                          <Badge variant="neutral" className="text-[10px] px-1.5 py-0 font-mono">
-                            {r.pool_name}
+                        </div>
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          {r.pool_name && (
+                            <Badge variant="neutral" className="text-[10px] px-1.5 py-0 font-mono">
+                              {r.pool_name}
+                            </Badge>
+                          )}
+                          <Badge
+                            variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
+                            className="text-[10px] px-1.5 py-0"
+                          >
+                            {r.enrollment_mode === 'auto_ready'
+                              ? t.dashboard.enrollmentAutoReady
+                              : t.dashboard.enrollmentLabel}
                           </Badge>
-                        )}
-                        <Badge
-                          variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
-                          className="text-[10px] px-1.5 py-0"
-                        >
-                          {r.enrollment_mode === 'auto_ready'
-                            ? t.dashboard.enrollmentAutoReady
-                            : t.dashboard.enrollmentLabel}
-                        </Badge>
-                        {r.paused && (
-                          <Badge variant="warning" className="text-[10px] px-1.5 py-0">
-                            {t.status.paused}
-                          </Badge>
-                        )}
+                          {r.paused && (
+                            <Badge variant="warning" className="text-[10px] px-1.5 py-0">
+                              {t.status.paused}
+                            </Badge>
+                          )}
+                        </div>
                       </div>
                     </td>
                     <td className="px-3 py-3 text-right font-semibold tabular-nums whitespace-nowrap text-[var(--app-success)]">
-                      {formatNumber(r.merged_by_queue)}
+                      {formatNumber(r.merged_by_queue, locale)}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap text-[var(--app-primary-text)]">
-                      {formatNumber(r.branch_updates)}
+                      {formatNumber(r.branch_updates, locale)}
                     </td>
                     <td
                       className={cn(
@@ -225,10 +227,10 @@ export function RepoImpactCard({
                         r.ejected > 0 ? 'text-[var(--app-danger)] font-medium' : 'text-[var(--app-fg-muted)]',
                       )}
                     >
-                      {formatNumber(r.ejected)}
+                      {formatNumber(r.ejected, locale)}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap text-[var(--app-warning)]">
-                      {formatNumber(r.cancelled_main_ci)}
+                      {formatNumber(r.cancelled_main_ci, locale)}
                     </td>
                     <td className="px-3 py-3 min-w-[116px] whitespace-nowrap">
                       {passPct === null ? (

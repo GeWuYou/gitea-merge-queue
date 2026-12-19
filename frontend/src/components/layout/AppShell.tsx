@@ -8,9 +8,7 @@ import {
   FolderGit2,
   GitMerge,
   KeyRound,
-  Languages,
   LayoutDashboard,
-  LogOut,
   Menu,
   Moon,
   Palette,
@@ -22,6 +20,7 @@ import {
   Sun,
 } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
+import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -36,7 +35,9 @@ import {
   TooltipProvider,
 } from '@/components/ui/controls'
 import { CommandPalette } from './CommandPalette'
+import { LocaleMenu } from './LocaleMenu'
 import { UpdateDialog } from './UpdateDialog'
+import { UserAccountMenu } from './UserAccountMenu'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore, type AccentPreset } from '@/stores/uiStore'
@@ -60,7 +61,6 @@ export function AppShell({ authRequired, user }: AppShellProps) {
     accent,
     setAccent,
     locale,
-    toggleLocale,
     sidebarCollapsed,
     toggleSidebar,
     setUpdateModalOpen,
@@ -146,7 +146,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
 
   function renderNavItems(collapsed: boolean, onNavigate?: () => void) {
     return (
-      <nav className="flex-1 overflow-y-auto app-scroll px-2.5 py-3 space-y-5" aria-label="Main navigation">
+      <nav className="flex-1 overflow-y-auto app-scroll px-2.5 py-3 space-y-5" aria-label={t.nav.mainNavigation}>
         {navGroups.map((group, gIdx) => (
           <div key={group.title} className="space-y-1">
             {!collapsed ? (
@@ -219,11 +219,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                   aria-label={`${t.brand} - ${t.nav.dashboard}`}
                   className="group relative flex items-center justify-center rounded-xl p-1.5 hover:bg-[var(--app-surface-muted)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                 >
-                  <img
-                    src="/logo.png"
-                    alt={t.brand}
-                    className="h-9 w-9 rounded-[10px] shadow-2xs object-cover group-hover:scale-[1.04] transition-transform"
-                  />
+                  <BrandMark className="h-9 w-9 rounded-[10px] shadow-2xs group-hover:scale-[1.04] transition-transform" />
                 </Link>
               </Tooltip>
             ) : (
@@ -233,11 +229,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                   aria-label={`${t.brand} - ${t.nav.dashboard}`}
                   className="group relative h-9 w-9 shrink-0 rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                 >
-                  <img
-                    src="/logo.png"
-                    alt={t.brand}
-                    className="h-9 w-9 rounded-[10px] shadow-2xs object-cover group-hover:scale-[1.04] transition-transform"
-                  />
+                  <BrandMark className="h-9 w-9 rounded-[10px] shadow-2xs group-hover:scale-[1.04] transition-transform" />
                 </Link>
                 <div className="min-w-0 flex-1">
                   <Link
@@ -330,13 +322,6 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                       {t.status.live}
                     </Badge>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setUpdateModalOpen(true)}
-                    className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
-                  >
-                    {displayVersion}
-                  </button>
                 </div>
               </div>
             )}
@@ -494,33 +479,11 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                 </PopoverContent>
               </Popover>
 
-              {/* Quick Language Toggle */}
-              <Button variant="ghost" size="sm" onClick={toggleLocale} title="Switch language">
-                <Languages className="h-4 w-4" />
-                <span className="text-xs">{locale === 'zh-CN' ? 'EN' : '中文'}</span>
-              </Button>
+              {/* Language Dropdown */}
+              <LocaleMenu />
 
-              {authRequired && user && (
-                <Link
-                  to="/access"
-                  className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2.5 py-1 text-xs hover:bg-[var(--app-surface-muted)] transition-colors"
-                >
-                  <span className="font-medium text-[var(--app-fg)] max-w-[110px] truncate">{user.username}</span>
-                  <Badge
-                    variant={user.role === 'admin' ? 'primary' : user.role === 'operator' ? 'info' : 'neutral'}
-                    className="text-[10px] px-1.5 py-0"
-                  >
-                    {user.role}
-                  </Badge>
-                </Link>
-              )}
-
-              {authRequired && (
-                <Button variant="ghost" size="sm" onClick={handleLogout} aria-label={t.status.signOut} title={t.status.signOut}>
-                  <LogOut className="h-4 w-4" />
-                  <span className="hidden lg:inline text-xs">{t.status.signOut}</span>
-                </Button>
-              )}
+              {/* User Account Dropdown (with integrated Sign Out) */}
+              {authRequired && <UserAccountMenu user={user} onLogout={handleLogout} />}
             </div>
           </header>
 
@@ -542,7 +505,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2.5 min-w-0 hover:opacity-90"
                 >
-                  <img src="/logo.png" alt={t.brand} className="h-8 w-8 rounded-lg shadow-2xs object-cover shrink-0" />
+                  <BrandMark className="h-8 w-8 rounded-lg shadow-2xs shrink-0" />
                   <span className="truncate">{t.brand}</span>
                 </Link>
               </DialogTitle>

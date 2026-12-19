@@ -1,6 +1,23 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, Check, Copy, Fingerprint, KeyRound, Laptop, Pencil, Plus, Shield, Terminal, Trash2, Users, X } from 'lucide-react'
+import {
+  Bot,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Fingerprint,
+  KeyRound,
+  Laptop,
+  Pencil,
+  Plus,
+  Shield,
+  Terminal,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react'
 import { api, type UserRole } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,11 +41,12 @@ import {
   TabsTrigger,
 } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { formatRelativeTime } from '@/lib/utils'
+import { formatDateOnly, formatRelativeTime } from '@/lib/utils'
 import { createPasskeyCredential, formatWebAuthnError, isPasskeySupported, suggestPasskeyName } from '@/lib/webauthn'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
+type AccessTab = 'users' | 'sessions' | 'passkeys' | 'tokens'
 type ScopePreset = 'all' | 'metrics' | 'readonly' | 'ai_operator' | 'ai_tuner'
 
 const SCOPE_PRESET_MAP: Record<ScopePreset, string[]> = {
@@ -61,6 +79,28 @@ export function AccessControlPage() {
   const t = getMessages(locale)
   const qc = useQueryClient()
   const { isAdmin, user: currentUser } = useAuthCapabilities()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const defaultTab: AccessTab = isAdmin ? 'users' : 'sessions'
+  const rawTab = searchParams.get('tab')
+  const activeTab: AccessTab =
+    rawTab === 'sessions' || rawTab === 'passkeys' || rawTab === 'tokens'
+      ? rawTab
+      : rawTab === 'users' && isAdmin
+        ? 'users'
+        : defaultTab
+
+  function handleTabChange(nextTab: string) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (nextTab === defaultTab) next.delete('tab')
+        else next.set('tab', nextTab)
+        return next
+      },
+      { replace: true },
+    )
+  }
 
   const { data: usersData } = useQuery({
     queryKey: ['access-users'],
@@ -90,6 +130,7 @@ export function AccessControlPage() {
   const [createdPlain, setCreatedPlain] = useState<string | null>(null)
   const [createdTab, setCreatedTab] = useState<'raw' | 'cli' | 'mcp'>('raw')
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [hideRevokedTokens, setHideRevokedTokens] = useState(true)
 
   const updateUserMut = useMutation({
     mutationFn: ({ id, role, disabled }: { id: number; role: UserRole; disabled: boolean }) =>
@@ -179,8 +220,14 @@ export function AccessControlPage() {
   const sessions = sessionsData?.sessions ?? []
   const passkeys = passkeysData?.passkeys ?? []
   const tokens = tokensData?.tokens ?? []
+  const revokedTokenCount = tokens.filter((tok) => Boolean(tok.revoked_at)).length
+  const visibleTokens =
+    hideRevokedTokens && revokedTokenCount > 0 ? tokens.filter((tok) => !tok.revoked_at) : tokens
   const passkeySupported = isPasskeySupported()
   const isOperatorOrAbove = currentUser?.role === 'operator' || isAdmin
+
+  const roleLabel = (role: UserRole) =>
+    role === 'admin' ? t.access.roleAdmin : role === 'operator' ? t.access.roleOperator : t.access.roleViewer
 
   const roleOptions = [
     { value: 'viewer', label: t.access.roleViewer },
@@ -235,7 +282,7 @@ export function AccessControlPage() {
       showToast('success', t.status.copied)
       window.setTimeout(() => setCopiedKey(null), 2000)
     } catch {
-      showToast('error', 'Clipboard unavailable')
+      showToast('error', t.status.clipboardUnavailable)
     }
   }
 
@@ -243,7 +290,7 @@ export function AccessControlPage() {
     <div className="min-w-0 space-y-6">
       <PageHeader title={t.access.title} description={t.access.subtitle} />
 
-      <Tabs defaultValue={isAdmin ? 'users' : 'sessions'} className="space-y-5">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-5">
         <TabsList>
           {isAdmin && (
             <TabsTrigger value="users">
@@ -282,7 +329,7 @@ export function AccessControlPage() {
 
             <DomainCard title={t.access.tabUsers} icon={Shield}>
               {/* Mobile / Tablet cards (< lg) */}
-              <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="access-users-mobile-cards">
                 {users.map((u) => (
                   <article
                     key={u.id}
@@ -298,6 +345,7 @@ export function AccessControlPage() {
                     <div className="flex items-center gap-2">
                       <AppSelect
                         value={u.role}
+                        ariaLabel={`${t.access.colRole}: ${u.username}`}
                         onValueChange={(nextRole) =>
                           updateUserMut.mutate({ id: u.id, role: nextRole as UserRole, disabled: u.disabled })
                         }
@@ -310,6 +358,7 @@ export function AccessControlPage() {
                       />
                       <Switch
                         checked={!u.disabled}
+                        aria-label={`${t.access.colStatus}: ${u.username}`}
                         onCheckedChange={(enabled) =>
                           updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })
                         }
@@ -393,7 +442,7 @@ export function AccessControlPage() {
                       <div className="flex items-center flex-wrap gap-2">
                         <span className="font-mono text-xs font-semibold text-[var(--app-fg)]">{s.username}</span>
                         <Badge variant="neutral" className="font-mono text-[10px]">
-                          {s.ip || 'local'}
+                          {s.ip || t.access.localIp}
                         </Badge>
                         {s.current && <Badge variant="success">{t.access.sessionCurrent}</Badge>}
                       </div>
@@ -401,7 +450,8 @@ export function AccessControlPage() {
                         {s.user_agent || '—'}
                       </div>
                       <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
-                        {formatRelativeTime(s.created_at, locale)} · exp {new Date(s.expires_at).toLocaleDateString()}
+                        {formatRelativeTime(s.created_at, locale)} · {t.access.sessionExpires}{' '}
+                        {formatDateOnly(s.expires_at, locale)}
                       </div>
                     </div>
                     <Button
@@ -649,12 +699,45 @@ export function AccessControlPage() {
             </form>
           </DomainCard>
 
-          <DomainCard title={t.access.tabTokens} icon={KeyRound}>
+          <DomainCard
+            title={t.access.tabTokens}
+            icon={KeyRound}
+            actions={
+              revokedTokenCount > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={hideRevokedTokens ? 'secondary' : 'outline'}
+                  aria-pressed={hideRevokedTokens}
+                  onClick={() => setHideRevokedTokens((v) => !v)}
+                >
+                  {hideRevokedTokens ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  <span>
+                    {(hideRevokedTokens ? t.access.showRevokedTokens : t.access.hideRevokedTokens).replace(
+                      '{count}',
+                      String(revokedTokenCount),
+                    )}
+                  </span>
+                </Button>
+              ) : undefined
+            }
+          >
             {tokens.length === 0 ? (
               <EmptyState icon={KeyRound} title={t.access.noTokens} />
+            ) : visibleTokens.length === 0 ? (
+              <EmptyState
+                icon={KeyRound}
+                title={t.access.allTokensRevokedHidden}
+                action={
+                  <Button type="button" size="sm" variant="outline" onClick={() => setHideRevokedTokens(false)}>
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>{t.access.showRevokedTokens.replace('{count}', String(revokedTokenCount))}</span>
+                  </Button>
+                }
+              />
             ) : (
               <div className="space-y-2.5">
-                {tokens.map((tok) => {
+                {visibleTokens.map((tok) => {
                   const revoked = Boolean(tok.revoked_at)
                   return (
                     <div
@@ -667,7 +750,7 @@ export function AccessControlPage() {
                           <Badge variant="neutral" className="font-mono text-[11px]">
                             {tok.token_prefix}…
                           </Badge>
-                          <Badge variant="info">{tok.role}</Badge>
+                          <Badge variant="info">{roleLabel(tok.role)}</Badge>
                           {revoked && <Badge variant="danger">{t.access.tokenRevoked}</Badge>}
                         </div>
                         <div className="text-xs text-[var(--app-fg-muted)] flex flex-wrap gap-2">
@@ -677,7 +760,9 @@ export function AccessControlPage() {
                           {tok.last_used_at && (
                             <>
                               <span>·</span>
-                              <span>last used {formatRelativeTime(tok.last_used_at, locale)}</span>
+                              <span>
+                                {t.access.tokenLastUsed} {formatRelativeTime(tok.last_used_at, locale)}
+                              </span>
                             </>
                           )}
                         </div>

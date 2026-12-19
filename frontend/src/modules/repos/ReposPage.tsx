@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
   Layers,
   Link2,
   Lock,
+  MoreHorizontal,
   RefreshCw,
   ScrollText,
   Search,
@@ -18,7 +19,8 @@ import {
   Tag,
   Unlink,
 } from 'lucide-react'
-import { api, type AvailableRepo, type LinkRepoRequest } from '@/api/client'
+import { api, type AvailableRepo, type LinkRepoRequest, type RepoDiagnostic } from '@/api/client'
+import { AppPagination } from '@/components/ui/AppPagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -38,20 +40,37 @@ import {
   Skeleton,
   Switch,
 } from '@/components/ui/controls'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { cn } from '@/lib/utils'
+import { cn, formatDateTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { RepoOnboardingDialog } from './RepoOnboardingDialog'
 
+type RepoStatusFilter = 'all' | 'managed' | 'unprotected' | 'batch_pending'
+
+function isRepoUnprotected(r: RepoDiagnostic): boolean {
+  return !(r.has_branch_protection && r.status_check_enabled && r.block_on_outdated_branch)
+}
+
 export function ReposPage() {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
+  const navigate = useNavigate()
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
   const canWriteRepos = can('repos.write')
   const canLinkRepos = can('repos.write') && can('policies.write')
   const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<RepoStatusFilter>('all')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const [linkOpen, setLinkOpen] = useState(false)
   const [unlinkTarget, setUnlinkTarget] = useState<string | null>(null)
   const [onboardingTarget, setOnboardingTarget] = useState<string | null>(null)
@@ -151,7 +170,7 @@ export function ReposPage() {
   })
 
   const repos = useMemo(() => data?.repos ?? [], [data?.repos])
-  const filtered = useMemo(() => {
+  const searchMatched = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return repos
     return repos.filter(
@@ -160,6 +179,44 @@ export function ReposPage() {
         (r.pool_name || '').toLowerCase().includes(q),
     )
   }, [repos, query])
+
+  const filterCounts = useMemo(() => {
+    let managed = 0
+    let unprotected = 0
+    let batchPending = 0
+    for (const r of searchMatched) {
+      if (r.managed) managed += 1
+      if (isRepoUnprotected(r)) unprotected += 1
+      if (!r.batch_compatible) batchPending += 1
+    }
+    return {
+      all: searchMatched.length,
+      managed,
+      unprotected,
+      batch_pending: batchPending,
+    }
+  }, [searchMatched])
+
+  const filtered = useMemo(() => {
+    if (statusFilter === 'managed') return searchMatched.filter((r) => r.managed)
+    if (statusFilter === 'unprotected') return searchMatched.filter(isRepoUnprotected)
+    if (statusFilter === 'batch_pending') return searchMatched.filter((r) => !r.batch_compatible)
+    return searchMatched
+  }, [searchMatched, statusFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const paginated = useMemo(() => {
+    const start = (currentPage - 1) * pageSize
+    return filtered.slice(start, start + pageSize)
+  }, [filtered, currentPage, pageSize])
+
+  const statusChips: { id: RepoStatusFilter; label: string }[] = [
+    { id: 'all', label: t.repos.filterAll.replace('{count}', String(filterCounts.all)) },
+    { id: 'managed', label: t.repos.filterManaged.replace('{count}', String(filterCounts.managed)) },
+    { id: 'unprotected', label: t.repos.filterUnprotected.replace('{count}', String(filterCounts.unprotected)) },
+    { id: 'batch_pending', label: t.repos.filterBatchPending.replace('{count}', String(filterCounts.batch_pending)) },
+  ]
 
   const availableRepos = useMemo(() => {
     const list = availData?.repos ?? []
@@ -196,7 +253,7 @@ export function ReposPage() {
     const trimmed = selectedRepo.trim()
     const parts = trimmed.split('/')
     if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
-      showToast('error', 'Expected owner/repo')
+      showToast('error', t.repos.onboarding.invalidRepo)
       return
     }
     const body: LinkRepoRequest = {
@@ -213,7 +270,10 @@ export function ReposPage() {
 
   const poolOptions = [
     { value: '__default__', label: t.repos.linkPoolDefault },
-    ...(poolsData?.pools ?? []).map((p) => ({ value: p.name, label: `${p.name} (max ${p.max_active})` })),
+    ...(poolsData?.pools ?? []).map((p) => ({
+      value: p.name,
+      label: t.repos.poolOptionLabel.replace('{name}', p.name).replace('{max}', String(p.max_active)),
+    })),
   ]
 
   return (
@@ -256,7 +316,7 @@ export function ReposPage() {
         <p className="text-xs text-[var(--app-fg-muted)]">
           {t.repos.snapshotLoaded}{' '}
           <time dateTime={new Date(dataUpdatedAt).toISOString()}>
-            {new Date(dataUpdatedAt).toLocaleString(locale)}
+            {formatDateTime(dataUpdatedAt, locale)}
           </time>
         </p>
       )}
@@ -311,21 +371,54 @@ export function ReposPage() {
 
       {/* Filter Toolbar + Mobile Cards / Desktop Table */}
       <Card className="overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2.5">
-          <div className="relative flex-1 sm:flex-none sm:w-80 min-w-0">
-            <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t.repos.searchPlaceholder}
-              className="pl-9"
-            />
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--app-border)] flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="relative flex-1 sm:flex-none sm:w-80 min-w-0">
+              <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
+              <Input
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value)
+                  setPage(1)
+                }}
+                placeholder={t.repos.searchPlaceholder}
+                className="pl-9"
+              />
+            </div>
+            {data && (
+              <Badge variant="neutral" className="shrink-0">
+                {filtered.length} / {repos.length}
+              </Badge>
+            )}
           </div>
-          {data && (
-            <Badge variant="neutral" className="shrink-0">
-              {filtered.length} / {repos.length}
-            </Badge>
-          )}
+          <div
+            role="group"
+            aria-label={t.repos.filterLabel}
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {statusChips.map((chip) => {
+              const active = statusFilter === chip.id
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setStatusFilter(chip.id)
+                    setPage(1)
+                  }}
+                  className={cn(
+                    'rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums',
+                    active
+                      ? 'border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]'
+                      : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-hover)]',
+                  )}
+                >
+                  {chip.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         {isLoading ? (
@@ -342,7 +435,7 @@ export function ReposPage() {
           <>
             {/* Mobile & Tablet Compact Repo Cards (< lg) */}
             <div className="lg:hidden p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="repos-mobile-cards">
-              {filtered.map((r) => (
+              {paginated.map((r) => (
                 <article
                   key={r.full_name}
                   className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3"
@@ -372,7 +465,12 @@ export function ReposPage() {
                             : t.dashboard.enrollmentLabel}
                         </Badge>
                       )}
-                      {r.managed && r.dry_run && <Badge variant="warning">dry-run</Badge>}
+                      {r.managed && r.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
+                      {r.managed && r.paused && (
+                        <Badge variant="warning" dot>
+                          {t.status.paused}
+                        </Badge>
+                      )}
                     </div>
                   </div>
 
@@ -468,52 +566,65 @@ export function ReposPage() {
               ))}
             </div>
 
-            {/* Desktop Table (>= lg) */}
+            {/* Desktop Table (>= lg, 6 dedicated columns) */}
             <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-xs text-[var(--app-fg-muted)]">
                   <tr>
-                    <th className="px-5 py-3 font-semibold">{t.repos.repo}</th>
-                    <th className="px-5 py-3 font-semibold">{t.repos.branch}</th>
-                    <th className="px-5 py-3 font-semibold">{t.repos.pool}</th>
-                    <th className="px-5 py-3 font-semibold">{t.repos.protection}</th>
-                    <th className="px-5 py-3 font-semibold text-right">{t.repos.actions}</th>
+                    <th className="px-5 py-3 font-semibold whitespace-nowrap">{t.repos.repo}</th>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">{t.repos.colEnrollmentStatus}</th>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">{t.repos.branch}</th>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">{t.repos.pool}</th>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">{t.repos.protection}</th>
+                    <th className="px-5 py-3 font-semibold text-right whitespace-nowrap">{t.repos.actions}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--app-border)]">
-                  {filtered.map((r) => (
+                  {paginated.map((r) => (
                     <tr key={r.full_name} className="hover:bg-[var(--app-surface-hover)] transition-colors">
-                      <td className="px-5 py-4">
-                        <div className="flex items-center flex-wrap gap-2">
-                          <a
-                            href={r.html_url || '#'}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="font-mono font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5"
-                          >
-                            {r.full_name}
-                            <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)]" />
-                          </a>
-                          {!r.managed && <Badge variant="neutral">{t.repos.unmanaged}</Badge>}
-                          {r.managed && r.enrollment_mode && (
-                            <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
-                              {r.enrollment_mode === 'auto_ready'
-                                ? t.dashboard.enrollmentAutoReady
-                                : t.dashboard.enrollmentLabel}
-                            </Badge>
+                      <td className="px-5 py-3.5 whitespace-nowrap">
+                        <a
+                          href={r.html_url || '#'}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <span>{r.full_name}</span>
+                          <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+                        </a>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {!r.managed ? (
+                            <Badge variant="neutral">{t.repos.unmanaged}</Badge>
+                          ) : (
+                            <>
+                              {r.enrollment_mode && (
+                                <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
+                                  {r.enrollment_mode === 'auto_ready'
+                                    ? t.dashboard.enrollmentAutoReady
+                                    : t.dashboard.enrollmentLabel}
+                                </Badge>
+                              )}
+                              {r.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
+                              {r.paused && (
+                                <Badge variant="warning" dot>
+                                  {t.status.paused}
+                                </Badge>
+                              )}
+                            </>
                           )}
-                          {r.managed && r.dry_run && <Badge variant="warning">dry-run</Badge>}
                         </div>
                       </td>
-                      <td className="px-5 py-4 font-mono text-xs text-[var(--app-fg-muted)]">
+                      <td className="px-4 py-3.5 font-mono text-xs text-[var(--app-fg-muted)] whitespace-nowrap">
                         {r.default_branch} · {r.default_merge_style || 'merge'}
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-4 py-3.5 whitespace-nowrap">
                         <Badge variant="neutral" className="font-mono">
                           {r.pool_name || '—'}
                         </Badge>
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-4 py-3.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {r.has_branch_protection ? (
                             <>
@@ -544,8 +655,8 @@ export function ReposPage() {
                           </Badge>
                         </div>
                       </td>
-                      <td className="px-5 py-4 text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <Button
                             size="sm"
                             variant="outline"
@@ -560,44 +671,55 @@ export function ReposPage() {
                               <span>{t.repos.viewHistory}</span>
                             </Link>
                           </Button>
-                          <Button size="sm" variant="ghost" asChild>
-                            <Link to={`/events?repo=${encodeURIComponent(r.full_name)}`}>
-                              <ScrollText className="h-3.5 w-3.5" />
-                              <span>{t.repos.viewEvents}</span>
-                            </Link>
-                          </Button>
-                          {canWriteRepos && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => syncMut.mutate(r.full_name)}
-                              disabled={syncMut.isPending}
-                            >
-                              <Tag className="h-3.5 w-3.5" />
-                              <span>{t.repos.syncLabels}</span>
-                            </Button>
-                          )}
-                          {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => enableBatchMut.mutate(r.full_name)}
-                              disabled={enableBatchMut.isPending}
-                            >
-                              <Layers className="h-3.5 w-3.5" />
-                              <span>{t.repos.enableBatchPrereq}</span>
-                            </Button>
-                          )}
-                          {canLinkRepos && r.managed && (
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              onClick={() => setUnlinkTarget(r.full_name)}
-                            >
-                              <Unlink className="h-3.5 w-3.5" />
-                              <span>{t.repos.unlinkRepo}</span>
-                            </Button>
-                          )}
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                size="iconSm"
+                                variant="ghost"
+                                aria-label={`${t.status.moreActions}: ${r.full_name}`}
+                              >
+                                <MoreHorizontal className="h-4 w-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48">
+                              <DropdownMenuItem
+                                onSelect={() => navigate(`/events?repo=${encodeURIComponent(r.full_name)}`)}
+                              >
+                                <ScrollText className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
+                                <span>{t.repos.viewEvents}</span>
+                              </DropdownMenuItem>
+                              {canWriteRepos && (
+                                <DropdownMenuItem
+                                  disabled={syncMut.isPending}
+                                  onSelect={() => syncMut.mutate(r.full_name)}
+                                >
+                                  <Tag className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
+                                  <span>{t.repos.syncLabels}</span>
+                                </DropdownMenuItem>
+                              )}
+                              {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
+                                <DropdownMenuItem
+                                  disabled={enableBatchMut.isPending}
+                                  onSelect={() => enableBatchMut.mutate(r.full_name)}
+                                >
+                                  <Layers className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
+                                  <span>{t.repos.enableBatchPrereq}</span>
+                                </DropdownMenuItem>
+                              )}
+                              {canLinkRepos && r.managed && (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    destructive
+                                    onSelect={() => setUnlinkTarget(r.full_name)}
+                                  >
+                                    <Unlink className="h-3.5 w-3.5" />
+                                    <span>{t.repos.unlinkRepo}</span>
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
                       </td>
                     </tr>
@@ -607,6 +729,17 @@ export function ReposPage() {
             </div>
           </>
         )}
+
+        <AppPagination
+          page={currentPage}
+          pageSize={pageSize}
+          total={filtered.length}
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize)
+            setPage(1)
+          }}
+        />
       </Card>
 
       {/* Link Gitea Repository Dialog */}
@@ -718,10 +851,10 @@ export function ReposPage() {
                     value={botPermission}
                     onValueChange={(v) => setBotPermission(v as 'admin' | 'write')}
                     options={[
-                      { value: 'admin', label: 'admin' },
-                      { value: 'write', label: 'write' },
+                      { value: 'admin', label: t.repos.botPermAdmin },
+                      { value: 'write', label: t.repos.botPermWrite },
                     ]}
-                    className="w-28 h-8 text-xs"
+                    className="w-36 h-8 text-xs"
                   />
                 )}
               </div>

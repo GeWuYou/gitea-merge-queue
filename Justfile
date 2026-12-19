@@ -52,8 +52,9 @@ test-backend:
     cd backend && go vet ./...
     cd backend && go test -race -count=1 ./...
 
-# Run frontend typecheck, unit tests, and production build.
+# Run frontend governance check, typecheck, unit tests, and production build.
 check-frontend:
+    cd frontend && bun run governance:check
     cd frontend && bun run typecheck
     cd frontend && bun run test
     cd frontend && bun run build

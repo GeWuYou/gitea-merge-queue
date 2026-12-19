@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ChevronLeft,
-  ChevronRight,
   ExternalLink,
   History,
   RotateCcw,
   Search,
 } from 'lucide-react'
 import { api, type QueueHistoryItem } from '@/api/client'
+import { AppPagination } from '@/components/ui/AppPagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -16,7 +15,7 @@ import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 import { AppSelect, ConfirmDialog, EmptyState, Input, Skeleton } from '@/components/ui/controls'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
+import { formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -24,8 +23,6 @@ interface QueueHistoryTableProps {
   initialRepo?: string
   initialState?: string
 }
-
-const PAGE_SIZE = 20
 
 function splitRepo(full: string): [string, string] {
   const idx = full.indexOf('/')
@@ -42,16 +39,17 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
   const [repoFilter, setRepoFilter] = useState(initialRepo)
   const [stateFilter, setStateFilter] = useState(initialState)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['queue-history', repoFilter, stateFilter, page],
+    queryKey: ['queue-history', repoFilter, stateFilter, page, pageSize],
     queryFn: () =>
       api.listQueueHistory({
         repo: repoFilter.trim() || undefined,
         state: stateFilter || undefined,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
       }),
     refetchInterval: 10_000,
   })
@@ -77,7 +75,6 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
 
   const items = data?.items ?? []
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <Card className="overflow-hidden">
@@ -292,7 +289,8 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                       </div>
                       {(item.wait_time_sec != null || item.ci_time_sec != null) && (
                         <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums mt-0.5">
-                          W {formatDuration(item.wait_time_sec)} · CI {formatDuration(item.ci_time_sec)}
+                          {t.queues.stageWaitShort} {formatDuration(item.wait_time_sec)} · {t.queues.stageCIShort}{' '}
+                          {formatDuration(item.ci_time_sec)}
                         </div>
                       )}
                     </td>
@@ -303,7 +301,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
 
                     <td
                       className="px-4 py-3.5 whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums"
-                      title={new Date(item.completed_at).toLocaleString()}
+                      title={formatDateTime(item.completed_at, locale)}
                     >
                       {formatRelativeTime(item.completed_at, locale)}
                     </td>
@@ -341,37 +339,17 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         </>
       )}
 
-      {/* Pagination Bar */}
-      {total > PAGE_SIZE && (
-        <div className="px-4 sm:px-5 py-3 border-t border-[var(--app-border)] flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-[var(--app-fg-muted)]">
-          <span className="tabular-nums">
-            {t.queues.pageInfo
-              .replace('{page}', String(page))
-              .replace('{totalPages}', String(totalPages))
-              .replace('{total}', String(total))}
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              <span>{t.queues.prevPage}</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              <span>{t.queues.nextPage}</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-      )}
+      {/* Shared Pagination Bar */}
+      <AppPagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={setPage}
+        onPageSizeChange={(nextSize) => {
+          setPageSize(nextSize)
+          setPage(1)
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(retryTarget)}

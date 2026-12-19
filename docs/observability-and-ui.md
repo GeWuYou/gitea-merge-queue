@@ -109,12 +109,32 @@ Every data table must pair its desktop `<table>` with a structured narrow-viewpo
 - `QueueHistoryTable`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="queue-history-mobile-cards"`) / `hidden lg:block`
 - `ReposPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="repos-mobile-cards"`) / `hidden lg:block`
 - `AuditLogPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="audit-events-mobile-cards"`) / `hidden lg:block`
-- `AccessControlPage`: responsive mobile card lists (`md:hidden`) for Users, Active Sessions, and Service API Tokens paired with desktop tables (`hidden md:block`)
+- `AccessControlPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="access-users-mobile-cards"`) / `hidden lg:block` for Users
 
-### Shared Control Anti-Overflow Invariants
-1. **`PageHeader`**: Split grid `grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]` so titles and action rows never force horizontal scroll.
-2. **`TabsList`**: Use `flex-wrap sm:flex-nowrap` so multi-tab headers never clip the last tab on `360px` screens.
-3. **`AppSelect`**: Trigger enforces `text-left min-w-0 [&>span]:truncate [&>span]:text-left [&>span]:min-w-0` so long option labels stay single-line left-aligned with clean ellipsis.
-4. **Wrapping metadata rows**: Never put `shrink-0` on flex containers that hold timestamps, CI summaries, or action links inside cards; use `min-w-0 max-w-full flex-wrap`.
-5. **`StateStepper`**: Hide horizontal connector lines below `sm:` (`hidden sm:inline-block`) so wrapped pills never show dangling dashes.
-6. **Zero Overflow Gate**: `document.documentElement.scrollWidth <= window.innerWidth` and `main.scrollWidth <= main.clientWidth + 2` across `360×800`, `390×844`, `768×1024`, and `1440×900` on all routes.
+### Shared Control & Navigation Invariants
+1. **`BrandMark` & Dynamic Favicon**: Never reference static `/logo.png`. Use `frontend/src/components/branding/BrandMark.tsx` (theme-reactive SVG bound to `--app-primary`, `--app-accent-secondary`, and `--app-on-primary` with `useId()` gradient scoping), and keep `<link rel="icon">` synchronized in `uiStore.ts` via `syncDynamicFavicon()` across Light/Dark × 4 accent presets.
+2. **Account & Locale Menus**: Header authentication uses `UserAccountMenu` (`UserAvatar` + display name + dropdown with identity header, `/access` quick links, and integrated destructive Sign Out). Language switching uses `LocaleMenu` (`zh-CN` / `en` radio dropdown) and keeps `document.documentElement.lang` synchronized on startup and change.
+3. **`AppPagination`**: All paginated tables (`QueueHistoryTable`, `AuditLogPage`, `ReposPage`) MUST use `frontend/src/components/ui/AppPagination.tsx` (status total, page-size selector resetting page to 1, smart ellipsis buttons, desktop quick jump, and compact `>=36px` mobile controls). Ad-hoc `prevPage`/`nextPage` bars are forbidden.
+4. **Centralized Locale Date/Time & Number Formatting**: Use `formatDateTime`, `formatDateOnly`, `formatTimeOnly`, `formatNumber`, and 2-argument `formatRelativeTime(iso, locale)` from `frontend/src/lib/utils.ts`. Never call bare `.toLocaleString()` / `.toLocaleDateString()` / `.toLocaleTimeString()` or `new Intl.DateTimeFormat()` in components/modules.
+5. **`PageHeader`**: Split grid `grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]` so titles and action rows never force horizontal scroll.
+6. **`TabsList`**: Use `flex-wrap sm:flex-nowrap` so multi-tab headers never clip the last tab on `360px` screens. Sync multi-tab workbenches (`/queues`, `/policies`, `/access`) with URL `?tab=...` query parameters.
+7. **`AppSelect`**: Trigger enforces `text-left min-w-0 [&>span]:truncate [&>span]:text-left [&>span]:min-w-0` so long option labels stay single-line left-aligned with clean ellipsis. Never use native `<select>`.
+8. **Wrapping metadata rows**: Never put `shrink-0` on flex containers that hold timestamps, CI summaries, or action links inside cards; use `min-w-0 max-w-full flex-wrap`.
+9. **`StateStepper`**: Hide horizontal connector lines below `sm:` (`hidden sm:inline-block`) so wrapped pills never show dangling dashes.
+10. **Zero Overflow Gate**: `document.documentElement.scrollWidth <= window.innerWidth` and `main.scrollWidth <= main.clientWidth + 2` across `360×800`, `390×844`, `768×1024`, and `1440×900` on all routes.
+
+---
+
+## 5. Static Frontend UI Governance Gate
+
+`cd frontend && bun run governance:check` (implemented in `frontend/scripts/check-ui-governance.ts`, wired into `just check-frontend` and the CI `frontend` job) enforces 9 static invariants on every change:
+
+1. **`i18n-key-parity`**: Identical recursive key trees and `{placeholder}` sets between `src/locales/zh-CN.ts` and `src/locales/en.ts`.
+2. **`datetime-locale-helper`**: Forbids bare `.toLocaleString()` / `.toLocaleDateString()` / `.toLocaleTimeString()`, direct `new Intl.DateTimeFormat()`, and 1-argument `formatRelativeTime(...)` calls outside `src/lib/utils.ts`.
+3. **`no-static-logo-img`**: Forbids `/logo.png` references in `src/`.
+4. **`no-native-select`**: Forbids native `<select>` elements in `src/`.
+5. **`no-hardcoded-a11y-or-toast`**: Forbids hardcoded ASCII string literals in `aria-label="..."`, `title="..."`, and `showToast(..., '...')` under `src/components/` and `src/modules/`.
+6. **`table-mobile-fallback`**: Every `src/modules/**/*.tsx` file containing `<table>` must include a narrow-viewport fallback tagged with `data-testid="...-mobile-cards"`.
+7. **`shared-pagination-only`**: Forbids ad-hoc `prevPage` / `nextPage` references outside `src/components/ui/AppPagination.tsx`.
+8. **`no-raw-hex-in-modules`**: Forbids raw `#rgb` / `#rrggbb` / `#rrggbbaa` color literals in `src/modules/`.
+9. **`document-lang-sync`**: Verifies `src/stores/uiStore.ts` synchronizes `document.documentElement.lang`.

@@ -4,6 +4,7 @@ import { ExternalLink } from 'lucide-react'
 import { api, type QueueItemDiagnostics } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Skeleton } from '@/components/ui/controls'
+import { formatDateTime } from '@/lib/utils'
 import type { Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -129,8 +130,7 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
     return <Skeleton className="mt-4 h-24 w-full" />
   }
 
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' })
-  const formatDate = (stamp: string) => date.format(new Date(stamp))
+  const formatDate = (stamp: string) => formatDateTime(stamp, locale)
   const next = t.actions[data.next_action]
   return (
     <div className="mt-4 space-y-4 text-sm">

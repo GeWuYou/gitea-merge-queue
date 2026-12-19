@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Cpu, FolderCog, Layers, Pencil, Plus, Save, Sliders, Trash2 } from 'lucide-react'
 import { api, type GlobalPolicy, type RepoOverride, type RunnerPool } from '@/api/client'
@@ -29,12 +30,39 @@ function csvToList(v: string): string[] {
     .filter(Boolean)
 }
 
+type PoliciesTab = 'global' | 'pools' | 'repos'
+
+function parsePoliciesTab(raw: string | null): PoliciesTab {
+  if (raw === 'pools' || raw === 'repos') return raw
+  return 'global'
+}
+
+function triBoolToSelect(val: boolean | null | undefined): 'inherit' | 'true' | 'false' {
+  if (val === true) return 'true'
+  if (val === false) return 'false'
+  return 'inherit'
+}
+
 export function PoliciesPage() {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
   const canWritePolicies = can('policies.write')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = parsePoliciesTab(searchParams.get('tab'))
+
+  function handleTabChange(nextTab: string) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (nextTab === 'global') next.delete('tab')
+        else next.set('tab', nextTab)
+        return next
+      },
+      { replace: true },
+    )
+  }
 
   const { data: globalData } = useQuery({ queryKey: ['policy-global'], queryFn: api.getGlobalPolicy })
   const { data: poolsData } = useQuery({ queryKey: ['policy-pools'], queryFn: api.listPools })
@@ -105,12 +133,23 @@ export function PoliciesPage() {
     onError: (e: Error) => showToast('error', e.message),
   })
 
+  function resetOverrideEditor() {
+    setOvRepo('')
+    setOvEnrollmentMode('')
+    setOvMergeMethod('')
+    setOvDryRun('inherit')
+    setOvCancelMain('inherit')
+    setOvCancelQueued('inherit')
+    setOvBatchEnabled('inherit')
+    setOvPaused(false)
+  }
+
   const saveOverrideMut = useMutation({
     mutationFn: ({ owner, repo, ov }: { owner: string; repo: string; ov: RepoOverride }) =>
       api.upsertRepoOverride(owner, repo, ov),
     onSuccess: () => {
       showToast('success', t.policies.saved)
-      setOvRepo('')
+      resetOverrideEditor()
       void qc.invalidateQueries({ queryKey: ['policy-repos'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
     },
@@ -150,15 +189,38 @@ export function PoliciesPage() {
     })
   }
 
+  const isGlobalDirty = useMemo(() => {
+    if (!form || !globalData) return false
+    const currentSnapshot = {
+      ...form,
+      repo_allowlist: csvToList(allowText),
+      repo_denylist: csvToList(denyText),
+      superseded_main_workflows: csvToList(wfText),
+      hold_labels: csvToList(holdLabelsText),
+    }
+    const baselineSnapshot = {
+      ...globalData,
+      hold_labels: globalData.hold_labels ?? [],
+    }
+    return JSON.stringify(currentSnapshot) !== JSON.stringify(baselineSnapshot)
+  }, [form, globalData, allowText, denyText, wfText, holdLabelsText])
+
   function handleSaveOverride(e: React.FormEvent) {
     e.preventDefault()
-    const [owner, repo] = ovRepo.trim().split('/')
-    if (!owner || !repo) {
-      showToast('error', 'Format must be owner/repo')
+    const parts = ovRepo.trim().split('/')
+    const owner = parts[0]?.trim()
+    const repo = parts[1]?.trim()
+    if (parts.length !== 2 || !owner || !repo) {
+      showToast('error', t.policies.invalidRepoFormat)
       return
     }
+    const fullName = `${owner}/${repo}`
+    const existing = (overridesData?.overrides ?? []).find(
+      (item) => item.repo_full_name.toLowerCase() === fullName.toLowerCase(),
+    )
     const ov: RepoOverride = {
-      repo_full_name: `${owner}/${repo}`,
+      ...(existing ?? {}),
+      repo_full_name: fullName,
       paused: ovPaused,
       enrollment_mode: ovEnrollmentMode || undefined,
       merge_method: ovMergeMethod || undefined,
@@ -170,11 +232,41 @@ export function PoliciesPage() {
     saveOverrideMut.mutate({ owner, repo, ov })
   }
 
+  function populateOverrideEditor(ov: RepoOverride) {
+    setOvRepo(ov.repo_full_name)
+    setOvEnrollmentMode(ov.enrollment_mode ?? '')
+    setOvMergeMethod(ov.merge_method ?? '')
+    setOvDryRun(triBoolToSelect(ov.dry_run))
+    setOvCancelMain(triBoolToSelect(ov.cancel_superseded_main_ci))
+    setOvCancelQueued(triBoolToSelect(ov.cancel_queued_pr_ci))
+    setOvBatchEnabled(triBoolToSelect(ov.batch_enabled))
+    setOvPaused(Boolean(ov.paused))
+  }
+
+  function formatMergeMethodLabel(method: string): string {
+    switch (method) {
+      case 'auto':
+        return t.policies.mergeMethodAuto
+      case 'merge':
+        return t.policies.mergeMethodMerge
+      case 'squash':
+        return t.policies.mergeMethodSquash
+      case 'rebase':
+        return t.policies.mergeMethodRebase
+      case 'rebase-merge':
+        return t.policies.mergeMethodRebaseMerge
+      case 'fast-forward-only':
+        return t.policies.mergeMethodFastForward
+      default:
+        return method
+    }
+  }
+
   return (
     <div className="min-w-0 space-y-6">
       <PageHeader title={t.policies.title} description={t.policies.subtitle} />
 
-      <Tabs defaultValue="global" className="space-y-5">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-5">
         <TabsList>
           <TabsTrigger value="global">
             <Sliders className="h-4 w-4" />
@@ -289,8 +381,8 @@ export function PoliciesPage() {
                           })
                         }
                         options={[
-                          { value: 'bisect', label: 'bisect (fast isolation)' },
-                          { value: 'serial', label: 'serial (one-by-one)' },
+                          { value: 'bisect', label: t.policies.batchFallbackBisect },
+                          { value: 'serial', label: t.policies.batchFallbackSerial },
                         ]}
                       />
                     </div>
@@ -305,8 +397,8 @@ export function PoliciesPage() {
                           })
                         }
                         options={[
-                          { value: 'merge', label: 'merge (--no-ff)' },
-                          { value: 'squash', label: 'squash (linear)' },
+                          { value: 'merge', label: t.policies.batchCommitMerge },
+                          { value: 'squash', label: t.policies.batchCommitSquash },
                         ]}
                       />
                     </div>
@@ -336,12 +428,12 @@ export function PoliciesPage() {
                         value={form.merge_method}
                         onValueChange={(v) => setForm({ ...form, merge_method: v as GlobalPolicy['merge_method'] })}
                         options={[
-                          { value: 'auto', label: 'auto (repo default)' },
-                          { value: 'merge', label: 'merge' },
-                          { value: 'squash', label: 'squash' },
-                          { value: 'rebase', label: 'rebase' },
-                          { value: 'rebase-merge', label: 'rebase-merge' },
-                          { value: 'fast-forward-only', label: 'fast-forward-only' },
+                          { value: 'auto', label: t.policies.mergeMethodAuto },
+                          { value: 'merge', label: t.policies.mergeMethodMerge },
+                          { value: 'squash', label: t.policies.mergeMethodSquash },
+                          { value: 'rebase', label: t.policies.mergeMethodRebase },
+                          { value: 'rebase-merge', label: t.policies.mergeMethodRebaseMerge },
+                          { value: 'fast-forward-only', label: t.policies.mergeMethodFastForward },
                         ]}
                       />
                     </div>
@@ -351,8 +443,8 @@ export function PoliciesPage() {
                         value={form.update_style}
                         onValueChange={(v) => setForm({ ...form, update_style: v as GlobalPolicy['update_style'] })}
                         options={[
-                          { value: 'merge', label: 'merge' },
-                          { value: 'rebase', label: 'rebase' },
+                          { value: 'merge', label: t.policies.updateStyleMerge },
+                          { value: 'rebase', label: t.policies.updateStyleRebase },
                         ]}
                       />
                     </div>
@@ -367,9 +459,9 @@ export function PoliciesPage() {
                           })
                         }
                         options={[
-                          { value: 'repo_default', label: 'repo_default' },
-                          { value: 'true', label: 'true' },
-                          { value: 'false', label: 'false' },
+                          { value: 'repo_default', label: t.policies.deleteBranchRepoDefault },
+                          { value: 'true', label: t.policies.deleteBranchTrue },
+                          { value: 'false', label: t.policies.deleteBranchFalse },
                         ]}
                       />
                     </div>
@@ -384,9 +476,9 @@ export function PoliciesPage() {
                           })
                         }
                         options={[
-                          { value: 'branch_protection', label: 'branch_protection' },
-                          { value: 'explicit', label: 'explicit' },
-                          { value: 'any_success', label: 'any_success' },
+                          { value: 'branch_protection', label: t.policies.checksModeBranchProtection },
+                          { value: 'explicit', label: t.policies.checksModeExplicit },
+                          { value: 'any_success', label: t.policies.checksModeAnySuccess },
                         ]}
                       />
                     </div>
@@ -398,9 +490,9 @@ export function PoliciesPage() {
                           setForm({ ...form, on_active_push: v as GlobalPolicy['on_active_push'] })
                         }
                         options={[
-                          { value: 'reverify', label: 'reverify' },
-                          { value: 'requeue_tail', label: 'requeue_tail' },
-                          { value: 'eject', label: 'eject' },
+                          { value: 'reverify', label: t.policies.onActivePushReverify },
+                          { value: 'requeue_tail', label: t.policies.onActivePushRequeueTail },
+                          { value: 'eject', label: t.policies.onActivePushEject },
                         ]}
                       />
                     </div>
@@ -478,9 +570,16 @@ export function PoliciesPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-5 border-t border-[var(--app-border)]">
-                  <Badge variant="neutral" className="font-mono">
-                    CAS v{form.version}
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="neutral" className="font-mono">
+                      CAS v{form.version}
+                    </Badge>
+                    {isGlobalDirty && (
+                      <Badge variant="warning" dot>
+                        {t.policies.unsavedChanges}
+                      </Badge>
+                    )}
+                  </div>
                   {canWritePolicies && (
                     <Button type="submit" disabled={saveGlobalMut.isPending}>
                       <Save className="h-4 w-4" />
@@ -566,7 +665,7 @@ export function PoliciesPage() {
               >
                 <div className="space-y-3">
                   <Badge variant={p.enabled ? 'success' : 'neutral'} dot>
-                    max_active = {p.max_active}
+                    {t.policies.maxActiveBadge.replace('{count}', String(p.max_active))}
                   </Badge>
                   <div className="flex flex-wrap gap-1.5">
                     {(p.repo_patterns.length ? p.repo_patterns : ['*']).map((pat) => (
@@ -597,9 +696,9 @@ export function PoliciesPage() {
                   value={ovEnrollmentMode}
                   onValueChange={setOvEnrollmentMode}
                   options={[
-                    { value: '', label: 'inherit' },
-                    { value: 'label', label: 'label' },
-                    { value: 'auto_ready', label: 'auto_ready' },
+                    { value: '', label: t.policies.inheritGlobal },
+                    { value: 'label', label: t.dashboard.enrollmentLabel },
+                    { value: 'auto_ready', label: t.dashboard.enrollmentAutoReady },
                   ]}
                 />
               </div>
@@ -609,58 +708,61 @@ export function PoliciesPage() {
                   value={ovMergeMethod}
                   onValueChange={setOvMergeMethod}
                   options={[
-                    { value: '', label: 'inherit' },
-                    { value: 'merge', label: 'merge' },
-                    { value: 'squash', label: 'squash' },
-                    { value: 'rebase', label: 'rebase' },
+                    { value: '', label: t.policies.inheritGlobal },
+                    { value: 'auto', label: t.policies.mergeMethodAuto },
+                    { value: 'merge', label: t.policies.mergeMethodMerge },
+                    { value: 'squash', label: t.policies.mergeMethodSquash },
+                    { value: 'rebase', label: t.policies.mergeMethodRebase },
+                    { value: 'rebase-merge', label: t.policies.mergeMethodRebaseMerge },
+                    { value: 'fast-forward-only', label: t.policies.mergeMethodFastForward },
                   ]}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>dry_run</Label>
+                <Label>{t.policies.overrideDryRunLabel}</Label>
                 <AppSelect
                   value={ovDryRun}
                   onValueChange={(v) => setOvDryRun(v as 'inherit' | 'true' | 'false')}
                   options={[
-                    { value: 'inherit', label: 'inherit' },
-                    { value: 'false', label: 'false (live)' },
-                    { value: 'true', label: 'true (dry-run)' },
+                    { value: 'inherit', label: t.policies.inheritGlobal },
+                    { value: 'false', label: t.policies.overrideDryRunLive },
+                    { value: 'true', label: t.policies.overrideDryRunEnabled },
                   ]}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>cancel_main_ci</Label>
+                <Label>{t.policies.overrideCancelMainLabel}</Label>
                 <AppSelect
                   value={ovCancelMain}
                   onValueChange={(v) => setOvCancelMain(v as 'inherit' | 'true' | 'false')}
                   options={[
-                    { value: 'inherit', label: 'inherit' },
-                    { value: 'true', label: 'true' },
-                    { value: 'false', label: 'false' },
+                    { value: 'inherit', label: t.policies.inheritGlobal },
+                    { value: 'true', label: t.policies.optionTrue },
+                    { value: 'false', label: t.policies.optionFalse },
                   ]}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>cancel_queued_ci</Label>
+                <Label>{t.policies.overrideCancelQueuedLabel}</Label>
                 <AppSelect
                   value={ovCancelQueued}
                   onValueChange={(v) => setOvCancelQueued(v as 'inherit' | 'true' | 'false')}
                   options={[
-                    { value: 'inherit', label: 'inherit' },
-                    { value: 'true', label: 'true' },
-                    { value: 'false', label: 'false' },
+                    { value: 'inherit', label: t.policies.inheritGlobal },
+                    { value: 'true', label: t.policies.optionTrue },
+                    { value: 'false', label: t.policies.optionFalse },
                   ]}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>batch_enabled</Label>
+                <Label>{t.policies.overrideBatchLabel}</Label>
                 <AppSelect
                   value={ovBatchEnabled}
                   onValueChange={(v) => setOvBatchEnabled(v as 'inherit' | 'true' | 'false')}
                   options={[
-                    { value: 'inherit', label: 'inherit' },
-                    { value: 'true', label: 'true' },
-                    { value: 'false', label: 'false' },
+                    { value: 'inherit', label: t.policies.inheritGlobal },
+                    { value: 'true', label: t.policies.optionTrue },
+                    { value: 'false', label: t.policies.optionFalse },
                   ]}
                 />
               </div>
@@ -694,32 +796,70 @@ export function PoliciesPage() {
                       <span className="font-mono text-sm font-semibold text-[var(--app-fg)] break-all">
                         {ov.repo_full_name}
                       </span>
-                      {ov.paused && <Badge variant="warning" dot>paused</Badge>}
-                      {ov.enrollment_mode && <Badge variant="info">mode={ov.enrollment_mode}</Badge>}
-                      {ov.dry_run !== null && ov.dry_run !== undefined && (
-                        <Badge variant={ov.dry_run ? 'warning' : 'success'}>
-                          dry_run={String(ov.dry_run)}
+                      {ov.paused && (
+                        <Badge variant="warning" dot>
+                          {t.status.paused}
                         </Badge>
                       )}
-                      {ov.merge_method && <Badge variant="neutral">merge={ov.merge_method}</Badge>}
+                      {ov.enrollment_mode && (
+                        <Badge variant="info">
+                          {t.policies.badgeMode.replace(
+                            '{value}',
+                            ov.enrollment_mode === 'auto_ready'
+                              ? t.dashboard.enrollmentAutoReady
+                              : t.dashboard.enrollmentLabel,
+                          )}
+                        </Badge>
+                      )}
+                      {ov.dry_run !== null && ov.dry_run !== undefined && (
+                        <Badge variant={ov.dry_run ? 'warning' : 'success'}>
+                          {t.policies.badgeDryRun.replace(
+                            '{value}',
+                            ov.dry_run ? t.status.dryRun : t.status.live,
+                          )}
+                        </Badge>
+                      )}
+                      {ov.merge_method && (
+                        <Badge variant="neutral">
+                          {t.policies.badgeMerge.replace('{value}', formatMergeMethodLabel(ov.merge_method))}
+                        </Badge>
+                      )}
                       {ov.batch_enabled !== null && ov.batch_enabled !== undefined && (
                         <Badge variant={ov.batch_enabled ? 'primary' : 'neutral'}>
-                          batch={String(ov.batch_enabled)}
+                          {t.policies.badgeBatch.replace(
+                            '{value}',
+                            ov.batch_enabled ? t.policies.optionTrue : t.policies.optionFalse,
+                          )}
                         </Badge>
                       )}
                       {ov.cancel_queued_pr_ci !== null && ov.cancel_queued_pr_ci !== undefined && (
-                        <Badge variant="info">cancel_queued={String(ov.cancel_queued_pr_ci)}</Badge>
+                        <Badge variant="info">
+                          {t.policies.badgeCancelQueued.replace(
+                            '{value}',
+                            ov.cancel_queued_pr_ci ? t.policies.optionTrue : t.policies.optionFalse,
+                          )}
+                        </Badge>
                       )}
                     </div>
                     {canWritePolicies && (
-                      <Button
-                        size="iconSm"
-                        variant="danger"
-                        aria-label={t.policies.delete}
-                        onClick={() => setDeleteOvTarget({ owner: o, repo: r })}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => populateOverrideEditor(ov)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>{t.policies.edit}</span>
+                        </Button>
+                        <Button
+                          size="iconSm"
+                          variant="danger"
+                          aria-label={t.policies.delete}
+                          onClick={() => setDeleteOvTarget({ owner: o, repo: r })}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     )}
                   </div>
                 )

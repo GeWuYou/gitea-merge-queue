@@ -101,7 +101,9 @@ export function LiveQueuePreviewCard({
                   <span className="font-mono text-sm font-semibold text-[var(--app-fg)] truncate">
                     {q.repo_full_name}
                   </span>
-                  {q.pool_name && <Badge variant="neutral">pool: {q.pool_name}</Badge>}
+                  {q.pool_name && (
+                    <Badge variant="neutral">{t.queues.poolBadge.replace('{pool}', q.pool_name)}</Badge>
+                  )}
                   {q.items.length > 0 && (
                     <Badge variant="info">
                       +{q.items.length} {t.dashboard.waiting}
@@ -256,11 +258,11 @@ export function LiveQueuePreviewCard({
                       )}
                       {q.dry_run && (
                         <Badge variant="warning" className="text-[10px] px-1.5 py-0">
-                          dry-run
+                          {t.status.dryRun}
                         </Badge>
                       )}
                       <span className="tabular-nums">
-                        {t.dashboard.repoColMerged}: {formatNumber(periodMerged)}
+                        {t.dashboard.repoColMerged}: {formatNumber(periodMerged, locale)}
                       </span>
                     </div>
                   </div>

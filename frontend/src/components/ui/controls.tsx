@@ -9,6 +9,8 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip'
 import { Check, ChevronDown, X } from 'lucide-react'
 import { Button } from './button'
 import { cn } from '@/lib/utils'
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
 
 /* ── Label ──────────────────────────────────────────────────────────────── */
 export const Label = React.forwardRef<
@@ -173,6 +175,9 @@ export function DialogContent({
   showClose = true,
   ...props
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { showClose?: boolean }) {
+  const locale = useUIStore((s) => s.locale)
+  const closeLabel = getMessages(locale).status.close
+
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--app-scrim)] backdrop-blur-xs" />
@@ -186,7 +191,7 @@ export function DialogContent({
         {children}
         {showClose && (
           <DialogPrimitive.Close
-            aria-label="Close"
+            aria-label={closeLabel}
             className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--app-fg-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors"
           >
             <X className="h-4 w-4" />
