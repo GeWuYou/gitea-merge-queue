@@ -27,7 +27,6 @@ import {
   Input,
   PageHeader,
   Skeleton,
-  Switch,
   Tabs,
   TabsContent,
   TabsList,
@@ -40,6 +39,17 @@ import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+
+type QueueStatusFilter = 'all' | 'active' | 'paused'
+
+function isRepoQueueActive(item: RepoQueueView): boolean {
+  return Boolean(item.active_batch) || Boolean(item.active_head) || item.items.length > 0
+}
+
+function parseQueueStatusFilter(raw: string | null): QueueStatusFilter {
+  if (raw === 'active' || raw === 'paused') return raw
+  return 'all'
+}
 
 function splitRepo(full: string): [string, string] {
   const idx = full.indexOf('/')
@@ -55,11 +65,11 @@ export function QueuesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const activeTab = searchParams.get('tab') === 'history' ? 'history' : 'live'
+  const statusFilter = parseQueueStatusFilter(searchParams.get('status'))
   const initialRepo = searchParams.get('repo') ?? ''
   const initialState = searchParams.get('state') ?? ''
 
   const [query, setQuery] = useState(initialRepo)
-  const [onlyActive, setOnlyActive] = useState(false)
   const [ejectTarget, setEjectTarget] = useState<{ full: string; pr: number } | null>(null)
   const [abortBatchTarget, setAbortBatchTarget] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -94,17 +104,31 @@ export function QueuesPage() {
     return m
   }, [analytics?.repos])
 
-  const filteredQueues = useMemo(() => {
+  const searchMatchedQueues = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return queues.filter((item) => {
-      if (onlyActive && !item.active_batch && !item.active_head && item.items.length === 0) return false
-      if (!q) return true
-      return (
+    if (!q) return queues
+    return queues.filter(
+      (item) =>
         item.repo_full_name.toLowerCase().includes(q) ||
-        (item.pool_name || '').toLowerCase().includes(q)
-      )
-    })
-  }, [queues, query, onlyActive])
+        (item.pool_name || '').toLowerCase().includes(q),
+    )
+  }, [queues, query])
+
+  const statusCounts = useMemo(() => {
+    let active = 0
+    let paused = 0
+    for (const item of searchMatchedQueues) {
+      if (isRepoQueueActive(item)) active += 1
+      if (item.paused) paused += 1
+    }
+    return { all: searchMatchedQueues.length, active, paused }
+  }, [searchMatchedQueues])
+
+  const filteredQueues = useMemo(() => {
+    if (statusFilter === 'active') return searchMatchedQueues.filter(isRepoQueueActive)
+    if (statusFilter === 'paused') return searchMatchedQueues.filter((item) => item.paused)
+    return searchMatchedQueues
+  }, [searchMatchedQueues, statusFilter])
 
   const refreshAll = () => {
     void qc.invalidateQueries({ queryKey: ['queues'] })
@@ -178,11 +202,34 @@ export function QueuesPage() {
   })
 
   const handleTabChange = (nextTab: string) => {
-    const next = new URLSearchParams(searchParams)
-    if (nextTab === 'history') next.set('tab', 'history')
-    else next.delete('tab')
-    setSearchParams(next, { replace: true })
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (nextTab === 'history') next.set('tab', 'history')
+        else next.delete('tab')
+        return next
+      },
+      { replace: true },
+    )
   }
+
+  const handleStatusFilterChange = (nextStatus: QueueStatusFilter) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (nextStatus === 'all') next.delete('status')
+        else next.set('status', nextStatus)
+        return next
+      },
+      { replace: true },
+    )
+  }
+
+  const statusFilterTabs: { id: QueueStatusFilter; label: string }[] = [
+    { id: 'all', label: t.queues.filterAll.replace('{count}', String(statusCounts.all)) },
+    { id: 'active', label: t.queues.filterActive.replace('{count}', String(statusCounts.active)) },
+    { id: 'paused', label: t.queues.filterPaused.replace('{count}', String(statusCounts.paused)) },
+  ]
 
   return (
     <div className="space-y-6">
@@ -243,10 +290,31 @@ export function QueuesPage() {
                 className="pl-9"
               />
             </div>
-            <label className="inline-flex items-center gap-2.5 text-xs font-medium text-[var(--app-fg-muted)] cursor-pointer select-none">
-              <Switch checked={onlyActive} onCheckedChange={setOnlyActive} />
-              <span>{t.queues.onlyActive}</span>
-            </label>
+            <div
+              role="group"
+              aria-label={t.queues.statusFilterLabel}
+              className="grid grid-cols-3 sm:inline-flex items-center rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-1 shadow-2xs w-full sm:w-auto"
+            >
+              {statusFilterTabs.map((tab) => {
+                const active = statusFilter === tab.id
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleStatusFilterChange(tab.id)}
+                    aria-pressed={active}
+                    className={cn(
+                      'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap text-center tabular-nums',
+                      active
+                        ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] shadow-2xs'
+                        : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           <DomainCard
@@ -285,7 +353,9 @@ export function QueuesPage() {
                           <span className="font-mono text-sm font-semibold text-[var(--app-fg)] break-all sm:truncate">
                             {q.repo_full_name}
                           </span>
-                          {q.pool_name && <Badge variant="neutral">pool: {q.pool_name}</Badge>}
+                          {q.pool_name && (
+                            <Badge variant="neutral">{t.queues.poolBadge.replace('{pool}', q.pool_name)}</Badge>
+                          )}
                           <Badge variant={q.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
                             {q.enrollment_mode === 'auto_ready'
                               ? t.dashboard.enrollmentAutoReady
@@ -302,7 +372,7 @@ export function QueuesPage() {
                               {t.status.paused}
                             </Badge>
                           )}
-                          {q.dry_run && <Badge variant="warning">dry-run</Badge>}
+                          {q.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
                         </div>
                         {canOperate && (
                           <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
@@ -549,7 +619,7 @@ export function QueuesPage() {
                                     </div>
                                     <div className="flex flex-wrap items-center sm:justify-end gap-1.5 pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--app-border)]/60">
                                       <span className="font-mono text-xs text-[var(--app-fg-faint)] mr-1">
-                                        w={item.priority_weight}
+                                        {t.queues.weightPrefix.replace('{weight}', String(item.priority_weight))}
                                       </span>
                                       <QueueDiagnosticButton repo={q.repo_full_name} pr={item.pr_number} />
                                       {canOperate && (

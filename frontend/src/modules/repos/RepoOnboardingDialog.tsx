@@ -16,6 +16,7 @@ import {
   Label,
 } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { formatDateTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -143,7 +144,7 @@ export function RepoOnboardingDialog({
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="font-medium text-[var(--app-fg)]">PR #{observation.pr_number}</span>
             <code>{observation.head_sha}</code>
-            <time dateTime={observation.created_at}>{new Date(observation.created_at).toLocaleString(locale)}</time>
+            <time dateTime={observation.created_at}>{formatDateTime(observation.created_at, locale)}</time>
           </div>
           <p>{currentObservation ? t.rehearsalScope : t.rehearsalHistoricalDetail}</p>
           <Link className="text-[var(--app-primary-text)] underline" to={`/events?${audit}`}>
@@ -260,7 +261,7 @@ export function RepoOnboardingDialog({
                       <>
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                           <code>{webhook.event}</code>
-                          <time dateTime={webhook.received_at}>{new Date(webhook.received_at).toLocaleString(locale)}</time>
+                          <time dateTime={webhook.received_at}>{formatDateTime(webhook.received_at, locale)}</time>
                         </div>
                         {webhook.stale && <p>{t.webhookStaleDetail}</p>}
                       </>

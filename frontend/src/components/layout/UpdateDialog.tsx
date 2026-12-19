@@ -163,7 +163,7 @@ export function UpdateDialog() {
       showToast('success', t.status.copied)
       window.setTimeout(() => setCopied(false), 2000)
     } catch {
-      showToast('error', 'Clipboard unavailable')
+      showToast('error', t.status.clipboardUnavailable)
     }
   }
 
@@ -208,8 +208,12 @@ export function UpdateDialog() {
             </div>
             <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3">
               <div className="text-xs text-[var(--app-fg-muted)]">{t.update.channel}</div>
-              <div className="text-sm font-medium mt-1 capitalize text-[var(--app-fg)]">
-                {info?.channel || 'stable'}
+              <div className="text-sm font-medium mt-1 text-[var(--app-fg)]">
+                {info?.channel === 'beta'
+                  ? t.update.channelBeta
+                  : info?.channel && info.channel !== 'stable'
+                    ? info.channel
+                    : t.update.channelStable}
               </div>
             </div>
           </div>
@@ -247,7 +251,7 @@ export function UpdateDialog() {
             <div className="flex items-center gap-2">
               {info?.last_checked_at && (
                 <span className="text-xs text-[var(--app-fg-faint)]">
-                  {t.update.checkedAt} {formatRelativeTime(info.last_checked_at)}
+                  {t.update.checkedAt} {formatRelativeTime(info.last_checked_at, locale)}
                 </span>
               )}
               {canUpdateSystem && (

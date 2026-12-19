@@ -70,22 +70,67 @@ function initialSidebarCollapsed(): boolean {
   return safeStorageGet('mq_sidebar_collapsed') === 'true'
 }
 
+const FAVICON_PALETTE: Record<Theme, Record<AccentPreset, { primary: string; secondary: string; onPrimary: string }>> = {
+  light: {
+    cobalt: { primary: '#2563eb', secondary: '#7c3aed', onPrimary: '#ffffff' },
+    sakura: { primary: '#d43261', secondary: '#5b8def', onPrimary: '#ffffff' },
+    astral: { primary: '#6254d8', secondary: '#4e82f0', onPrimary: '#ffffff' },
+    emerald: { primary: '#16805a', secondary: '#2563eb', onPrimary: '#ffffff' },
+  },
+  dark: {
+    cobalt: { primary: '#60a5fa', secondary: '#a78bfa', onPrimary: '#0b1120' },
+    sakura: { primary: '#f46b90', secondary: '#7aa8ff', onPrimary: '#ffffff' },
+    astral: { primary: '#b5a3ff', secondary: '#85b6ff', onPrimary: '#0f1024' },
+    emerald: { primary: '#5dd3a2', secondary: '#7aa8ff', onPrimary: '#081c15' },
+  },
+}
+
+export function buildFaviconDataUri(theme: Theme, accent: AccentPreset): string {
+  const colors = FAVICON_PALETTE[theme]?.[accent] ?? FAVICON_PALETTE.light.cobalt
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><defs><linearGradient id="g" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="${colors.primary}"/><stop offset="100%" stop-color="${colors.secondary}"/></linearGradient></defs><rect x="1" y="1" width="34" height="34" rx="9" fill="url(#g)"/><path d="M12 9.5V13C12 16.5 18 16 18 19.5M24 9.5V13C24 16.5 18 16 18 19.5M18 19.5V27.5" fill="none" stroke="${colors.onPrimary}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="9.5" r="2.1" fill="${colors.onPrimary}"/><circle cx="24" cy="9.5" r="2.1" fill="${colors.onPrimary}"/><circle cx="18" cy="19.5" r="2.9" fill="url(#g)" stroke="${colors.onPrimary}" stroke-width="2.4"/><circle cx="18" cy="27.5" r="2.1" fill="${colors.onPrimary}"/></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+export function syncDynamicFavicon(theme: Theme, accent: AccentPreset): void {
+  if (typeof document === 'undefined' || !document.head) return
+  try {
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (!link) {
+      link = document.createElement('link')
+      link.rel = 'icon'
+      document.head.appendChild(link)
+    }
+    link.type = 'image/svg+xml'
+    link.href = buildFaviconDataUri(theme, accent)
+  } catch {
+    // Safely ignore in restricted DOM/SSR environments.
+  }
+}
+
 function applyAppearance(theme: Theme, accent: AccentPreset) {
   if (typeof document === 'undefined') return
   const root = document.documentElement
   root.dataset.theme = theme
   root.dataset.accent = accent
   root.classList.toggle('dark', theme === 'dark')
+  syncDynamicFavicon(theme, accent)
+}
+
+function applyLocale(locale: Locale) {
+  if (typeof document === 'undefined') return
+  document.documentElement.lang = locale
 }
 
 const initTheme = initialTheme()
 const initAccent = initialAccent()
+const initLocale = initialLocale()
 applyAppearance(initTheme, initAccent)
+applyLocale(initLocale)
 
 export const useUIStore = create<UIState>((set, get) => ({
   theme: initTheme,
   accent: initAccent,
-  locale: initialLocale(),
+  locale: initLocale,
   sidebarCollapsed: initialSidebarCollapsed(),
   updateModalOpen: false,
   commandOpen: false,
@@ -105,6 +150,7 @@ export const useUIStore = create<UIState>((set, get) => ({
     set({ accent })
   },
   setLocale: (locale) => {
+    applyLocale(locale)
     safeStorageSet('mq_locale', locale)
     set({ locale })
   },

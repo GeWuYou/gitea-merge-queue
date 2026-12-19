@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, Fingerprint, GitBranch, Languages, Lock, Moon, Sun } from 'lucide-react'
+import { ChevronDown, ChevronUp, Fingerprint, GitBranch, Lock, Moon, Sun } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
+import { BrandMark } from '@/components/branding/BrandMark'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Input, Label } from '@/components/ui/controls'
+import { Input, Label, TooltipProvider } from '@/components/ui/controls'
+import { LocaleMenu } from './LocaleMenu'
 import { formatWebAuthnError, getPasskeyAssertion, isPasskeySupported } from '@/lib/webauthn'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -25,7 +27,7 @@ export function AuthGate({
   passkeyAvailable = false,
   onAuthenticated,
 }: AuthGateProps) {
-  const { locale, toggleLocale, theme, toggleTheme } = useUIStore()
+  const { locale, theme, toggleTheme } = useUIStore()
   const t = getMessages(locale)
   const forgeDisplayName = forgeType === 'forgejo' ? 'Forgejo' : 'Gitea'
   const showPasskeyButton = passkeyEnabled && passkeyAvailable && isPasskeySupported()
@@ -75,24 +77,22 @@ export function AuthGate({
   }
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center p-5 app-canvas-bg relative">
-      <div className="absolute top-5 right-5 flex items-center gap-1.5">
-        <Button variant="ghost" size="sm" onClick={toggleLocale}>
-          <Languages className="h-4 w-4" />
-          <span className="text-xs">{locale === 'zh-CN' ? 'EN' : '中文'}</span>
-        </Button>
-        <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Toggle theme">
-          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </Button>
-      </div>
+    <TooltipProvider>
+      <div className="min-h-dvh flex flex-col items-center justify-center p-5 app-canvas-bg relative">
+        <div className="absolute top-5 right-5 flex items-center gap-1.5">
+          <LocaleMenu />
+          <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={t.appearance.toggleTheme}>
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
+        </div>
 
-      <Card className="w-full max-w-md overflow-hidden">
-        <div
-          className="px-6 pt-6 pb-5 border-b border-[var(--app-border)]"
-          style={{ backgroundImage: 'var(--app-hero-wash)' }}
-        >
-          <div className="flex items-center gap-3.5">
-            <img src="/logo.png" alt={t.brand} className="h-11 w-11 shrink-0 rounded-xl shadow-xs object-cover" />
+        <Card className="w-full max-w-md overflow-hidden">
+          <div
+            className="px-6 pt-6 pb-5 border-b border-[var(--app-border)]"
+            style={{ backgroundImage: 'var(--app-hero-wash)' }}
+          >
+            <div className="flex items-center gap-3.5">
+              <BrandMark className="h-11 w-11 shrink-0 rounded-xl shadow-xs" />
             <div>
               <h1 className="text-lg font-semibold tracking-tight text-[var(--app-fg)]">{t.brand}</h1>
               <p className="text-xs text-[var(--app-fg-muted)] mt-0.5">{t.auth.title}</p>
@@ -180,7 +180,8 @@ export function AuthGate({
             </form>
           )}
         </CardContent>
-      </Card>
-    </div>
+        </Card>
+      </div>
+    </TooltipProvider>
   )
 }

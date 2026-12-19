@@ -229,7 +229,7 @@ export function DashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0">
         <div
           role="group"
-          aria-label="Time window"
+          aria-label={t.dashboard.timeWindow}
           className="grid grid-cols-4 sm:inline-flex items-center rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-1 shadow-2xs w-full sm:w-auto"
         >
           {windowTabs.map((w) => {

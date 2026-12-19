@@ -18,6 +18,10 @@
           el.dataset.theme = theme
           el.dataset.accent = accent
           el.classList.toggle('dark', theme === 'dark')
+          var savedLocale = localStorage.getItem('mq_locale')
+          if (savedLocale === 'en' || savedLocale === 'zh-CN') {
+            el.lang = savedLocale
+          }
         } catch (e) {}
       })()
     </script>

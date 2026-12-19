@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, type AuditEvent, type DiagnosticBriefResponse, type RepoDiagnostic } from '@/api/client'
+import { formatDateTime } from '@/lib/utils'
 import { useUIStore } from '@/stores/uiStore'
 import { RepoOnboardingDialog } from './RepoOnboardingDialog'
 import { ReposPage } from './ReposPage'
@@ -152,7 +153,7 @@ describe('repository setup check', () => {
     expect(webhook.getByRole('link', { name: 'Open repository in Forge' })).toHaveAttribute('href', repo.html_url)
     if (repoName === fullName) {
       expect(webhook.getByText('pull_request')).toBeVisible()
-      expect(webhook.getByText(new Date('2026-12-19T09:05:00Z').toLocaleString('en'))).toBeVisible()
+      expect(webhook.getByText(formatDateTime('2026-12-19T09:05:00Z', 'en'))).toBeVisible()
     } else {
       expect(webhook.queryByText('pull_request')).not.toBeInTheDocument()
     }

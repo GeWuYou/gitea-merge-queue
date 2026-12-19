@@ -10,6 +10,8 @@ import { PoliciesPage } from '@/modules/policies/PoliciesPage'
 import { ReposPage } from '@/modules/repos/ReposPage'
 import { AuditLogPage } from '@/modules/events/AuditLogPage'
 import { AccessControlPage } from '@/modules/access/AccessControlPage'
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
 
 function createQueryClient() {
   return new QueryClient({
@@ -25,6 +27,8 @@ function createQueryClient() {
 const defaultQueryClient = createQueryClient()
 
 function AppContent() {
+  const locale = useUIStore((s) => s.locale)
+  const t = getMessages(locale)
   const qc = useQueryClient()
   const { data: auth, isLoading } = useQuery({
     queryKey: ['auth'],
@@ -63,7 +67,7 @@ function AppContent() {
   if (isLoading) {
     return (
       <div className="min-h-dvh flex items-center justify-center app-canvas-bg text-sm text-[var(--app-fg-muted)]">
-        Loading MergeRail...
+        {t.status.loadingApp}
       </div>
     )
   }

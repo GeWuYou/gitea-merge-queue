@@ -1,17 +1,19 @@
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, RefreshCw, ScrollText, Search, X } from 'lucide-react'
+import { RefreshCw, ScrollText, Search, X } from 'lucide-react'
 import { api } from '@/api/client'
+import { AppPagination } from '@/components/ui/AppPagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { AppSelect, EmptyState, Input, PageHeader, Skeleton } from '@/components/ui/controls'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
-import { cn, formatRelativeTime, shortSha } from '@/lib/utils'
+import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
-const PAGE_SIZE = 50
+const PAGE_SIZES = [10, 20, 50, 100] as const
+const DEFAULT_PAGE_SIZE = 50
 
 export function AuditLogPage() {
   const locale = useUIStore((s) => s.locale)
@@ -26,32 +28,38 @@ export function AuditLogPage() {
   const validPR = Number.isFinite(prNum) && prNum > 0 ? prNum : undefined
   const pageRaw = Number.parseInt(searchParams.get('page') ?? '1', 10)
   const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1
+  const pageSizeRaw = Number.parseInt(searchParams.get('pageSize') ?? String(DEFAULT_PAGE_SIZE), 10)
+  const pageSize = (PAGE_SIZES as readonly number[]).includes(pageSizeRaw) ? pageSizeRaw : DEFAULT_PAGE_SIZE
 
   const updateParams = (patch: Record<string, string | null>) => {
-    const next = new URLSearchParams(searchParams)
-    for (const [k, v] of Object.entries(patch)) {
-      if (!v) next.delete(k)
-      else next.set(k, v)
-    }
-    setSearchParams(next, { replace: true })
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        for (const [k, v] of Object.entries(patch)) {
+          if (!v) next.delete(k)
+          else next.set(k, v)
+        }
+        return next
+      },
+      { replace: true },
+    )
   }
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['events', repoFilter, kindFilter, validPR ?? 0, page],
+    queryKey: ['events', repoFilter, kindFilter, validPR ?? 0, page, pageSize],
     queryFn: () =>
       api.listEvents({
         repo: repoFilter.trim() || undefined,
         pr: validPR,
         kind: kindFilter || undefined,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
       }),
     refetchInterval: 8000,
   })
 
   const events = data?.events ?? []
   const total = data?.total ?? events.length
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const hasFilters = Boolean(repoFilter || kindFilter || validPR)
 
   const kindOptions = [
@@ -148,7 +156,7 @@ export function AuditLogPage() {
                       </div>
                       <span
                         className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0"
-                        title={new Date(ev.created_at).toLocaleString()}
+                        title={formatDateTime(ev.created_at, locale)}
                       >
                         {formatRelativeTime(ev.created_at, locale)}
                       </span>
@@ -197,7 +205,7 @@ export function AuditLogPage() {
                     <tr key={ev.id} className="hover:bg-[var(--app-surface-hover)] transition-colors">
                       <td
                         className="px-5 py-3.5 whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums"
-                        title={new Date(ev.created_at).toLocaleString()}
+                        title={formatDateTime(ev.created_at, locale)}
                       >
                         {formatRelativeTime(ev.created_at, locale)}
                       </td>
@@ -211,7 +219,7 @@ export function AuditLogPage() {
                         </Badge>
                       </td>
                       <td className="px-5 py-3.5 whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]">
-                        {ev.actor ? `@${ev.actor}` : 'bot'}
+                        {ev.actor ? `@${ev.actor}` : t.status.bot}
                       </td>
                       <td className="px-5 py-3.5 whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]">
                         {ev.from_state || ev.to_state ? `${ev.from_state || '·'} → ${ev.to_state || '·'}` : '—'}
@@ -227,36 +235,19 @@ export function AuditLogPage() {
           </>
         )}
 
-        {total > PAGE_SIZE && (
-          <div className="px-4 sm:px-5 py-3 border-t border-[var(--app-border)] flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-[var(--app-fg-muted)]">
-            <span className="tabular-nums">
-              {t.queues.pageInfo
-                .replace('{page}', String(page))
-                .replace('{totalPages}', String(totalPages))
-                .replace('{total}', String(total))}
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => updateParams({ page: page - 1 <= 1 ? null : String(page - 1) })}
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                <span>{t.queues.prevPage}</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page >= totalPages}
-                onClick={() => updateParams({ page: String(page + 1) })}
-              >
-                <span>{t.queues.nextPage}</span>
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
-        )}
+        <AppPagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          pageSizes={PAGE_SIZES}
+          onPageChange={(nextPage) => updateParams({ page: nextPage <= 1 ? null : String(nextPage) })}
+          onPageSizeChange={(nextSize) =>
+            updateParams({
+              pageSize: nextSize === DEFAULT_PAGE_SIZE ? null : String(nextSize),
+              page: null,
+            })
+          }
+        />
       </Card>
     </div>
   )

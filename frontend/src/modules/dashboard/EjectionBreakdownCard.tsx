@@ -152,7 +152,7 @@ export function EjectionBreakdownCard({
                       <span className="truncate">{item.label}</span>
                     </span>
                     <span className="tabular-nums text-[var(--app-fg-muted)] shrink-0">
-                      <strong className="text-[var(--app-fg)]">{formatNumber(item.count)}</strong> ·{' '}
+                      <strong className="text-[var(--app-fg)]">{formatNumber(item.count, locale)}</strong> ·{' '}
                       {formatPercent(item.percentage)}
                     </span>
                   </div>
