@@ -1,5 +1,9 @@
 <div align="center">
-  <img src="docs/assets/logo.png" alt="MergeRail Logo" width="112" height="112" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg" />
+    <img src="docs/assets/logo.png" alt="MergeRail Logo" width="112" height="112" />
+  </picture>
   <h1>MergeRail</h1>
   <p>
     <strong>A lightweight, self-hosted, AI-native speculative Merge Queue for Gitea &amp; Forgejo — built for personal runners and high-velocity AI-agent PR workflows.</strong>

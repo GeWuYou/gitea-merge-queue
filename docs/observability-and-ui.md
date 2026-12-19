@@ -88,7 +88,7 @@ All `/api/v1/*` routes are defined in `openapi/openapi.yaml`:
 ### Apache ECharts Rules
 - Always use **Apache ECharts (`echarts/core`)** with modular on-demand imports and `SVGRenderer` via `frontend/src/components/charts/EChart.tsx` and `frontend/src/components/charts/useChartPalette.ts`.
 - Never hand-code raw SVG charts or import the full monolithic `echarts` bundle.
-- Read colors dynamically from CSS variables (`--app-primary`, `--app-success`, `--app-warning`, `--app-danger`, `--app-border`, `--app-fg-muted`, etc.) so charts automatically match Light/Dark mode and all 4 accent presets (*Cobalt*, *Sakura*, *Astral*, *Emerald*).
+- Read colors dynamically from CSS variables (`--app-border`, `--app-fg-muted`, `--app-surface-raised`, etc.) and use the fixed accent-independent data-viz tokens (`--app-chart-merged`, `--app-chart-updates`, `--app-chart-ejected`, `--app-chart-saved-ci`, `--app-chart-timeout`, `--app-chart-missing`, `--app-chart-push`, `--app-chart-rejected`, `--app-chart-neutral`) so series colors never collide with theme accents across Light/Dark × 4 accent presets (*Cobalt*, *Sakura*, *Astral*, *Emerald*).
 - Never use ECharts 6 deprecated `grid.containLabel: true`; use `grid: { ..., outerBoundsMode: 'same' }` instead.
 - Observe container width (`ResizeObserver` / `onWidthChange`) and switch to compact mobile layout (`< 480px`: shorter height, wrapping left-aligned legend, adjusted grid top) so legends and axes never collide.
 
@@ -105,38 +105,37 @@ The React console follows the Aruhaia responsive design system so phone (`360px`
 | **Tablet** | `640px – 1023px` (`sm`–`md`) | Top bar + slide-out Drawer (full-width main canvas) | 2-column card grids for wide tables (`QueueHistoryTable`, `ReposPage`, `AuditLogPage`); compact 5-col table on `RepoImpactCard` |
 | **Desktop** | `>= 1024px` (`lg+`) | Collapsible left sidebar (`248px` / `72px`) | Full multi-column tables + 4×2 KPI Bento + 12-col asymmetric chart grid |
 
-### Mandatory Table-to-Card Fallbacks
-Every data table must pair its desktop `<table>` with a structured narrow-viewport card list tagged with `data-testid="*-mobile-cards"`:
+### Mandatory Generic Data Table (`src/components/data/`) & Table-to-Card Fallbacks
+All business module tables MUST use the shared generic data table primitives in `frontend/src/components/data/` (`AppListPanel`, `AppListFilterToolbar`, `AppAppliedFilters`, `AppDataTable`, `AppTableColumnSettings`, `useTableColumnSettings`) rather than hand-written `<table>` elements in `src/modules/`. Each `AppDataTable` pairs its desktop `<table>` with a structured narrow-viewport card list tagged with `data-testid="*-mobile-cards"` and persisted column visibility/order (`mergerail.table-columns.v1.<tableId>`):
 - `RepoImpactCard`: `md:hidden` (`data-testid="repo-impact-mobile-cards"`) / `hidden md:block`
 - `QueueHistoryTable`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="queue-history-mobile-cards"`) / `hidden lg:block`
 - `ReposPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="repos-mobile-cards"`) / `hidden lg:block`
 - `AuditLogPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="audit-events-mobile-cards"`) / `hidden lg:block`
-- `AccessControlPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="access-users-mobile-cards"`) / `hidden lg:block` for Users
+- `AccessUsersTab`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="access-users-mobile-cards"`) / `hidden lg:block` for Users
 
 ### Shared Control & Navigation Invariants
-1. **`BrandMark` & Dynamic Favicon**: Never reference static `/logo.png`. Use `frontend/src/components/branding/BrandMark.tsx` (theme-reactive SVG bound to `--app-primary`, `--app-accent-secondary`, and `--app-on-primary` with `useId()` gradient scoping), and keep `<link rel="icon">` synchronized in `uiStore.ts` via `syncDynamicFavicon()` across Light/Dark × 4 accent presets.
-2. **Account & Locale Menus**: Header authentication uses `UserAccountMenu` (`UserAvatar` + display name + dropdown with identity header, `/access` quick links, and integrated destructive Sign Out). Language switching uses `LocaleMenu` (`zh-CN` / `en` radio dropdown) and keeps `document.documentElement.lang` synchronized on startup and change.
-3. **`AppPagination`**: All paginated tables (`QueueHistoryTable`, `AuditLogPage`, `ReposPage`) MUST use `frontend/src/components/ui/AppPagination.tsx` (status total, page-size selector resetting page to 1, smart ellipsis buttons, desktop quick jump, and compact `>=36px` mobile controls). Ad-hoc `prevPage`/`nextPage` bars are forbidden.
-4. **Centralized Locale Date/Time & Number Formatting**: Use `formatDateTime`, `formatDateOnly`, `formatTimeOnly`, `formatNumber`, and 2-argument `formatRelativeTime(iso, locale)` from `frontend/src/lib/utils.ts`. Never call bare `.toLocaleString()` / `.toLocaleDateString()` / `.toLocaleTimeString()` or `new Intl.DateTimeFormat()` in components/modules.
-5. **`PageHeader`**: Split grid `grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]` so titles and action rows never force horizontal scroll.
-6. **`TabsList`**: Use `flex-wrap sm:flex-nowrap` so multi-tab headers never clip the last tab on `360px` screens. Sync multi-tab workbenches (`/queues`, `/policies`, `/access`) with URL `?tab=...` query parameters.
-7. **`AppSelect`**: Trigger enforces `text-left min-w-0 [&>span]:truncate [&>span]:text-left [&>span]:min-w-0` so long option labels stay single-line left-aligned with clean ellipsis. Never use native `<select>`.
-8. **Wrapping metadata rows**: Never put `shrink-0` on flex containers that hold timestamps, CI summaries, or action links inside cards; use `min-w-0 max-w-full flex-wrap`.
-9. **`StateStepper`**: Hide horizontal connector lines below `sm:` (`hidden sm:inline-block`) so wrapped pills never show dangling dashes.
-10. **Zero Overflow Gate**: `document.documentElement.scrollWidth <= window.innerWidth` and `main.scrollWidth <= main.clientWidth + 2` across `360×800`, `390×844`, `768×1024`, and `1440×900` on all routes.
+1. **`BrandMark`, Single Color Authority & Dynamic Favicon**: Never reference static `/logo.png` or duplicate JS color maps (`FAVICON_PALETTE`, `LIGHT_FALLBACK`, `ACCENT_SWATCHES`). `frontend/src/styles/tokens.css` is the single color authority. `BrandMark` and the dynamic runtime favicon share `brandMarkGeometry.ts` (Precision Switch Rail 40×40 geometric grid) and read live CSS tokens across Light/Dark × 4 accent presets. Static docs/public SVG & PNG brand assets are regenerated via `cd frontend && bun run brand:export`.
+2. **Lazy Three.js Login Motion (`AuthGate` + `AuthParticleStage`)**: `AuthParticleStage.tsx` (Three.js directional micro-capsule particle field with cursor spring follow and 2.4s idle auto-homing onto the frosted glass login card) MUST remain strictly `React.lazy`-loaded so `three` contributes 0 bytes to the authenticated main entry bundle.
+3. **Account, Appearance & Locale Menus**: Header authentication uses `UserAccountMenu`, theme/accent switching uses shared `AppearanceMenu` (`--app-swatch-*` tokens, reused on both `AppShell` and `AuthGate`), and language switching uses `LocaleMenu` keeping `document.documentElement.lang` synchronized.
+4. **`AppPagination` & `AppCheckbox`**: All paginated tables MUST use `AppDataTable` / `AppPagination`. All checkboxes MUST use `<AppCheckbox />` (never raw `<input type="checkbox">`). Ad-hoc `prevPage`/`nextPage` bars are forbidden.
+5. **Centralized Locale Date/Time & Number Formatting**: Use `formatDateTime`, `formatDateOnly`, `formatTimeOnly`, `formatNumber`, and 2-argument `formatRelativeTime(iso, locale)` from `frontend/src/lib/utils.ts`. Never call bare `.toLocaleString()` / `.toLocaleDateString()` / `.toLocaleTimeString()` or `new Intl.DateTimeFormat()` in components/modules.
+6. **`PageHeader`**: Split grid `grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]` so titles and action rows never force horizontal scroll.
+7. **`TabsList`**: Use `flex-wrap sm:flex-nowrap` so multi-tab headers never clip the last tab on `360px` screens. Sync multi-tab workbenches (`/queues`, `/policies`, `/access`) with URL `?tab=...` query parameters.
+8. **`AppSelect`**: Trigger enforces `text-left min-w-0 [&>span]:truncate [&>span]:text-left [&>span]:min-w-0` so long option labels stay single-line left-aligned with clean ellipsis. Never use native `<select>`.
+9. **Wrapping metadata rows**: Never put `shrink-0` on flex containers that hold timestamps, CI summaries, or action links inside cards; use `min-w-0 max-w-full flex-wrap`.
+10. **`StateStepper`**: Hide horizontal connector lines below `sm:` (`hidden sm:inline-block`) so wrapped pills never show dangling dashes.
+11. **Zero Overflow Gate**: `document.documentElement.scrollWidth <= window.innerWidth` and `main.scrollWidth <= main.clientWidth + 2` across `360×800`, `390×844`, `768×1024`, and `1440×900` on all routes.
 
 ---
 
-## 5. Static Frontend UI Governance Gate
+## 5. Static Frontend Governance Matrix
 
-`cd frontend && bun run governance:check` (implemented in `frontend/scripts/check-ui-governance.ts`, wired into `just check-frontend` and the CI `frontend` job) enforces 9 static invariants on every change:
+`cd frontend && bun run check:all` (wired into `just check-frontend`, CI `frontend`, and `publish.yml`) enforces the full Aruhaia-grade governance matrix on every PR:
 
-1. **`i18n-key-parity`**: Identical recursive key trees and `{placeholder}` sets between `src/locales/zh-CN.ts` and `src/locales/en.ts`.
-2. **`datetime-locale-helper`**: Forbids bare `.toLocaleString()` / `.toLocaleDateString()` / `.toLocaleTimeString()`, direct `new Intl.DateTimeFormat()`, and 1-argument `formatRelativeTime(...)` calls outside `src/lib/utils.ts`.
-3. **`no-static-logo-img`**: Forbids `/logo.png` references in `src/`.
-4. **`no-native-select`**: Forbids native `<select>` elements in `src/`.
-5. **`no-hardcoded-a11y-or-toast`**: Forbids hardcoded ASCII string literals in `aria-label="..."`, `title="..."`, and `showToast(..., '...')` under `src/components/` and `src/modules/`.
-6. **`table-mobile-fallback`**: Every `src/modules/**/*.tsx` file containing `<table>` must include a narrow-viewport fallback tagged with `data-testid="...-mobile-cards"`.
-7. **`shared-pagination-only`**: Forbids ad-hoc `prevPage` / `nextPage` references outside `src/components/ui/AppPagination.tsx`.
-8. **`no-raw-hex-in-modules`**: Forbids raw `#rgb` / `#rrggbb` / `#rrggbbaa` color literals in `src/modules/`.
-9. **`document-lang-sync`**: Verifies `src/stores/uiStore.ts` synchronizes `document.documentElement.lang`.
+1. **TypeScript & Static Linters**: `typecheck` (`tsc -b`), `lint` (ESLint 9 flat config + `react-hooks` + `@typescript-eslint`, `--max-warnings=0`), `stylelint` (`stylelint-config-standard` on `src/**/*.css`), and `deadcode:check` (`knip`).
+2. **Theme Token Governance (`theme-tokens:check`)**: AST-parses `src/styles/tokens.css` via `css-tree` to verify Light/Dark required tokens, complete 4-accent overrides, **zero `--app-chart-*` overrides inside `[data-accent=...]`**, and zero undefined `var(--app-*)` references across `src/`.
+3. **Design Token Governance (`design-tokens:check`)**: Enforces single color authority — forbids raw `#hex`, `rgb()/rgba()/hsl()/oklch()`, Tailwind raw color utilities (`text-white`, `bg-slate-*`, etc.), and duplicate JS color maps outside `src/styles/tokens.css`.
+4. **UI & A11y Governance (`governance:check`, 15 rules)**: Enforces `i18n-key-parity`, `datetime-locale-helper`, `no-static-logo-img`, `no-native-select`, `no-native-controls`, `no-native-dialogs`, `no-hardcoded-a11y-or-toast`, `no-raw-table-in-modules`, `table-mobile-fallback`, `shared-pagination-only`, `no-raw-hex-in-modules`, `document-lang-sync`, `no-explicit-any`, `a11y-button-img-guard`, and `no-direct-fetch-in-modules`.
+5. **Module Boundaries (`boundaries:check`)**: Enforces clean DAG (`components/ui` & `components/data` cannot import `modules/*` or `api/*`; `lib/*` cannot import `modules/*`; `three` / `AuthParticleStage` may only load lazily).
+6. **File Size Ratchet (`file-size:check`)**: Enforces a 450-line cap on new `.ts`/`.tsx` files with a monotonic ratchet baseline (`checks/file-size-baseline.json`) for existing large pages.
+7. **Bundle Performance Budget (`performance:check`)**: Audits `dist/.vite/manifest.json` gzip sizes and asserts `three` / `WebGLRenderer` never leaks into the authenticated main entry closure.

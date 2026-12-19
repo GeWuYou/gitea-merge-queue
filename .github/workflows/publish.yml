@@ -99,12 +99,9 @@ jobs:
         with:
           version: v2.15.0
           working-directory: backend
-      - name: Test and build frontend
+      - name: Test, govern, and build frontend
         working-directory: frontend
-        run: |
-          bun run typecheck
-          bun run test
-          bun run build
+        run: bun run check:all
 
   docker-publish:
     name: Publish Multi-Arch Images to GHCR
