@@ -9,6 +9,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 )
 
@@ -52,8 +53,16 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 	}
 
 	gp := s.policy.Global()
-	openItems, _ := s.store.ListOpenQueueItems(ctx)
+	openItems, err := s.store.ListOpenQueueItems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	activeBatches, err := s.store.ListActiveBatches(ctx)
+	if err != nil {
+		return nil, err
+	}
 	pools := s.policy.Pools()
+	resolvePool := func(repo string) *domain.RunnerPool { return policy.ResolveRunnerPool(pools, repo) }
 	poolViews := make([]generated.PoolStatus, 0, len(pools))
 	for i := range pools {
 		p := pools[i]
@@ -64,8 +73,8 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 		poolViews = append(poolViews, generated.PoolStatus{
 			Name:         p.Name,
 			MaxActive:    p.MaxActive,
-			ActiveCount:  scheduler.CountPoolActive(openItems, &p, s.policy.ResolvePool),
-			QueuedCount:  scheduler.CountPoolQueued(openItems, &p, s.policy.ResolvePool),
+			ActiveCount:  scheduler.CountPoolActive(openItems, activeBatches, &p, resolvePool),
+			QueuedCount:  scheduler.CountPoolQueued(openItems, &p, resolvePool),
 			Enabled:      p.Enabled,
 			RepoPatterns: patterns,
 		})

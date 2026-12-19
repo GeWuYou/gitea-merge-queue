@@ -26,7 +26,7 @@ This document is the authoritative design and operational reference for `mergera
 | `mergerail_paused_repos` | gauge | — | Managed repositories currently paused |
 | `mergerail_unprotected_repos` | gauge | — | Managed repositories missing default branch protection (passively observed) |
 | `mergerail_pool_max_active` | gauge | `pool` | Configured `max_active` concurrency cap per runner pool |
-| `mergerail_pool_active` | gauge | `pool` | Active heads currently occupying slots in each pool |
+| `mergerail_pool_active` | gauge | `pool` | Active repository branches in each pool, including batches under construction |
 | `mergerail_pool_queued` | gauge | `pool` | Queued PRs waiting behind each pool |
 | `mergerail_events_total` | counter | `kind` | Cumulative audit events by kind (`enqueued`, `branch_updated`, `merged`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, `queued_pr_ci_cancelled`, `batch_created`, `batch_merged`, `batch_fallback`, `batch_aborted`, etc.) |
 | `mergerail_active_batches` | gauge | — | Active speculative batches currently in `BUILDING` / `WAITING_CI` / `MERGING` |

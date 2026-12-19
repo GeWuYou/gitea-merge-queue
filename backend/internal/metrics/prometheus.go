@@ -26,6 +26,12 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 			c.String(http.StatusInternalServerError, "# error collecting queue items\n")
 			return
 		}
+		activeBatches, err := st.ListActiveBatches(ctx)
+		if err != nil {
+			c.String(http.StatusInternalServerError, "# error collecting active batches\n")
+			return
+		}
+		resolvePool := func(repo string) *domain.RunnerPool { return policy.ResolveRunnerPool(pools, repo) }
 		knownRepos, _ := st.ListKnownRepos(ctx)
 		eventsByKind, _ := st.CountAllEventsByKind(ctx)
 		repoKindCounts, _ := st.CountRepoEventsByKind(ctx)
@@ -113,13 +119,13 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 			fmt.Fprintf(&b, "# TYPE mergerail_pool_active gauge\n")
 			for i := range pools {
 				p := pools[i]
-				fmt.Fprintf(&b, "mergerail_pool_active{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolActive(openItems, &p, pm.ResolvePool))
+				fmt.Fprintf(&b, "mergerail_pool_active{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolActive(openItems, activeBatches, &p, resolvePool))
 			}
 			fmt.Fprintf(&b, "# HELP mergerail_pool_queued Current queued items per runner pool.\n")
 			fmt.Fprintf(&b, "# TYPE mergerail_pool_queued gauge\n")
 			for i := range pools {
 				p := pools[i]
-				fmt.Fprintf(&b, "mergerail_pool_queued{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolQueued(openItems, &p, pm.ResolvePool))
+				fmt.Fprintf(&b, "mergerail_pool_queued{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolQueued(openItems, &p, resolvePool))
 			}
 		}
 

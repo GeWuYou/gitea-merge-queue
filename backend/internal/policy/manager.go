@@ -241,23 +241,25 @@ func (m *Manager) SetRepoPaused(ctx context.Context, repoFullName string, paused
 func (m *Manager) ResolvePool(repoFullName string) *domain.RunnerPool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	return ResolveRunnerPool(m.pools, repoFullName)
+}
+
+// ResolveRunnerPool resolves a repository against one snapshot of pool configuration.
+func ResolveRunnerPool(pools []domain.RunnerPool, repoFullName string) *domain.RunnerPool {
 	var fallback *domain.RunnerPool
-	for i := range m.pools {
-		pool := m.pools[i]
+	for _, pool := range pools {
 		if !pool.Enabled {
 			continue
 		}
 		for _, pat := range pool.RepoPatterns {
 			if pat == "*" || pat == "*/*" {
 				if fallback == nil {
-					p := pool
-					fallback = &p
+					fallback = &pool
 				}
 				continue
 			}
 			if domain.MatchRepoPattern(pat, repoFullName) {
-				p := pool
-				return &p
+				return &pool
 			}
 		}
 	}

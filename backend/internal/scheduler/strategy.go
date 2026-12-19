@@ -1,10 +1,12 @@
 package scheduler
 
 import (
+	"context"
 	"sort"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/policy"
 )
 
 // ScheduleDecision describes which queued PRs may become active on a repository branch.
@@ -17,22 +19,17 @@ type ScheduleDecision struct {
 // can later be extended with speculative batch strategies on higher-capacity runners.
 type SchedulingStrategy interface {
 	Name() string
-	SelectNext(repoFullName string, eff domain.EffectivePolicy, repoItems []domain.QueueItem, allOpen []domain.QueueItem, pool *domain.RunnerPool, resolvePool func(string) *domain.RunnerPool) ScheduleDecision
+	SelectNext(eff domain.EffectivePolicy, repoItems []domain.QueueItem) ScheduleDecision
 }
 
-// SerialPoolStrategy enforces strictly 1 active head per (repo, base_branch)
-// and respects the shared cross-repo RunnerPool max_active quota.
+// SerialPoolStrategy chooses at most one active head per repository branch.
 type SerialPoolStrategy struct{}
 
 func (SerialPoolStrategy) Name() string { return "serial-pool" }
 
 func (SerialPoolStrategy) SelectNext(
-	repoFullName string,
 	eff domain.EffectivePolicy,
 	repoItems []domain.QueueItem,
-	allOpen []domain.QueueItem,
-	pool *domain.RunnerPool,
-	resolvePool func(string) *domain.RunnerPool,
 ) ScheduleDecision {
 	if !eff.Enabled {
 		return ScheduleDecision{Reason: "global queue disabled"}
@@ -46,14 +43,6 @@ func (SerialPoolStrategy) SelectNext(
 	for _, it := range repoItems {
 		if it.State.IsActive() {
 			activeBase[it.BaseBranch] = true
-		}
-	}
-
-	// Check cross-repository Runner Pool quota if this repo belongs to an enabled pool.
-	if pool != nil && pool.Enabled {
-		poolActive := CountPoolActive(allOpen, pool, resolvePool)
-		if poolActive >= pool.MaxActive {
-			return ScheduleDecision{Reason: "runner pool at capacity"}
 		}
 	}
 
@@ -78,11 +67,36 @@ func (SerialPoolStrategy) SelectNext(
 	return ScheduleDecision{Promote: &chosen}
 }
 
-// CountPoolActive counts how many active (repo, base_branch) runner slots currently run across repos belonging to pool.
-// When resolvePool is provided, only repos whose resolved pool matches pool.Name are counted (preventing catch-all "*" pools
-// from double-counting or starving repos assigned to more specific pools).
-// A multi-PR speculative batch on one (repo, base_branch) counts as 1 runner slot.
-func CountPoolActive(allOpen []domain.QueueItem, pool *domain.RunnerPool, resolvePool func(string) *domain.RunnerPool) int {
+// reserveRunnerSlot serializes admission across repositories in this engine.
+// persist must only write local state. Remote work starts after it succeeds.
+func (e *Engine) reserveRunnerSlot(ctx context.Context, fullName string, persist func() bool) bool {
+	e.admissionMu.Lock()
+	defer e.admissionMu.Unlock()
+
+	pools := e.policy.Pools()
+	resolve := func(repo string) *domain.RunnerPool { return policy.ResolveRunnerPool(pools, repo) }
+	if pool := resolve(fullName); pool != nil {
+		items, err := e.store.ListOpenQueueItems(ctx)
+		if err != nil {
+			e.logger.Warn("read queue occupancy for admission failed", "repo", fullName, "error", err)
+			return false
+		}
+		batches, err := e.store.ListActiveBatches(ctx)
+		if err != nil {
+			e.logger.Warn("read batch occupancy for admission failed", "repo", fullName, "error", err)
+			return false
+		}
+		if CountPoolActive(items, batches, pool, resolve) >= pool.MaxActive {
+			e.logger.Debug("runner pool at capacity", "repo", fullName, "pool", pool.Name)
+			return false
+		}
+	}
+	return persist()
+}
+
+// CountPoolActive counts distinct active repository branches in the resolved pool,
+// including batches still being built and batches whose members are already active.
+func CountPoolActive(allOpen []domain.QueueItem, batches []domain.QueueBatch, pool *domain.RunnerPool, resolvePool func(string) *domain.RunnerPool) int {
 	if pool == nil {
 		return 0
 	}
@@ -93,6 +107,12 @@ func CountPoolActive(allOpen []domain.QueueItem, pool *domain.RunnerPool, resolv
 		}
 		if itemBelongsToPool(it.RepoFullName, pool, resolvePool) {
 			key := strings.ToLower(it.RepoFullName) + "\x00" + it.BaseBranch
+			slots[key] = struct{}{}
+		}
+	}
+	for _, batch := range batches {
+		if batch.State.IsActive() && itemBelongsToPool(batch.RepoFullName, pool, resolvePool) {
+			key := strings.ToLower(batch.RepoFullName) + "\x00" + batch.BaseBranch
 			slots[key] = struct{}{}
 		}
 	}

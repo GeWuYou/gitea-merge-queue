@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -126,6 +127,32 @@ func TestExecBuilder_ConflictSingleEjectionPreservesHealthyPRs(t *testing.T) {
 	treeFiles := runGitTest(t, bareDir, "ls-tree", "--name-only", pushedSHA)
 	if !strings.Contains(treeFiles, "a.txt") || !strings.Contains(treeFiles, "c.txt") {
 		t.Fatalf("expected pushed batch tree to contain a.txt and c.txt, got:\n%s", treeFiles)
+	}
+}
+
+func TestExecBuilder_DoesNotPushWhenCandidateIdentityCannotBeRecorded(t *testing.T) {
+	bareDir, baseSHA, prSHAs := setupLocalBareFixture(t)
+	builder := NewLocalExecBuilder(t.TempDir(), func(_, _ string) string { return bareDir })
+	const branch = "mq-batch-1"
+	writeErr := errors.New("could not persist candidate")
+	_, err := builder.BuildBatchBranch(context.Background(), BuildBatchRequest{
+		Owner: "acme", Repo: "app", BaseBranch: "main", BaseSHA: baseSHA, BatchBranch: branch,
+		Items: []BatchPRInput{
+			{PRNumber: 1, HeadBranch: "feat-1", HeadSHA: prSHAs[1]},
+			{PRNumber: 3, HeadBranch: "feat-3", HeadSHA: prSHAs[3]},
+		},
+		BeforePush: func(result BuildBatchResult) error {
+			if result.BatchHeadSHA == "" || len(result.Included) != 2 {
+				t.Fatalf("candidate identity is incomplete before push: %+v", result)
+			}
+			return writeErr
+		},
+	})
+	if !errors.Is(err, writeErr) {
+		t.Fatalf("expected recording error, got %v", err)
+	}
+	if ref := runGitTest(t, bareDir, "for-each-ref", "--format=%(refname)", "refs/heads/"+branch); ref != "" {
+		t.Fatalf("candidate was pushed without a recorded identity: %s", ref)
 	}
 }
 

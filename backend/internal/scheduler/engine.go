@@ -73,6 +73,7 @@ type Engine struct {
 
 	repoLocksMu sync.Mutex
 	repoLocks   map[string]*sync.Mutex
+	admissionMu sync.Mutex
 
 	bisectMu   sync.Mutex
 	bisectCaps map[string]int
@@ -110,22 +111,22 @@ func NewEngine(
 	}
 	nowFn := func() time.Time { return time.Now().UTC() }
 	e := &Engine{
-		store:      st,
-		forge:      fc,
-		forgeType:  forge.TypeGitea,
-		policy:     pm,
-		resolver:   res,
-		strategy:   SerialPoolStrategy{},
-		logger:     logger,
-		baseCtx:    context.Background(),
-		now:        nowFn,
-		startedAt:  nowFn(),
-		repoLocks:     make(map[string]*sync.Mutex),
-		bisectCaps:    make(map[string]int),
-		cancelledRuns: make(map[string]time.Time),
+		store:          st,
+		forge:          fc,
+		forgeType:      forge.TypeGitea,
+		policy:         pm,
+		resolver:       res,
+		strategy:       SerialPoolStrategy{},
+		logger:         logger,
+		baseCtx:        context.Background(),
+		now:            nowFn,
+		startedAt:      nowFn(),
+		repoLocks:      make(map[string]*sync.Mutex),
+		bisectCaps:     make(map[string]int),
+		cancelledRuns:  make(map[string]time.Time),
 		retriggerGrace: make(map[string]time.Time),
-		wakeCh:        make(chan string, 256),
-		queued:     make(map[string]struct{}),
+		wakeCh:         make(chan string, 256),
+		queued:         make(map[string]struct{}),
 	}
 	pm.Subscribe(func() {
 		e.NotifyAllKnown()
@@ -360,22 +361,32 @@ func (e *Engine) NotifyRepo(owner, repo string) {
 	}
 }
 
-// NotifyAllActive schedules reconciliation for every repository that currently has open queue items.
+// NotifyAllActive schedules reconciliation for repositories with open items or active batches.
 func (e *Engine) NotifyAllActive() {
 	items, err := e.store.ListOpenQueueItems(e.baseCtx)
 	if err != nil {
-		return
+		e.logger.Warn("list open queue items for reconciliation failed", "error", err)
+	}
+	batches, err := e.store.ListActiveBatches(e.baseCtx)
+	if err != nil {
+		e.logger.Warn("list active batches for reconciliation failed", "error", err)
 	}
 	seen := make(map[string]struct{})
-	for _, it := range items {
-		k := strings.ToLower(it.RepoFullName)
+	notify := func(fullName string) {
+		k := strings.ToLower(fullName)
 		if _, ok := seen[k]; ok {
-			continue
+			return
 		}
 		seen[k] = struct{}{}
-		if owner, repo, ok := splitRepoFullName(it.RepoFullName); ok {
+		if owner, repo, ok := splitRepoFullName(fullName); ok {
 			e.NotifyRepo(owner, repo)
 		}
+	}
+	for _, it := range items {
+		notify(it.RepoFullName)
+	}
+	for _, batch := range batches {
+		notify(batch.RepoFullName)
 	}
 }
 
