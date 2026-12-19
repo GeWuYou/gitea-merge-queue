@@ -26,7 +26,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
     -o /out/mergequeue ./cmd/mergequeue
 
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache git ca-certificates tzdata \
     && addgroup -g 65532 -S nonroot \
     && adduser -u 65532 -S -G nonroot -h /home/nonroot nonroot
