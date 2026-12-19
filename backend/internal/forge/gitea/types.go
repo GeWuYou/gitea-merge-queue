@@ -75,10 +75,11 @@ type apiBranchProtection struct {
 }
 
 type apiCommitStatus struct {
-	Context     string `json:"context"`
-	Status      string `json:"status"`
-	Description string `json:"description"`
-	TargetURL   string `json:"target_url"`
+	Creator     apiUser `json:"creator"`
+	Context     string  `json:"context"`
+	Status      string  `json:"status"`
+	Description string  `json:"description"`
+	TargetURL   string  `json:"target_url"`
 }
 
 type apiCombinedStatus struct {
@@ -88,6 +89,9 @@ type apiCombinedStatus struct {
 }
 
 type apiActionRun struct {
+	PullRequests []struct {
+		Number int `json:"number"`
+	} `json:"pull_requests"`
 	ID         int64  `json:"id"`
 	RunNumber  int64  `json:"run_number"`
 	Path       string `json:"path"`

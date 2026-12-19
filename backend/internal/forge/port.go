@@ -50,24 +50,24 @@ type Label struct {
 
 // PullRequest captures PR metadata needed by the merge queue.
 type PullRequest struct {
-	Number         int
-	State          string
-	Title          string
-	Body           string
-	Author         string
-	Draft          bool
-	Mergeable      bool
-	Merged         bool
-	MergeBase      string
-	MergeCommitSHA string
+	Number           int
+	State            string
+	Title            string
+	Body             string
+	Author           string
+	Draft            bool
+	Mergeable        bool
+	Merged           bool
+	MergeBase        string
+	MergeCommitSHA   string
 	BaseBranch       string
 	BaseSHA          string
 	BaseRepoFullName string
 	HeadBranch       string
 	HeadSHA          string
 	HeadRepoFullName string
-	HTMLURL        string
-	Labels         []Label
+	HTMLURL          string
+	Labels           []Label
 }
 
 // HasLabel returns true if the PR has the named label (case-insensitive).
@@ -102,6 +102,7 @@ type BranchProtection struct {
 
 // CommitStatus represents a single commit status check.
 type CommitStatus struct {
+	CreatorID   int64
 	Context     string
 	Status      string // pending, success, error, failure, warning
 	Description string
@@ -117,15 +118,24 @@ type CombinedStatus struct {
 
 // ActionRun represents a Gitea Actions workflow run.
 type ActionRun struct {
+	PullNumbers []int
+	ID          int64
+	RunNumber   int64
+	Path        string
+	Event       string
+	Status      string // queued, in_progress, completed, waiting
+	Conclusion  string // success, failure, cancelled, skipped, timed_out, ""
+	HeadBranch  string
+	HeadSHA     string
+	HTMLURL     string
+}
+
+// ActionJob represents a job returned by the Gitea Actions API.
+type ActionJob struct {
 	ID         int64
-	RunNumber  int64
-	Path       string
-	Event      string
-	Status     string // queued, in_progress, completed, waiting
-	Conclusion string // success, failure, cancelled, skipped, timed_out, ""
-	HeadBranch string
-	HeadSHA    string
-	HTMLURL    string
+	Name       string
+	Status     string
+	Conclusion string
 }
 
 // MergeOptions specifies parameters for merging a pull request.
@@ -155,6 +165,7 @@ type Client interface {
 	ListBranchProtections(ctx context.Context, owner, repo string) ([]BranchProtection, error)
 	GetCombinedStatus(ctx context.Context, owner, repo, sha string) (CombinedStatus, error)
 	ListActionRuns(ctx context.Context, owner, repo string, limit int) ([]ActionRun, error)
+	ListActionRunJobs(ctx context.Context, owner, repo string, runID int64) ([]ActionJob, error)
 	CancelActionRun(ctx context.Context, owner, repo string, runID int64) error
 	RerunActionRun(ctx context.Context, owner, repo string, runID int64) error
 	ListUserReposWithToken(ctx context.Context, bearerToken string) ([]Repository, error)

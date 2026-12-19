@@ -44,6 +44,7 @@ func assembleQueue(
 		return nil, nil, err
 	}
 	eng := scheduler.NewEngine(st, fc, pm, resolver.NoopResolver{}, logger).
+		WithForgeType(cfg.ForgeType).
 		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.ForgeURL, cfg.ForgeToken))
 	return pm, eng, nil
 }

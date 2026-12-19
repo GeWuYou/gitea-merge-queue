@@ -57,6 +57,41 @@ To enable **Batch Mode** (`batch_enabled: true`) on a repository:
    - `autodetect_manual_merge: true`
 3. Verify the bot PAT includes `write:repository` (for pushing/deleting `mq-batch-<id>` branches over HTTP with `GIT_CONFIG_COUNT` auth) and `write:issue` (for creating/closing batch PRs and `mq:batch` labels).
 
-## 6. Optional Gitea OAuth2 Sign-In
+## 6. Verified Fast-Forward Pilot
+
+On Gitea, set the repository queue policy to `merge_method: fast-forward-only` and
+`batch_enabled: false` for a serial pilot. Enable fast-forward-only in Gitea.
+Configure named required checks produced by direct `pull_request` Actions jobs
+and enable `block_admin_merge_override`. A green commit status must link to a
+successful job on the expected PR, workflow run, and commit. Protect ownership
+of the required workflow with branch rules or trusted review.
+
+Make the queue bot the only ordinary writer to the target branch. Gitea
+validates `head_commit_id` and fast-forward ancestry, while the queue checks the
+base immediately before requesting the write. Fence the queue and reconcile an
+in-flight merge before authorizing an emergency writer.
+
+When the target lies on the original PR head's first-parent chain, the queue can
+reuse that head's CI. For other histories, it builds an ephemeral single-PR
+candidate on the target. The fallback requires automatic detection of manually
+merged PRs and compatible branch protection, as described in the batching setup.
+The queue leaves the original source branch in place and waits for Gitea to
+recognize the original PR after landing the candidate. Missing protection or CI
+evidence leaves the merge blocked.
+
+The queue closes an invalidated candidate PR and cancels its matching Actions
+runs. It briefly retries the run lookup to allow delayed Gitea enqueueing or
+temporary API errors. Follow up in Gitea if the service restarts mid-cleanup, the
+API stays unavailable, or a run has aged out of the recent run listing.
+
+If a merge response is interrupted, wait for MergeRail to reconcile the
+original PR or temporary candidate against Gitea. Inspect the recorded PR,
+target branch, and candidate SHA if the queue stays in `MERGING`. A changed
+head, target, or policy can require operator investigation. Keep the queue
+fenced during that investigation and restore connectivity and the original
+policy for readback. Escalate a persistent mismatch with the PR and branch
+evidence before authorizing another write.
+
+## 7. Optional Gitea OAuth2 Sign-In
 
 To sign into the Merge Queue console with your Gitea account (Dual-Token + PKCE + R1 RBAC), register a confidential OAuth2 app in Gitea pointing to `https://<your-mq-domain>/api/v1/auth/oauth/forge/callback`. See [docs/security-and-auth.md](docs/security-and-auth.md) for full configuration and Nginx reverse-proxy templates.

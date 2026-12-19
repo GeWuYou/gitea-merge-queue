@@ -21,14 +21,14 @@ import (
 )
 
 type fakeForge struct {
-	mu           sync.Mutex
-	repos        map[string]forge.Repository
-	branches     map[string]string // repo:branch -> sha
-	pulls        map[string]*forge.PullRequest
-	protections  map[string][]forge.BranchProtection
-	statuses     map[string]forge.CombinedStatus // repo:sha -> status
-	runs         map[string][]forge.ActionRun    // repo -> runs
-	labels       map[string][]forge.Label
+	mu              sync.Mutex
+	repos           map[string]forge.Repository
+	branches        map[string]string // repo:branch -> sha
+	pulls           map[string]*forge.PullRequest
+	protections     map[string][]forge.BranchProtection
+	statuses        map[string]forge.CombinedStatus // repo:sha -> status
+	runs            map[string][]forge.ActionRun    // repo -> runs
+	labels          map[string][]forge.Label
 	comments        []string
 	cancelledIDs    []int64
 	rerunIDs        []int64
@@ -40,6 +40,9 @@ type fakeForge struct {
 	conflictPRs     map[string]bool
 	headDriftPRs    map[string]bool
 	onMergePull     func(owner, repo string, number int)
+	mergeReplyError error
+	runJobs         map[int64][]forge.ActionJob
+	onReadRunJobs   func()
 	nextSHA         int
 	nextPRNum       int
 }
@@ -207,16 +210,20 @@ func (f *fakeForge) MergePull(_ context.Context, owner, repo string, number int,
 	}
 	f.nextSHA++
 	mergeSHA := fmt.Sprintf("main-merge-%d-%d", number, f.nextSHA)
+	if opts.Method == verifiedMergeMethod {
+		mergeSHA = opts.HeadCommitID
+	}
 	pr.Merged = true
 	pr.State = "closed"
 	pr.MergeCommitSHA = mergeSHA
 	f.branches[f.key(owner, repo)+":"+pr.BaseBranch] = mergeSHA
 	hook := f.onMergePull
+	mergeErr := f.mergeReplyError
 	f.mu.Unlock()
 	if hook != nil {
 		hook(owner, repo, number)
 	}
-	return mergeSHA, nil
+	return mergeSHA, mergeErr
 }
 
 func (f *fakeForge) ListBranchProtections(_ context.Context, owner, repo string) ([]forge.BranchProtection, error) {
@@ -235,6 +242,15 @@ func (f *fakeForge) ListActionRuns(_ context.Context, owner, repo string, _ int)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]forge.ActionRun(nil), f.runs[f.key(owner, repo)]...), nil
+}
+
+func (f *fakeForge) ListActionRunJobs(_ context.Context, _, _ string, runID int64) ([]forge.ActionJob, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.onReadRunJobs != nil {
+		f.onReadRunJobs()
+	}
+	return f.runJobs[runID], nil
 }
 
 func (f *fakeForge) CancelActionRun(_ context.Context, _ string, _ string, runID int64) error {

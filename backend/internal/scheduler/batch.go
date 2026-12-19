@@ -108,10 +108,59 @@ func (e *Engine) advanceSingleBatch(
 	if !eff.Enabled || eff.Paused {
 		return
 	}
+	if batch.State == domain.BatchBuilding {
+		// Try to recover cleanup identity after interruption during creation.
+		for _, pr := range prByNum {
+			if batch.BatchBranch != "" && batch.BatchHeadSHA != "" &&
+				pr.HeadBranch == batch.BatchBranch && pr.BaseBranch == batch.BaseBranch &&
+				strings.EqualFold(pr.HeadSHA, batch.BatchHeadSHA) &&
+				strings.EqualFold(pr.HeadRepoFullName, batch.RepoFullName) {
+				batch.BatchPRNumber = pr.Number
+				break
+			}
+		}
+		e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Batch #%d interrupted during build; re-queuing members", batch.ID), false)
+		return
+	}
 	baseBranch, err := e.forge.GetBranch(ctx, owner, repo, batch.BaseBranch)
 	if err != nil {
 		e.logger.Warn("fetch base branch for active batch failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
+	}
+	if batch.State == domain.BatchMerging {
+		pr, err := e.forge.GetPull(ctx, owner, repo, batch.BatchPRNumber)
+		if err != nil {
+			e.logger.Warn("read pending candidate merge failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+			return
+		}
+		if pr.Merged {
+			if strings.EqualFold(pr.MergeCommitSHA, batch.BatchHeadSHA) && pr.BaseBranch == batch.BaseBranch {
+				e.finalizeBatch(ctx, owner, repo, repoInfo, eff, batch, itemByPR)
+			} else {
+				e.recordBatchMergeProblem(ctx, batch, "Merged candidate does not match verified SHA and target")
+			}
+			return
+		}
+		if pr.State != "open" {
+			if batch.LastError == "" {
+				e.abortBatch(ctx, owner, repo, batch, itemByPR, "Candidate PR closed before merging", false)
+			} else {
+				e.recordBatchMergeProblem(ctx, batch, "Candidate PR closed while the prior merge write is unconfirmed; verify its target and merge SHA")
+			}
+			return
+		}
+		if !strings.EqualFold(baseBranch.CommitID, batch.BaseSHA) && batch.LastError != "" {
+			e.recordBatchMergeProblem(ctx, batch, "Base moved after merge intent; waiting for candidate PR readback")
+			return
+		}
+		if !strings.EqualFold(pr.HeadSHA, batch.BatchHeadSHA) || pr.BaseBranch != batch.BaseBranch {
+			if batch.LastError == "" {
+				e.abortBatch(ctx, owner, repo, batch, itemByPR, "Candidate PR head or target changed", false)
+			} else {
+				e.recordBatchMergeProblem(ctx, batch, "Candidate PR head or target changed while merge write is unconfirmed")
+			}
+			return
+		}
 	}
 	if batch.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, batch.BaseSHA) {
 		e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Base branch %s advanced externally to %s; rebuilding batch", batch.BaseBranch, shortSHA(baseBranch.CommitID)), false)
@@ -122,16 +171,20 @@ func (e *Engine) advanceSingleBatch(
 	for _, prNum := range batch.MemberPRs {
 		it, tracked := itemByPR[prNum]
 		pr, open := prByNum[prNum]
-		if !tracked || !open {
+		if !tracked || !open || pr.BaseBranch != batch.BaseBranch || it.BatchID != batch.ID {
+			if batch.State == domain.BatchMerging && batch.LastError != "" {
+				e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Member PR #%d left the queue while the candidate merge write is unconfirmed", prNum))
+				return
+			}
 			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Member PR #%d left queue while batch #%d was active; rebuilding batch", prNum, batch.ID), false)
 			return
 		}
 		if !strings.EqualFold(pr.HeadSHA, it.HeadSHA) {
-			it.HeadSHA = pr.HeadSHA
-			it.UpdatedAt = e.now()
-			_ = e.store.UpdateQueueItem(ctx, it)
-			itemByPR[prNum] = it
-			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Member PR #%d received new commit %s while batch #%d was active; rebuilding batch", prNum, shortSHA(pr.HeadSHA), batch.ID), false)
+			if batch.State == domain.BatchMerging && batch.LastError != "" {
+				e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Member PR #%d changed while the candidate merge write is unconfirmed", prNum))
+				return
+			}
+			e.abortChangedBatchMember(ctx, owner, repo, eff, batch, itemByPR, it, pr)
 			return
 		}
 	}
@@ -141,9 +194,6 @@ func (e *Engine) advanceSingleBatch(
 		e.stepBatchWaitingCI(ctx, owner, repo, repoInfo, eff, batch, itemByPR)
 	case domain.BatchMerging:
 		e.mergeActiveBatch(ctx, owner, repo, repoInfo, eff, batch, itemByPR)
-	default:
-		// Recover interrupted BUILDING batch after restart by aborting cleanly.
-		e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Batch #%d interrupted during build; re-queuing members", batch.ID), false)
 	}
 }
 
@@ -163,7 +213,13 @@ func (e *Engine) stepBatchWaitingCI(
 		return
 	}
 
-	eval, err := EvaluateChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.StateEnteredAt, eff, now)
+	var eval CheckEvaluation
+	var err error
+	if e.usesVerifiedFastForward(eff) || len(batch.MemberPRs) == 1 {
+		eval, err = evaluateVerifiedChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, batch.StateEnteredAt, eff, now)
+	} else {
+		eval, err = EvaluateChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.StateEnteredAt, eff, now)
+	}
 	if err != nil {
 		e.logger.Warn("evaluate batch checks failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
@@ -196,12 +252,16 @@ func (e *Engine) stepBatchWaitingCI(
 		return
 	case ChecksPassed:
 		batch.State = domain.BatchMerging
-		batch.StateEnteredAt = now
 		batch.UpdatedAt = now
-		_ = e.store.UpdateBatch(ctx, batch)
+		if err := e.store.UpdateBatch(ctx, batch); err != nil {
+			e.logger.Warn("persist candidate merge intent failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+			return
+		}
 		for _, prNum := range batch.MemberPRs {
 			if it, ok := itemByPR[prNum]; ok {
-				e.transition(ctx, &it, domain.StateMerging, "batch_ci_passed", fmt.Sprintf("Batch #%d passed CI: %s", batch.ID, eval.Summary))
+				if !e.transition(ctx, &it, domain.StateMerging, "batch_ci_passed", fmt.Sprintf("Batch #%d passed CI: %s", batch.ID, eval.Summary)) {
+					return
+				}
 				itemByPR[prNum] = it
 			}
 		}
@@ -217,20 +277,52 @@ func (e *Engine) mergeActiveBatch(
 	batch domain.QueueBatch,
 	itemByPR map[int]domain.QueueItem,
 ) {
-	deleteBranch := repoInfo.DefaultDeleteBranch
-	switch eff.DeleteBranchAfterMerge {
-	case "true":
-		deleteBranch = true
-	case "false":
-		deleteBranch = false
+	if eff.DryRun {
+		return
+	}
+	if e.usesVerifiedFastForward(eff) || len(batch.MemberPRs) == 1 {
+		eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, batch.StateEnteredAt, eff, e.now())
+		if err != nil {
+			e.logger.Warn("recheck candidate Actions jobs failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+			if batch.LastError == "" {
+				e.waitForCandidateCheck(ctx, batch)
+			}
+			return
+		}
+		if eval.Outcome != ChecksPassed {
+			if batch.LastError == "" {
+				if eval.Outcome == ChecksFailed || eval.Outcome == ChecksMissing {
+					e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, eval.Summary, eval.URL)
+				} else {
+					e.waitForCandidateCheck(ctx, batch)
+				}
+			}
+			return
+		}
 	}
 
+	if !e.confirmBatchCandidate(ctx, owner, repo, repoInfo, eff, batch, itemByPR) {
+		return
+	}
+	hadPendingAttempt := batch.LastError != ""
+	if !hadPendingAttempt {
+		batch.LastError = "Merge write pending candidate PR readback"
+		batch.UpdatedAt = e.now()
+		if err := e.store.UpdateBatch(ctx, batch); err != nil {
+			e.logger.Warn("persist candidate merge attempt failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+			return
+		}
+	}
 	mergeSHA, err := e.forge.MergePull(ctx, owner, repo, batch.BatchPRNumber, forge.MergeOptions{
 		Method:                 "fast-forward-only",
 		HeadCommitID:           batch.BatchHeadSHA,
-		DeleteBranchAfterMerge: true,
+		DeleteBranchAfterMerge: false,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrMergeOutcomeUnknown) || hadPendingAttempt {
+			e.recordBatchMergeProblem(ctx, batch, err.Error())
+			return
+		}
 		if errors.Is(err, domain.ErrHeadDrift) || errors.Is(err, domain.ErrMergeConflict) {
 			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Batch #%d merge conflicted or drifted (%v); rebuilding", batch.ID, err), false)
 			return
@@ -239,62 +331,171 @@ func (e *Engine) mergeActiveBatch(
 		return
 	}
 
-	// Best-effort cleanup of ephemeral batch branch.
-	if batch.BatchBranch != "" {
-		_ = e.forge.DeleteBranch(ctx, owner, repo, batch.BatchBranch)
+	if !strings.EqualFold(mergeSHA, batch.BatchHeadSHA) {
+		e.recordBatchMergeProblem(ctx, batch, "Fast-forward did not confirm the verified candidate SHA")
+		return
 	}
-	if mergeSHA == "" {
-		mergeSHA = batch.BatchHeadSHA
+	e.finalizeBatch(ctx, owner, repo, repoInfo, eff, batch, itemByPR)
+}
+
+// Return to the original verification deadline if checks change before any merge write.
+func (e *Engine) waitForCandidateCheck(ctx context.Context, batch domain.QueueBatch) {
+	batch.State = domain.BatchWaitingCI
+	batch.UpdatedAt = e.now()
+	if err := e.store.UpdateBatch(ctx, batch); err != nil {
+		e.logger.Warn("wait for candidate checks failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+	}
+}
+
+func (e *Engine) confirmBatchCandidate(
+	ctx context.Context, owner, repo string, repoInfo forge.Repository,
+	eff domain.EffectivePolicy, batch domain.QueueBatch, itemByPR map[int]domain.QueueItem,
+) bool {
+	pr, err := e.forge.GetPull(ctx, owner, repo, batch.BatchPRNumber)
+	if err != nil {
+		e.logger.Warn("read candidate PR before merge failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+		return false
+	}
+	if pr.Merged {
+		e.NotifyRepo(owner, repo)
+		return false
+	}
+	if pr.State != "open" || !strings.EqualFold(pr.HeadSHA, batch.BatchHeadSHA) || pr.BaseBranch != batch.BaseBranch {
+		if batch.LastError == "" {
+			e.abortBatch(ctx, owner, repo, batch, itemByPR, "Candidate PR changed before merge", false)
+		} else {
+			e.recordBatchMergeProblem(ctx, batch, "Candidate PR changed while prior write remains unconfirmed")
+		}
+		return false
+	}
+	for _, number := range batch.MemberPRs {
+		it, tracked := itemByPR[number]
+		member, err := e.forge.GetPull(ctx, owner, repo, number)
+		if err != nil {
+			e.logger.Warn("read member PR before merge failed", "repo", batch.RepoFullName, "batch", batch.ID, "pr", number, "error", err)
+			return false
+		}
+		eligible, _ := e.isPREligible(ctx, owner, repo, repoInfo.DefaultBranch, eff, member)
+		if !tracked || it.BatchID != batch.ID || member.State != "open" || !eligible ||
+			member.BaseBranch != batch.BaseBranch || !strings.EqualFold(member.HeadSHA, it.HeadSHA) ||
+			!e.allDepsMerged(ctx, owner, repo, ParseDependsOn(member.Body, member.Number), nil) {
+			if batch.LastError == "" {
+				if tracked && !strings.EqualFold(member.HeadSHA, it.HeadSHA) {
+					e.abortChangedBatchMember(ctx, owner, repo, eff, batch, itemByPR, it, member)
+				} else {
+					e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Member PR #%d changed before candidate merge", number), false)
+				}
+			}
+			return false
+		}
+	}
+	base, err := e.forge.GetBranch(ctx, owner, repo, batch.BaseBranch)
+	if err != nil {
+		e.logger.Warn("read target before candidate merge failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+		return false
+	}
+	if !strings.EqualFold(base.CommitID, batch.BaseSHA) {
+		if batch.LastError == "" {
+			e.abortBatch(ctx, owner, repo, batch, itemByPR, "Base moved during the final CI check", false)
+		}
+		return false
+	}
+	return true
+}
+
+func (e *Engine) recordBatchMergeProblem(ctx context.Context, batch domain.QueueBatch, reason string) {
+	if batch.LastError == reason {
+		return
+	}
+	batch.LastError = reason
+	batch.UpdatedAt = e.now()
+	if err := e.store.UpdateBatch(ctx, batch); err != nil {
+		e.logger.Warn("record pending candidate merge failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+	}
+}
+
+func (e *Engine) finalizeBatch(
+	ctx context.Context, owner, repo string, repoInfo forge.Repository,
+	eff domain.EffectivePolicy, batch domain.QueueBatch, itemByPR map[int]domain.QueueItem,
+) {
+	deleteBranch := repoInfo.DefaultDeleteBranch
+	switch eff.DeleteBranchAfterMerge {
+	case "true":
+		deleteBranch = true
+	case "false":
+		deleteBranch = false
 	}
 
-	// Finalize each member PR in Gitea (autodetect check first, then manually-merged fallback).
+	if len(batch.MemberPRs) == 1 {
+		deleteBranch = false
+	}
+	mergeSHA := batch.BatchHeadSHA
 	now := e.now()
 	for _, prNum := range batch.MemberPRs {
-		commitSHA := mergeSHA
-		if c, ok := batch.MemberCommits[prNum]; ok && c != "" {
-			commitSHA = c
+		commitSHA := batch.MemberCommits[prNum]
+		if commitSHA == "" {
+			commitSHA = mergeSHA
 		}
-		pr, getErr := e.forge.GetPull(ctx, owner, repo, prNum)
-		mergedOK := false
-		if getErr == nil {
-			if pr.Merged {
-				mergedOK = true
-			} else if mErr := e.forge.MarkPullManuallyMerged(ctx, owner, repo, prNum, commitSHA, deleteBranch); mErr != nil {
-				e.logger.Warn("mark batch member manually-merged failed",
-					"repo", batch.RepoFullName, "batch", batch.ID, "pr", prNum, "error", mErr)
-				_ = e.forge.CreateIssueComment(ctx, owner, repo, prNum,
-					fmt.Sprintf("✅ **Merged via Batch #%d** (`%s` via PR #%d). Automatic `manually-merged` close was rejected (%v); please verify PR state.",
-						batch.ID, shortSHA(commitSHA), batch.BatchPRNumber, mErr))
-			} else {
-				mergedOK = true
+		pr, err := e.forge.GetPull(ctx, owner, repo, prNum)
+		if err != nil {
+			e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Candidate landed; member PR #%d readback failed: %v", prNum, err))
+			return
+		}
+		it, tracked := itemByPR[prNum]
+		if !pr.Merged {
+			// Never close an unmerged PR whose head or target changed while the
+			// candidate was in flight; its new changes must follow the queue again.
+			if !tracked || it.BatchID != batch.ID || !strings.EqualFold(pr.HeadSHA, it.HeadSHA) ||
+				pr.BaseBranch != batch.BaseBranch || pr.State != "open" {
+				if tracked && it.BatchID == batch.ID {
+					it.BatchID = 0
+					it.BaseBranch = pr.BaseBranch
+					it.HeadSHA = pr.HeadSHA
+					if !e.transition(ctx, &it, domain.StateQueued, "batch_member_changed",
+						fmt.Sprintf("Candidate #%d landed before current member head or target could be confirmed", batch.ID)) {
+						return
+					}
+				}
+				continue
+			}
+			if len(batch.MemberPRs) == 1 {
+				e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Candidate landed; Gitea auto-detection pending for member PR #%d", prNum))
+				return
+			}
+			if err := e.forge.MarkPullManuallyMerged(ctx, owner, repo, prNum, commitSHA, false); err != nil {
+				e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Candidate landed; member PR #%d finalization pending: %v", prNum, err))
+				return
 			}
 		}
-		if deleteBranch && mergedOK {
-			fallbackBranch := ""
-			if it, ok := itemByPR[prNum]; ok {
-				fallbackBranch = it.HeadBranch
-			}
-			if memberBranch, ok := batchMemberBranchToDelete(pr, fallbackBranch, batch.RepoFullName, batch.BaseBranch, repoInfo.DefaultBranch); ok {
-				if dErr := e.forge.DeleteBranch(ctx, owner, repo, memberBranch); dErr != nil {
-					e.logger.Warn("delete merged batch member branch failed",
-						"repo", batch.RepoFullName, "batch", batch.ID, "pr", prNum, "branch", memberBranch, "error", dErr)
+		if deleteBranch && tracked && it.BatchID == batch.ID && strings.EqualFold(pr.HeadSHA, it.HeadSHA) {
+			if memberBranch, ok := batchMemberBranchToDelete(pr, it.HeadBranch, batch.RepoFullName, batch.BaseBranch, repoInfo.DefaultBranch); ok {
+				if err := e.forge.DeleteBranch(ctx, owner, repo, memberBranch); err != nil {
+					e.logger.Warn("delete merged batch member branch failed", "repo", batch.RepoFullName, "batch", batch.ID, "pr", prNum, "branch", memberBranch, "error", err)
 				}
 			}
 		}
-		if it, ok := itemByPR[prNum]; ok {
+		if tracked && it.BatchID == batch.ID {
 			it.BatchID = 0
 			it.ForceSerial = false
 			it.MergedByQueue = true
-			e.transition(ctx, &it, domain.StateMerged, "merged",
-				fmt.Sprintf("Merged PR #%d via Batch #%d (batch_pr=#%d, sha=%s)", prNum, batch.ID, batch.BatchPRNumber, shortSHA(commitSHA)))
+			it.LastError = ""
+			if !e.transition(ctx, &it, domain.StateMerged, "merged",
+				fmt.Sprintf("Merged PR #%d via Batch #%d (batch_pr=#%d, sha=%s)", prNum, batch.ID, batch.BatchPRNumber, shortSHA(commitSHA))) {
+				return
+			}
 			delete(itemByPR, prNum)
 		}
 	}
+	e.deleteCandidateBranch(ctx, owner, repo, batch)
 
 	batch.State = domain.BatchMerged
 	batch.CompletedAt = now
 	batch.UpdatedAt = now
-	_ = e.store.UpdateBatch(ctx, batch)
+	batch.LastError = ""
+	if err := e.store.UpdateBatch(ctx, batch); err != nil {
+		e.logger.Warn("persist reconciled candidate failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+		return
+	}
 	e.setBisectCap(batch.RepoFullName, batch.BaseBranch, 0)
 
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
@@ -310,7 +511,7 @@ func (e *Engine) mergeActiveBatch(
 	// If more PRs remain queued, optionally cancel intermediate main CI and immediately wake repo.
 	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, batch.RepoFullName)
 	if err == nil && len(remaining) > 0 {
-		if eff.CancelSupersededMainCI && mergeSHA != "" {
+		if !e.usesVerifiedFastForward(eff) && len(batch.MemberPRs) != 1 && eff.CancelSupersededMainCI && mergeSHA != "" {
 			bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
 			go func() {
 				defer cancel()
@@ -344,13 +545,48 @@ func batchMemberBranchToDelete(pr forge.PullRequest, fallbackBranch, repoFullNam
 	return branch, true
 }
 
+func (e *Engine) abortChangedBatchMember(
+	ctx context.Context, owner, repo string, eff domain.EffectivePolicy,
+	batch domain.QueueBatch, items map[int]domain.QueueItem, item domain.QueueItem, pr forge.PullRequest,
+) {
+	reason := fmt.Sprintf("Member PR #%d changed to %s; invalidating batch #%d", pr.Number, shortSHA(pr.HeadSHA), batch.ID)
+	if len(batch.MemberPRs) == 1 {
+		if e.abortBatch(ctx, owner, repo, batch, items, reason, false) {
+			e.handleVerifiedPush(ctx, owner, repo, eff, items[pr.Number], pr, domain.StateQueued)
+		}
+		return
+	}
+	item.HeadSHA = pr.HeadSHA
+	item.UpdatedAt = e.now()
+	_ = e.store.UpdateQueueItem(ctx, item)
+	items[pr.Number] = item
+	e.abortBatch(ctx, owner, repo, batch, items, reason, false)
+}
+
+func (e *Engine) deleteCandidateBranch(ctx context.Context, owner, repo string, batch domain.QueueBatch) {
+	if batch.BatchHeadSHA == "" || !strings.HasPrefix(batch.BatchBranch, batchBranchPrefix) {
+		return
+	}
+	branch, err := e.forge.GetBranch(ctx, owner, repo, batch.BatchBranch)
+	if err != nil || !strings.EqualFold(branch.CommitID, batch.BatchHeadSHA) {
+		return
+	}
+	if cleaner, ok := e.gitBuilder.(gitops.CandidateBranchCleaner); ok {
+		err = cleaner.DeleteCandidateBranch(ctx, owner, repo, batch.BatchBranch, batch.BatchHeadSHA)
+	} else {
+		err = e.forge.DeleteBranch(ctx, owner, repo, batch.BatchBranch)
+	}
+	if err != nil {
+		e.logger.Warn("delete verified candidate branch failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+	}
+}
+
 func (e *Engine) cleanupBatchRemote(ctx context.Context, owner, repo string, batch domain.QueueBatch) {
 	if batch.BatchPRNumber > 0 {
 		_ = e.forge.ClosePull(ctx, owner, repo, batch.BatchPRNumber)
+		e.cancelCandidateRuns(ctx, owner, repo, batch)
 	}
-	if batch.BatchBranch != "" {
-		_ = e.forge.DeleteBranch(ctx, owner, repo, batch.BatchBranch)
-	}
+	e.deleteCandidateBranch(ctx, owner, repo, batch)
 }
 
 func (e *Engine) abortBatch(
@@ -360,24 +596,28 @@ func (e *Engine) abortBatch(
 	itemByPR map[int]domain.QueueItem,
 	reason string,
 	forceSerial bool,
-) {
+) bool {
 	e.cleanupBatchRemote(ctx, owner, repo, batch)
 	now := e.now()
 	batch.State = domain.BatchAborted
 	batch.LastError = reason
 	batch.CompletedAt = now
 	batch.UpdatedAt = now
-	_ = e.store.UpdateBatch(ctx, batch)
-
 	for _, prNum := range batch.MemberPRs {
-		if it, ok := itemByPR[prNum]; ok {
+		if it, ok := itemByPR[prNum]; ok && it.BatchID == batch.ID {
 			it.BatchID = 0
 			if forceSerial {
 				it.ForceSerial = true
 			}
-			e.transition(ctx, &it, domain.StateQueued, "batch_aborted", reason)
+			if !e.transition(ctx, &it, domain.StateQueued, "batch_aborted", reason) {
+				return false
+			}
 			itemByPR[prNum] = it
 		}
+	}
+	if err := e.store.UpdateBatch(ctx, batch); err != nil {
+		e.logger.Warn("persist aborted candidate failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+		return false
 	}
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: batch.RepoFullName,
@@ -390,6 +630,7 @@ func (e *Engine) abortBatch(
 		Message:      reason,
 	})
 	e.NotifyRepo(owner, repo)
+	return true
 }
 
 func (e *Engine) fallbackBatch(
@@ -406,8 +647,18 @@ func (e *Engine) fallbackBatch(
 	batch.LastError = reason
 	batch.CompletedAt = now
 	batch.UpdatedAt = now
-	_ = e.store.UpdateBatch(ctx, batch)
-
+	if len(batch.MemberPRs) == 1 {
+		if it, ok := itemByPR[batch.MemberPRs[0]]; ok && it.BatchID == batch.ID {
+			it.BatchID = 0
+			if !e.eject(ctx, owner, repo, eff, it, domain.EjectCIFailed, reason, ciURL) {
+				return
+			}
+		}
+		if err := e.store.UpdateBatch(ctx, batch); err != nil {
+			e.logger.Warn("persist failed single candidate", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+		}
+		return
+	}
 	strategy := eff.EffectiveBatchFallbackStrategy()
 	useBisect := strategy == "bisect" && len(batch.MemberPRs) >= 4
 	if useBisect {
@@ -421,13 +672,19 @@ func (e *Engine) fallbackBatch(
 	}
 
 	for _, prNum := range batch.MemberPRs {
-		if it, ok := itemByPR[prNum]; ok {
+		it, ok := itemByPR[prNum]
+		if !ok || it.BatchID != batch.ID {
+			continue
+		}
+		{
 			it.BatchID = 0
 			if !useBisect {
 				it.ForceSerial = true
 			}
-			e.transition(ctx, &it, domain.StateQueued, "batch_fallback",
-				fmt.Sprintf("Batch #%d failed CI; falling back to %s isolation (%s)", batch.ID, strategy, reason))
+			if !e.transition(ctx, &it, domain.StateQueued, "batch_fallback",
+				fmt.Sprintf("Batch #%d failed CI; falling back to %s isolation (%s)", batch.ID, strategy, reason)) {
+				return
+			}
 			itemByPR[prNum] = it
 		}
 		if !eff.DryRun {
@@ -444,6 +701,10 @@ func (e *Engine) fallbackBatch(
 		}
 	}
 
+	if err := e.store.UpdateBatch(ctx, batch); err != nil {
+		e.logger.Warn("persist candidate fallback failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+		return
+	}
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: batch.RepoFullName,
 		PRNumber:     batch.BatchPRNumber,
@@ -523,7 +784,7 @@ func (e *Engine) tryStartBatch(
 	// after that window elapses, fall through cleanly to serial mode.
 	now := e.now()
 	if len(chosenCandidates) < 2 {
-		if eff.BatchMinWaitSec > 0 {
+		if !e.usesVerifiedFastForward(eff) && eff.BatchMinWaitSec > 0 {
 			elapsed := now.Sub(chosenCandidates[0].EnqueuedAt)
 			waitDur := time.Duration(eff.BatchMinWaitSec) * time.Second
 			if elapsed < waitDur {
@@ -542,6 +803,20 @@ func (e *Engine) tryStartBatch(
 		chosenCandidates = chosenCandidates[:maxSize]
 	}
 
+	return e.startCandidate(ctx, owner, repo, eff, chosenCandidates, chosenBase, false)
+}
+
+// startCandidate uses the same build, review, and CI lifecycle for combined and
+// single-PR candidates. A single-PR candidate is only created after serial admission.
+func (e *Engine) startCandidate(
+	ctx context.Context, owner, repo string,
+	eff domain.EffectivePolicy,
+	chosenCandidates []domain.QueueItem,
+	chosenBase string,
+	single bool,
+) bool {
+	fullName := owner + "/" + repo
+	now := e.now()
 	baseBranchInfo, err := e.forge.GetBranch(ctx, owner, repo, chosenBase)
 	if err != nil {
 		e.logger.Warn("fetch base branch for batch build failed", "repo", fullName, "base", chosenBase, "error", err)
@@ -564,6 +839,15 @@ func (e *Engine) tryStartBatch(
 	}
 
 	batchBranch := fmt.Sprintf("%s%d", batchBranchPrefix, batchRow.ID)
+	batchRow.BatchBranch = batchBranch
+	if err := e.store.UpdateBatch(ctx, batchRow); err != nil {
+		e.logger.Warn("persist candidate identity failed", "repo", fullName, "batch", batchRow.ID, "error", err)
+		return false
+	}
+	commitStyle := eff.EffectiveBatchCommitStyle()
+	if single {
+		commitStyle = "merge"
+	}
 	botLogin := "merge-queue-bot"
 	if u, ok := e.BotUser(); ok && u.Login != "" {
 		botLogin = u.Login
@@ -581,15 +865,16 @@ func (e *Engine) tryStartBatch(
 	}
 
 	buildRes, err := e.gitBuilder.BuildBatchBranch(ctx, gitops.BuildBatchRequest{
-		Owner:       owner,
-		Repo:        repo,
-		BaseBranch:  chosenBase,
-		BaseSHA:     baseBranchInfo.CommitID,
-		BatchBranch: batchBranch,
-		CommitStyle: eff.EffectiveBatchCommitStyle(),
-		AuthorName:  botLogin,
-		AuthorEmail: botLogin + "@noreply.localhost",
-		Items:       inputs,
+		Owner:           owner,
+		Repo:            repo,
+		BaseBranch:      chosenBase,
+		BaseSHA:         baseBranchInfo.CommitID,
+		BatchBranch:     batchBranch,
+		CommitStyle:     commitStyle,
+		SingleCandidate: single,
+		AuthorName:      botLogin,
+		AuthorEmail:     botLogin + "@noreply.localhost",
+		Items:           inputs,
 	})
 	if err != nil {
 		batchRow.State = domain.BatchAborted
@@ -616,9 +901,9 @@ func (e *Engine) tryStartBatch(
 		}
 	}
 
-	if len(buildRes.Included) < 2 {
+	if len(buildRes.Included) == 0 || (!single && len(buildRes.Included) < 2) {
 		batchRow.State = domain.BatchAborted
-		batchRow.LastError = "fewer than 2 non-conflicting PRs remained; handing off to serial queue"
+		batchRow.LastError = "not enough non-conflicting PRs for this candidate"
 		batchRow.CompletedAt = e.now()
 		batchRow.UpdatedAt = e.now()
 		_ = e.store.UpdateBatch(ctx, batchRow)
@@ -645,17 +930,21 @@ func (e *Engine) tryStartBatch(
 		}
 		bodyLines = append(bodyLines, fmt.Sprintf("- #%d — %s (`%s`)", inc.PRNumber, title, shortSHA(inc.HeadSHA)))
 	}
+	batchRow.BatchHeadSHA = buildRes.BatchHeadSHA
+	batchRow.MemberCommits = memberCommits
+	if err := e.store.UpdateBatch(ctx, batchRow); err != nil {
+		e.logger.Warn("persist tested candidate head failed", "repo", fullName, "batch", batchRow.ID, "error", err)
+		e.deleteCandidateBranch(ctx, owner, repo, batchRow)
+		return false
+	}
 	prTitle := fmt.Sprintf("[Merge Queue] Batch #%d (%s)", batchRow.ID, formatPRList(includedPRs))
 	batchPR, err := e.forge.CreatePull(ctx, owner, repo, prTitle, strings.Join(bodyLines, "\n"), batchBranch, chosenBase, labelIDs)
 	if err != nil {
-		_ = e.forge.DeleteBranch(ctx, owner, repo, batchBranch)
-		batchRow.State = domain.BatchAborted
-		batchRow.LastError = fmt.Sprintf("create batch PR failed: %v", err)
-		batchRow.CompletedAt = e.now()
-		batchRow.UpdatedAt = e.now()
-		_ = e.store.UpdateBatch(ctx, batchRow)
-		e.logger.Warn("create ephemeral batch PR failed; falling back to serial", "repo", fullName, "batch", batchRow.ID, "error", err)
-		return false
+		// Keep BUILDING so the next reconciliation can locate a PR whose
+		// create request was applied but whose response was interrupted.
+		e.logger.Warn("create ephemeral candidate PR failed", "repo", fullName, "batch", batchRow.ID, "error", err)
+		e.scheduleDelayedWake(owner, repo, 5*time.Second)
+		return true
 	}
 
 	startedAt := e.now()
@@ -668,7 +957,10 @@ func (e *Engine) tryStartBatch(
 	batchRow.MemberCommits = memberCommits
 	batchRow.StateEnteredAt = startedAt
 	batchRow.UpdatedAt = startedAt
-	_ = e.store.UpdateBatch(ctx, batchRow)
+	if err := e.store.UpdateBatch(ctx, batchRow); err != nil {
+		e.logger.Warn("persist created candidate PR failed", "repo", fullName, "batch", batchRow.ID, "error", err)
+		return true
+	}
 
 	for _, prNum := range includedPRs {
 		if it, ok := candByPR[prNum]; ok {
@@ -718,6 +1010,11 @@ func (e *Engine) ManualAbortBatch(ctx context.Context, owner, repo string) error
 	itemByPR := make(map[int]domain.QueueItem, len(items))
 	for _, it := range items {
 		itemByPR[it.PRNumber] = it
+	}
+	for _, b := range batches {
+		if b.State == domain.BatchMerging && b.LastError != "" {
+			return fmt.Errorf("%w: batch #%d has a pending merge intent", domain.ErrVersionConflict, b.ID)
+		}
 	}
 	for _, b := range batches {
 		e.abortBatch(ctx, owner, repo, b, itemByPR, fmt.Sprintf("Manually aborted Batch #%d via console; switched members to serial queue", b.ID), true)

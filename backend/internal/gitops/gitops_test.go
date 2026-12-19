@@ -158,3 +158,44 @@ func TestExecBuilder_SquashStyleBuildsLinearCommits(t *testing.T) {
 		t.Fatalf("expected single parent for squash commit, got %q", parents)
 	}
 }
+
+func TestExecBuilderVerifiedFirstParentAndExactSerialCandidate(t *testing.T) {
+	ctx := context.Background()
+	bareDir, base, shas := setupLocalBareFixture(t)
+	workspace := filepath.Join(filepath.Dir(bareDir), "work")
+	builder := NewLocalExecBuilder(t.TempDir(), func(_, _ string) string { return bareDir })
+	pr := BatchPRInput{PRNumber: 1, HeadBranch: "feat-1", HeadSHA: shas[1], Title: "feat(game): ship"}
+	ok, err := builder.HasFirstParent(ctx, "lab", "game", "main", base, pr)
+	if err != nil || !ok {
+		t.Fatalf("expected base on PR first-parent chain, got %v (%v)", ok, err)
+	}
+	runGitTest(t, workspace, "push", "origin", "feat-3:main")
+	main := shas[3]
+	runGitTest(t, workspace, "checkout", "feat-1")
+	runGitTest(t, workspace, "merge", "--no-ff", "-m", "Update feature from main", "feat-3")
+	runGitTest(t, workspace, "push", "origin", "HEAD:refs/pull/1/head", "HEAD:feat-1")
+	if _, err := builder.HasFirstParent(ctx, "lab", "game", "main", main, pr); err == nil {
+		t.Fatal("expected stale pinned PR SHA to fail closed")
+	}
+	pr.HeadSHA = runGitTest(t, workspace, "rev-parse", "HEAD")
+	ok, err = builder.HasFirstParent(ctx, "lab", "game", "main", main, pr)
+	if err != nil || ok {
+		t.Fatalf("main on a second parent must require a candidate; got %v (%v)", ok, err)
+	}
+	result, err := builder.BuildBatchBranch(ctx, BuildBatchRequest{
+		Owner: "lab", Repo: "game", BaseBranch: "main", BaseSHA: main,
+		BatchBranch: "mq-batch-1", Items: []BatchPRInput{pr}, SingleCandidate: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runGitTest(t, bareDir, "rev-parse", "refs/heads/mq-batch-1^1"); got != main {
+		t.Fatalf("candidate should retain the main first-parent chain; got %s", got)
+	}
+	if got := runGitTest(t, bareDir, "rev-parse", "refs/heads/mq-batch-1^2"); got != pr.HeadSHA || len(result.Included) != 1 {
+		t.Fatalf("single candidate should contain pinned PR SHA; got %s / %+v", got, result)
+	}
+	if got := runGitTest(t, bareDir, "rev-parse", "refs/heads/feat-1"); got != pr.HeadSHA {
+		t.Fatalf("source branch changed: %s", got)
+	}
+}
