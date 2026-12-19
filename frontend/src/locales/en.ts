@@ -118,6 +118,8 @@ export const en = {
     cliAuthBannerMcpLabel: 'Zero-Secret MCP Config (JSON)',
     cliAuthBannerCopyCmd: 'Copy Login Command',
     cliAuthBannerCopyMcp: 'Copy MCP JSON',
+    cliAuthBannerCmdHint: 'Requires CLI v0.10.0+; append --device for headless or SSH terminals.',
+    cliAuthBannerMcpHint: 'Reuses the local OAuth2 session automatically with no static secrets.',
     sourceAdminToken: 'Admin Token',
     sourceGiteaOAuth: 'Gitea OAuth2',
     sourceForgejoOAuth: 'Forgejo OAuth2',
