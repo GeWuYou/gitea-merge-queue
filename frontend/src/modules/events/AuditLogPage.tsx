@@ -240,10 +240,10 @@ export function AuditLogPage() {
           pageSize={pageSize}
           total={total}
           pageSizes={PAGE_SIZES}
-          onPageChange={(nextPage) => updateParams({ page: nextPage <= 1 ? null : String(nextPage) })}
-          onPageSizeChange={(nextSize) =>
+          onPageChange={(p) => updateParams({ page: p <= 1 ? null : String(p) })}
+          onPageSizeChange={(size) =>
             updateParams({
-              pageSize: nextSize === DEFAULT_PAGE_SIZE ? null : String(nextSize),
+              pageSize: size === DEFAULT_PAGE_SIZE ? null : String(size),
               page: null,
             })
           }
