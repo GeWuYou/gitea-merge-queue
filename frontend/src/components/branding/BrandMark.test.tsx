@@ -42,7 +42,9 @@ describe('BrandMark & dynamic theme favicon / lang sync', () => {
     expect(iconLink).not.toBeNull()
     expect(iconLink?.type).toBe('image/svg+xml')
     expect(iconLink?.href).toContain('data:image/svg+xml')
-    expect(decodeURIComponent(iconLink?.href ?? '')).toContain('#f46b90')
+    const decodedHref = decodeURIComponent(iconLink?.href ?? '')
+    expect(decodedHref).toContain('#f67da0')
+    expect(decodedHref).toContain('#210711')
 
     useUIStore.getState().setLocale('en')
     expect(document.documentElement.lang).toBe('en')

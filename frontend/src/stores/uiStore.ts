@@ -79,7 +79,7 @@ const FAVICON_PALETTE: Record<Theme, Record<AccentPreset, { primary: string; sec
   },
   dark: {
     cobalt: { primary: '#60a5fa', secondary: '#a78bfa', onPrimary: '#0b1120' },
-    sakura: { primary: '#f46b90', secondary: '#7aa8ff', onPrimary: '#ffffff' },
+    sakura: { primary: '#f67da0', secondary: '#7aa8ff', onPrimary: '#210711' },
     astral: { primary: '#b5a3ff', secondary: '#85b6ff', onPrimary: '#0f1024' },
     emerald: { primary: '#5dd3a2', secondary: '#7aa8ff', onPrimary: '#081c15' },
   },
