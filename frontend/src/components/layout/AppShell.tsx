@@ -130,6 +130,9 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   )
 
   const currentPageLabel = useMemo(() => {
+    if (location.pathname.startsWith('/cli/authorize') || location.pathname.startsWith('/auth/cli')) {
+      return t.access.cliAuth.title
+    }
     for (const g of navGroups) {
       for (const item of g.items) {
         if (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)) {
@@ -138,7 +141,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
       }
     }
     return t.nav.dashboard
-  }, [navGroups, location.pathname, t.nav.dashboard])
+  }, [navGroups, location.pathname, t.access.cliAuth.title, t.nav.dashboard])
 
   const displayVersion = updateInfo?.current_version || overview?.version || 'dev'
   const hasUpdate = Boolean(updateInfo?.update_available)

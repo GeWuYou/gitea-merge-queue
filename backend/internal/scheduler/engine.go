@@ -289,6 +289,7 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 						defer cancel()
 						_ = e.store.PruneWebhookDeliveries(pruneCtx, cutoff)
 						_ = e.store.DeleteExpiredAuthSessions(pruneCtx, now.Add(-14*24*time.Hour))
+						_ = e.store.PruneExpiredCLIAuthRequests(pruneCtx, now.Add(-24*time.Hour))
 					}(now.Add(-30 * 24 * time.Hour))
 				}
 			}

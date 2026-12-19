@@ -71,15 +71,33 @@ func (s *Server) ListAuthSessions(ctx context.Context, _ generated.ListAuthSessi
 	}
 	out := make([]generated.AuthSessionView, 0, len(sessions))
 	for _, sess := range sessions {
+		kind := generated.AuthSessionViewSessionKind("web")
+		if sess.SessionKind == "cli" {
+			kind = generated.AuthSessionViewSessionKind("cli")
+		}
+		var roleCap *generated.UserRole
+		if sess.RoleCap != "" {
+			rc := generated.UserRole(sess.RoleCap)
+			roleCap = &rc
+		}
+		var scopes *[]string
+		if len(sess.Scopes) > 0 {
+			cp := append([]string(nil), sess.Scopes...)
+			scopes = &cp
+		}
 		out = append(out, generated.AuthSessionView{
-			FamilyID:  sess.FamilyID,
-			UserID:    int(sess.UserID),
-			Username:  sess.Username,
-			UserAgent: sess.UserAgent,
-			IP:        sess.IP,
-			CreatedAt: sess.CreatedAt,
-			ExpiresAt: sess.ExpiresAt,
-			Current:   actor.SessionFamilyID != "" && actor.SessionFamilyID == sess.FamilyID,
+			FamilyID:    sess.FamilyID,
+			UserID:      int(sess.UserID),
+			Username:    sess.Username,
+			UserAgent:   sess.UserAgent,
+			IP:          sess.IP,
+			CreatedAt:   sess.CreatedAt,
+			ExpiresAt:   sess.ExpiresAt,
+			Current:     actor.SessionFamilyID != "" && actor.SessionFamilyID == sess.FamilyID,
+			SessionKind: &kind,
+			ClientName:  strPtrOrNil(sess.ClientName),
+			RoleCap:     roleCap,
+			Scopes:      scopes,
 		})
 	}
 	return generated.ListAuthSessions200JSONResponse{Sessions: out}, nil

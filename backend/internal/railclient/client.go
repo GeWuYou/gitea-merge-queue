@@ -13,15 +13,45 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
 
+const (
+	AuthModeStaticToken = "static_token"
+	AuthModeOAuthCLI    = "oauth_cli"
+
+	proactiveRefreshSkew = 60 * time.Second
+)
+
 // Config holds persisted mergerail CLI connection settings.
 type Config struct {
-	URL   string `json:"url"`
-	Token string `json:"token"`
+	URL             string    `json:"url"`
+	AuthMode        string    `json:"auth_mode,omitempty"` // "oauth_cli" | "static_token"
+	Token           string    `json:"token,omitempty"`
+	AccessToken     string    `json:"access_token,omitempty"`
+	AccessExpiresAt time.Time `json:"access_expires_at,omitempty"`
+	RefreshToken    string    `json:"refresh_token,omitempty"`
+	Username        string    `json:"username,omitempty"`
+	Role            string    `json:"role,omitempty"`
+	Scopes          []string  `json:"scopes,omitempty"`
+}
+
+// EffectiveAuthMode infers the auth mode while remaining backward-compatible with legacy static-token configs.
+func (cfg Config) EffectiveAuthMode() string {
+	switch strings.ToLower(strings.TrimSpace(cfg.AuthMode)) {
+	case AuthModeOAuthCLI:
+		return AuthModeOAuthCLI
+	case AuthModeStaticToken:
+		return AuthModeStaticToken
+	default:
+		if strings.TrimSpace(cfg.Token) == "" && (strings.TrimSpace(cfg.RefreshToken) != "" || strings.TrimSpace(cfg.AccessToken) != "") {
+			return AuthModeOAuthCLI
+		}
+		return AuthModeStaticToken
+	}
 }
 
 // DefaultConfigPath returns ~/.config/mergerail/config.json (or XDG_CONFIG_HOME/mergerail/config.json).
@@ -36,12 +66,8 @@ func DefaultConfigPath() (string, error) {
 	return filepath.Join(home, ".config", "mergerail", "config.json"), nil
 }
 
-// LoadConfig reads persisted mergerail configuration. Missing files return an empty Config without error.
-func LoadConfig() (Config, error) {
-	p, err := DefaultConfigPath()
-	if err != nil {
-		return Config{}, err
-	}
+// LoadConfigFromPath reads mergerail configuration from path. Missing files return an empty Config without error.
+func LoadConfigFromPath(p string) (Config, error) {
 	raw, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
 		return Config{}, nil
@@ -56,22 +82,82 @@ func LoadConfig() (Config, error) {
 	return cfg, nil
 }
 
-// SaveConfig writes mergerail configuration with strict 0600 permissions.
+// LoadConfig reads persisted mergerail configuration. Missing files return an empty Config without error.
+func LoadConfig() (Config, error) {
+	p, err := DefaultConfigPath()
+	if err != nil {
+		return Config{}, err
+	}
+	return LoadConfigFromPath(p)
+}
+
+// SaveConfigToPath atomically writes mergerail configuration to path with strict 0600 permissions.
+func SaveConfigToPath(p string, cfg Config) error {
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	cfg.URL = strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
+	cfg.Token = strings.TrimSpace(cfg.Token)
+	cfg.AccessToken = strings.TrimSpace(cfg.AccessToken)
+	cfg.RefreshToken = strings.TrimSpace(cfg.RefreshToken)
+	cfg.AuthMode = strings.TrimSpace(cfg.AuthMode)
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+
+	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(raw); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, p); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
+}
+
+// SaveConfig writes mergerail configuration atomically with strict 0600 permissions.
 func SaveConfig(cfg Config) error {
 	p, err := DefaultConfigPath()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
+	return withConfigLock(p, func() error {
+		return SaveConfigToPath(p, cfg)
+	})
+}
+
+// DeleteConfigAtPath removes the persisted mergerail configuration file at path.
+func DeleteConfigAtPath(p string) error {
+	err := os.Remove(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	cfg.URL = strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
-	cfg.Token = strings.TrimSpace(cfg.Token)
-	raw, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(p, append(raw, '\n'), 0o600)
+	return err
 }
 
 // DeleteConfig removes the persisted mergerail configuration file.
@@ -80,24 +166,54 @@ func DeleteConfig() error {
 	if err != nil {
 		return err
 	}
-	err = os.Remove(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	return withConfigLock(p, func() error {
+		return DeleteConfigAtPath(p)
+	})
 }
 
 // ResolveConnection resolves baseURL and token in priority order: explicit args > env > config file.
 func ResolveConnection(flagURL, flagToken string) (string, string, error) {
 	cfg, _ := LoadConfig()
 	baseURL := firstNonEmpty(flagURL, os.Getenv("MERGERAIL_URL"), cfg.URL)
-	token := firstNonEmpty(flagToken, os.Getenv("MERGERAIL_TOKEN"), cfg.Token)
+	cfgTok := cfg.Token
+	if cfgTok == "" && cfg.EffectiveAuthMode() == AuthModeOAuthCLI {
+		cfgTok = cfg.AccessToken
+	}
+	token := firstNonEmpty(flagToken, os.Getenv("MERGERAIL_TOKEN"), cfgTok)
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	token = strings.TrimSpace(token)
 	if baseURL == "" {
 		return "", "", fmt.Errorf("MergeRail server URL is not configured (set --url, MERGERAIL_URL, or run `mergerail auth login`)")
 	}
 	return baseURL, token, nil
+}
+
+// ResolveClient resolves a ready-to-use Client in priority order: explicit args > env > config file.
+// When backed by an oauth_cli config, the returned client transparently auto-refreshes tokens under a file lock.
+func ResolveClient(flagURL, flagToken string) (*Client, error) {
+	cfgPath, pathErr := DefaultConfigPath()
+	var cfg Config
+	if pathErr == nil {
+		cfg, _ = LoadConfigFromPath(cfgPath)
+	}
+	baseURL := strings.TrimRight(firstNonEmpty(flagURL, os.Getenv("MERGERAIL_URL"), cfg.URL), "/")
+	if baseURL == "" {
+		return nil, fmt.Errorf("MergeRail server URL is not configured (set --url, MERGERAIL_URL, or run `mergerail auth login`)")
+	}
+	// Explicit --token or MERGERAIL_TOKEN always uses static token mode without mutating config.json.
+	if explicitTok := firstNonEmpty(flagToken, os.Getenv("MERGERAIL_TOKEN")); explicitTok != "" {
+		return New(baseURL, explicitTok, nil), nil
+	}
+	if cfg.EffectiveAuthMode() == AuthModeOAuthCLI {
+		// Only reuse saved OAuth CLI session if targeting the same server URL.
+		if cfg.URL == "" || strings.EqualFold(strings.TrimRight(strings.TrimSpace(cfg.URL), "/"), baseURL) {
+			cfg.URL = baseURL
+			cfg.AuthMode = AuthModeOAuthCLI
+			return NewWithConfig(cfg, cfgPath, nil), nil
+		}
+		return New(baseURL, "", nil), nil
+	}
+	return New(baseURL, cfg.Token, nil), nil
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -130,25 +246,62 @@ func (e *APIError) Error() string {
 // Client is a typed stdlib HTTP client for the MergeRail REST API.
 type Client struct {
 	baseURL    string
-	token      string
 	httpClient *http.Client
+
+	mu              sync.Mutex
+	refreshMu       sync.Mutex
+	authMode        string
+	token           string
+	accessToken     string
+	accessExpiresAt time.Time
+	refreshToken    string
+	configPath      string
+	now             func() time.Time
 }
 
-// New constructs a Client targeting baseURL with an optional Bearer token.
+// New constructs a Client targeting baseURL with an optional static Bearer token.
 func New(baseURL, token string, httpClient *http.Client) *Client {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
 	return &Client{
 		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		token:      strings.TrimSpace(token),
 		httpClient: httpClient,
+		authMode:   AuthModeStaticToken,
+		token:      strings.TrimSpace(token),
+		now:        func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// NewWithConfig constructs a Client from a persisted Config (supporting oauth_cli auto-refresh).
+func NewWithConfig(cfg Config, configPath string, httpClient *http.Client) *Client {
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 30 * time.Second}
+	}
+	mode := cfg.EffectiveAuthMode()
+	return &Client{
+		baseURL:         strings.TrimRight(strings.TrimSpace(cfg.URL), "/"),
+		httpClient:      httpClient,
+		authMode:        mode,
+		token:           strings.TrimSpace(cfg.Token),
+		accessToken:     strings.TrimSpace(cfg.AccessToken),
+		accessExpiresAt: cfg.AccessExpiresAt,
+		refreshToken:    strings.TrimSpace(cfg.RefreshToken),
+		configPath:      strings.TrimSpace(configPath),
+		now:             func() time.Time { return time.Now().UTC() },
 	}
 }
 
 // BaseURL returns the configured server base URL.
 func (c *Client) BaseURL() string {
 	return c.baseURL
+}
+
+// AuthMode returns the active client auth mode ("oauth_cli" or "static_token").
+func (c *Client) AuthMode() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.authMode
 }
 
 // PolicyPatch describes partial updates applied to GlobalPolicy via read-modify-write CAS.
@@ -202,6 +355,38 @@ func (c *Client) Health(ctx context.Context) (generated.HealthResponse, error) {
 func (c *Client) AuthStatus(ctx context.Context) (generated.AuthStatusResponse, error) {
 	var out generated.AuthStatusResponse
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/auth/me", nil, &out)
+	return out, err
+}
+
+func (c *Client) Logout(ctx context.Context) (generated.ActionResult, error) {
+	var out generated.ActionResult
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/auth/logout", nil, &out)
+	return out, err
+}
+
+func (c *Client) CLIAuthStart(ctx context.Context, req generated.CLIAuthStartRequest) (generated.CLIAuthStartResponse, error) {
+	var out generated.CLIAuthStartResponse
+	err := c.doJSONNoAuth(ctx, http.MethodPost, "/api/v1/auth/cli/start", req, &out)
+	return out, err
+}
+
+func (c *Client) CLIAuthExchange(ctx context.Context, req generated.CLIAuthExchangeRequest) (generated.CLITokenResponse, error) {
+	var out generated.CLITokenResponse
+	err := c.doJSONNoAuth(ctx, http.MethodPost, "/api/v1/auth/cli/exchange", req, &out)
+	return out, err
+}
+
+func (c *Client) CLIAuthPoll(ctx context.Context, req generated.CLIAuthPollRequest) (generated.CLIAuthPollResponse, error) {
+	var out generated.CLIAuthPollResponse
+	err := c.doJSONNoAuth(ctx, http.MethodPost, "/api/v1/auth/cli/poll", req, &out)
+	return out, err
+}
+
+func (c *Client) CLIAuthRefresh(ctx context.Context, refreshToken string) (generated.CLITokenResponse, error) {
+	var out generated.CLITokenResponse
+	err := c.doJSONNoAuth(ctx, http.MethodPost, "/api/v1/auth/cli/refresh", generated.CLIRefreshRequest{
+		RefreshToken: strings.TrimSpace(refreshToken),
+	}, &out)
 	return out, err
 }
 
@@ -654,24 +839,71 @@ func (c *Client) RevokeAPIToken(ctx context.Context, id int) (generated.ActionRe
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, out any) error {
-	var bodyReader io.Reader
+	var payload []byte
 	if reqBody != nil {
-		raw, err := json.Marshal(reqBody)
+		var err error
+		payload, err = json.Marshal(reqBody)
 		if err != nil {
 			return err
 		}
-		bodyReader = bytes.NewReader(raw)
+	}
+
+	// Proactive refresh before expiry when running in oauth_cli mode.
+	if c.needsProactiveRefresh() {
+		if _, err := c.refreshCLISession(ctx, ""); err != nil {
+			// If our current token is already expired or missing, surface the refresh error immediately.
+			if c.isAccessTokenMissingOrExpired() {
+				return err
+			}
+		}
+	}
+
+	bearer := c.currentBearerToken()
+	err := c.sendJSON(ctx, method, path, payload, bearer, out)
+	if err == nil {
+		return nil
+	}
+
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized && c.canRefreshCLI() {
+		refreshed, rErr := c.refreshCLISession(ctx, bearer)
+		if rErr != nil {
+			return rErr
+		}
+		if refreshed {
+			return c.sendJSON(ctx, method, path, payload, c.currentBearerToken(), out)
+		}
+	}
+	return err
+}
+
+func (c *Client) doJSONNoAuth(ctx context.Context, method, path string, reqBody any, out any) error {
+	var payload []byte
+	if reqBody != nil {
+		var err error
+		payload, err = json.Marshal(reqBody)
+		if err != nil {
+			return err
+		}
+	}
+	return c.sendJSON(ctx, method, path, payload, "", out)
+}
+
+func (c *Client) sendJSON(ctx context.Context, method, path string, payload []byte, bearer string, out any) error {
+	var bodyReader io.Reader
+	if payload != nil {
+		bodyReader = bytes.NewReader(payload)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
-	if reqBody != nil {
+	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -712,6 +944,162 @@ func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, o
 		}
 	}
 	return nil
+}
+
+func (c *Client) currentBearerToken() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.authMode == AuthModeOAuthCLI {
+		return c.accessToken
+	}
+	return c.token
+}
+
+func (c *Client) canRefreshCLI() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.authMode == AuthModeOAuthCLI && (c.refreshToken != "" || c.configPath != "")
+}
+
+func (c *Client) needsProactiveRefresh() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.authMode != AuthModeOAuthCLI {
+		return false
+	}
+	if c.refreshToken == "" && c.configPath == "" {
+		return false
+	}
+	if c.accessToken == "" {
+		return true
+	}
+	if !c.accessExpiresAt.IsZero() && !c.now().Add(proactiveRefreshSkew).Before(c.accessExpiresAt) {
+		return true
+	}
+	return false
+}
+
+func (c *Client) isAccessTokenMissingOrExpired() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.accessToken == "" {
+		return true
+	}
+	return !c.accessExpiresAt.IsZero() && !c.now().Before(c.accessExpiresAt)
+}
+
+func (c *Client) refreshCLISession(ctx context.Context, failedAccessToken string) (bool, error) {
+	c.mu.Lock()
+	cfgPath := c.configPath
+	c.mu.Unlock()
+
+	var refreshed bool
+	runRefresh := func() error {
+		now := c.now()
+		c.mu.Lock()
+		curAccess := c.accessToken
+		curExpires := c.accessExpiresAt
+		curRefresh := c.refreshToken
+		c.mu.Unlock()
+
+		// Reload persisted config under the cross-process file lock so concurrent CLI/MCP
+		// processes reuse any token already rotated by a peer instead of replaying an old one.
+		// Only adopt or overwrite disk config when it targets the exact same server URL.
+		var diskCfg Config
+		canPersistToDisk := false
+		if cfgPath != "" {
+			if loaded, err := LoadConfigFromPath(cfgPath); err == nil {
+				loadedURL := strings.TrimRight(strings.TrimSpace(loaded.URL), "/")
+				sameServer := loadedURL != "" && strings.EqualFold(loadedURL, c.baseURL)
+				if loadedURL == "" || sameServer {
+					canPersistToDisk = true
+				}
+				if sameServer && loaded.EffectiveAuthMode() == AuthModeOAuthCLI {
+					diskCfg = loaded
+					if loaded.AccessToken != "" {
+						if failedAccessToken == "" && loaded.AccessExpiresAt.After(now.Add(proactiveRefreshSkew)) {
+							c.adoptTokens(loaded.AccessToken, loaded.AccessExpiresAt, loaded.RefreshToken)
+							refreshed = true
+							return nil
+						}
+						if failedAccessToken != "" && loaded.AccessToken != failedAccessToken && loaded.AccessExpiresAt.After(now.Add(5*time.Second)) {
+							c.adoptTokens(loaded.AccessToken, loaded.AccessExpiresAt, loaded.RefreshToken)
+							refreshed = true
+							return nil
+						}
+					}
+					if loaded.RefreshToken != "" {
+						curRefresh = loaded.RefreshToken
+					}
+				}
+			}
+		} else {
+			// In-memory coalescing when no configPath is configured.
+			if failedAccessToken != "" && curAccess != "" && curAccess != failedAccessToken && curExpires.After(now.Add(5*time.Second)) {
+				refreshed = true
+				return nil
+			}
+			if failedAccessToken == "" && curAccess != "" && curExpires.After(now.Add(proactiveRefreshSkew)) {
+				refreshed = true
+				return nil
+			}
+		}
+
+		if strings.TrimSpace(curRefresh) == "" {
+			return fmt.Errorf("CLI session expired; run `mergerail auth login` to sign in again")
+		}
+
+		tok, err := c.CLIAuthRefresh(ctx, curRefresh)
+		if err != nil {
+			return fmt.Errorf("refresh CLI session: %w (run `mergerail auth login` to sign in again)", err)
+		}
+		newExp := now.Add(time.Duration(tok.ExpiresIn) * time.Second)
+		c.adoptTokens(tok.AccessToken, newExp, tok.RefreshToken)
+
+		if cfgPath != "" && canPersistToDisk {
+			updated := diskCfg
+			if updated.URL == "" {
+				updated.URL = c.baseURL
+			}
+			updated.AuthMode = AuthModeOAuthCLI
+			updated.Token = ""
+			updated.AccessToken = tok.AccessToken
+			updated.AccessExpiresAt = newExp
+			updated.RefreshToken = tok.RefreshToken
+			updated.Username = tok.User.Username
+			updated.Role = string(tok.Role)
+			updated.Scopes = append([]string(nil), tok.Capabilities...)
+			if err := SaveConfigToPath(cfgPath, updated); err != nil {
+				return fmt.Errorf("persist refreshed CLI session: %w", err)
+			}
+		}
+		refreshed = true
+		return nil
+	}
+
+	if cfgPath != "" {
+		if err := withConfigLock(cfgPath, runRefresh); err != nil {
+			return false, err
+		}
+		return refreshed, nil
+	}
+	// Without a config file, serialize in-process via per-client refreshMu.
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	if err := runRefresh(); err != nil {
+		return false, err
+	}
+	return refreshed, nil
+}
+
+func (c *Client) adoptTokens(accessToken string, expiresAt time.Time, refreshToken string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.accessToken = strings.TrimSpace(accessToken)
+	c.accessExpiresAt = expiresAt
+	if strings.TrimSpace(refreshToken) != "" {
+		c.refreshToken = strings.TrimSpace(refreshToken)
+	}
 }
 
 func withQuery(path string, q url.Values) string {

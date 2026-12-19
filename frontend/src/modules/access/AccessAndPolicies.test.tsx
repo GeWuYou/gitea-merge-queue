@@ -112,6 +112,79 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     })
   })
 
+  it('renders CLI/MCP vs Web sessions with caps/scopes and Browser OAuth2 CLI/MCP banner on Tokens tab', async () => {
+    vi.spyOn(api, 'listUsers').mockResolvedValue({ users: [] })
+    vi.spyOn(api, 'listPasskeys').mockResolvedValue({ passkeys: [] })
+    vi.spyOn(api, 'listAPITokens').mockResolvedValue({ tokens: [] })
+    vi.spyOn(api, 'listAuthSessions').mockResolvedValue({
+      sessions: [
+        {
+          family_id: 'fam-cli-1',
+          user_id: 1,
+          username: 'admin',
+          user_agent: 'mergerail-cli/1.0',
+          ip: '127.0.0.1',
+          created_at: '2026-12-19T10:00:00Z',
+          expires_at: '2027-01-18T10:00:00Z',
+          current: false,
+          session_kind: 'cli',
+          client_name: 'mergerail CLI (workstation)',
+          role_cap: 'operator',
+          scopes: ['dashboard.read', 'queues.read', 'queues.operate'],
+        },
+        {
+          family_id: 'fam-web-1',
+          user_id: 1,
+          username: 'admin',
+          user_agent: 'Mozilla/5.0',
+          ip: '10.0.0.2',
+          created_at: '2026-12-19T11:00:00Z',
+          expires_at: '2026-12-26T11:00:00Z',
+          current: true,
+          session_kind: 'web',
+        },
+      ],
+    })
+    const revokeSpy = vi.spyOn(api, 'revokeAuthSession').mockResolvedValue({ ok: true, message: 'revoked' })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/access?tab=sessions']}>
+        <QueryClientProvider client={client}>
+          <AccessControlPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    const cliRow = await screen.findByTestId('session-row-fam-cli-1')
+    expect(cliRow).toHaveTextContent('CLI / MCP')
+    expect(cliRow).toHaveTextContent('mergerail CLI (workstation)')
+    expect(cliRow).toHaveTextContent('Role Cap: Operator')
+    expect(cliRow).toHaveTextContent('dashboard.read, queues.read, queues.operate')
+
+    const webRow = screen.getByTestId('session-row-fam-web-1')
+    expect(webRow).toHaveTextContent('Web')
+    expect(webRow).toHaveTextContent('Current')
+
+    // Individual session revocation works on CLI session
+    const revokeButtons = screen.getAllByRole('button', { name: 'Revoke' })
+    fireEvent.click(revokeButtons[0])
+    await waitFor(() => {
+      expect(revokeSpy).toHaveBeenCalledWith('fam-cli-1')
+    })
+
+    // Tokens tab displays recommended Browser OAuth2 CLI/MCP banner with zero-secret MCP JSON
+    const tokensTab = screen.getByRole('tab', { name: /Service API Tokens/i })
+    fireEvent.mouseDown(tokensTab)
+    fireEvent.click(tokensTab)
+
+    const banner = await screen.findByTestId('cli-browser-oauth-banner')
+    expect(banner).toHaveTextContent('mergerail auth login --url')
+    expect(banner).toHaveTextContent('"command": "mergerail"')
+    expect(banner).toHaveTextContent('"mcp"')
+    expect(banner).not.toHaveTextContent('MERGERAIL_TOKEN')
+  })
+
   it('syncs PoliciesPage tabs, shows global dirty-state badge, and populates repo override editor on Edit', async () => {
     vi.spyOn(api, 'getGlobalPolicy').mockResolvedValue({
       version: 3,

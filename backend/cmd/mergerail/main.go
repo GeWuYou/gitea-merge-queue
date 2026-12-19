@@ -109,11 +109,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 }
 
 func makeClient(opts globalOpts) (*railclient.Client, error) {
-	baseURL, token, err := railclient.ResolveConnection(opts.URL, opts.Token)
-	if err != nil {
-		return nil, err
-	}
-	return railclient.New(baseURL, token, nil), nil
+	return railclient.ResolveClient(opts.URL, opts.Token)
 }
 
 func runAuth(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
@@ -122,73 +118,11 @@ func runAuth(ctx context.Context, opts globalOpts, args []string, stdout, stderr
 	}
 	switch args[0] {
 	case "login":
-		fs := flag.NewFlagSet("auth login", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		u := fs.String("url", opts.URL, "Merge Queue server URL")
-		tok := fs.String("token", opts.Token, "Service API token (mrk_...) or admin token")
-		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		baseURL := strings.TrimRight(strings.TrimSpace(*u), "/")
-		token := strings.TrimSpace(*tok)
-		if baseURL == "" || token == "" {
-			return fmt.Errorf("both --url and --token are required")
-		}
-		cli := railclient.New(baseURL, token, nil)
-		st, err := cli.AuthStatus(ctx)
-		if err != nil {
-			return fmt.Errorf("verify credentials against %s: %w", baseURL, err)
-		}
-		if st.AuthRequired && !st.Authenticated {
-			return fmt.Errorf("authentication rejected by %s", baseURL)
-		}
-		if err := railclient.SaveConfig(railclient.Config{URL: baseURL, Token: token}); err != nil {
-			return err
-		}
-		if *asJSON {
-			return writeJSON(stdout, st)
-		}
-		who := "anonymous"
-		role := "admin"
-		if st.User != nil {
-			who = st.User.Username
-			role = string(st.User.Role)
-		}
-		_, err = fmt.Fprintf(stdout, "Saved credentials for %s (user=%s, role=%s)\n", baseURL, who, role)
-		return err
+		return runAuthLogin(ctx, opts, args[1:], stdout, stderr)
 	case "status":
-		fs := flag.NewFlagSet("auth status", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		cli, err := makeClient(opts)
-		if err != nil {
-			return err
-		}
-		st, err := cli.AuthStatus(ctx)
-		if err != nil {
-			return err
-		}
-		if *asJSON {
-			return writeJSON(stdout, st)
-		}
-		who := "(unauthenticated)"
-		role := "-"
-		if st.User != nil {
-			who = st.User.Username
-			role = string(st.User.Role)
-		}
-		_, err = fmt.Fprintf(stdout, "URL: %s\nAuthenticated: %v\nUser: %s (role=%s)\n", cli.BaseURL(), st.Authenticated, who, role)
-		return err
+		return runAuthStatus(ctx, opts, args[1:], stdout, stderr)
 	case "logout":
-		if err := railclient.DeleteConfig(); err != nil {
-			return err
-		}
-		_, err := fmt.Fprintln(stdout, "Removed saved mergerail credentials")
-		return err
+		return runAuthLogout(ctx, opts, stdout)
 	default:
 		return fmt.Errorf("unknown auth subcommand %q", args[0])
 	}

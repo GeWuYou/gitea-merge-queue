@@ -68,6 +68,111 @@ func (e AnalyticsResponseBucketUnit) Valid() bool {
 	}
 }
 
+// Defines values for AuthSessionViewSessionKind.
+const (
+	Cli AuthSessionViewSessionKind = "cli"
+	Web AuthSessionViewSessionKind = "web"
+)
+
+// Valid indicates whether the value is a known member of the AuthSessionViewSessionKind enum.
+func (e AuthSessionViewSessionKind) Valid() bool {
+	switch e {
+	case Cli:
+		return true
+	case Web:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CLIAuthMode.
+const (
+	Device   CLIAuthMode = "device"
+	Loopback CLIAuthMode = "loopback"
+)
+
+// Valid indicates whether the value is a known member of the CLIAuthMode enum.
+func (e CLIAuthMode) Valid() bool {
+	switch e {
+	case Device:
+		return true
+	case Loopback:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CLIAuthPollResponseStatus.
+const (
+	CLIAuthPollResponseStatusAccessDenied         CLIAuthPollResponseStatus = "access_denied"
+	CLIAuthPollResponseStatusApproved             CLIAuthPollResponseStatus = "approved"
+	CLIAuthPollResponseStatusAuthorizationPending CLIAuthPollResponseStatus = "authorization_pending"
+	CLIAuthPollResponseStatusExpiredToken         CLIAuthPollResponseStatus = "expired_token"
+	CLIAuthPollResponseStatusSlowDown             CLIAuthPollResponseStatus = "slow_down"
+)
+
+// Valid indicates whether the value is a known member of the CLIAuthPollResponseStatus enum.
+func (e CLIAuthPollResponseStatus) Valid() bool {
+	switch e {
+	case CLIAuthPollResponseStatusAccessDenied:
+		return true
+	case CLIAuthPollResponseStatusApproved:
+		return true
+	case CLIAuthPollResponseStatusAuthorizationPending:
+		return true
+	case CLIAuthPollResponseStatusExpiredToken:
+		return true
+	case CLIAuthPollResponseStatusSlowDown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CLIAuthRequestViewStatus.
+const (
+	CLIAuthRequestViewStatusApproved CLIAuthRequestViewStatus = "approved"
+	CLIAuthRequestViewStatusConsumed CLIAuthRequestViewStatus = "consumed"
+	CLIAuthRequestViewStatusDenied   CLIAuthRequestViewStatus = "denied"
+	CLIAuthRequestViewStatusExpired  CLIAuthRequestViewStatus = "expired"
+	CLIAuthRequestViewStatusPending  CLIAuthRequestViewStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the CLIAuthRequestViewStatus enum.
+func (e CLIAuthRequestViewStatus) Valid() bool {
+	switch e {
+	case CLIAuthRequestViewStatusApproved:
+		return true
+	case CLIAuthRequestViewStatusConsumed:
+		return true
+	case CLIAuthRequestViewStatusDenied:
+		return true
+	case CLIAuthRequestViewStatusExpired:
+		return true
+	case CLIAuthRequestViewStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CLIAuthStartRequestCodeChallengeMethod.
+const (
+	S256 CLIAuthStartRequestCodeChallengeMethod = "S256"
+)
+
+// Valid indicates whether the value is a known member of the CLIAuthStartRequestCodeChallengeMethod enum.
+func (e CLIAuthStartRequestCodeChallengeMethod) Valid() bool {
+	switch e {
+	case S256:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DiagnosticRecommendationSeverity.
 const (
 	Action  DiagnosticRecommendationSeverity = "action"
@@ -772,15 +877,22 @@ type AuthSessionListResponse struct {
 
 // AuthSessionView defines model for AuthSessionView.
 type AuthSessionView struct {
-	CreatedAt time.Time `json:"created_at"`
-	Current   bool      `json:"current"`
-	ExpiresAt time.Time `json:"expires_at"`
-	FamilyID  string    `json:"family_id"`
-	IP        string    `json:"ip"`
-	UserAgent string    `json:"user_agent"`
-	UserID    int       `json:"user_id"`
-	Username  string    `json:"username"`
+	ClientName  *string                     `json:"client_name,omitempty"`
+	CreatedAt   time.Time                   `json:"created_at"`
+	Current     bool                        `json:"current"`
+	ExpiresAt   time.Time                   `json:"expires_at"`
+	FamilyID    string                      `json:"family_id"`
+	IP          string                      `json:"ip"`
+	RoleCap     *UserRole                   `json:"role_cap,omitempty"`
+	Scopes      *[]string                   `json:"scopes,omitempty"`
+	SessionKind *AuthSessionViewSessionKind `json:"session_kind,omitempty"`
+	UserAgent   string                      `json:"user_agent"`
+	UserID      int                         `json:"user_id"`
+	Username    string                      `json:"username"`
 }
+
+// AuthSessionViewSessionKind defines model for AuthSessionView.SessionKind.
+type AuthSessionViewSessionKind string
 
 // AuthStatusResponse defines model for AuthStatusResponse.
 type AuthStatusResponse struct {
@@ -818,6 +930,100 @@ type AvailableReposResponse struct {
 	BotLogin            string          `json:"bot_login"`
 	OauthTokenAvailable bool            `json:"oauth_token_available"`
 	Repos               []AvailableRepo `json:"repos"`
+}
+
+// CLIAuthApproveRequest defines model for CLIAuthApproveRequest.
+type CLIAuthApproveRequest struct {
+	ExpiresInDays *int      `json:"expires_in_days,omitempty"`
+	Role          UserRole  `json:"role"`
+	Scopes        *[]string `json:"scopes,omitempty"`
+}
+
+// CLIAuthApproveResponse defines model for CLIAuthApproveResponse.
+type CLIAuthApproveResponse struct {
+	CallbackURL *string     `json:"callback_url,omitempty"`
+	Mode        CLIAuthMode `json:"mode"`
+	Ok          bool        `json:"ok"`
+}
+
+// CLIAuthExchangeRequest defines model for CLIAuthExchangeRequest.
+type CLIAuthExchangeRequest struct {
+	Code         string `json:"code"`
+	CodeVerifier string `json:"code_verifier"`
+}
+
+// CLIAuthMode defines model for CLIAuthMode.
+type CLIAuthMode string
+
+// CLIAuthPollRequest defines model for CLIAuthPollRequest.
+type CLIAuthPollRequest struct {
+	CodeVerifier string `json:"code_verifier"`
+	DeviceCode   string `json:"device_code"`
+}
+
+// CLIAuthPollResponse defines model for CLIAuthPollResponse.
+type CLIAuthPollResponse struct {
+	PollIntervalSec *int                      `json:"poll_interval_sec,omitempty"`
+	Status          CLIAuthPollResponseStatus `json:"status"`
+	Token           *CLITokenResponse         `json:"token,omitempty"`
+}
+
+// CLIAuthPollResponseStatus defines model for CLIAuthPollResponse.Status.
+type CLIAuthPollResponseStatus string
+
+// CLIAuthRequestView defines model for CLIAuthRequestView.
+type CLIAuthRequestView struct {
+	ClientName      string                   `json:"client_name"`
+	ExpiresAt       time.Time                `json:"expires_at"`
+	Mode            CLIAuthMode              `json:"mode"`
+	RequestID       string                   `json:"request_id"`
+	RequestedIP     string                   `json:"requested_ip"`
+	RequestedPreset *string                  `json:"requested_preset,omitempty"`
+	Status          CLIAuthRequestViewStatus `json:"status"`
+	UserCode        string                   `json:"user_code"`
+}
+
+// CLIAuthRequestViewStatus defines model for CLIAuthRequestView.Status.
+type CLIAuthRequestViewStatus string
+
+// CLIAuthStartRequest defines model for CLIAuthStartRequest.
+type CLIAuthStartRequest struct {
+	ClientName          string                                  `json:"client_name"`
+	CodeChallenge       string                                  `json:"code_challenge"`
+	CodeChallengeMethod *CLIAuthStartRequestCodeChallengeMethod `json:"code_challenge_method,omitempty"`
+	LoopbackURI         *string                                 `json:"loopback_uri,omitempty"`
+	Mode                *CLIAuthMode                            `json:"mode,omitempty"`
+	RequestedPreset     *string                                 `json:"requested_preset,omitempty"`
+}
+
+// CLIAuthStartRequestCodeChallengeMethod defines model for CLIAuthStartRequest.CodeChallengeMethod.
+type CLIAuthStartRequestCodeChallengeMethod string
+
+// CLIAuthStartResponse defines model for CLIAuthStartResponse.
+type CLIAuthStartResponse struct {
+	AuthorizeURL    string `json:"authorize_url"`
+	DeviceCode      string `json:"device_code"`
+	ExpiresIn       int    `json:"expires_in"`
+	PollIntervalSec int    `json:"poll_interval_sec"`
+	RequestID       string `json:"request_id"`
+	UserCode        string `json:"user_code"`
+}
+
+// CLIRefreshRequest defines model for CLIRefreshRequest.
+type CLIRefreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+// CLITokenResponse defines model for CLITokenResponse.
+type CLITokenResponse struct {
+	AccessToken      string      `json:"access_token"`
+	Capabilities     []string    `json:"capabilities"`
+	ExpiresIn        int         `json:"expires_in"`
+	RefreshExpiresAt time.Time   `json:"refresh_expires_at"`
+	RefreshToken     string      `json:"refresh_token"`
+	Role             UserRole    `json:"role"`
+	TokenType        string      `json:"token_type"`
+	User             UserProfile `json:"user"`
 }
 
 // CreateAPITokenRequest defines model for CreateAPITokenRequest.
@@ -1483,6 +1689,21 @@ type ListAvailableReposParams struct {
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
+// ExchangeCLIAuthCodeJSONRequestBody defines body for ExchangeCLIAuthCode for application/json ContentType.
+type ExchangeCLIAuthCodeJSONRequestBody = CLIAuthExchangeRequest
+
+// PollCLIAuthJSONRequestBody defines body for PollCLIAuth for application/json ContentType.
+type PollCLIAuthJSONRequestBody = CLIAuthPollRequest
+
+// RefreshCLIAuthJSONRequestBody defines body for RefreshCLIAuth for application/json ContentType.
+type RefreshCLIAuthJSONRequestBody = CLIRefreshRequest
+
+// ApproveCLIAuthRequestJSONRequestBody defines body for ApproveCLIAuthRequest for application/json ContentType.
+type ApproveCLIAuthRequestJSONRequestBody = CLIAuthApproveRequest
+
+// StartCLIAuthJSONRequestBody defines body for StartCLIAuth for application/json ContentType.
+type StartCLIAuthJSONRequestBody = CLIAuthStartRequest
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -1524,6 +1745,27 @@ type ServerInterface interface {
 	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
 	// (GET /api/v1/analytics)
 	GetAnalytics(c *gin.Context, params GetAnalyticsParams)
+	// ExchangeCLIAuthCode Exchange a one-time loopback authorization code and PKCE verifier for a CLI dual-token session
+	// (POST /api/v1/auth/cli/exchange)
+	ExchangeCLIAuthCode(c *gin.Context)
+	// PollCLIAuth Poll a device-mode CLI/MCP authorization request with PKCE verifier
+	// (POST /api/v1/auth/cli/poll)
+	PollCLIAuth(c *gin.Context)
+	// RefreshCLIAuth Rotate a CLI/MCP refresh token and issue a fresh short-lived Access JWT
+	// (POST /api/v1/auth/cli/refresh)
+	RefreshCLIAuth(c *gin.Context)
+	// GetCLIAuthRequest Fetch details of a CLI/MCP authorization request for the browser consent screen
+	// (GET /api/v1/auth/cli/requests/{id})
+	GetCLIAuthRequest(c *gin.Context, id string)
+	// ApproveCLIAuthRequest Approve a pending CLI/MCP authorization request with capped role and capability scopes
+	// (POST /api/v1/auth/cli/requests/{id}/approve)
+	ApproveCLIAuthRequest(c *gin.Context, id string)
+	// DenyCLIAuthRequest Deny a pending CLI/MCP authorization request
+	// (POST /api/v1/auth/cli/requests/{id}/deny)
+	DenyCLIAuthRequest(c *gin.Context, id string)
+	// StartCLIAuth Start a CLI/MCP browser authorization request (loopback PKCE or device flow)
+	// (POST /api/v1/auth/cli/start)
+	StartCLIAuth(c *gin.Context)
 	// Login Authenticate with admin token and issue short-lived Access JWT plus HttpOnly rotating Refresh Cookie
 	// (POST /api/v1/auth/login)
 	Login(c *gin.Context)
@@ -1735,6 +1977,133 @@ func (siw *ServerInterfaceWrapper) GetAnalytics(c *gin.Context) {
 	}
 
 	siw.Handler.GetAnalytics(c, params)
+}
+
+// ExchangeCLIAuthCode operation middleware
+func (siw *ServerInterfaceWrapper) ExchangeCLIAuthCode(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ExchangeCLIAuthCode(c)
+}
+
+// PollCLIAuth operation middleware
+func (siw *ServerInterfaceWrapper) PollCLIAuth(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PollCLIAuth(c)
+}
+
+// RefreshCLIAuth operation middleware
+func (siw *ServerInterfaceWrapper) RefreshCLIAuth(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RefreshCLIAuth(c)
+}
+
+// GetCLIAuthRequest operation middleware
+func (siw *ServerInterfaceWrapper) GetCLIAuthRequest(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetCLIAuthRequest(c, id)
+}
+
+// ApproveCLIAuthRequest operation middleware
+func (siw *ServerInterfaceWrapper) ApproveCLIAuthRequest(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ApproveCLIAuthRequest(c, id)
+}
+
+// DenyCLIAuthRequest operation middleware
+func (siw *ServerInterfaceWrapper) DenyCLIAuthRequest(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DenyCLIAuthRequest(c, id)
+}
+
+// StartCLIAuth operation middleware
+func (siw *ServerInterfaceWrapper) StartCLIAuth(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.StartCLIAuth(c)
 }
 
 // Login operation middleware
@@ -3037,6 +3406,13 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/auth/passkeys/register/finish", wrapper.FinishPasskeyRegistration)
 	router.DELETE(options.BaseURL+"/api/v1/auth/passkeys/:id", wrapper.DeletePasskey)
 	router.PATCH(options.BaseURL+"/api/v1/auth/passkeys/:id", wrapper.RenamePasskey)
+	router.POST(options.BaseURL+"/api/v1/auth/cli/start", wrapper.StartCLIAuth)
+	router.GET(options.BaseURL+"/api/v1/auth/cli/requests/:id", wrapper.GetCLIAuthRequest)
+	router.POST(options.BaseURL+"/api/v1/auth/cli/requests/:id/approve", wrapper.ApproveCLIAuthRequest)
+	router.POST(options.BaseURL+"/api/v1/auth/cli/requests/:id/deny", wrapper.DenyCLIAuthRequest)
+	router.POST(options.BaseURL+"/api/v1/auth/cli/exchange", wrapper.ExchangeCLIAuthCode)
+	router.POST(options.BaseURL+"/api/v1/auth/cli/poll", wrapper.PollCLIAuth)
+	router.POST(options.BaseURL+"/api/v1/auth/cli/refresh", wrapper.RefreshCLIAuth)
 	router.GET(options.BaseURL+"/api/v1/users", wrapper.ListUsers)
 	router.PATCH(options.BaseURL+"/api/v1/users/:id", wrapper.UpdateUser)
 	router.GET(options.BaseURL+"/api/v1/overview", wrapper.GetOverview)
@@ -3093,6 +3469,287 @@ func (response GetAnalytics200JSONResponse) VisitGetAnalyticsResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExchangeCLIAuthCodeRequestObject struct {
+	Body *ExchangeCLIAuthCodeJSONRequestBody
+}
+
+type ExchangeCLIAuthCodeResponseObject interface {
+	VisitExchangeCLIAuthCodeResponse(w http.ResponseWriter) error
+}
+
+type ExchangeCLIAuthCode200JSONResponse CLITokenResponse
+
+func (response ExchangeCLIAuthCode200JSONResponse) VisitExchangeCLIAuthCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExchangeCLIAuthCode401JSONResponse ErrorResponse
+
+func (response ExchangeCLIAuthCode401JSONResponse) VisitExchangeCLIAuthCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExchangeCLIAuthCode429JSONResponse ErrorResponse
+
+func (response ExchangeCLIAuthCode429JSONResponse) VisitExchangeCLIAuthCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PollCLIAuthRequestObject struct {
+	Body *PollCLIAuthJSONRequestBody
+}
+
+type PollCLIAuthResponseObject interface {
+	VisitPollCLIAuthResponse(w http.ResponseWriter) error
+}
+
+type PollCLIAuth200JSONResponse CLIAuthPollResponse
+
+func (response PollCLIAuth200JSONResponse) VisitPollCLIAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PollCLIAuth401JSONResponse ErrorResponse
+
+func (response PollCLIAuth401JSONResponse) VisitPollCLIAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PollCLIAuth429JSONResponse ErrorResponse
+
+func (response PollCLIAuth429JSONResponse) VisitPollCLIAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshCLIAuthRequestObject struct {
+	Body *RefreshCLIAuthJSONRequestBody
+}
+
+type RefreshCLIAuthResponseObject interface {
+	VisitRefreshCLIAuthResponse(w http.ResponseWriter) error
+}
+
+type RefreshCLIAuth200JSONResponse CLITokenResponse
+
+func (response RefreshCLIAuth200JSONResponse) VisitRefreshCLIAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshCLIAuth401JSONResponse ErrorResponse
+
+func (response RefreshCLIAuth401JSONResponse) VisitRefreshCLIAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshCLIAuth429JSONResponse ErrorResponse
+
+func (response RefreshCLIAuth429JSONResponse) VisitRefreshCLIAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCLIAuthRequestRequestObject struct {
+	ID string `json:"id"`
+}
+
+type GetCLIAuthRequestResponseObject interface {
+	VisitGetCLIAuthRequestResponse(w http.ResponseWriter) error
+}
+
+type GetCLIAuthRequest200JSONResponse CLIAuthRequestView
+
+func (response GetCLIAuthRequest200JSONResponse) VisitGetCLIAuthRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCLIAuthRequest404JSONResponse ErrorResponse
+
+func (response GetCLIAuthRequest404JSONResponse) VisitGetCLIAuthRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveCLIAuthRequestRequestObject struct {
+	ID   string `json:"id"`
+	Body *ApproveCLIAuthRequestJSONRequestBody
+}
+
+type ApproveCLIAuthRequestResponseObject interface {
+	VisitApproveCLIAuthRequestResponse(w http.ResponseWriter) error
+}
+
+type ApproveCLIAuthRequest200JSONResponse CLIAuthApproveResponse
+
+func (response ApproveCLIAuthRequest200JSONResponse) VisitApproveCLIAuthRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DenyCLIAuthRequestRequestObject struct {
+	ID string `json:"id"`
+}
+
+type DenyCLIAuthRequestResponseObject interface {
+	VisitDenyCLIAuthRequestResponse(w http.ResponseWriter) error
+}
+
+type DenyCLIAuthRequest200JSONResponse ActionResult
+
+func (response DenyCLIAuthRequest200JSONResponse) VisitDenyCLIAuthRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartCLIAuthRequestObject struct {
+	Body *StartCLIAuthJSONRequestBody
+}
+
+type StartCLIAuthResponseObject interface {
+	VisitStartCLIAuthResponse(w http.ResponseWriter) error
+}
+
+type StartCLIAuth201JSONResponse CLIAuthStartResponse
+
+func (response StartCLIAuth201JSONResponse) VisitStartCLIAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartCLIAuth400JSONResponse ErrorResponse
+
+func (response StartCLIAuth400JSONResponse) VisitStartCLIAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartCLIAuth429JSONResponse ErrorResponse
+
+func (response StartCLIAuth429JSONResponse) VisitStartCLIAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4525,6 +5182,27 @@ type StrictServerInterface interface {
 	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
 	// (GET /api/v1/analytics)
 	GetAnalytics(ctx context.Context, request GetAnalyticsRequestObject) (GetAnalyticsResponseObject, error)
+	// ExchangeCLIAuthCode Exchange a one-time loopback authorization code and PKCE verifier for a CLI dual-token session
+	// (POST /api/v1/auth/cli/exchange)
+	ExchangeCLIAuthCode(ctx context.Context, request ExchangeCLIAuthCodeRequestObject) (ExchangeCLIAuthCodeResponseObject, error)
+	// PollCLIAuth Poll a device-mode CLI/MCP authorization request with PKCE verifier
+	// (POST /api/v1/auth/cli/poll)
+	PollCLIAuth(ctx context.Context, request PollCLIAuthRequestObject) (PollCLIAuthResponseObject, error)
+	// RefreshCLIAuth Rotate a CLI/MCP refresh token and issue a fresh short-lived Access JWT
+	// (POST /api/v1/auth/cli/refresh)
+	RefreshCLIAuth(ctx context.Context, request RefreshCLIAuthRequestObject) (RefreshCLIAuthResponseObject, error)
+	// GetCLIAuthRequest Fetch details of a CLI/MCP authorization request for the browser consent screen
+	// (GET /api/v1/auth/cli/requests/{id})
+	GetCLIAuthRequest(ctx context.Context, request GetCLIAuthRequestRequestObject) (GetCLIAuthRequestResponseObject, error)
+	// ApproveCLIAuthRequest Approve a pending CLI/MCP authorization request with capped role and capability scopes
+	// (POST /api/v1/auth/cli/requests/{id}/approve)
+	ApproveCLIAuthRequest(ctx context.Context, request ApproveCLIAuthRequestRequestObject) (ApproveCLIAuthRequestResponseObject, error)
+	// DenyCLIAuthRequest Deny a pending CLI/MCP authorization request
+	// (POST /api/v1/auth/cli/requests/{id}/deny)
+	DenyCLIAuthRequest(ctx context.Context, request DenyCLIAuthRequestRequestObject) (DenyCLIAuthRequestResponseObject, error)
+	// StartCLIAuth Start a CLI/MCP browser authorization request (loopback PKCE or device flow)
+	// (POST /api/v1/auth/cli/start)
+	StartCLIAuth(ctx context.Context, request StartCLIAuthRequestObject) (StartCLIAuthResponseObject, error)
 	// Login Authenticate with admin token and issue short-lived Access JWT plus HttpOnly rotating Refresh Cookie
 	// (POST /api/v1/auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
@@ -4765,6 +5443,270 @@ func (sh *strictHandler) GetAnalytics(ctx *gin.Context, params GetAnalyticsParam
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetAnalyticsResponseObject); ok {
 		if err := validResponse.VisitGetAnalyticsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExchangeCLIAuthCode operation middleware
+func (sh *strictHandler) ExchangeCLIAuthCode(ctx *gin.Context) {
+	var request ExchangeCLIAuthCodeRequestObject
+
+	var body ExchangeCLIAuthCodeJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ExchangeCLIAuthCode(ctx, request.(ExchangeCLIAuthCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExchangeCLIAuthCode")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ExchangeCLIAuthCodeResponseObject); ok {
+		if err := validResponse.VisitExchangeCLIAuthCodeResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PollCLIAuth operation middleware
+func (sh *strictHandler) PollCLIAuth(ctx *gin.Context) {
+	var request PollCLIAuthRequestObject
+
+	var body PollCLIAuthJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.PollCLIAuth(ctx, request.(PollCLIAuthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PollCLIAuth")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(PollCLIAuthResponseObject); ok {
+		if err := validResponse.VisitPollCLIAuthResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RefreshCLIAuth operation middleware
+func (sh *strictHandler) RefreshCLIAuth(ctx *gin.Context) {
+	var request RefreshCLIAuthRequestObject
+
+	var body RefreshCLIAuthJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.RefreshCLIAuth(ctx, request.(RefreshCLIAuthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RefreshCLIAuth")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RefreshCLIAuthResponseObject); ok {
+		if err := validResponse.VisitRefreshCLIAuthResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCLIAuthRequest operation middleware
+func (sh *strictHandler) GetCLIAuthRequest(ctx *gin.Context, id string) {
+	var request GetCLIAuthRequestRequestObject
+
+	request.ID = id
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetCLIAuthRequest(ctx, request.(GetCLIAuthRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCLIAuthRequest")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetCLIAuthRequestResponseObject); ok {
+		if err := validResponse.VisitGetCLIAuthRequestResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApproveCLIAuthRequest operation middleware
+func (sh *strictHandler) ApproveCLIAuthRequest(ctx *gin.Context, id string) {
+	var request ApproveCLIAuthRequestRequestObject
+
+	request.ID = id
+
+	var body ApproveCLIAuthRequestJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ApproveCLIAuthRequest(ctx, request.(ApproveCLIAuthRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApproveCLIAuthRequest")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ApproveCLIAuthRequestResponseObject); ok {
+		if err := validResponse.VisitApproveCLIAuthRequestResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DenyCLIAuthRequest operation middleware
+func (sh *strictHandler) DenyCLIAuthRequest(ctx *gin.Context, id string) {
+	var request DenyCLIAuthRequestRequestObject
+
+	request.ID = id
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.DenyCLIAuthRequest(ctx, request.(DenyCLIAuthRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DenyCLIAuthRequest")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(DenyCLIAuthRequestResponseObject); ok {
+		if err := validResponse.VisitDenyCLIAuthRequestResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartCLIAuth operation middleware
+func (sh *strictHandler) StartCLIAuth(ctx *gin.Context) {
+	var request StartCLIAuthRequestObject
+
+	var body StartCLIAuthJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.StartCLIAuth(ctx, request.(StartCLIAuthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartCLIAuth")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(StartCLIAuthResponseObject); ok {
+		if err := validResponse.VisitStartCLIAuthResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

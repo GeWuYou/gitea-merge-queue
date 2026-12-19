@@ -62,16 +62,20 @@ type TokenPair struct {
 // Service coordinates dual-token issuance, refresh rotation with reuse detection,
 // Gitea OAuth2, break-glass MERGERAIL_ADMIN_TOKEN, and revocable service API tokens.
 type Service struct {
-	store          store.Store
-	opts           Options
-	jwtSecret      []byte
-	httpClient     *http.Client
-	logger         *slog.Logger
-	loginLimiter   *RateLimiter
-	refreshLimiter *RateLimiter
-	passkeys       *passkeyChallengeStore
-	now            func() time.Time
-	trustedOrigins map[string]bool
+	store              store.Store
+	opts               Options
+	jwtSecret          []byte
+	httpClient         *http.Client
+	logger             *slog.Logger
+	loginLimiter       *RateLimiter
+	refreshLimiter     *RateLimiter
+	cliStartLimiter    *RateLimiter
+	cliExchangeLimiter *RateLimiter
+	cliPollLimiter     *RateLimiter
+	cliRefreshLimiter  *RateLimiter
+	passkeys           *passkeyChallengeStore
+	now                func() time.Time
+	trustedOrigins     map[string]bool
 }
 
 // NewService initializes the auth service, loading or persisting a random HS256 secret when needed.
@@ -142,16 +146,20 @@ func NewService(ctx context.Context, st store.Store, opts Options) (*Service, er
 	}
 
 	return &Service{
-		store:          st,
-		opts:           opts,
-		jwtSecret:      secretBytes,
-		httpClient:     httpClient,
-		logger:         opts.Logger,
-		loginLimiter:   NewRateLimiter(15, time.Minute),
-		refreshLimiter: NewRateLimiter(45, time.Minute),
-		passkeys:       newPasskeyChallengeStore(),
-		now:            func() time.Time { return time.Now().UTC() },
-		trustedOrigins: trusted,
+		store:              st,
+		opts:               opts,
+		jwtSecret:          secretBytes,
+		httpClient:         httpClient,
+		logger:             opts.Logger,
+		loginLimiter:       NewRateLimiter(15, time.Minute),
+		refreshLimiter:     NewRateLimiter(45, time.Minute),
+		cliStartLimiter:    NewRateLimiter(15, time.Minute),
+		cliExchangeLimiter: NewRateLimiter(30, time.Minute),
+		cliPollLimiter:     NewRateLimiter(60, time.Minute),
+		cliRefreshLimiter:  NewRateLimiter(45, time.Minute),
+		passkeys:           newPasskeyChallengeStore(),
+		now:                func() time.Time { return time.Now().UTC() },
+		trustedOrigins:     trusted,
 	}, nil
 }
 
@@ -278,6 +286,13 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 		return TokenPair{}, domain.ErrUnauthorized
 	}
 	oldHash := hashSecret(rawRefreshToken)
+	// Enforce strict web-vs-CLI session isolation: reject CLI refresh tokens on web cookie endpoint.
+	if existing, findErr := s.store.FindAuthSessionByTokenHash(ctx, oldHash); findErr != nil {
+		return TokenPair{}, findErr
+	} else if existing != nil && existing.SessionKind != "" && existing.SessionKind != "web" {
+		return TokenPair{}, domain.ErrUnauthorized
+	}
+
 	newRaw, err := randomTokenString(32)
 	if err != nil {
 		return TokenPair{}, err
@@ -297,6 +312,10 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 		}
 		return TokenPair{}, err
 	}
+	if rotated.SessionKind != "" && rotated.SessionKind != "web" {
+		_ = s.store.RevokeAuthSessionFamily(ctx, rotated.FamilyID)
+		return TokenPair{}, domain.ErrUnauthorized
+	}
 
 	user, err := s.store.GetUserByID(ctx, rotated.UserID)
 	if err != nil || user == nil || user.Disabled {
@@ -313,7 +332,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 		ExpiresInSec:     int(s.opts.AccessTokenTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: newExp,
-		Actor:            actorFromUser(*user, "jwt", rotated.FamilyID, nil),
+		Actor:            actorFromUserWithCap(*user, "jwt", rotated.FamilyID, "web", "", nil),
 	}, nil
 }
 
@@ -352,7 +371,7 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 	}
 	ctx := c.Request.Context()
 
-	// 1. Short-lived Access JWT (reload authoritative role/disabled state from SQLite).
+	// 1. Short-lived Access JWT (reload authoritative role/disabled state and active session family from SQLite).
 	if strings.Count(raw, ".") == 2 {
 		claims, err := VerifyAccessToken(s.jwtSecret, raw, s.now())
 		if err == nil {
@@ -360,7 +379,22 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 			if idErr == nil {
 				user, uErr := s.store.GetUserByID(ctx, uid)
 				if uErr == nil && user != nil && !user.Disabled {
-					a := actorFromUser(*user, "jwt", claims.SessionID, nil)
+					sessionKind := "web"
+					var roleCap string
+					var scopes []string
+					if claims.SessionID != "" {
+						fam, famErr := s.store.GetAuthSessionFamilyStatus(ctx, claims.SessionID)
+						if famErr != nil || fam == nil || !fam.Active {
+							return nil, domain.ErrUnauthorized
+						}
+						if fam.UserID != 0 && fam.UserID != user.ID {
+							return nil, domain.ErrUnauthorized
+						}
+						sessionKind = fam.SessionKind
+						roleCap = fam.RoleCap
+						scopes = fam.Scopes
+					}
+					a := actorFromUserWithCap(*user, "jwt", claims.SessionID, sessionKind, roleCap, scopes)
 					return &a, nil
 				}
 			}
@@ -502,13 +536,14 @@ func (s *Service) issueDualTokenSession(ctx context.Context, user domain.User, a
 	}
 	refreshExp := now.Add(s.opts.RefreshTokenTTL)
 	if _, err := s.store.CreateAuthSession(ctx, domain.AuthSession{
-		FamilyID:  familyID,
-		UserID:    user.ID,
-		TokenHash: hashSecret(rawRefresh),
-		ExpiresAt: refreshExp,
-		UserAgent: truncateUA(userAgent),
-		IP:        ip,
-		CreatedAt: now,
+		FamilyID:    familyID,
+		UserID:      user.ID,
+		TokenHash:   hashSecret(rawRefresh),
+		ExpiresAt:   refreshExp,
+		UserAgent:   truncateUA(userAgent),
+		IP:          ip,
+		CreatedAt:   now,
+		SessionKind: "web",
 	}); err != nil {
 		return TokenPair{}, err
 	}
@@ -521,7 +556,7 @@ func (s *Service) issueDualTokenSession(ctx context.Context, user domain.User, a
 		ExpiresInSec:     int(s.opts.AccessTokenTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
-		Actor:            actorFromUser(user, authMethod, familyID, nil),
+		Actor:            actorFromUserWithCap(user, authMethod, familyID, "web", "", nil),
 	}, nil
 }
 

@@ -32,7 +32,23 @@ Whenever `MERGERAIL_ADMIN_TOKEN` or Gitea OAuth2 (`MERGERAIL_FORGE_OAUTH_CLIENT_
 | :--- | :--- | :--- |
 | **Gitea OAuth2 (Authorization Code + PKCE S256)** | `MERGERAIL_PUBLIC_URL`, `MERGERAIL_FORGE_PUBLIC_URL`, `MERGERAIL_FORGE_OAUTH_CLIENT_ID`, `MERGERAIL_FORGE_OAUTH_CLIENT_SECRET` | Primary human login. First-time Gitea site admins (`is_admin: true`) are provisioned as `admin`; other Gitea users start as `viewer` and can be promoted under **Access Control** (`/access`). |
 | **Break-Glass `MERGERAIL_ADMIN_TOKEN`** | `MERGERAIL_ADMIN_TOKEN` | Emergency administrator sign-in (issues a normal dual-token session under the `admin-token` break-glass account) and backward-compatible static `Authorization: Bearer <MERGERAIL_ADMIN_TOKEN>` header for legacy automation. |
-| **Revocable Service API Tokens (`mrk_...`)** | Minted via `/access` or `POST /api/v1/auth/tokens` | Recommended for Prometheus scrapes, CI hooks, and CLI scripts. Supports optional expiry and narrow capability scopes (e.g. `role: viewer`, `scopes: ["metrics.read"]`). Plaintext is displayed once; only SHA-256 hash and prefix are stored. |
+| **Revocable Service API Tokens (`mrk_...`)** | Minted via `/access` or `POST /api/v1/auth/tokens` | Recommended for Prometheus scrapes, CI hooks, and headless automation scripts. Supports optional expiry and narrow capability scopes (e.g. `role: viewer`, `scopes: ["metrics.read"]`). Plaintext is displayed once; only SHA-256 hash and prefix are stored. |
+| **CLI & MCP Browser Authorization (Loopback PKCE / Device)** | `mergerail auth login --url <url> [--device] [--preset analyst\|operator\|tuner]` | Recommended for interactive CLI and AI-agent stdio MCP sessions (`mergerail mcp`). Issues scope-capped rotating dual-token sessions (`session_kind = "cli"`) authorized by a signed-in human in the browser without copying static tokens. |
+
+### CLI & MCP Browser Authorization Flow
+
+1. **Loopback + PKCE S256 (default)** and **Device Polling (`--device`)**:
+   - The CLI generates a high-entropy PKCE `code_verifier` + S256 `code_challenge` and calls `POST /api/v1/auth/cli/start` (binding an ephemeral `http://127.0.0.1:<port>/callback` listener in loopback mode).
+   - Server-side `ValidateLoopbackURI` strictly allows only `http://127.0.0.1:<1024..65535>/callback` or `http://[::1]:<1024..65535>/callback` with empty userinfo, query, and fragment.
+   - The human signs in via the browser (including safe relative `?return_to=` preservation through Forge OAuth2) and reviews the `client_name`, `user_code` (`XXXX-XXXX`), `requested_ip`, role cap, capability scopes, and session TTL (`1..365` days, default `30` days) before approving (`POST /api/v1/auth/cli/requests/{id}/approve`) or denying (`POST /api/v1/auth/cli/requests/{id}/deny`).
+   - Approving users can never grant a role or capability above their own effective permissions.
+   - Loopback approvals return a one-time `code` (60s TTL) + `state` to `127.0.0.1:<port>/callback`, which the CLI exchanges via `POST /api/v1/auth/cli/exchange` with its `code_verifier`. Device mode polls `POST /api/v1/auth/cli/poll` with `device_code` + `code_verifier`.
+2. **Scope-Capped Rotating Dual-Token Sessions & Cross-Process File Locking**:
+   - CLI sessions persist `session_kind = "cli"`, `client_name`, `role_cap`, and `scopes_json` on `auth_sessions` and preserve those caps across every atomic rotation (`POST /api/v1/auth/cli/refresh`).
+   - Effective permissions are evaluated on every API call as `min(session.role_cap, user.role) ∩ session.scopes`.
+   - **Strict Web-vs-CLI Isolation**: `/api/v1/auth/cli/refresh` rejects web cookie refresh tokens and `/api/v1/auth/refresh` rejects CLI refresh tokens without consuming them.
+   - **Immediate Revocation**: Every Access JWT carrying a `sid` claim is checked against active session family state in SQLite, so revoking a session family in `/access` or via `mergerail auth logout` invalidates active Access JWTs immediately.
+   - `railclient` serializes proactive (`< 60s` remaining) and reactive (`401`) refreshes using a cross-process lock file (`<config-dir>/config.lock`) + atomic `0600` temp-file rename (`config.json`), reloading disk state under the lock so concurrent `mergerail` CLI and `mergerail mcp` processes reuse freshly rotated tokens instead of triggering replay revocation.
 
 ### Gitea OAuth2 Setup
 

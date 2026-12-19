@@ -43,6 +43,10 @@ export type UserListResponse = components['schemas']['UserListResponse']
 export type UpdateUserRequest = components['schemas']['UpdateUserRequest']
 export type AuthSessionView = components['schemas']['AuthSessionView']
 export type AuthSessionListResponse = components['schemas']['AuthSessionListResponse']
+export type CLIAuthMode = components['schemas']['CLIAuthMode']
+export type CLIAuthRequestView = components['schemas']['CLIAuthRequestView']
+export type CLIAuthApproveRequest = components['schemas']['CLIAuthApproveRequest']
+export type CLIAuthApproveResponse = components['schemas']['CLIAuthApproveResponse']
 export type PasskeyChallengeResponse = components['schemas']['PasskeyChallengeResponse']
 export type PasskeyView = components['schemas']['PasskeyView']
 export type PasskeyListResponse = components['schemas']['PasskeyListResponse']
@@ -385,6 +389,17 @@ export const api = {
   listAuthSessions: () => request<AuthSessionListResponse>('/api/v1/auth/sessions'),
   revokeAuthSession: (familyId: string) =>
     request<ActionResult>(`/api/v1/auth/sessions/${encodeURIComponent(familyId)}`, { method: 'DELETE' }),
+  getCLIAuthRequest: (id: string) =>
+    request<CLIAuthRequestView>(`/api/v1/auth/cli/requests/${encodeURIComponent(id)}`),
+  approveCLIAuthRequest: (id: string, body: CLIAuthApproveRequest) =>
+    request<CLIAuthApproveResponse>(`/api/v1/auth/cli/requests/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  denyCLIAuthRequest: (id: string) =>
+    request<ActionResult>(`/api/v1/auth/cli/requests/${encodeURIComponent(id)}/deny`, {
+      method: 'POST',
+    }),
   beginPasskeyLogin: () =>
     request<PasskeyChallengeResponse>('/api/v1/auth/passkeys/login/begin', { method: 'POST' }, false),
   finishPasskeyLogin: async (challengeId: string, credential: Record<string, unknown>): Promise<LoginResponse> => {

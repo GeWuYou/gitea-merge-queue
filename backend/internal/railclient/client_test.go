@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
@@ -176,5 +178,246 @@ func TestRepoOverrideAndPasskeyClientMethods(t *testing.T) {
 	}
 	if _, err := cli.DeletePasskey(ctx, 3); err != nil || !deletedPasskey {
 		t.Fatalf("DeletePasskey: deleted=%v err=%v", deletedPasskey, err)
+	}
+}
+
+func TestConcurrentClientRefreshFileLocking(t *testing.T) {
+	var mu sync.Mutex
+	activeAccess := "access-v1"
+	activeRefresh := "refresh-v1"
+	consumedRefreshes := map[string]bool{}
+	var refreshCalls atomic.Int32
+	var replayDetected atomic.Bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/cli/refresh":
+			var req generated.CLIRefreshRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			// Simulate realistic server latency so concurrent goroutines collide on the lock.
+			time.Sleep(25 * time.Millisecond)
+			mu.Lock()
+			defer mu.Unlock()
+			if consumedRefreshes[req.RefreshToken] || req.RefreshToken != activeRefresh {
+				replayDetected.Store(true)
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(generated.ErrorResponse{
+					Code:    "token_reused",
+					Message: "replay detected",
+				})
+				return
+			}
+			refreshCalls.Add(1)
+			consumedRefreshes[activeRefresh] = true
+			activeAccess = "access-v2"
+			activeRefresh = "refresh-v2"
+			_ = json.NewEncoder(w).Encode(generated.CLITokenResponse{
+				AccessToken:      activeAccess,
+				TokenType:        "Bearer",
+				ExpiresIn:        900,
+				RefreshToken:     activeRefresh,
+				RefreshExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour),
+				User:             generated.UserProfile{ID: 1, Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+				Role:             generated.UserRoleOperator,
+				Capabilities:     []string{"dashboard.read", "queues.read"},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/health":
+			mu.Lock()
+			want := "Bearer " + activeAccess
+			mu.Unlock()
+			if r.Header.Get("Authorization") != want {
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(generated.ErrorResponse{Code: "unauthorized", Message: "expired access token"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(generated.HealthResponse{Status: "ok", Version: "test"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "mergerail", "config.json")
+	initialCfg := Config{
+		URL:             srv.URL,
+		AuthMode:        AuthModeOAuthCLI,
+		AccessToken:     "access-v0-expired",
+		AccessExpiresAt: time.Now().UTC().Add(-2 * time.Minute),
+		RefreshToken:    "refresh-v1",
+		Username:        "alice",
+		Role:            "operator",
+		Scopes:          []string{"dashboard.read", "queues.read"},
+	}
+	if err := SaveConfigToPath(cfgPath, initialCfg); err != nil {
+		t.Fatalf("SaveConfigToPath: %v", err)
+	}
+
+	const workers = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cli := NewWithConfig(initialCfg, cfgPath, srv.Client())
+			if _, err := cli.Health(context.Background()); err != nil {
+				errs <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent request failed: %v", err)
+	}
+	if replayDetected.Load() {
+		t.Fatal("refresh token replay was triggered under concurrent file-locked refresh")
+	}
+	if got := refreshCalls.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 refresh call across %d concurrent clients, got %d", workers, got)
+	}
+
+	persisted, err := LoadConfigFromPath(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadConfigFromPath: %v", err)
+	}
+	if persisted.AccessToken != "access-v2" || persisted.RefreshToken != "refresh-v2" || persisted.AuthMode != AuthModeOAuthCLI {
+		t.Fatalf("unexpected persisted config after rotation: %+v", persisted)
+	}
+	info, err := os.Stat(cfgPath)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 permissions on config.json, got %v err=%v", info.Mode().Perm(), err)
+	}
+}
+
+func TestClientReactive401RetryAndStaticTokenOverride(t *testing.T) {
+	var refreshed atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/cli/refresh":
+			refreshed.Add(1)
+			_ = json.NewEncoder(w).Encode(generated.CLITokenResponse{
+				AccessToken:      "fresh-jwt",
+				TokenType:        "Bearer",
+				ExpiresIn:        900,
+				RefreshToken:     "fresh-refresh",
+				RefreshExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+				User:             generated.UserProfile{ID: 1, Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+				Role:             generated.UserRoleViewer,
+				Capabilities:     []string{"dashboard.read"},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/me":
+			authz := r.Header.Get("Authorization")
+			if authz == "Bearer stale-jwt" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(generated.ErrorResponse{Code: "unauthorized", Message: "stale"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(generated.AuthStatusResponse{
+				AuthRequired:  true,
+				Authenticated: authz == "Bearer fresh-jwt" || authz == "Bearer mrk_env_override",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	cfgPath := filepath.Join(tmp, "mergerail", "config.json")
+	cfg := Config{
+		URL:             srv.URL,
+		AuthMode:        AuthModeOAuthCLI,
+		AccessToken:     "stale-jwt",
+		AccessExpiresAt: time.Now().UTC().Add(10 * time.Minute), // Not expired locally, triggers reactive 401 retry
+		RefreshToken:    "old-refresh",
+	}
+	if err := SaveConfigToPath(cfgPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	cli := NewWithConfig(cfg, cfgPath, srv.Client())
+	st, err := cli.AuthStatus(context.Background())
+	if err != nil || !st.Authenticated || refreshed.Load() != 1 {
+		t.Fatalf("expected reactive 401 refresh and retry success, st=%+v refreshed=%d err=%v", st, refreshed.Load(), err)
+	}
+
+	// MERGERAIL_TOKEN env var must override oauth_cli config cleanly in static mode.
+	t.Setenv("MERGERAIL_TOKEN", "mrk_env_override")
+	envCli, err := ResolveClient("", "")
+	if err != nil {
+		t.Fatalf("ResolveClient with MERGERAIL_TOKEN: %v", err)
+	}
+	if envCli.AuthMode() != AuthModeStaticToken {
+		t.Fatalf("expected static_token mode with MERGERAIL_TOKEN, got %s", envCli.AuthMode())
+	}
+}
+
+func TestClientRefreshIgnoresDifferentServerDiskConfig(t *testing.T) {
+	var usedAuth string
+	var refreshUsed string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/cli/refresh":
+			var req generated.CLIRefreshRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			refreshUsed = req.RefreshToken
+			_ = json.NewEncoder(w).Encode(generated.CLITokenResponse{
+				AccessToken:      "server-a-fresh-jwt",
+				TokenType:        "Bearer",
+				ExpiresIn:        900,
+				RefreshToken:     "server-a-refresh-2",
+				RefreshExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+				User:             generated.UserProfile{ID: 1, Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+				Role:             generated.UserRoleViewer,
+				Capabilities:     []string{"dashboard.read"},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/health":
+			usedAuth = r.Header.Get("Authorization")
+			_ = json.NewEncoder(w).Encode(generated.HealthResponse{Status: "ok", Version: "test"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "mergerail", "config.json")
+	// Disk config belongs to a DIFFERENT server with fresh tokens.
+	otherServerCfg := Config{
+		URL:             "https://other.example.com",
+		AuthMode:        AuthModeOAuthCLI,
+		AccessToken:     "other-server-access-jwt",
+		AccessExpiresAt: time.Now().UTC().Add(10 * time.Minute),
+		RefreshToken:    "other-server-refresh",
+	}
+	if err := SaveConfigToPath(cfgPath, otherServerCfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// Client targeting srv.URL must NOT adopt other.example.com's tokens or clobber config.json!
+	cli := NewWithConfig(Config{
+		URL:             srv.URL,
+		AuthMode:        AuthModeOAuthCLI,
+		AccessToken:     "server-a-expired-jwt",
+		AccessExpiresAt: time.Now().UTC().Add(-time.Minute),
+		RefreshToken:    "server-a-refresh-1",
+	}, cfgPath, srv.Client())
+
+	if _, err := cli.Health(context.Background()); err != nil {
+		t.Fatalf("Health failed: %v", err)
+	}
+	if refreshUsed != "server-a-refresh-1" {
+		t.Fatalf("expected refresh with server-a-refresh-1, got %q", refreshUsed)
+	}
+	if usedAuth != "Bearer server-a-fresh-jwt" {
+		t.Fatalf("expected Authorization Bearer server-a-fresh-jwt, got %q", usedAuth)
+	}
+	diskAfter, err := LoadConfigFromPath(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diskAfter.URL != "https://other.example.com" || diskAfter.AccessToken != "other-server-access-jwt" {
+		t.Fatalf("disk config for another server must not be overwritten, got %+v", diskAfter)
 	}
 }
