@@ -186,6 +186,31 @@ Read [docs/self-update.md](docs/self-update.md) for architecture and security de
 
 ---
 
+## Native CLI & MCP Server (`mergerail`)
+
+Install the zero-dependency static binary directly (verifies `SHA256SUMS.txt`):
+
+```sh
+# Linux / macOS / WSL2
+curl -fsSL https://raw.githubusercontent.com/GeWuYou/mergerail/main/scripts/install-cli.sh | sh
+
+# Windows PowerShell
+irm https://raw.githubusercontent.com/GeWuYou/mergerail/main/scripts/install-cli.ps1 | iex
+```
+
+Common workflows:
+
+```sh
+mergerail auth login --url "https://your-mergerail-host"   # Browser OAuth2 (PKCE) or --device
+mergerail update --check                                   # Check / apply verified CLI updates (aliases: upgrade, self-update)
+mergerail completion bash                                  # Shell completions: bash | zsh | fish | powershell
+mergerail mcp                                              # Start stdio MCP server for AI agents
+```
+
+Set `MERGERAIL_NO_UPDATE_NOTIFIER=1` to disable the passive 24-hour interactive update notice.
+
+---
+
 ## Automated SemVer Releases
 
 Versions are calculated deterministically from Conventional Commits via [`scripts/calc_next_version.py`](scripts/calc_next_version.py) and [`git-cliff`](.github/cliff.toml):

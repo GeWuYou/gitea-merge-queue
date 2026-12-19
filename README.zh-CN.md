@@ -188,6 +188,31 @@ MERGERAIL_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
 
 ---
 
+## 原生 CLI 与 MCP Server（`mergerail`）
+
+直接安装零运行时依赖的静态二进制（内置 `SHA256SUMS.txt` 强制校验）：
+
+```sh
+# Linux / macOS / WSL2
+curl -fsSL https://raw.githubusercontent.com/GeWuYou/mergerail/main/scripts/install-cli.sh | sh
+
+# Windows PowerShell
+irm https://raw.githubusercontent.com/GeWuYou/mergerail/main/scripts/install-cli.ps1 | iex
+```
+
+常用命令：
+
+```sh
+mergerail auth login --url "https://your-mergerail-host"   # 一键浏览器 OAuth2 授权（无头环境可加 --device）
+mergerail update --check                                   # 检查 / 验签自升级 CLI（别名：upgrade、self-update）
+mergerail completion bash                                  # 生成 Shell 自动补全（bash | zsh | fish | powershell）
+mergerail mcp                                              # 启动面向 AI Agent 的 stdio MCP Server
+```
+
+交互式终端默认每 24 小时静默检查一次新版本并仅向 `stderr` 提示（自动跳过 `mcp` / `--json` / CI / 非 TTY）；如需完全关闭可设置 `MERGERAIL_NO_UPDATE_NOTIFIER=1`。
+
+---
+
 ## 自动 SemVer 版本计算与发布
 
 版本号由 [`scripts/calc_next_version.py`](scripts/calc_next_version.py) 基于 Conventional Commits 自动计算，配合 [`git-cliff`](.github/cliff.toml) 自动生成发布说明：
