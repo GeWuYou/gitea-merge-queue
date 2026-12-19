@@ -13,6 +13,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/notify"
 	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/realtime"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/GeWuYou/mergerail/internal/store"
@@ -41,9 +42,11 @@ type Server struct {
 	engine      *scheduler.Engine
 	updater     *updater.Service
 	authSvc     *auth.Service
-	settings    *settings.Manager
-	notifier    *notify.WebhookNotifier
-	runtimeInfo RuntimeInfo
+	settings        *settings.Manager
+	notifier        *notify.WebhookNotifier
+	realtime        *realtime.Broker
+	streamHeartbeat time.Duration
+	runtimeInfo     RuntimeInfo
 }
 
 var _ generated.StrictServerInterface = (*Server)(nil)
@@ -80,8 +83,9 @@ func NewServer(version, forgeURL, adminToken string, st store.Store, pm *policy.
 		engine:    eng,
 		updater:   upd,
 		authSvc:   authSvc,
-		settings:  settingsMgr,
-		notifier:  notifier,
+		settings:        settingsMgr,
+		notifier:        notifier,
+		streamHeartbeat: 25 * time.Second,
 		runtimeInfo: RuntimeInfo{
 			ForgeURL: forgeURL,
 		},
@@ -100,6 +104,20 @@ func (s *Server) WithSettingsManager(m *settings.Manager) *Server {
 func (s *Server) WithNotifier(n *notify.WebhookNotifier) *Server {
 	if n != nil {
 		s.notifier = n
+	}
+	return s
+}
+
+// WithRealtimeBroker injects the in-process SSE topic invalidation broker.
+func (s *Server) WithRealtimeBroker(b *realtime.Broker) *Server {
+	s.realtime = b
+	return s
+}
+
+// WithStreamHeartbeat overrides the SSE heartbeat interval (primarily for tests).
+func (s *Server) WithStreamHeartbeat(d time.Duration) *Server {
+	if d > 0 {
+		s.streamHeartbeat = d
 	}
 	return s
 }

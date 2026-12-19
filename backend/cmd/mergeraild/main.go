@@ -21,6 +21,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/notify"
+	"github.com/GeWuYou/mergerail/internal/realtime"
 	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/gin-gonic/gin"
 )
@@ -66,6 +67,9 @@ func main() {
 	}
 	defer func() { _ = st.Close() }()
 
+	rtBroker := realtime.NewBroker()
+	observedStore := realtime.ObserveStore(st, rtBroker)
+
 	settingsDefaults := domain.DefaultSystemSettings()
 	settingsDefaults.AccessTokenTTLMin = cfg.AccessTokenTTLMin
 	settingsDefaults.RefreshTokenTTLDays = cfg.RefreshTokenTTLDays
@@ -77,7 +81,7 @@ func main() {
 	} else {
 		settingsDefaults.UpdateChannel = "stable"
 	}
-	settingsMgr, err := settings.NewManager(ctx, st, settingsDefaults)
+	settingsMgr, err := settings.NewManager(ctx, observedStore, settingsDefaults)
 	if err != nil {
 		logger.Error("initialize system settings failed", "error", err)
 		os.Exit(1)
@@ -85,6 +89,7 @@ func main() {
 	diagnostics.SetLevel(settingsMgr.Current().LogLevel)
 	settingsMgr.OnChange(func(s domain.SystemSettings) {
 		diagnostics.SetLevel(s.LogLevel)
+		rtBroker.Publish(realtime.TopicSettings, realtime.TopicOverview)
 	})
 
 	notifier := notify.NewWebhookNotifier(logger, nil)
@@ -93,14 +98,17 @@ func main() {
 	notifier.Start(ctx)
 	defer notifier.Close()
 
-	pm, eng, err := assembleQueue(ctx, cfg, st, fc, settingsMgr, notifier, logger)
+	pm, eng, err := assembleQueue(ctx, cfg, observedStore, fc, settingsMgr, notifier, logger)
 	if err != nil {
 		logger.Error("initialize queue engine failed", "error", err)
 		os.Exit(1)
 	}
+	pm.Subscribe(func() {
+		rtBroker.Publish(realtime.TopicPolicies, realtime.TopicOverview, realtime.TopicRepos, realtime.TopicQueues)
+	})
 	eng.Start(ctx)
 
-	httpSrv := assembleHTTP(cfg, st, pm, eng, settingsMgr, notifier, errWriter, logger)
+	httpSrv := assembleHTTP(cfg, observedStore, pm, eng, settingsMgr, notifier, rtBroker, errWriter, logger)
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("mergeraild listening",
@@ -124,6 +132,9 @@ func main() {
 			os.Exit(1)
 		}
 	}
+
+	// Close active SSE streams before shutting down HTTP so long-lived clients never stall Shutdown.
+	rtBroker.Close()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

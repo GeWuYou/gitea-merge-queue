@@ -20,20 +20,14 @@ import { api, type UserProfile } from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  Tooltip,
-  TooltipProvider,
-} from '@/components/ui/controls'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, Tooltip, TooltipProvider } from '@/components/ui/controls'
 import { AppearanceMenu } from './AppearanceMenu'
 import { CommandPalette } from './CommandPalette'
 import { LocaleMenu } from './LocaleMenu'
 import { UpdateDialog } from './UpdateDialog'
 import { UserAccountMenu } from './UserAccountMenu'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { useAdaptiveRefetchInterval, useRealtimeStream } from '@/lib/useRealtimeStream'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -59,10 +53,13 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const { isAdmin } = useAuthCapabilities()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
+  useRealtimeStream(true)
+  const overviewRefetchMs = useAdaptiveRefetchInterval(5000)
+
   const { data: overview } = useQuery({
     queryKey: ['overview'],
     queryFn: api.getOverview,
-    refetchInterval: 5000,
+    refetchInterval: overviewRefetchMs,
   })
 
   const { data: updateInfo } = useQuery({

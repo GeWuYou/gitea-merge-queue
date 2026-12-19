@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { AppSelect, ConfirmDialog, EmptyState } from '@/components/ui/controls'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -44,6 +45,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
   const [pageSize, setPageSize] = useState(20)
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
 
+  const historyPollMs = useAdaptiveRefetchInterval(10_000)
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['queue-history', repoFilter, stateFilter, page, pageSize],
     queryFn: () =>
@@ -53,7 +55,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
-    refetchInterval: 10_000,
+    refetchInterval: historyPollMs,
   })
 
   const retryMut = useMutation({

@@ -1,14 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  AlertTriangle,
-  ArrowRight,
-  Cpu,
-  RefreshCw,
-  ScrollText,
-  Sliders,
-} from 'lucide-react'
+import { AlertTriangle, ArrowRight, Cpu, RefreshCw, ScrollText, Sliders } from 'lucide-react'
 import { api } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,6 +15,7 @@ import { RepoImpactCard } from './RepoImpactCard'
 import { ThroughputTrendCard } from './ThroughputTrendCard'
 import { getEventMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -45,11 +39,14 @@ export function DashboardPage() {
   const [ejectTarget, setEjectTarget] = useState<{ full: string; pr: number } | null>(null)
 
   const tzOffsetMin = useMemo(() => -new Date().getTimezoneOffset(), [])
+  const fastPollMs = useAdaptiveRefetchInterval(5000)
+  const eventsPollMs = useAdaptiveRefetchInterval(8000)
+  const analyticsPollMs = useAdaptiveRefetchInterval(10_000)
 
   const { data: overview, isFetching: fetchingOverview } = useQuery({
     queryKey: ['overview'],
     queryFn: api.getOverview,
-    refetchInterval: 5000,
+    refetchInterval: fastPollMs,
   })
   const {
     data: analytics,
@@ -63,12 +60,12 @@ export function DashboardPage() {
         repo: selectedRepo || undefined,
         tzOffsetMin,
       }),
-    refetchInterval: 10_000,
+    refetchInterval: analyticsPollMs,
   })
   const { data: queuesData, isLoading: loadingQueues } = useQuery({
     queryKey: ['queues'],
     queryFn: api.listQueues,
-    refetchInterval: 5000,
+    refetchInterval: fastPollMs,
   })
   const { data: eventsData, isLoading: loadingEvents } = useQuery({
     queryKey: ['dashboard-recent-events', selectedRepo],
@@ -77,7 +74,7 @@ export function DashboardPage() {
         repo: selectedRepo || undefined,
         limit: 8,
       }),
-    refetchInterval: 8000,
+    refetchInterval: eventsPollMs,
   })
   const { data: updateInfo } = useQuery({
     queryKey: ['system-update'],

@@ -411,6 +411,11 @@ export const en = {
   queues: {
     title: 'Live Queues & History',
     subtitle: 'Operate live per-repository merge pipelines, audit completed PRs, and retry ejected PRs in one click.',
+    realtimeConnected: 'Live SSE',
+    realtimeReconnecting: 'Reconnecting',
+    realtimePolling: 'Polling',
+    realtimeTooltipConnected: 'Connected to SSE invalidation stream for instant updates; fallback polling relaxed to 60s.',
+    realtimeTooltipPolling: 'Synchronizing via periodic polling; switches back to instant SSE push when connected.',
     tabLive: 'Live & Queued',
     tabHistory: 'Completed History',
     searchRepo: 'Filter by repository or pool...',

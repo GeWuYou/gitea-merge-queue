@@ -4,9 +4,10 @@
 
 ```text
 cmd/mergeraild (explicit dependency assembly, zero init() magic)
-  ├── internal/router   (Gin wiring, Dual-Token Auth middleware, OAuth2 routes, /webhook, /metrics, Embedded SPA)
+  ├── internal/router   (Gin wiring, Dual-Token Auth middleware, OAuth2 routes, GET /api/v1/stream SSE, /webhook, /metrics, Embedded SPA)
   ├── internal/auth     (HS256 Access JWT, rotating opaque Refresh sessions, Gitea OAuth2+PKCE, R1 11-capability RBAC, CSRF & rate limiter)
-  ├── internal/handler  (Strict OpenAPI REST handlers: overview, analytics, queues, repos, policies, events, auth, access, system_update, system_settings)
+  ├── internal/realtime (In-process coalescing SSE topic broker + ObserveStore decorator for zero-coupling invalidation fanout)
+  ├── internal/handler  (Strict OpenAPI REST handlers + SSE stream handler: overview, analytics, queues, repos, policies, events, auth, access, system_update, system_settings)
   ├── internal/settings (Thread-safe CAS runtime settings manager + live subscribers for slog.LevelVar, auth, updater, and notify)
   ├── internal/notify   (Bounded non-blocking async outbound webhook notifier with HMAC-SHA256 signing & test probe)
   ├── internal/metrics  (Zero-dependency Prometheus / OpenMetrics v0.0.4 /metrics exporter)
@@ -82,5 +83,12 @@ Migration `002_metrics_and_telemetry.sql` extends SQLite with first-class value 
 - **Automation & Guard Accounting**: Tracks `branch_update_count`, `merged_by_queue` (separating queue auto-merges from external manual merges), and structured `eject_category` (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`).
 - **Webhook Pulse & Rolling Retention**: `webhook_deliveries` records every webhook outcome (`accepted`, `ignored`, `invalid_signature`, `bad_request`). Both `webhook_deliveries` and `audit_events` are automatically pruned during the idle reconcile loop according to dynamic `webhook_retention_days` (default 30d) and `audit_retention_days` (default 90d) from `/settings`.
 - **Zero-HTTP Read Path**: Both `GET /api/v1/analytics` and `GET /metrics` resolve repository state exclusively from SQLite and `policy.Manager.EffectiveLocal(...)`, never blocking on external Gitea API calls.
+
+## Real-Time Invalidation Stream (`GET /api/v1/stream`)
+
+To eliminate aggressive 5-second polling latency without duplicating full DTO payloads over a custom wire protocol, `mergeraild` exposes an authenticated Server-Sent Events (SSE) invalidation stream mounted directly on Gin right after `adminAuthMiddleware` (alongside `/webhook` and `/metrics`, outside `oapi-codegen` strict JSON response wrappers):
+
+- **Coalesced Broker + Store Observer (`internal/realtime`)**: `realtime.ObserveStore` wraps `store.Store` at process startup so every successful queue, batch, audit event, webhook delivery, repository, policy, or system settings write automatically publishes the affected topic(s) (`overview`, `queues`, `events`, `analytics`, `repos`, `policies`, `settings`). Each subscriber coalesces bursts over a 120ms window into a single sorted `invalidate` frame without blocking writers (up to 64 concurrent subscribers).
+- **Long-Lived Connection Hygiene**: `handler.Server.HandleStream` clears `http.Server.WriteTimeout` per SSE response via `http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{})`, emits `X-Accel-Buffering: no`, sends an immediate `connected` frame plus 25-second `heartbeat` frames, and `main.go` closes the broker *before* `http.Server.Shutdown` so active streams terminate immediately during graceful restarts.
 
 See [docs/observability-and-ui.md](docs/observability-and-ui.md) for the Prometheus metric catalog, ECharts dashboard design, and mobile/tablet responsive contract, and [docs/security-and-auth.md](docs/security-and-auth.md) for Dual-Token Auth, Gitea OAuth2, R1 RBAC, and reverse-proxy hardening.

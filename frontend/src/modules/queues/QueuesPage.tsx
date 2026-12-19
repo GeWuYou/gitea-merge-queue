@@ -21,21 +21,13 @@ import { api, type RepoQueueView } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
-import {
-  ConfirmDialog,
-  EmptyState,
-  Input,
-  PageHeader,
-  Skeleton,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components/ui/controls'
+import { ConfirmDialog, EmptyState, Input, PageHeader, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { QueueHistoryTable } from './QueueHistoryTable'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
+import { RealtimeStatusBadge } from './RealtimeStatusBadge'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -74,10 +66,11 @@ export function QueuesPage() {
   const [abortBatchTarget, setAbortBatchTarget] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
+  const queuesPollMs = useAdaptiveRefetchInterval(5000)
   const { data: queuesData, isLoading: loadingQueues, isFetching } = useQuery({
     queryKey: ['queues'],
     queryFn: api.listQueues,
-    refetchInterval: 5000,
+    refetchInterval: queuesPollMs,
   })
   const { data: analytics } = useQuery({
     queryKey: ['analytics', '30d', '', 0],
@@ -238,9 +231,7 @@ export function QueuesPage() {
         description={t.queues.subtitle}
         actions={
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <Badge variant="neutral" dot pulse className="py-1 px-2.5 hidden sm:inline-flex">
-              {t.status.autoPolling}
-            </Badge>
+            <RealtimeStatusBadge />
             {canOperate && (
               <Button
                 variant="outline"
