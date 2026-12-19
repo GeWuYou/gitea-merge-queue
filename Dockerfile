@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.3.14-alpine AS bun-toolchain
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine AS bun-toolchain
 FROM --platform=$BUILDPLATFORM node:24-alpine AS web-build
 COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /src
