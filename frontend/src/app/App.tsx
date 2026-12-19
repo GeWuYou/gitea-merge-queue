@@ -8,6 +8,7 @@ import { QueuesPage } from '@/modules/queues/QueuesPage'
 import { PoliciesPage } from '@/modules/policies/PoliciesPage'
 import { ReposPage } from '@/modules/repos/ReposPage'
 import { AuditLogPage } from '@/modules/events/AuditLogPage'
+import { AccessControlPage } from '@/modules/access/AccessControlPage'
 
 function createQueryClient() {
   return new QueryClient({
@@ -38,18 +39,25 @@ function AppContent() {
   }
 
   if (auth?.auth_required && !auth.authenticated) {
-    return <AuthGate onAuthenticated={() => void qc.invalidateQueries({ queryKey: ['auth'] })} />
+    return (
+      <AuthGate
+        oauthGiteaEnabled={Boolean(auth.oauth_gitea_enabled)}
+        adminTokenEnabled={auth.admin_token_enabled !== false}
+        onAuthenticated={() => void qc.invalidateQueries({ queryKey: ['auth'] })}
+      />
+    )
   }
 
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={<AppShell authRequired={Boolean(auth?.auth_required)} />}>
+        <Route element={<AppShell authRequired={Boolean(auth?.auth_required)} user={auth?.user} />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/queues" element={<QueuesPage />} />
           <Route path="/policies" element={<PoliciesPage />} />
           <Route path="/repos" element={<ReposPage />} />
           <Route path="/events" element={<AuditLogPage />} />
+          <Route path="/access" element={<AccessControlPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

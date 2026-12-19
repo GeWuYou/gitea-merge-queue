@@ -186,6 +186,78 @@ func (c *Client) MergePull(ctx context.Context, owner, repo string, number int, 
 	return pr.MergeCommitSHA, nil
 }
 
+func (c *Client) CreatePull(ctx context.Context, owner, repo, title, body, head, base string, labelIDs []int64) (forge.PullRequest, error) {
+	payload := map[string]any{
+		"title": title,
+		"body":  body,
+		"head":  head,
+		"base":  base,
+	}
+	if len(labelIDs) > 0 {
+		payload["labels"] = labelIDs
+	}
+	var created apiPullRequest
+	p := fmt.Sprintf("/repos/%s/%s/pulls", url.PathEscape(owner), url.PathEscape(repo))
+	if err := c.doJSON(ctx, http.MethodPost, p, payload, &created); err != nil {
+		return forge.PullRequest{}, err
+	}
+	return toPR(created), nil
+}
+
+func (c *Client) ClosePull(ctx context.Context, owner, repo string, number int) error {
+	p := fmt.Sprintf("/repos/%s/%s/pulls/%d", url.PathEscape(owner), url.PathEscape(repo), number)
+	_, _, err := c.doRaw(ctx, http.MethodPatch, p, map[string]any{"state": "closed"}, nil)
+	return err
+}
+
+func (c *Client) DeleteBranch(ctx context.Context, owner, repo, branch string) error {
+	p := fmt.Sprintf("/repos/%s/%s/branches/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(branch))
+	status, _, err := c.doRaw(ctx, http.MethodDelete, p, nil, nil)
+	if status == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
+func (c *Client) MarkPullManuallyMerged(ctx context.Context, owner, repo string, number int, mergeCommitID string, deleteBranch bool) error {
+	payload := map[string]any{
+		"Do":                        "manually-merged",
+		"MergeCommitID":             mergeCommitID,
+		"delete_branch_after_merge": deleteBranch,
+	}
+	p := fmt.Sprintf("/repos/%s/%s/pulls/%d/merge", url.PathEscape(owner), url.PathEscape(repo), number)
+	status, msg, err := c.doRaw(ctx, http.MethodPost, p, payload, nil)
+	if err != nil {
+		if status == http.StatusMethodNotAllowed {
+			return fmt.Errorf("%w: %s", domain.ErrProtectionBlocked, msg)
+		}
+		if status == http.StatusForbidden {
+			return fmt.Errorf("%w: %s", domain.ErrPermissionDenied, msg)
+		}
+		return err
+	}
+	return nil
+}
+
+func (c *Client) UpdateRepoSettings(ctx context.Context, owner, repo string, patch forge.RepoSettingsPatch) (forge.Repository, error) {
+	payload := make(map[string]any)
+	if patch.AllowFastForwardOnlyMerge != nil {
+		payload["allow_fast_forward_only_merge"] = *patch.AllowFastForwardOnlyMerge
+	}
+	if patch.AllowManualMerge != nil {
+		payload["allow_manual_merge"] = *patch.AllowManualMerge
+	}
+	if patch.AutodetectManualMerge != nil {
+		payload["autodetect_manual_merge"] = *patch.AutodetectManualMerge
+	}
+	var updated apiRepo
+	p := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(repo))
+	if err := c.doJSON(ctx, http.MethodPatch, p, payload, &updated); err != nil {
+		return forge.Repository{}, err
+	}
+	return toRepo(updated), nil
+}
+
 func (c *Client) ListBranchProtections(ctx context.Context, owner, repo string) ([]forge.BranchProtection, error) {
 	var raw []apiBranchProtection
 	p := fmt.Sprintf("/repos/%s/%s/branch_protections", url.PathEscape(owner), url.PathEscape(repo))
@@ -409,13 +481,18 @@ func extractErrorMessage(raw []byte, fallback string) string {
 
 func toRepo(r apiRepo) forge.Repository {
 	return forge.Repository{
-		FullName:            r.FullName,
-		DefaultBranch:       r.DefaultBranch,
-		DefaultMergeStyle:   r.DefaultMergeStyle,
-		DefaultDeleteBranch: r.DefaultDeleteBranch,
-		HasActions:          r.HasActions,
-		Archived:            r.Archived,
-		HTMLURL:             r.HTMLURL,
+		FullName:                  r.FullName,
+		DefaultBranch:             r.DefaultBranch,
+		DefaultMergeStyle:         r.DefaultMergeStyle,
+		DefaultDeleteBranch:       r.DefaultDeleteBranch,
+		AllowMergeCommits:         r.AllowMergeCommits,
+		AllowSquashMerge:          r.AllowSquashMerge,
+		AllowFastForwardOnlyMerge: r.AllowFastForwardOnlyMerge,
+		AllowManualMerge:          r.AllowManualMerge,
+		AutodetectManualMerge:     r.AutodetectManualMerge,
+		HasActions:                r.HasActions,
+		Archived:                  r.Archived,
+		HTMLURL:                   r.HTMLURL,
 	}
 }
 

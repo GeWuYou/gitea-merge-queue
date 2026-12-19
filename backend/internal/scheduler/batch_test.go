@@ -1,0 +1,363 @@
+package scheduler
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
+	"github.com/GeWuYou/gitea-merge-queue/internal/gitops"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+)
+
+type fakeGitBuilder struct {
+	fn    func(ctx context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error)
+	calls []gitops.BuildBatchRequest
+}
+
+func (f *fakeGitBuilder) BuildBatchBranch(ctx context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+	f.calls = append(f.calls, req)
+	if f.fn != nil {
+		return f.fn(ctx, req)
+	}
+	res := gitops.BuildBatchResult{
+		BatchHeadSHA: fmt.Sprintf("batch-sha-%s", req.BatchBranch),
+	}
+	for _, it := range req.Items {
+		res.Included = append(res.Included, gitops.BuiltMember{
+			PRNumber:  it.PRNumber,
+			HeadSHA:   it.HeadSHA,
+			CommitSHA: fmt.Sprintf("commit-%d-%s", it.PRNumber, req.BatchBranch),
+		})
+	}
+	return res, nil
+}
+
+func TestBatchMode_HappyPathFastForwardAndManuallyMerged(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.BatchEnabled = true
+	gp.BatchMaxSize = 3
+	gp.BatchMinWaitSec = 0
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	gb := &fakeGitBuilder{
+		fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+			sha := "batch-sha-1"
+			ff.mu.Lock()
+			ff.branches[req.Owner+"/"+req.Repo+":"+req.BatchBranch] = sha
+			ff.mu.Unlock()
+			var included []gitops.BuiltMember
+			for _, it := range req.Items {
+				included = append(included, gitops.BuiltMember{
+					PRNumber:  it.PRNumber,
+					HeadSHA:   it.HeadSHA,
+					CommitSHA: fmt.Sprintf("mc-%d", it.PRNumber),
+				})
+			}
+			return gitops.BuildBatchResult{BatchHeadSHA: sha, Included: included}, nil
+		},
+	}
+	eng.WithGitBuilder(gb)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, Title: "PR 1", HeadBranch: "f1", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, Title: "PR 2", HeadBranch: "f2", HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 3, Title: "PR 3", HeadBranch: "f3", HeadSHA: "h3", MergeBase: "main-0", Mergeable: true, Labels: q})
+
+	ctx := context.Background()
+	// Reconcile 1: creates speculative batch #1 covering #1, #2, #3.
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	activeBatches, err := st.ListActiveBatchesByRepo(ctx, "gewuyou/CoreGrid")
+	if err != nil || len(activeBatches) != 1 {
+		t.Fatalf("expected 1 active batch, got %d err=%v", len(activeBatches), err)
+	}
+	b := activeBatches[0]
+	if len(b.MemberPRs) != 3 || b.State != domain.BatchWaitingCI {
+		t.Fatalf("unexpected active batch: %+v", b)
+	}
+
+	// Mark single batch CI green -> Reconcile 2 merges batch via FF-only and closes all 3 member PRs!
+	ff.setStatus("gewuyou/CoreGrid", b.BatchHeadSHA, "CI / verify", "success")
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile 2: %v", err)
+	}
+	for _, n := range []int{1, 2, 3} {
+		if !ff.pulls[fmt.Sprintf("gewuyou/CoreGrid#%d", n)].Merged {
+			t.Fatalf("expected PR #%d marked merged after batch merge", n)
+		}
+	}
+	if len(ff.manuallyMerged) != 3 {
+		t.Fatalf("expected 3 MarkPullManuallyMerged calls, got %v", ff.manuallyMerged)
+	}
+	if len(ff.deletedBranches) == 0 {
+		t.Fatal("expected ephemeral batch branch cleaned up")
+	}
+	activeBatches, _ = st.ListActiveBatchesByRepo(ctx, "gewuyou/CoreGrid")
+	if len(activeBatches) != 0 {
+		t.Fatalf("expected zero active batches after merge, got %d", len(activeBatches))
+	}
+}
+
+func TestBatchMode_ConflictSingleEjectionKeepsHealthyMembers(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.BatchEnabled = true
+	gp.BatchMaxSize = 3
+	gp.BatchMinWaitSec = 0
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	gb := &fakeGitBuilder{
+		fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+			sha := "batch-clean-1-3"
+			ff.mu.Lock()
+			ff.branches[req.Owner+"/"+req.Repo+":"+req.BatchBranch] = sha
+			ff.mu.Unlock()
+			return gitops.BuildBatchResult{
+				BatchHeadSHA: sha,
+				Included: []gitops.BuiltMember{
+					{PRNumber: 1, HeadSHA: "h1", CommitSHA: "c1"},
+					{PRNumber: 3, HeadSHA: "h3", CommitSHA: "c3"},
+				},
+				Conflicted: []gitops.ConflictedMember{
+					{PRNumber: 2, HeadSHA: "h2", Reason: "CONFLICT (content): Merge conflict in app.go"},
+				},
+			}, nil
+		},
+	}
+	eng.WithGitBuilder(gb)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, Title: "PR 1", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, Title: "PR 2 Bad", HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 3, Title: "PR 3", HeadSHA: "h3", MergeBase: "main-0", Mergeable: true, Labels: q})
+
+	ctx := context.Background()
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	// PR #2 must be ejected; PR #1 and #3 must stay active in the batch.
+	if it2, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 2); it2 != nil {
+		t.Fatalf("expected conflicted PR #2 ejected, still open: %+v", it2)
+	}
+	batches, _ := st.ListActiveBatchesByRepo(ctx, "gewuyou/CoreGrid")
+	if len(batches) != 1 || len(batches[0].MemberPRs) != 2 || batches[0].MemberPRs[0] != 1 || batches[0].MemberPRs[1] != 3 {
+		t.Fatalf("expected batch with [#1, #3], got %+v", batches)
+	}
+}
+
+func TestBatchMode_CIFailureFallbackSerialAndBisect(t *testing.T) {
+	t.Run("serial fallback for 3 PRs", func(t *testing.T) {
+		gp := domain.DefaultGlobalPolicy()
+		gp.DryRun = false
+		gp.BatchEnabled = true
+		gp.BatchMaxSize = 3
+		gp.BatchMinWaitSec = 0
+		gp.BatchFallbackStrategy = "serial"
+
+		eng, ff, _, st := newTestHarness(t, gp, nil)
+		eng.WithGitBuilder(&fakeGitBuilder{
+			fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+				sha := "batch-fail-sha"
+				ff.mu.Lock()
+				ff.branches[req.Owner+"/"+req.Repo+":"+req.BatchBranch] = sha
+				ff.mu.Unlock()
+				var inc []gitops.BuiltMember
+				for _, it := range req.Items {
+					inc = append(inc, gitops.BuiltMember{PRNumber: it.PRNumber, HeadSHA: it.HeadSHA, CommitSHA: "c"})
+				}
+				return gitops.BuildBatchResult{BatchHeadSHA: sha, Included: inc}, nil
+			},
+		})
+
+		ff.addRepo("gewuyou/CoreGrid", "main-0")
+		q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+		for _, n := range []int{1, 2, 3} {
+			ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: n, HeadSHA: fmt.Sprintf("h%d", n), MergeBase: "main-0", Mergeable: true, Labels: q})
+		}
+
+		ctx := context.Background()
+		_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+		ff.setStatus("gewuyou/CoreGrid", "batch-fail-sha", "CI", "failure")
+		_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+
+		// Batch PR closed & branch deleted; members marked ForceSerial.
+		if len(ff.closedPulls) == 0 || len(ff.deletedBranches) == 0 {
+			t.Fatalf("expected batch PR closed & branch deleted, closed=%v deleted=%v", ff.closedPulls, ff.deletedBranches)
+		}
+		it1, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 1)
+		if it1 == nil || !it1.ForceSerial || it1.BatchID != 0 {
+			t.Fatalf("expected PR #1 forced serial after batch failure, got %+v", it1)
+		}
+	})
+
+	t.Run("bisect fallback halves batch size for 4 PRs", func(t *testing.T) {
+		gp := domain.DefaultGlobalPolicy()
+		gp.DryRun = false
+		gp.BatchEnabled = true
+		gp.BatchMaxSize = 4
+		gp.BatchMinWaitSec = 0
+		gp.BatchFallbackStrategy = "bisect"
+
+		eng, ff, _, st := newTestHarness(t, gp, nil)
+		gb := &fakeGitBuilder{
+			fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+				sha := "sha-" + req.BatchBranch
+				ff.mu.Lock()
+				ff.branches[req.Owner+"/"+req.Repo+":"+req.BatchBranch] = sha
+				ff.mu.Unlock()
+				var inc []gitops.BuiltMember
+				for _, it := range req.Items {
+					inc = append(inc, gitops.BuiltMember{PRNumber: it.PRNumber, HeadSHA: it.HeadSHA, CommitSHA: "c"})
+				}
+				return gitops.BuildBatchResult{BatchHeadSHA: sha, Included: inc}, nil
+			},
+		}
+		eng.WithGitBuilder(gb)
+
+		ff.addRepo("gewuyou/CoreGrid", "main-0")
+		q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+		for _, n := range []int{1, 2, 3, 4} {
+			ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: n, HeadSHA: fmt.Sprintf("h%d", n), MergeBase: "main-0", Mergeable: true, Labels: q})
+		}
+
+		ctx := context.Background()
+		_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+		batches, _ := st.ListActiveBatchesByRepo(ctx, "gewuyou/CoreGrid")
+		if len(batches) != 1 || len(batches[0].MemberPRs) != 4 {
+			t.Fatalf("expected initial 4-PR batch, got %+v", batches)
+		}
+		// Fail batch #1 -> triggers bisect cap=2!
+		ff.setStatus("gewuyou/CoreGrid", batches[0].BatchHeadSHA, "CI", "failure")
+		_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+		// Next reconcile must create a 2-PR sub-batch (#1, #2).
+		_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+		batches, _ = st.ListActiveBatchesByRepo(ctx, "gewuyou/CoreGrid")
+		if len(batches) != 1 || len(batches[0].MemberPRs) != 2 {
+			t.Fatalf("expected bisected 2-PR sub-batch, got %+v", batches)
+		}
+	})
+}
+
+func TestBatchMode_RequiredApprovalsDegradesToSerial(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.BatchEnabled = true
+	gp.BatchMaxSize = 3
+	gp.BatchMinWaitSec = 0
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	gb := &fakeGitBuilder{}
+	eng.WithGitBuilder(gb)
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	ff.protections["gewuyou/CoreGrid"] = []forge.BranchProtection{{
+		RuleName:          "main",
+		RequiredApprovals: 1,
+	}}
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "pending")
+
+	ctx := context.Background()
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+	if len(gb.calls) != 0 {
+		t.Fatalf("expected zero batch build calls when required_approvals > 0, got %d", len(gb.calls))
+	}
+	it1, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 1)
+	if it1 == nil || it1.State != domain.StateWaitingCI || it1.BatchID != 0 {
+		t.Fatalf("expected PR #1 promoted serially, got %+v", it1)
+	}
+}
+
+func TestBatchMode_ManualAbortAndEnablePrerequisites(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.BatchEnabled = true
+	gp.BatchMaxSize = 3
+	gp.BatchMinWaitSec = 0
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	eng.WithGitBuilder(&fakeGitBuilder{})
+
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	r := ff.repos["gewuyou/CoreGrid"]
+	r.AllowManualMerge = false
+	r.AutodetectManualMerge = false
+	ff.repos["gewuyou/CoreGrid"] = r
+
+	ctx := context.Background()
+	updated, err := eng.EnableBatchPrerequisites(ctx, "gewuyou", "CoreGrid")
+	if err != nil {
+		t.Fatalf("EnableBatchPrerequisites: %v", err)
+	}
+	if !updated.AllowFastForwardOnlyMerge || !updated.AllowManualMerge || !updated.AutodetectManualMerge {
+		t.Fatalf("expected all 3 batch flags enabled, got %+v", updated)
+	}
+
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	_ = eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid")
+
+	if err := eng.ManualAbortBatch(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("ManualAbortBatch: %v", err)
+	}
+	batches, _ := st.ListActiveBatchesByRepo(ctx, "gewuyou/CoreGrid")
+	if len(batches) != 0 {
+		t.Fatalf("expected 0 active batches after manual abort, got %d", len(batches))
+	}
+	it1, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 1)
+	if it1 == nil || it1.State != domain.StateQueued || !it1.ForceSerial {
+		t.Fatalf("expected PR #1 back in QUEUED with ForceSerial=true, got %+v", it1)
+	}
+}
+
+func TestCancelQueuedPRCI_CancelsOnlyWaitingRuns(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.CancelQueuedPRCI = true
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 3, Body: "Depends-On: #1", HeadSHA: "h3", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "pending")
+	ff.runs["gewuyou/CoreGrid"] = []forge.ActionRun{
+		{ID: 701, RunNumber: 1, Path: "ci.yml", Event: "pull_request", HeadSHA: "h1", Status: "in_progress"},
+		{ID: 702, RunNumber: 2, Path: "ci.yml", Event: "pull_request", HeadSHA: "h2", Status: "queued"},
+		{ID: 703, RunNumber: 3, Path: "ci.yml", Event: "pull_request_sync", HeadSHA: "h3", Status: "in_progress"},
+		{ID: 704, RunNumber: 4, Path: "ci.yml", Event: "push", HeadSHA: "h2", Status: "queued"},
+	}
+
+	ctx := context.Background()
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	ff.mu.Lock()
+	cancelled := append([]int64(nil), ff.cancelledIDs...)
+	ff.mu.Unlock()
+	if len(cancelled) != 2 || cancelled[0] != 702 || cancelled[1] != 703 {
+		t.Fatalf("expected only queued PR runs [702, 703] cancelled (never active 701 or push 704), got %v", cancelled)
+	}
+	events, _, _ := st.ListEvents(ctx, store.EventFilter{RepoFullName: "gewuyou/CoreGrid", Limit: 20})
+	var cancelEvents int
+	for _, ev := range events {
+		if ev.Kind == "queued_pr_ci_cancelled" {
+			cancelEvents++
+		}
+	}
+	if cancelEvents != 2 {
+		t.Fatalf("expected 2 queued_pr_ci_cancelled audit events, got %d", cancelEvents)
+	}
+}

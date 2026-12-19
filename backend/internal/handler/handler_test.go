@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
 	"github.com/GeWuYou/gitea-merge-queue/internal/handler"
@@ -298,5 +299,178 @@ func TestAnalyticsHistoryReconcileRetryAndPrometheusMetrics(t *testing.T) {
 	rDisabled.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("disabled /metrics expected 404, got %d", rec.Code)
+	}
+}
+
+func TestDualTokenAuthFlowAndRBACMatrix(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "dual-rbac.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	fc := stubForge{}
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatalf("new policy manager: %v", err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(st, fc, pm, nil, logger)
+	_, _ = eng.ProbeForge(ctx)
+
+	srv := handler.NewServer("v0.5.0", "http://gitea:3000", "admin-secret", st, pm, eng, nil)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{
+		WebEnabled:     false,
+		MetricsEnabled: true,
+		MetricsHandler: metrics.NewHandler("v0.5.0", st, pm, eng),
+	})
+
+	// 1. Login via MQ_ADMIN_TOKEN issues Access JWT + HttpOnly opaque mq_refresh cookie (never raw admin-secret!).
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"token":"admin-secret"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, loginReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var loginResp generated.LoginResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &loginResp); err != nil {
+		t.Fatalf("decode login response: %v", err)
+	}
+	if loginResp.AccessToken == "" || strings.Count(loginResp.AccessToken, ".") != 2 {
+		t.Fatalf("expected HS256 JWT access_token, got %q", loginResp.AccessToken)
+	}
+	var refreshCookie *http.Cookie
+	for _, ck := range rec.Result().Cookies() {
+		if ck.Name == auth.RefreshCookieName {
+			refreshCookie = ck
+		}
+	}
+	if refreshCookie == nil || !refreshCookie.HttpOnly || refreshCookie.Path != auth.RefreshCookiePath {
+		t.Fatalf("expected HttpOnly %s cookie scoped to %s, got %+v", auth.RefreshCookieName, auth.RefreshCookiePath, refreshCookie)
+	}
+	if refreshCookie.Value == "admin-secret" || refreshCookie.Value == "" {
+		t.Fatal("refresh cookie must be opaque random token, never raw MQ_ADMIN_TOKEN")
+	}
+
+	// 2. Refresh rotates cookie and returns new JWT; replaying old cookie returns 401 token_reused.
+	refReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	refReq.AddCookie(refreshCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, refReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var rotatedCookie *http.Cookie
+	for _, ck := range rec.Result().Cookies() {
+		if ck.Name == auth.RefreshCookieName {
+			rotatedCookie = ck
+		}
+	}
+	if rotatedCookie == nil || rotatedCookie.Value == refreshCookie.Value {
+		t.Fatal("expected rotated refresh cookie value")
+	}
+	// Replay old cookie -> 401 token_reused!
+	replayReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	replayReq.AddCookie(refreshCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, replayReq)
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "token_reused") {
+		t.Fatalf("expected 401 token_reused on replay, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	// Even rotated cookie is now revoked.
+	postReplayReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	postReplayReq.AddCookie(rotatedCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, postReplayReq)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected rotated cookie rejected after family revocation, got %d", rec.Code)
+	}
+
+	// 3. RBAC matrix across viewer, operator, and admin via scoped Service API Tokens.
+	createToken := func(name, role string, scopes []string) string {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]any{"name": name, "role": role, "scopes": scopes, "expires_in_days": 7})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/tokens", bytes.NewReader(payload))
+		req.Header.Set("Authorization", "Bearer admin-secret")
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("create %s token expected 201, got %d body=%s", name, w.Code, w.Body.String())
+		}
+		var out generated.CreateAPITokenResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode create token response: %v", err)
+		}
+		return out.PlainToken
+	}
+
+	viewerTok := createToken("viewer-bot", "viewer", nil)
+	operatorTok := createToken("operator-bot", "operator", nil)
+	metricsOnlyTok := createToken("prom-only", "viewer", []string{"metrics.read"})
+
+	// Overview: viewer=200, operator=200, metrics-only=403.
+	for _, tc := range []struct {
+		name string
+		tok  string
+		want int
+	}{
+		{"viewer overview", viewerTok, http.StatusOK},
+		{"operator overview", operatorTok, http.StatusOK},
+		{"metrics-only overview", metricsOnlyTok, http.StatusForbidden},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/overview", nil)
+		req.Header.Set("Authorization", "Bearer "+tc.tok)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Fatalf("%s expected %d, got %d body=%s", tc.name, tc.want, w.Code, w.Body.String())
+		}
+	}
+
+	// Reconcile-all (queues.operate): viewer=403, operator=202.
+	for _, tc := range []struct {
+		name string
+		tok  string
+		want int
+	}{
+		{"viewer reconcile", viewerTok, http.StatusForbidden},
+		{"operator reconcile", operatorTok, http.StatusAccepted},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/queues/reconcile-all", nil)
+		req.Header.Set("Authorization", "Bearer "+tc.tok)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Fatalf("%s expected %d, got %d body=%s", tc.name, tc.want, w.Code, w.Body.String())
+		}
+	}
+
+	// Access users (users.manage): operator=403, admin=200.
+	opUsersReq := httptest.NewRequest(http.MethodGet, "/api/v1/users", nil)
+	opUsersReq.Header.Set("Authorization", "Bearer "+operatorTok)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, opUsersReq)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("operator users expected 403, got %d", rec.Code)
+	}
+	admUsersReq := httptest.NewRequest(http.MethodGet, "/api/v1/users", nil)
+	admUsersReq.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, admUsersReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin users expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Scoped metrics.read token works on /metrics!
+	mReq := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	mReq.Header.Set("Authorization", "Bearer "+metricsOnlyTok)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, mReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metrics-only token on /metrics expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }

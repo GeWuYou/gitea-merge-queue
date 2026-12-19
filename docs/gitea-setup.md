@@ -44,3 +44,17 @@ On each participating repository's `main` branch:
 - Enable **Block merge on outdated branch** (`block_on_outdated_branch: true`).
 - Enable **Block admin merge override** (`block_admin_merge_override: true`).
 - Add `concurrency: cancel-in-progress: true` on `pull_request` workflows so stale PR commits release runner slots immediately.
+
+## 5. Speculative Batching Prerequisites
+
+To enable **Batch Mode** (`batch_enabled: true`) on a repository:
+1. Ensure branch protection on the target branch has `required_approvals: 0` (ephemeral `mq-batch-<id>` PRs cannot self-approve; repositories with `required_approvals > 0` safely degrade to serial mode).
+2. Enable three repository merge settings in Gitea (or click **Enable Batch Prerequisites** on the `/repos` page, which calls `PATCH /api/v1/repos/{owner}/{repo}` automatically):
+   - `allow_fast_forward_only_merge: true`
+   - `allow_manual_merge: true`
+   - `autodetect_manual_merge: true`
+3. Verify the bot PAT includes `write:repository` (for pushing/deleting `mq-batch-<id>` branches over HTTP with `GIT_CONFIG_COUNT` auth) and `write:issue` (for creating/closing batch PRs and `mq:batch` labels).
+
+## 6. Optional Gitea OAuth2 Sign-In
+
+To sign into the Merge Queue console with your Gitea account (Dual-Token + PKCE + R1 RBAC), register a confidential OAuth2 app in Gitea pointing to `https://<your-mq-domain>/api/v1/auth/oauth/gitea/callback`. See [docs/security-and-auth.md](docs/security-and-auth.md) for full configuration and Nginx reverse-proxy templates.

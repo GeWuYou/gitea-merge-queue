@@ -5,6 +5,7 @@ import {
   ArrowUpCircle,
   FolderGit2,
   GitMerge,
+  KeyRound,
   Languages,
   LayoutDashboard,
   Moon,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/api/client'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, Input } from '@/components/ui/controls'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -33,6 +35,7 @@ export function CommandPalette() {
   const t = getMessages(locale)
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const { authRequired, can } = useAuthCapabilities()
   const [query, setQuery] = useState('')
 
   const commands = useMemo(
@@ -72,23 +75,38 @@ export function CommandPalette() {
         icon: ScrollText,
         run: () => navigate('/events'),
       },
-      {
-        id: 'act-reconcile-all',
-        group: t.command.groupActions,
-        label: t.command.reconcileAll,
-        icon: RefreshCw,
-        run: () => {
-          void api
-            .reconcileAll()
-            .then(() => {
-              showToast('success', t.dashboard.reconcileAllDone)
-              void qc.invalidateQueries({ queryKey: ['overview'] })
-              void qc.invalidateQueries({ queryKey: ['queues'] })
-              void qc.invalidateQueries({ queryKey: ['analytics'] })
-            })
-            .catch((e: Error) => showToast('error', e.message))
-        },
-      },
+      ...(authRequired
+        ? [
+            {
+              id: 'nav-access',
+              group: t.command.groupNav,
+              label: t.nav.access,
+              icon: KeyRound,
+              run: () => navigate('/access'),
+            },
+          ]
+        : []),
+      ...(can('queues.operate')
+        ? [
+            {
+              id: 'act-reconcile-all',
+              group: t.command.groupActions,
+              label: t.command.reconcileAll,
+              icon: RefreshCw,
+              run: () => {
+                void api
+                  .reconcileAll()
+                  .then(() => {
+                    showToast('success', t.dashboard.reconcileAllDone)
+                    void qc.invalidateQueries({ queryKey: ['overview'] })
+                    void qc.invalidateQueries({ queryKey: ['queues'] })
+                    void qc.invalidateQueries({ queryKey: ['analytics'] })
+                  })
+                  .catch((e: Error) => showToast('error', e.message))
+              },
+            },
+          ]
+        : []),
       {
         id: 'act-update',
         group: t.command.groupActions,

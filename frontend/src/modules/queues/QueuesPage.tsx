@@ -9,6 +9,7 @@ import {
   GitBranch,
   GitPullRequest,
   History,
+  Layers,
   Pause,
   Play,
   RefreshCw,
@@ -34,6 +35,7 @@ import {
 } from '@/components/ui/controls'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { QueueHistoryTable } from './QueueHistoryTable'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -47,6 +49,8 @@ export function QueuesPage() {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const { can } = useAuthCapabilities()
+  const canOperate = can('queues.operate')
   const [searchParams, setSearchParams] = useSearchParams()
 
   const activeTab = searchParams.get('tab') === 'history' ? 'history' : 'live'
@@ -56,6 +60,7 @@ export function QueuesPage() {
   const [query, setQuery] = useState(initialRepo)
   const [onlyActive, setOnlyActive] = useState(false)
   const [ejectTarget, setEjectTarget] = useState<{ full: string; pr: number } | null>(null)
+  const [abortBatchTarget, setAbortBatchTarget] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   const { data: queuesData, isLoading: loadingQueues, isFetching } = useQuery({
@@ -70,7 +75,7 @@ export function QueuesPage() {
   })
 
   const queues = queuesData?.queues ?? []
-  const hasAnyActive = queues.some((q) => Boolean(q.active_head))
+  const hasAnyActive = queues.some((q) => Boolean(q.active_head) || Boolean(q.active_batch))
 
   useEffect(() => {
     if (!hasAnyActive) return
@@ -91,7 +96,7 @@ export function QueuesPage() {
   const filteredQueues = useMemo(() => {
     const q = query.trim().toLowerCase()
     return queues.filter((item) => {
-      if (onlyActive && !item.active_head && item.items.length === 0) return false
+      if (onlyActive && !item.active_batch && !item.active_head && item.items.length === 0) return false
       if (!q) return true
       return (
         item.repo_full_name.toLowerCase().includes(q) ||
@@ -158,6 +163,19 @@ export function QueuesPage() {
     onError: (e: Error) => showToast('error', e.message),
   })
 
+  const abortBatchMut = useMutation({
+    mutationFn: (full: string) => {
+      const [o, r] = splitRepo(full)
+      return api.abortRepoBatch(o, r)
+    },
+    onSuccess: () => {
+      setAbortBatchTarget(null)
+      showToast('success', t.queues.batchAborted)
+      refreshAll()
+    },
+    onError: (e: Error) => showToast('error', e.message),
+  })
+
   const handleTabChange = (nextTab: string) => {
     const next = new URLSearchParams(searchParams)
     if (nextTab === 'history') next.set('tab', 'history')
@@ -175,16 +193,18 @@ export function QueuesPage() {
             <Badge variant="neutral" dot pulse className="py-1 px-2.5 hidden sm:inline-flex">
               {t.status.autoPolling}
             </Badge>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => reconcileAllMut.mutate()}
-              disabled={reconcileAllMut.isPending}
-              className="flex-1 sm:flex-none"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
-              <span>{t.dashboard.reconcileAll}</span>
-            </Button>
+            {canOperate && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => reconcileAllMut.mutate()}
+                disabled={reconcileAllMut.isPending}
+                className="flex-1 sm:flex-none"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
+                <span>{t.dashboard.reconcileAll}</span>
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -270,6 +290,12 @@ export function QueuesPage() {
                               ? t.dashboard.enrollmentAutoReady
                               : t.dashboard.enrollmentLabel}
                           </Badge>
+                          {q.batch_enabled && (
+                            <Badge variant="primary">
+                              <Layers className="h-3 w-3" />
+                              {t.queues.batchBadge}
+                            </Badge>
+                          )}
                           {q.paused && (
                             <Badge variant="warning" dot>
                               {t.status.paused}
@@ -277,30 +303,113 @@ export function QueuesPage() {
                           )}
                           {q.dry_run && <Badge variant="warning">dry-run</Badge>}
                         </div>
-                        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => reconcileMut.mutate(q.repo_full_name)}
-                            disabled={reconcileMut.isPending}
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            <span>{t.dashboard.reconcile}</span>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant={q.paused ? 'default' : 'secondary'}
-                            onClick={() => pauseToggleMut.mutate({ full: q.repo_full_name, paused: q.paused })}
-                          >
-                            {q.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                            <span>{q.paused ? t.dashboard.resume : t.dashboard.pause}</span>
-                          </Button>
-                        </div>
+                        {canOperate && (
+                          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => reconcileMut.mutate(q.repo_full_name)}
+                              disabled={reconcileMut.isPending}
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              <span>{t.dashboard.reconcile}</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={q.paused ? 'default' : 'secondary'}
+                              onClick={() => pauseToggleMut.mutate({ full: q.repo_full_name, paused: q.paused })}
+                            >
+                              {q.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                              <span>{q.paused ? t.dashboard.resume : t.dashboard.pause}</span>
+                            </Button>
+                          </div>
+                        )}
                       </div>
 
                       <div className="p-2.5 sm:p-4 space-y-3 sm:space-y-4">
-                        {/* Active Head */}
-                        {q.active_head ? (
+                        {/* Active Speculative Batch */}
+                        {q.active_batch ? (
+                          <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-3 sm:p-4 space-y-3 shadow-2xs">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
+                                <Badge variant="primary">
+                                  <Layers className="h-3 w-3" />
+                                  {t.queues.batchTitle.replace('{id}', String(q.active_batch.id))}
+                                </Badge>
+                                <span className="font-mono text-xs text-[var(--app-fg-muted)]">
+                                  {q.active_batch.batch_branch} → {q.active_batch.base_branch}
+                                </span>
+                                <span className="font-mono text-xs text-[var(--app-fg-faint)]">
+                                  {shortSha(q.active_batch.batch_head_sha)}
+                                </span>
+                                {q.active_batch.batch_pr_url && (
+                                  <a
+                                    href={q.active_batch.batch_pr_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--app-primary-text)] hover:underline"
+                                  >
+                                    {t.queues.batchPRLink.replace('{pr}', String(q.active_batch.batch_pr_number))}
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                )}
+                              </div>
+                              {canOperate && (
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  className="w-full sm:w-auto shrink-0"
+                                  onClick={() => setAbortBatchTarget(q.repo_full_name)}
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  <span>{t.queues.batchAbort}</span>
+                                </Button>
+                              )}
+                            </div>
+
+                            <div className="flex items-center flex-wrap gap-1.5 text-xs">
+                              <span className="text-[var(--app-fg-muted)]">{t.queues.batchMembers}:</span>
+                              {q.active_batch.member_prs.map((n) => (
+                                <Badge key={n} variant="info">
+                                  #{n}
+                                </Badge>
+                              ))}
+                            </div>
+
+                            <StateStepper state={q.active_batch.state === 'MERGING' ? 'MERGING' : 'WAITING_CI'} />
+
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-2 border-t border-[var(--app-border)]/70 text-xs text-[var(--app-fg-muted)] min-w-0">
+                              <span className="min-w-0 max-w-full font-mono break-words line-clamp-2 sm:truncate">
+                                {q.active_batch.last_ci_summary || q.active_batch.batch_branch}
+                              </span>
+                              <div className="flex min-w-0 max-w-full items-center flex-wrap gap-x-3 gap-y-1.5 tabular-nums">
+                                <span className="inline-flex flex-wrap items-center gap-1 min-w-0">
+                                  <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+                                  <span>{t.queues.stageElapsed}:</span>
+                                  <strong className="text-[var(--app-fg)]">
+                                    {formatElapsedSince(q.active_batch.state_entered_at, nowMs)}
+                                  </strong>
+                                  {q.active_batch.ci_timeout_min && (
+                                    <span className="text-[var(--app-fg-faint)]">
+                                      ({t.queues.timeoutLimit} {q.active_batch.ci_timeout_min}m)
+                                    </span>
+                                  )}
+                                </span>
+                                {q.active_batch.last_ci_url && (
+                                  <a
+                                    href={q.active_batch.last_ci_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-[var(--app-primary-text)] font-medium hover:underline whitespace-nowrap"
+                                  >
+                                    {t.dashboard.viewCI}
+                                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ) : q.active_head ? (
                           <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-3 sm:p-4 space-y-3 shadow-2xs">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
@@ -326,17 +435,19 @@ export function QueuesPage() {
                                   </Badge>
                                 )}
                               </div>
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                className="w-full sm:w-auto shrink-0"
-                                onClick={() =>
-                                  setEjectTarget({ full: q.repo_full_name, pr: q.active_head!.pr_number })
-                                }
-                              >
-                                <XCircle className="h-3.5 w-3.5" />
-                                <span>{t.dashboard.eject}</span>
-                              </Button>
+                              {canOperate && (
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  className="w-full sm:w-auto shrink-0"
+                                  onClick={() =>
+                                    setEjectTarget({ full: q.repo_full_name, pr: q.active_head!.pr_number })
+                                  }
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  <span>{t.dashboard.eject}</span>
+                                </Button>
+                              )}
                             </div>
 
                             <StateStepper state={q.active_head.state} />
@@ -439,28 +550,30 @@ export function QueuesPage() {
                                       <span className="font-mono text-xs text-[var(--app-fg-faint)] mr-1">
                                         w={item.priority_weight}
                                       </span>
-                                      <div className="flex items-center gap-1.5">
-                                        <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          onClick={() =>
-                                            promoteMut.mutate({ full: q.repo_full_name, pr: item.pr_number })
-                                          }
-                                        >
-                                          <ArrowUp className="h-3.5 w-3.5" />
-                                          <span>{t.dashboard.promote}</span>
-                                        </Button>
-                                        <Button
-                                          size="iconSm"
-                                          variant="ghost"
-                                          aria-label={t.dashboard.eject}
-                                          onClick={() =>
-                                            setEjectTarget({ full: q.repo_full_name, pr: item.pr_number })
-                                          }
-                                        >
-                                          <XCircle className="h-4 w-4 text-[var(--app-danger)]" />
-                                        </Button>
-                                      </div>
+                                      {canOperate && (
+                                        <div className="flex items-center gap-1.5">
+                                          <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            onClick={() =>
+                                              promoteMut.mutate({ full: q.repo_full_name, pr: item.pr_number })
+                                            }
+                                          >
+                                            <ArrowUp className="h-3.5 w-3.5" />
+                                            <span>{t.dashboard.promote}</span>
+                                          </Button>
+                                          <Button
+                                            size="iconSm"
+                                            variant="ghost"
+                                            aria-label={t.dashboard.eject}
+                                            onClick={() =>
+                                              setEjectTarget({ full: q.repo_full_name, pr: item.pr_number })
+                                            }
+                                          >
+                                            <XCircle className="h-4 w-4 text-[var(--app-danger)]" />
+                                          </Button>
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                 )
@@ -497,6 +610,23 @@ export function QueuesPage() {
         loading={ejectMut.isPending}
         onConfirm={() => {
           if (ejectTarget) ejectMut.mutate(ejectTarget)
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(abortBatchTarget)}
+        onOpenChange={(open) => !open && setAbortBatchTarget(null)}
+        title={t.queues.batchAbortConfirmTitle}
+        description={
+          abortBatchTarget
+            ? `${abortBatchTarget} — ${t.queues.batchAbortConfirmDesc}`
+            : t.queues.batchAbortConfirmDesc
+        }
+        confirmLabel={t.queues.batchAbort}
+        cancelLabel={t.status.cancel}
+        danger
+        loading={abortBatchMut.isPending}
+        onConfirm={() => {
+          if (abortBatchTarget) abortBatchMut.mutate(abortBatchTarget)
         }}
       />
     </div>

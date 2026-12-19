@@ -9,7 +9,7 @@ This document is the authoritative design and operational reference for `gitea-m
 `gitea-merge-queue` exposes a zero-dependency OpenMetrics v0.0.4 endpoint (`text/plain; version=0.0.4; charset=utf-8`) implemented in `backend/internal/metrics/prometheus.go`.
 
 - **Toggle**: Controlled by `MQ_METRICS_ENABLED` (default `true`; returns `404` when `false`).
-- **Authentication**: Protected by the same `MQ_ADMIN_TOKEN` Bearer token / admin session middleware as `/api/v1/*` whenever `MQ_ADMIN_TOKEN` is configured.
+- **Authentication**: Protected by the standard Dual-Token / RBAC authentication layer (`metrics.read` capability required). Recommended for Prometheus: mint a revocable `mqk_...` Service API Token scoped exclusively to `["metrics.read"]` under `/access` (backward-compatible `Bearer <MQ_ADMIN_TOKEN>` also remains supported).
 - **Zero-HTTP Read Invariant**: `/metrics` and `/api/v1/analytics` MUST evaluate repository policy via `policy.Manager.EffectiveLocal(...)` (SQLite + in-memory cache only) and never trigger outbound Gitea HTTP calls.
 
 ### Exported Metrics
@@ -28,7 +28,8 @@ This document is the authoritative design and operational reference for `gitea-m
 | `mergequeue_pool_max_active` | gauge | `pool` | Configured `max_active` concurrency cap per runner pool |
 | `mergequeue_pool_active` | gauge | `pool` | Active heads currently occupying slots in each pool |
 | `mergequeue_pool_queued` | gauge | `pool` | Queued PRs waiting behind each pool |
-| `mergequeue_events_total` | counter | `kind` | Cumulative audit events by kind (`enqueued`, `branch_updated`, `merged`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, etc.) |
+| `mergequeue_events_total` | counter | `kind` | Cumulative audit events by kind (`enqueued`, `branch_updated`, `merged`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, `queued_pr_ci_cancelled`, `batch_created`, `batch_merged`, `batch_fallback`, `batch_aborted`, etc.) |
+| `mergequeue_active_batches` | gauge | — | Active speculative batches currently in `BUILDING` / `WAITING_CI` / `MERGING` |
 | `mergequeue_repo_events_total` | counter | `repo`, `kind` | Cumulative key queue events per repository |
 | `mergequeue_ejected_by_category_total` | counter | `category` | Cumulative ejected PRs by structured root-cause category (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`) |
 | `mergequeue_webhook_deliveries_total` | counter | `outcome` | Recorded webhook deliveries over the 30-day rolling retention window (`accepted`, `ignored`, `invalid_signature`, `bad_request`) |
@@ -70,9 +71,12 @@ All `/api/v1/*` routes are defined in `openapi/openapi.yaml`:
 
 ## 3. Dashboard Information Architecture & ECharts Conventions
 
-### Route Separation
-- **`/` (Dashboard Overview)**: Answers *"What value is the merge queue delivering right now?"* — 8-KPI Bento impact summary, ECharts throughput trend, ECharts ejection root-cause donut, per-repo leaderboard, compact active-queue snapshot, and engine/webhook pulse.
-- **`/queues` (Live Queues & Completed History)**: Operational workbench with two URL-synced tabs (`Live Queues` and `?tab=history` Completed History), live stage elapsed timers, repo-averaged ETA estimates, reconcile/pause/promote/eject controls, and one-click retry for ejected PRs.
+### Route & Navigation Conventions
+- **`/` (`仪表盘` / `Dashboard`)**: Answers *"What value is the merge queue delivering right now?"* — 8-KPI Bento impact summary (including saved queued-PR CI & superseded main CI), ECharts throughput trend, ECharts ejection root-cause donut, per-repo leaderboard, compact active-queue snapshot, and engine/webhook pulse. Note: in zh-CN, always label the primary nav item and heading **`仪表盘`** (never `首页仪表盘` or `合并队列仪表盘`).
+- **Top-Left Brand vs. Check Updates Separation**: Clicking the Logo or `Gitea Merge Queue` brand title ALWAYS navigates to `/` (expanded sidebar, collapsed sidebar, header breadcrumb, and mobile drawer). The version pill / `检查更新` trigger is a separate `<button>` that opens `UpdateDialog` (with a dedicated update icon button in the collapsed sidebar footer).
+- **`/queues` (Live Queues & Completed History)**: Operational workbench with two URL-synced tabs (`Live Queues` and `?tab=history` Completed History), active speculative **Batch card** (with member PRs, batch PR link, and Abort-to-Serial button), live stage elapsed timers, repo-averaged ETA estimates, and one-click retry for ejected PRs.
+- **`/repos` (Repository Diagnostics)**: Displays Branch Protection status and **Batch Readiness** badges (`FF-Only`, `Manual Merge`, `Approvals=0`) with one-click **Enable Batch Prerequisites**.
+- **`/access` (Access Control)**: Capability-aware management console for Users & Roles (`viewer`/`operator`/`admin`), Active Refresh Sessions (revoke per family), and revocable Service API Tokens (`mqk_...`). Viewer accounts see a read-only banner and mutating buttons are hidden.
 
 ### Apache ECharts Rules
 - Always use **Apache ECharts (`echarts/core`)** with modular on-demand imports and `SVGRenderer` via `frontend/src/components/charts/EChart.tsx` and `frontend/src/components/charts/useChartPalette.ts`.
@@ -100,6 +104,7 @@ Every data table must pair its desktop `<table>` with a structured narrow-viewpo
 - `QueueHistoryTable`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="queue-history-mobile-cards"`) / `hidden lg:block`
 - `ReposPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="repos-mobile-cards"`) / `hidden lg:block`
 - `AuditLogPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="audit-events-mobile-cards"`) / `hidden lg:block`
+- `AccessControlPage`: responsive mobile card lists (`md:hidden`) for Users, Active Sessions, and Service API Tokens paired with desktop tables (`hidden md:block`)
 
 ### Shared Control Anti-Overflow Invariants
 1. **`PageHeader`**: Split grid `grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]` so titles and action rows never force horizontal scroll.

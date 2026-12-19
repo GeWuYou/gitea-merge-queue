@@ -6,12 +6,16 @@ import (
 	"strings"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/store"
 )
 
 func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestObject) (generated.ListQueuesResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
+		return nil, err
+	}
 	items, err := s.store.ListOpenQueueItems(ctx)
 	if err != nil {
 		return nil, err
@@ -46,6 +50,9 @@ func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestOb
 }
 
 func (s *Server) GetRepoQueue(ctx context.Context, request generated.GetRepoQueueRequestObject) (generated.GetRepoQueueResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
+		return nil, err
+	}
 	fullName := request.Owner + "/" + request.Repo
 	items, err := s.store.ListOpenQueueItemsByRepo(ctx, fullName)
 	if err != nil {
@@ -54,29 +61,55 @@ func (s *Server) GetRepoQueue(ctx context.Context, request generated.GetRepoQueu
 	return generated.GetRepoQueue200JSONResponse(s.buildRepoQueueView(ctx, fullName, items)), nil
 }
 
-func (s *Server) ReconcileRepo(_ context.Context, request generated.ReconcileRepoRequestObject) (generated.ReconcileRepoResponseObject, error) {
+func (s *Server) ReconcileRepo(ctx context.Context, request generated.ReconcileRepoRequestObject) (generated.ReconcileRepoResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+		return nil, err
+	}
 	s.engine.NotifyRepo(request.Owner, request.Repo)
 	return generated.ReconcileRepo202JSONResponse{Ok: true, Message: "reconciliation scheduled"}, nil
 }
 
 func (s *Server) PauseRepo(ctx context.Context, request generated.PauseRepoRequestObject) (generated.PauseRepoResponseObject, error) {
+	actor, err := s.authorize(ctx, auth.CapQueuesOperate)
+	if err != nil {
+		return nil, err
+	}
 	fullName := request.Owner + "/" + request.Repo
 	if err := s.policy.SetRepoPaused(ctx, fullName, true); err != nil {
 		return nil, err
 	}
+	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: fullName,
+		Kind:         "repo_paused",
+		Actor:        actor.Username,
+		Message:      "Paused repository merge queue via console",
+	})
 	return generated.PauseRepo200JSONResponse{Ok: true, Message: "repository paused"}, nil
 }
 
 func (s *Server) ResumeRepo(ctx context.Context, request generated.ResumeRepoRequestObject) (generated.ResumeRepoResponseObject, error) {
+	actor, err := s.authorize(ctx, auth.CapQueuesOperate)
+	if err != nil {
+		return nil, err
+	}
 	fullName := request.Owner + "/" + request.Repo
 	if err := s.policy.SetRepoPaused(ctx, fullName, false); err != nil {
 		return nil, err
 	}
+	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: fullName,
+		Kind:         "repo_resumed",
+		Actor:        actor.Username,
+		Message:      "Resumed repository merge queue via console",
+	})
 	s.engine.NotifyRepo(request.Owner, request.Repo)
 	return generated.ResumeRepo200JSONResponse{Ok: true, Message: "repository resumed"}, nil
 }
 
 func (s *Server) EjectQueueItem(ctx context.Context, request generated.EjectQueueItemRequestObject) (generated.EjectQueueItemResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+		return nil, err
+	}
 	reason := ""
 	if request.Body != nil && request.Body.Reason != nil {
 		reason = *request.Body.Reason
@@ -88,13 +121,29 @@ func (s *Server) EjectQueueItem(ctx context.Context, request generated.EjectQueu
 }
 
 func (s *Server) PromoteQueueItem(ctx context.Context, request generated.PromoteQueueItemRequestObject) (generated.PromoteQueueItemResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+		return nil, err
+	}
 	if err := s.engine.ManualPromote(ctx, request.Owner, request.Repo, request.Pr); err != nil {
 		return nil, err
 	}
 	return generated.PromoteQueueItem200JSONResponse{Ok: true, Message: "pull request promoted"}, nil
 }
 
+func (s *Server) AbortRepoBatch(ctx context.Context, request generated.AbortRepoBatchRequestObject) (generated.AbortRepoBatchResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+		return nil, err
+	}
+	if err := s.engine.ManualAbortBatch(ctx, request.Owner, request.Repo); err != nil {
+		return nil, err
+	}
+	return generated.AbortRepoBatch200JSONResponse{Ok: true, Message: "active batch aborted; members moved to serial queue"}, nil
+}
+
 func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQueueHistoryRequestObject) (generated.ListQueueHistoryResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
+		return nil, err
+	}
 	filter := store.HistoryFilter{Limit: 30}
 	if request.Params.Repo != nil {
 		filter.RepoFullName = *request.Params.Repo
@@ -159,7 +208,10 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 	}, nil
 }
 
-func (s *Server) ReconcileAllRepos(_ context.Context, _ generated.ReconcileAllReposRequestObject) (generated.ReconcileAllReposResponseObject, error) {
+func (s *Server) ReconcileAllRepos(ctx context.Context, _ generated.ReconcileAllReposRequestObject) (generated.ReconcileAllReposResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+		return nil, err
+	}
 	s.engine.NotifyAllKnown()
 	return generated.ReconcileAllRepos202JSONResponse{
 		Ok:      true,
@@ -168,6 +220,9 @@ func (s *Server) ReconcileAllRepos(_ context.Context, _ generated.ReconcileAllRe
 }
 
 func (s *Server) RetryQueueItem(ctx context.Context, request generated.RetryQueueItemRequestObject) (generated.RetryQueueItemResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+		return nil, err
+	}
 	err := s.engine.ManualRetry(ctx, request.Owner, request.Repo, request.Pr)
 	if err != nil {
 		reqID := diagnostics.RequestID(ctx)
@@ -205,12 +260,37 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 	if parts := strings.SplitN(fullName, "/", 2); len(parts) == 2 {
 		owner, repo = parts[0], parts[1]
 	}
-	eff := s.policy.Effective(ctx, owner, repo, "main")
+	eff := s.policy.EffectiveLocal(owner, repo, "main")
 	outItems := make([]generated.QueueItem, 0, len(items))
 	var activeHead *generated.QueueItem
+	var activeBatch *generated.ActiveBatchView
+	if batches, bErr := s.store.ListActiveBatchesByRepo(ctx, fullName); bErr == nil && len(batches) > 0 {
+		b := batches[0]
+		members := append([]int(nil), b.MemberPRs...)
+		if members == nil {
+			members = []int{}
+		}
+		activeBatch = &generated.ActiveBatchView{
+			ID:             int(b.ID),
+			RepoFullName:   b.RepoFullName,
+			BaseBranch:     b.BaseBranch,
+			BaseSha:        strPtrOrNil(b.BaseSHA),
+			BatchBranch:    b.BatchBranch,
+			BatchPrNumber:  b.BatchPRNumber,
+			BatchPrURL:     strPtrOrNil(b.BatchPRURL),
+			BatchHeadSha:   b.BatchHeadSHA,
+			State:          generated.ActiveBatchViewState(b.State),
+			MemberPrs:      members,
+			LastCiSummary:  strPtrOrNil(b.LastCISummary),
+			LastCiURL:      strPtrOrNil(b.LastCIURL),
+			CiTimeoutMin:   intPtr(eff.CITimeoutMin),
+			CreatedAt:      b.CreatedAt,
+			StateEnteredAt: b.StateEnteredAt,
+		}
+	}
 	for _, it := range items {
 		dto := toQueueItemDTO(it, eff.CITimeoutMin)
-		if it.State.IsActive() && activeHead == nil {
+		if it.State.IsActive() && it.BatchID == 0 && activeHead == nil {
 			cp := dto
 			activeHead = &cp
 		} else {
@@ -223,6 +303,8 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 		Paused:         eff.Paused,
 		DryRun:         eff.DryRun,
 		EnrollmentMode: generated.EnrollmentMode(eff.EffectiveEnrollmentMode()),
+		BatchEnabled:   boolPtr(eff.BatchEnabled),
+		ActiveBatch:    activeBatch,
 		ActiveHead:     activeHead,
 		Items:          outItems,
 	}
@@ -257,6 +339,8 @@ func toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated.QueueItem {
 		AuthorPushCount:    intPtr(it.AuthorPushCount),
 		ConflictCheckCount: intPtr(it.ConflictCheckCount),
 		BranchUpdateCount:  intPtr(it.BranchUpdateCount),
+		BatchID:            intPtr(int(it.BatchID)),
+		ForceSerial:        boolPtr(it.ForceSerial),
 		EjectCategory:      ejectCat,
 		CiTimeoutMin:       intPtr(ciTimeoutMin),
 		LastError:          strPtrOrNil(it.LastError),

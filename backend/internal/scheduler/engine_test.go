@@ -30,12 +30,16 @@ type fakeForge struct {
 	runs         map[string][]forge.ActionRun    // repo -> runs
 	labels       map[string][]forge.Label
 	comments     []string
-	cancelledIDs []int64
-	updateCalls  []string
-	mergeCalls   []string
-	conflictPRs  map[string]bool
-	headDriftPRs map[string]bool
-	nextSHA      int
+	cancelledIDs    []int64
+	updateCalls     []string
+	mergeCalls      []string
+	closedPulls     []int
+	deletedBranches []string
+	manuallyMerged  []string
+	conflictPRs     map[string]bool
+	headDriftPRs    map[string]bool
+	nextSHA         int
+	nextPRNum       int
 }
 
 func newFakeForge() *fakeForge {
@@ -49,6 +53,7 @@ func newFakeForge() *fakeForge {
 		labels:       make(map[string][]forge.Label),
 		conflictPRs:  make(map[string]bool),
 		headDriftPRs: make(map[string]bool),
+		nextPRNum:    900,
 	}
 }
 
@@ -61,11 +66,16 @@ func (f *fakeForge) addRepo(fullName, baseSHA string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.repos[fullName] = forge.Repository{
-		FullName:            fullName,
-		DefaultBranch:       "main",
-		DefaultMergeStyle:   "merge",
-		DefaultDeleteBranch: true,
-		HasActions:          true,
+		FullName:                  fullName,
+		DefaultBranch:             "main",
+		DefaultMergeStyle:         "merge",
+		DefaultDeleteBranch:       true,
+		AllowMergeCommits:         true,
+		AllowSquashMerge:          true,
+		AllowFastForwardOnlyMerge: true,
+		AllowManualMerge:          true,
+		AutodetectManualMerge:     true,
+		HasActions:                true,
 	}
 	f.branches[fullName+":main"] = baseSHA
 	f.labels[fullName] = []forge.Label{
@@ -282,6 +292,94 @@ func (f *fakeForge) CreateIssueComment(_ context.Context, _ string, _ string, _ 
 
 func (f *fakeForge) GetFileContent(_ context.Context, _, _, _, _ string) ([]byte, bool, error) {
 	return nil, false, nil
+}
+
+func (f *fakeForge) CreatePull(_ context.Context, owner, repo, title, body, head, base string, labelIDs []int64) (forge.PullRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nextPRNum++
+	num := f.nextPRNum
+	fullName := f.key(owner, repo)
+	var attached []forge.Label
+	for _, id := range labelIDs {
+		for _, l := range f.labels[fullName] {
+			if l.ID == id {
+				attached = append(attached, l)
+			}
+		}
+	}
+	headSHA := f.branches[fullName+":"+head]
+	if headSHA == "" {
+		headSHA = fmt.Sprintf("batch-head-%d", num)
+	}
+	pr := forge.PullRequest{
+		Number:     num,
+		State:      "open",
+		Title:      title,
+		Body:       body,
+		BaseBranch: base,
+		HeadBranch: head,
+		HeadSHA:    headSHA,
+		MergeBase:  f.branches[fullName+":"+base],
+		Mergeable:  true,
+		HTMLURL:    fmt.Sprintf("https://gitea.example/%s/pulls/%d", fullName, num),
+		Labels:     attached,
+	}
+	cp := pr
+	f.pulls[f.prKey(owner, repo, num)] = &cp
+	return pr, nil
+}
+
+func (f *fakeForge) ClosePull(_ context.Context, owner, repo string, number int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closedPulls = append(f.closedPulls, number)
+	if pr, ok := f.pulls[f.prKey(owner, repo, number)]; ok {
+		pr.State = "closed"
+	}
+	return nil
+}
+
+func (f *fakeForge) DeleteBranch(_ context.Context, owner, repo, branch string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deletedBranches = append(f.deletedBranches, branch)
+	delete(f.branches, f.key(owner, repo)+":"+branch)
+	return nil
+}
+
+func (f *fakeForge) MarkPullManuallyMerged(_ context.Context, owner, repo string, number int, mergeCommitID string, _ bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := f.prKey(owner, repo, number)
+	f.manuallyMerged = append(f.manuallyMerged, k)
+	if pr, ok := f.pulls[k]; ok {
+		pr.Merged = true
+		pr.State = "closed"
+		pr.MergeCommitSHA = mergeCommitID
+	}
+	return nil
+}
+
+func (f *fakeForge) UpdateRepoSettings(_ context.Context, owner, repo string, patch forge.RepoSettingsPatch) (forge.Repository, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := f.key(owner, repo)
+	r, ok := f.repos[k]
+	if !ok {
+		return forge.Repository{}, domain.ErrNotFound
+	}
+	if patch.AllowFastForwardOnlyMerge != nil {
+		r.AllowFastForwardOnlyMerge = *patch.AllowFastForwardOnlyMerge
+	}
+	if patch.AllowManualMerge != nil {
+		r.AllowManualMerge = *patch.AllowManualMerge
+	}
+	if patch.AutodetectManualMerge != nil {
+		r.AutodetectManualMerge = *patch.AutodetectManualMerge
+	}
+	f.repos[k] = r
+	return r, nil
 }
 
 func newTestHarness(t *testing.T, gp domain.GlobalPolicy, pools []domain.RunnerPool) (*Engine, *fakeForge, *policy.Manager, *sqlite.Store) {

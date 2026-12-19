@@ -15,6 +15,7 @@ export type QueueListResponse = components['schemas']['QueueListResponse']
 export type QueueHistoryResponse = components['schemas']['QueueHistoryResponse']
 export type QueueHistoryItem = components['schemas']['QueueHistoryItem']
 export type RepoQueueView = components['schemas']['RepoQueueView']
+export type ActiveBatchView = components['schemas']['ActiveBatchView']
 export type QueueItem = components['schemas']['QueueItem']
 export type QueueState = components['schemas']['QueueState']
 export type GlobalPolicy = components['schemas']['GlobalPolicy']
@@ -28,6 +29,17 @@ export type SyncLabelsResponse = components['schemas']['SyncLabelsResponse']
 export type AuditEvent = components['schemas']['AuditEvent']
 export type AuditEventListResponse = components['schemas']['AuditEventListResponse']
 export type AuthStatusResponse = components['schemas']['AuthStatusResponse']
+export type LoginResponse = components['schemas']['LoginResponse']
+export type UserRole = components['schemas']['UserRole']
+export type UserProfile = components['schemas']['UserProfile']
+export type UserListResponse = components['schemas']['UserListResponse']
+export type UpdateUserRequest = components['schemas']['UpdateUserRequest']
+export type AuthSessionView = components['schemas']['AuthSessionView']
+export type AuthSessionListResponse = components['schemas']['AuthSessionListResponse']
+export type APITokenView = components['schemas']['APITokenView']
+export type APITokenListResponse = components['schemas']['APITokenListResponse']
+export type CreateAPITokenRequest = components['schemas']['CreateAPITokenRequest']
+export type CreateAPITokenResponse = components['schemas']['CreateAPITokenResponse']
 export type ActionResult = components['schemas']['ActionResult']
 export type UpdateInfoResponse = components['schemas']['UpdateInfoResponse']
 export type UpdateOperationStatus = components['schemas']['UpdateOperationStatus']
@@ -44,15 +56,34 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+// Short-lived Access JWT is held strictly in memory (never localStorage/sessionStorage).
+let memoryAccessToken: string | null = null
+let inflightRefresh: Promise<LoginResponse | null> | null = null
+
+export function setAccessToken(token: string | null) {
+  memoryAccessToken = token && token.trim() ? token.trim() : null
+}
+
+export function getAccessToken(): string | null {
+  return memoryAccessToken
+}
+
+async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+  }
+  if (memoryAccessToken && !headers.Authorization) {
+    headers.Authorization = `Bearer ${memoryAccessToken}`
+  }
+  return fetch(path, {
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
     ...init,
+    headers,
   })
+}
+
+async function parseResponse<T>(res: Response): Promise<T> {
   const text = await res.text()
   const parsed = text ? JSON.parse(text) : null
   if (!res.ok) {
@@ -61,16 +92,104 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return parsed as T
 }
 
+// Single-flight refresh coalesces concurrent 401s so rotated refresh tokens are never replayed.
+export async function refreshSessionOnce(): Promise<LoginResponse | null> {
+  if (inflightRefresh) {
+    return inflightRefresh
+  }
+  inflightRefresh = (async () => {
+    try {
+      const res = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      })
+      if (!res.ok) {
+        setAccessToken(null)
+        return null
+      }
+      const raw = await res.text()
+      const data = raw ? (JSON.parse(raw) as LoginResponse) : null
+      setAccessToken(data?.access_token || null)
+      return data
+    } catch {
+      setAccessToken(null)
+      return null
+    } finally {
+      inflightRefresh = null
+    }
+  })()
+  return inflightRefresh
+}
+
+async function request<T>(path: string, init?: RequestInit, allowRefresh = true): Promise<T> {
+  const res = await rawFetch(path, init)
+  if (res.status === 401 && allowRefresh && !path.startsWith('/api/v1/auth/')) {
+    const refreshed = await refreshSessionOnce()
+    if (refreshed?.access_token) {
+      const retryRes = await rawFetch(path, init)
+      return parseResponse<T>(retryRes)
+    }
+  }
+  return parseResponse<T>(res)
+}
+
 export const api = {
-  getHealth: () => request<HealthResponse>('/api/v1/health'),
-  getReady: () => request<ReadyResponse>('/api/v1/ready'),
-  getAuthStatus: () => request<AuthStatusResponse>('/api/v1/auth/me'),
-  login: (token: string) =>
-    request<AuthStatusResponse>('/api/v1/auth/login', {
+  getHealth: () => request<HealthResponse>('/api/v1/health', undefined, false),
+  getReady: () => request<ReadyResponse>('/api/v1/ready', undefined, false),
+  getAuthStatus: async (): Promise<AuthStatusResponse> => {
+    const status = await request<AuthStatusResponse>('/api/v1/auth/me', undefined, false)
+    if (status.auth_required && !status.authenticated && !memoryAccessToken) {
+      const refreshed = await refreshSessionOnce()
+      if (refreshed?.authenticated) {
+        return {
+          auth_required: refreshed.auth_required,
+          authenticated: refreshed.authenticated,
+          oauth_gitea_enabled: status.oauth_gitea_enabled,
+          admin_token_enabled: status.admin_token_enabled,
+          user: refreshed.user,
+          capabilities: refreshed.capabilities,
+        }
+      }
+    }
+    return status
+  },
+  login: async (token: string): Promise<LoginResponse> => {
+    const res = await request<LoginResponse>(
+      '/api/v1/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+      },
+      false,
+    )
+    setAccessToken(res.access_token || null)
+    return res
+  },
+  logout: async (): Promise<ActionResult> => {
+    try {
+      return await request<ActionResult>('/api/v1/auth/logout', { method: 'POST' }, false)
+    } finally {
+      setAccessToken(null)
+    }
+  },
+  listAuthSessions: () => request<AuthSessionListResponse>('/api/v1/auth/sessions'),
+  revokeAuthSession: (familyId: string) =>
+    request<ActionResult>(`/api/v1/auth/sessions/${encodeURIComponent(familyId)}`, { method: 'DELETE' }),
+  listAPITokens: () => request<APITokenListResponse>('/api/v1/auth/tokens'),
+  createAPIToken: (body: CreateAPITokenRequest) =>
+    request<CreateAPITokenResponse>('/api/v1/auth/tokens', {
       method: 'POST',
-      body: JSON.stringify({ token }),
+      body: JSON.stringify(body),
     }),
-  logout: () => request<ActionResult>('/api/v1/auth/logout', { method: 'POST' }),
+  revokeAPIToken: (id: number) =>
+    request<ActionResult>(`/api/v1/auth/tokens/${id}`, { method: 'DELETE' }),
+  listUsers: () => request<UserListResponse>('/api/v1/users'),
+  updateUser: (id: number, body: UpdateUserRequest) =>
+    request<UserProfile>(`/api/v1/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
 
   getOverview: () => request<OverviewResponse>('/api/v1/overview'),
   getAnalytics: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string; tzOffsetMin?: number }) => {
@@ -105,6 +224,10 @@ export const api = {
     }),
   resumeRepo: (owner: string, repo: string) =>
     request<ActionResult>(`/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/resume`, {
+      method: 'POST',
+    }),
+  abortRepoBatch: (owner: string, repo: string) =>
+    request<ActionResult>(`/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/batch/abort`, {
       method: 'POST',
     }),
   ejectItem: (owner: string, repo: string, pr: number, reason?: string) =>
@@ -155,6 +278,11 @@ export const api = {
   syncRepoLabels: (owner: string, repo: string) =>
     request<SyncLabelsResponse>(
       `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/sync-labels`,
+      { method: 'POST' },
+    ),
+  enableRepoBatchPrerequisites: (owner: string, repo: string) =>
+    request<ActionResult>(
+      `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/enable-batch-prerequisites`,
       { method: 'POST' },
     ),
 

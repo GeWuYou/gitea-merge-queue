@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { AppSelect, ConfirmDialog, EmptyState, Input, Skeleton } from '@/components/ui/controls'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -34,6 +35,8 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const { can } = useAuthCapabilities()
+  const canOperate = can('queues.operate')
 
   const [repoFilter, setRepoFilter] = useState(initialRepo)
   const [stateFilter, setStateFilter] = useState(initialState)
@@ -191,7 +194,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                     </div>
                   </div>
 
-                  {(item.last_ci_url || item.state === 'EJECTED') && (
+                  {(item.last_ci_url || (canOperate && item.state === 'EJECTED')) && (
                     <div className="flex items-center gap-2 pt-1">
                       {item.last_ci_url && (
                         <Button variant="outline" size="sm" className="flex-1" asChild>
@@ -201,7 +204,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                           </a>
                         </Button>
                       )}
-                      {item.state === 'EJECTED' && (
+                      {canOperate && item.state === 'EJECTED' && (
                         <Button
                           variant="default"
                           size="sm"
@@ -315,7 +318,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                             </a>
                           </Button>
                         )}
-                        {item.state === 'EJECTED' && (
+                        {canOperate && item.state === 'EJECTED' && (
                           <Button
                             variant="outline"
                             size="sm"

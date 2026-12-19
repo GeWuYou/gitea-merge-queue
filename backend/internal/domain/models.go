@@ -46,6 +46,55 @@ func (s QueueState) IsTerminal() bool {
 	return !s.IsOpen()
 }
 
+// BatchState represents the lifecycle stage of a speculative merge batch.
+type BatchState string
+
+const (
+	BatchBuilding  BatchState = "BUILDING"
+	BatchWaitingCI BatchState = "WAITING_CI"
+	BatchMerging   BatchState = "MERGING"
+	BatchMerged    BatchState = "MERGED"
+	BatchFallback  BatchState = "FALLBACK"
+	BatchAborted   BatchState = "ABORTED"
+)
+
+// IsActive returns true while a batch holds the repository branch slot.
+func (s BatchState) IsActive() bool {
+	switch s {
+	case BatchBuilding, BatchWaitingCI, BatchMerging:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsTerminal returns true when a batch has finished.
+func (s BatchState) IsTerminal() bool {
+	return !s.IsActive()
+}
+
+// QueueBatch tracks a group of PRs tested together on an ephemeral batch PR.
+type QueueBatch struct {
+	ID             int64          `json:"id"`
+	RepoFullName   string         `json:"repo_full_name"`
+	BaseBranch     string         `json:"base_branch"`
+	BaseSHA        string         `json:"base_sha"`
+	BatchBranch    string         `json:"batch_branch"`
+	BatchPRNumber  int            `json:"batch_pr_number"`
+	BatchPRURL     string         `json:"batch_pr_url,omitempty"`
+	BatchHeadSHA   string         `json:"batch_head_sha"`
+	State          BatchState     `json:"state"`
+	MemberPRs      []int          `json:"member_prs"`
+	MemberCommits  map[int]string `json:"member_commits,omitempty"`
+	LastError      string         `json:"last_error,omitempty"`
+	LastCISummary  string         `json:"last_ci_summary,omitempty"`
+	LastCIURL      string         `json:"last_ci_url,omitempty"`
+	CreatedAt      time.Time      `json:"created_at"`
+	StateEnteredAt time.Time      `json:"state_entered_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	CompletedAt    time.Time      `json:"completed_at,omitempty"`
+}
+
 // EjectCategory classifies why a PR was ejected from the merge queue.
 type EjectCategory string
 
@@ -109,6 +158,8 @@ type QueueItem struct {
 	AuthorPushCount    int           `json:"author_push_count"`
 	ConflictCheckCount int           `json:"conflict_check_count"`
 	BranchUpdateCount  int           `json:"branch_update_count"`
+	BatchID            int64         `json:"batch_id,omitempty"`
+	ForceSerial        bool          `json:"force_serial,omitempty"`
 	EjectCategory      EjectCategory `json:"eject_category,omitempty"`
 	MergedByQueue      bool          `json:"merged_by_queue"`
 	LastError          string        `json:"last_error"`
@@ -190,9 +241,58 @@ type AuditEvent struct {
 	FromState    string    `json:"from_state"`
 	ToState      string    `json:"to_state"`
 	HeadSHA      string    `json:"head_sha"`
+	Actor        string    `json:"actor,omitempty"`
 	Message      string    `json:"message"`
 	DetailsJSON  string    `json:"details_json"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+// User represents a console user authenticated via Gitea OAuth2 or break-glass token.
+type User struct {
+	ID          int64     `json:"id"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"display_name"`
+	AvatarURL   string    `json:"avatar_url"`
+	Email       string    `json:"email"`
+	Source      string    `json:"source"` // "gitea_oauth" | "break_glass"
+	ExternalID  string    `json:"external_id"`
+	Role        string    `json:"role"` // "viewer" | "operator" | "admin"
+	Disabled    bool      `json:"disabled"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	LastLoginAt time.Time `json:"last_login_at,omitempty"`
+}
+
+// AuthSession represents one refresh token rotation record within a session family.
+type AuthSession struct {
+	ID            int64     `json:"id"`
+	FamilyID      string    `json:"family_id"`
+	UserID        int64     `json:"user_id"`
+	Username      string    `json:"username,omitempty"`
+	TokenHash     string    `json:"-"`
+	RotatedFromID int64     `json:"rotated_from_id,omitempty"`
+	ConsumedAt    time.Time `json:"consumed_at,omitempty"`
+	RevokedAt     time.Time `json:"revoked_at,omitempty"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	UserAgent     string    `json:"user_agent"`
+	IP            string    `json:"ip"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// APIToken represents a revocable service/automation API token (mqk_...).
+type APIToken struct {
+	ID          int64      `json:"id"`
+	Name        string     `json:"name"`
+	UserID      int64      `json:"user_id"`
+	Username    string     `json:"username,omitempty"`
+	Role        string     `json:"role"`
+	Scopes      []string   `json:"scopes"`
+	TokenPrefix string     `json:"token_prefix"`
+	TokenHash   string     `json:"-"`
+	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 // KnownRepo stores discovered repository metadata for fast diagnostics and scheduling.

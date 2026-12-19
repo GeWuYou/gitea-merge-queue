@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FolderGit2,
   History,
+  Layers,
   RefreshCw,
   ScrollText,
   Search,
@@ -18,6 +19,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { EmptyState, Input, PageHeader, Skeleton } from '@/components/ui/controls'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -26,6 +28,8 @@ export function ReposPage() {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const { can } = useAuthCapabilities()
+  const canWriteRepos = can('repos.write')
   const [query, setQuery] = useState('')
 
   const { data, isLoading, isFetching } = useQuery({
@@ -41,6 +45,18 @@ export function ReposPage() {
     },
     onSuccess: (res) => {
       showToast('success', `${t.repos.synced}: +${res.created.length} / =${res.existing.length}`)
+    },
+    onError: (e: Error) => showToast('error', e.message),
+  })
+
+  const enableBatchMut = useMutation({
+    mutationFn: (fullName: string) => {
+      const [owner, repo] = fullName.split('/')
+      return api.enableRepoBatchPrerequisites(owner, repo)
+    },
+    onSuccess: () => {
+      showToast('success', t.repos.batchPrereqEnabled)
+      void qc.invalidateQueries({ queryKey: ['repos'] })
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -175,9 +191,9 @@ export function ReposPage() {
                     </div>
                   </div>
 
-                  <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {r.has_branch_protection ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <>
                         <Badge variant={r.status_check_enabled ? 'success' : 'warning'}>
                           <ShieldCheck className="h-3.5 w-3.5" />
                           {t.repos.statusCheck}
@@ -189,38 +205,59 @@ export function ReposPage() {
                         <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>
                           {t.repos.adminBlock}
                         </Badge>
-                      </div>
+                      </>
                     ) : (
                       <Badge variant="danger">
                         <ShieldAlert className="h-3.5 w-3.5" />
                         {t.repos.noProtection}
                       </Badge>
                     )}
+                    <Badge
+                      variant={r.batch_compatible ? 'success' : 'neutral'}
+                      title={r.batch_incompatibility_reason || ''}
+                    >
+                      <Layers className="h-3 w-3" />
+                      {r.batch_compatible ? t.repos.batchReady : t.repos.batchNotReady}
+                    </Badge>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[var(--app-border)]/70">
-                    <Button size="sm" variant="ghost" className="w-full" asChild>
+                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--app-border)]/70">
+                    <Button size="sm" variant="ghost" className="flex-1" asChild>
                       <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
                         <History className="h-3.5 w-3.5" />
                         <span>{t.repos.viewHistory}</span>
                       </Link>
                     </Button>
-                    <Button size="sm" variant="ghost" className="w-full" asChild>
+                    <Button size="sm" variant="ghost" className="flex-1" asChild>
                       <Link to={`/events?repo=${encodeURIComponent(r.full_name)}`}>
                         <ScrollText className="h-3.5 w-3.5" />
                         <span>{t.repos.viewEvents}</span>
                       </Link>
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="w-full"
-                      onClick={() => syncMut.mutate(r.full_name)}
-                      disabled={syncMut.isPending}
-                    >
-                      <Tag className="h-3.5 w-3.5" />
-                      <span>{t.repos.syncLabels}</span>
-                    </Button>
+                    {canWriteRepos && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="flex-1"
+                        onClick={() => syncMut.mutate(r.full_name)}
+                        disabled={syncMut.isPending}
+                      >
+                        <Tag className="h-3.5 w-3.5" />
+                        <span>{t.repos.syncLabels}</span>
+                      </Button>
+                    )}
+                    {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="w-full"
+                        onClick={() => enableBatchMut.mutate(r.full_name)}
+                        disabled={enableBatchMut.isPending}
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        <span>{t.repos.enableBatchPrereq}</span>
+                      </Button>
+                    )}
                   </div>
                 </article>
               ))}
@@ -272,26 +309,35 @@ export function ReposPage() {
                       </Badge>
                     </td>
                     <td className="px-5 py-4">
-                      {r.has_branch_protection ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant={r.status_check_enabled ? 'success' : 'warning'}>
-                            <ShieldCheck className="h-3.5 w-3.5" />
-                            {t.repos.statusCheck}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {r.has_branch_protection ? (
+                          <>
+                            <Badge variant={r.status_check_enabled ? 'success' : 'warning'}>
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              {t.repos.statusCheck}
+                            </Badge>
+                            <Badge variant={r.block_on_outdated_branch ? 'success' : 'warning'}>
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {t.repos.outdatedBlock}
+                            </Badge>
+                            <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>
+                              {t.repos.adminBlock}
+                            </Badge>
+                          </>
+                        ) : (
+                          <Badge variant="danger">
+                            <ShieldAlert className="h-3.5 w-3.5" />
+                            {t.repos.noProtection}
                           </Badge>
-                          <Badge variant={r.block_on_outdated_branch ? 'success' : 'warning'}>
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {t.repos.outdatedBlock}
-                          </Badge>
-                          <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>
-                            {t.repos.adminBlock}
-                          </Badge>
-                        </div>
-                      ) : (
-                        <Badge variant="danger">
-                          <ShieldAlert className="h-3.5 w-3.5" />
-                          {t.repos.noProtection}
+                        )}
+                        <Badge
+                          variant={r.batch_compatible ? 'success' : 'neutral'}
+                          title={r.batch_incompatibility_reason || ''}
+                        >
+                          <Layers className="h-3 w-3" />
+                          {r.batch_compatible ? t.repos.batchReady : t.repos.batchNotReady}
                         </Badge>
-                      )}
+                      </div>
                     </td>
                     <td className="px-5 py-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
@@ -307,15 +353,28 @@ export function ReposPage() {
                             <span>{t.repos.viewEvents}</span>
                           </Link>
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => syncMut.mutate(r.full_name)}
-                          disabled={syncMut.isPending}
-                        >
-                          <Tag className="h-3.5 w-3.5" />
-                          <span>{t.repos.syncLabels}</span>
-                        </Button>
+                        {canWriteRepos && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => syncMut.mutate(r.full_name)}
+                            disabled={syncMut.isPending}
+                          >
+                            <Tag className="h-3.5 w-3.5" />
+                            <span>{t.repos.syncLabels}</span>
+                          </Button>
+                        )}
+                        {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => enableBatchMut.mutate(r.full_name)}
+                            disabled={enableBatchMut.isPending}
+                          >
+                            <Layers className="h-3.5 w-3.5" />
+                            <span>{t.repos.enableBatchPrereq}</span>
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>

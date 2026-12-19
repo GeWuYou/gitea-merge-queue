@@ -6,6 +6,7 @@ import {
   Clock,
   ExternalLink,
   GitPullRequest,
+  Layers,
   RefreshCw,
   Sliders,
   XCircle,
@@ -24,6 +25,7 @@ interface LiveQueuePreviewCardProps {
   queues: RepoQueueView[]
   repoStats: RepoAnalytics[]
   isLoading: boolean
+  canOperate?: boolean
   onReconcile: (fullName: string) => void
   onEject: (target: { full: string; pr: number }) => void
   reconciling: boolean
@@ -33,6 +35,7 @@ export function LiveQueuePreviewCard({
   queues,
   repoStats,
   isLoading,
+  canOperate = true,
   onReconcile,
   onEject,
   reconciling,
@@ -41,7 +44,7 @@ export function LiveQueuePreviewCard({
   const t = getMessages(locale)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
-  const busyQueues = queues.filter((q) => Boolean(q.active_head) || q.items.length > 0)
+  const busyQueues = queues.filter((q) => Boolean(q.active_batch) || Boolean(q.active_head) || q.items.length > 0)
   const hasBusy = busyQueues.length > 0
 
   useEffect(() => {
@@ -110,16 +113,54 @@ export function LiveQueuePreviewCard({
                     </Badge>
                   )}
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onReconcile(q.repo_full_name)}
-                  disabled={reconciling}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>{t.dashboard.reconcile}</span>
-                </Button>
+                {canOperate && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onReconcile(q.repo_full_name)}
+                    disabled={reconciling}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>{t.dashboard.reconcile}</span>
+                  </Button>
+                )}
               </div>
+
+              {q.active_batch && (
+                <div className="rounded-lg border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)]/35 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center flex-wrap gap-1.5">
+                      <Badge variant="primary">
+                        <Layers className="h-3 w-3" />
+                        {t.queues.batchTitle.replace('{id}', String(q.active_batch.id))}
+                      </Badge>
+                      {q.active_batch.member_prs.map((n) => (
+                        <Badge key={n} variant="neutral">
+                          #{n}
+                        </Badge>
+                      ))}
+                    </div>
+                    {q.active_batch.batch_pr_url && (
+                      <a
+                        href={q.active_batch.batch_pr_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-[var(--app-primary-text)] font-medium hover:underline"
+                      >
+                        {t.queues.batchPRLink.replace('{pr}', String(q.active_batch.batch_pr_number))}
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">
+                    <span className="font-mono truncate">{q.active_batch.last_ci_summary || q.active_batch.batch_branch}</span>
+                    <span className="inline-flex items-center gap-1 tabular-nums shrink-0">
+                      <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)]" />
+                      {formatElapsedSince(q.active_batch.state_entered_at, nowMs)}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {q.active_head && (
                 <>
@@ -138,15 +179,17 @@ export function LiveQueuePreviewCard({
                         {shortSha(q.active_head.head_sha)}
                       </span>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      className="w-full sm:w-auto shrink-0"
-                      onClick={() => onEject({ full: q.repo_full_name, pr: q.active_head!.pr_number })}
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      <span>{t.dashboard.eject}</span>
-                    </Button>
+                    {canOperate && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        className="w-full sm:w-auto shrink-0"
+                        onClick={() => onEject({ full: q.repo_full_name, pr: q.active_head!.pr_number })}
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        <span>{t.dashboard.eject}</span>
+                      </Button>
+                    )}
                   </div>
 
                   <StateStepper state={q.active_head.state} />
@@ -222,16 +265,18 @@ export function LiveQueuePreviewCard({
                     </div>
                   </div>
                 </div>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onReconcile(q.repo_full_name)}
-                  disabled={reconciling}
-                  className="shrink-0"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{t.dashboard.reconcile}</span>
-                </Button>
+                {canOperate && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onReconcile(q.repo_full_name)}
+                    disabled={reconciling}
+                    className="shrink-0"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{t.dashboard.reconcile}</span>
+                  </Button>
+                )}
               </div>
             )
           })}

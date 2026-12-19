@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Cpu, FolderCog, Pencil, Plus, Save, Sliders, Trash2 } from 'lucide-react'
+import { Cpu, FolderCog, Layers, Pencil, Plus, Save, Sliders, Trash2 } from 'lucide-react'
 import { api, type GlobalPolicy, type RepoOverride, type RunnerPool } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/controls'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -32,6 +33,8 @@ export function PoliciesPage() {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const { can } = useAuthCapabilities()
+  const canWritePolicies = can('policies.write')
 
   const { data: globalData } = useQuery({ queryKey: ['policy-global'], queryFn: api.getGlobalPolicy })
   const { data: poolsData } = useQuery({ queryKey: ['policy-pools'], queryFn: api.listPools })
@@ -56,6 +59,8 @@ export function PoliciesPage() {
   const [ovMergeMethod, setOvMergeMethod] = useState('')
   const [ovDryRun, setOvDryRun] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovCancelMain, setOvCancelMain] = useState<'inherit' | 'true' | 'false'>('inherit')
+  const [ovCancelQueued, setOvCancelQueued] = useState<'inherit' | 'true' | 'false'>('inherit')
+  const [ovBatchEnabled, setOvBatchEnabled] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovPaused, setOvPaused] = useState(false)
   const [deleteOvTarget, setDeleteOvTarget] = useState<{ owner: string; repo: string } | null>(null)
 
@@ -159,6 +164,8 @@ export function PoliciesPage() {
       merge_method: ovMergeMethod || undefined,
       dry_run: ovDryRun === 'inherit' ? null : ovDryRun === 'true',
       cancel_superseded_main_ci: ovCancelMain === 'inherit' ? null : ovCancelMain === 'true',
+      cancel_queued_pr_ci: ovCancelQueued === 'inherit' ? null : ovCancelQueued === 'true',
+      batch_enabled: ovBatchEnabled === 'inherit' ? null : ovBatchEnabled === 'true',
     }
     saveOverrideMut.mutate({ owner, repo, ov })
   }
@@ -187,20 +194,28 @@ export function PoliciesPage() {
           {form && (
             <form onSubmit={handleSaveGlobal} className="space-y-6">
               <DomainCard title={t.policies.sectionSwitches} icon={Sliders}>
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4 min-w-0">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 min-w-0">
                   <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.enabled}</div>
                       <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.enabledHint}</p>
                     </div>
-                    <Switch checked={form.enabled} onCheckedChange={(v) => setForm({ ...form, enabled: v })} />
+                    <Switch
+                      checked={form.enabled}
+                      disabled={!canWritePolicies}
+                      onCheckedChange={(v) => setForm({ ...form, enabled: v })}
+                    />
                   </div>
                   <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.dryRun}</div>
                       <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.dryRunHint}</p>
                     </div>
-                    <Switch checked={form.dry_run} onCheckedChange={(v) => setForm({ ...form, dry_run: v })} />
+                    <Switch
+                      checked={form.dry_run}
+                      disabled={!canWritePolicies}
+                      onCheckedChange={(v) => setForm({ ...form, dry_run: v })}
+                    />
                   </div>
                   <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
                     <div className="min-w-0 space-y-1">
@@ -209,8 +224,92 @@ export function PoliciesPage() {
                     </div>
                     <Switch
                       checked={form.cancel_superseded_main_ci}
+                      disabled={!canWritePolicies}
                       onCheckedChange={(v) => setForm({ ...form, cancel_superseded_main_ci: v })}
                     />
+                  </div>
+                  <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.cancelQueuedPRCI}</div>
+                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.cancelQueuedPRCIHint}</p>
+                    </div>
+                    <Switch
+                      checked={Boolean(form.cancel_queued_pr_ci)}
+                      disabled={!canWritePolicies}
+                      onCheckedChange={(v) => setForm({ ...form, cancel_queued_pr_ci: v })}
+                    />
+                  </div>
+                </div>
+              </DomainCard>
+
+              <DomainCard title={t.policies.sectionBatch} icon={Layers}>
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.batchEnabled}</div>
+                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.batchEnabledHint}</p>
+                    </div>
+                    <Switch
+                      checked={Boolean(form.batch_enabled)}
+                      disabled={!canWritePolicies}
+                      onCheckedChange={(v) => setForm({ ...form, batch_enabled: v })}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.batchMaxSize}</Label>
+                      <Input
+                        type="number"
+                        min={2}
+                        max={10}
+                        disabled={!canWritePolicies}
+                        value={form.batch_max_size ?? 3}
+                        onChange={(e) => setForm({ ...form, batch_max_size: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.batchMinWaitSec}</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={300}
+                        disabled={!canWritePolicies}
+                        value={form.batch_min_wait_sec ?? 15}
+                        onChange={(e) => setForm({ ...form, batch_min_wait_sec: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.batchFallbackStrategy}</Label>
+                      <AppSelect
+                        value={form.batch_fallback_strategy ?? 'bisect'}
+                        onValueChange={(v) =>
+                          setForm({
+                            ...form,
+                            batch_fallback_strategy: v as GlobalPolicy['batch_fallback_strategy'],
+                          })
+                        }
+                        options={[
+                          { value: 'bisect', label: 'bisect (fast isolation)' },
+                          { value: 'serial', label: 'serial (one-by-one)' },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>{t.policies.batchCommitStyle}</Label>
+                      <AppSelect
+                        value={form.batch_commit_style ?? 'merge'}
+                        onValueChange={(v) =>
+                          setForm({
+                            ...form,
+                            batch_commit_style: v as GlobalPolicy['batch_commit_style'],
+                          })
+                        }
+                        options={[
+                          { value: 'merge', label: 'merge (--no-ff)' },
+                          { value: 'squash', label: 'squash (linear)' },
+                        ]}
+                      />
+                    </div>
                   </div>
                 </div>
               </DomainCard>
@@ -382,10 +481,12 @@ export function PoliciesPage() {
                   <Badge variant="neutral" className="font-mono">
                     CAS v{form.version}
                   </Badge>
-                  <Button type="submit" disabled={saveGlobalMut.isPending}>
-                    <Save className="h-4 w-4" />
-                    <span>{t.policies.save}</span>
-                  </Button>
+                  {canWritePolicies && (
+                    <Button type="submit" disabled={saveGlobalMut.isPending}>
+                      <Save className="h-4 w-4" />
+                      <span>{t.policies.save}</span>
+                    </Button>
+                  )}
                 </div>
               </DomainCard>
             </form>
@@ -393,39 +494,41 @@ export function PoliciesPage() {
         </TabsContent>
 
         <TabsContent value="pools" className="space-y-5">
-          <DomainCard title={t.policies.poolsTab} icon={Cpu}>
-            <form onSubmit={handleSavePool} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end min-w-0">
-              <div className="space-y-1.5 min-w-0 md:col-span-3">
-                <Label>{t.policies.poolName}</Label>
-                <Input value={poolName} onChange={(e) => setPoolName(e.target.value)} placeholder="shared-ci" required />
-              </div>
-              <div className="space-y-1.5 min-w-0 md:col-span-2">
-                <Label>{t.policies.maxActive}</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={poolMax}
-                  onChange={(e) => setPoolMax(Number(e.target.value))}
-                />
-              </div>
-              <div className="space-y-1.5 min-w-0 md:col-span-4">
-                <Label>{t.policies.repoPatterns}</Label>
-                <Input
-                  value={poolPatterns}
-                  onChange={(e) => setPoolPatterns(e.target.value)}
-                  placeholder="acme/core-engine, acme/web-app"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-3 md:col-span-3">
-                <Switch checked={poolEnabled} onCheckedChange={setPoolEnabled} />
-                <Button type="submit" className="flex-1 min-w-[7rem]" disabled={savePoolMut.isPending}>
-                  <Plus className="h-4 w-4" />
-                  <span>{t.policies.addPool}</span>
-                </Button>
-              </div>
-            </form>
-          </DomainCard>
+          {canWritePolicies && (
+            <DomainCard title={t.policies.poolsTab} icon={Cpu}>
+              <form onSubmit={handleSavePool} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end min-w-0">
+                <div className="space-y-1.5 min-w-0 md:col-span-3">
+                  <Label>{t.policies.poolName}</Label>
+                  <Input value={poolName} onChange={(e) => setPoolName(e.target.value)} placeholder="shared-ci" required />
+                </div>
+                <div className="space-y-1.5 min-w-0 md:col-span-2">
+                  <Label>{t.policies.maxActive}</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={poolMax}
+                    onChange={(e) => setPoolMax(Number(e.target.value))}
+                  />
+                </div>
+                <div className="space-y-1.5 min-w-0 md:col-span-4">
+                  <Label>{t.policies.repoPatterns}</Label>
+                  <Input
+                    value={poolPatterns}
+                    onChange={(e) => setPoolPatterns(e.target.value)}
+                    placeholder="acme/core-engine, acme/web-app"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3 md:col-span-3">
+                  <Switch checked={poolEnabled} onCheckedChange={setPoolEnabled} />
+                  <Button type="submit" className="flex-1 min-w-[7rem]" disabled={savePoolMut.isPending}>
+                    <Plus className="h-4 w-4" />
+                    <span>{t.policies.addPool}</span>
+                  </Button>
+                </div>
+              </form>
+            </DomainCard>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
             {(poolsData?.pools ?? []).map((p) => (
@@ -434,29 +537,31 @@ export function PoliciesPage() {
                 title={p.name}
                 icon={Cpu}
                 actions={
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setPoolName(p.name)
-                        setPoolMax(p.max_active)
-                        setPoolPatterns(p.repo_patterns.join(', '))
-                        setPoolEnabled(p.enabled)
-                      }}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      <span>{t.policies.edit}</span>
-                    </Button>
-                    <Button
-                      size="iconSm"
-                      variant="danger"
-                      aria-label={t.policies.delete}
-                      onClick={() => setDeletePoolTarget(p.name)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
+                  canWritePolicies ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setPoolName(p.name)
+                          setPoolMax(p.max_active)
+                          setPoolPatterns(p.repo_patterns.join(', '))
+                          setPoolEnabled(p.enabled)
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span>{t.policies.edit}</span>
+                      </Button>
+                      <Button
+                        size="iconSm"
+                        variant="danger"
+                        aria-label={t.policies.delete}
+                        onClick={() => setDeletePoolTarget(p.name)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ) : undefined
                 }
               >
                 <div className="space-y-3">
@@ -535,15 +640,41 @@ export function PoliciesPage() {
                   ]}
                 />
               </div>
+              <div className="space-y-1.5">
+                <Label>cancel_queued_ci</Label>
+                <AppSelect
+                  value={ovCancelQueued}
+                  onValueChange={(v) => setOvCancelQueued(v as 'inherit' | 'true' | 'false')}
+                  options={[
+                    { value: 'inherit', label: 'inherit' },
+                    { value: 'true', label: 'true' },
+                    { value: 'false', label: 'false' },
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>batch_enabled</Label>
+                <AppSelect
+                  value={ovBatchEnabled}
+                  onValueChange={(v) => setOvBatchEnabled(v as 'inherit' | 'true' | 'false')}
+                  options={[
+                    { value: 'inherit', label: 'inherit' },
+                    { value: 'true', label: 'true' },
+                    { value: 'false', label: 'false' },
+                  ]}
+                />
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-6 pt-1">
                 <label className="inline-flex items-center gap-2.5 text-sm text-[var(--app-fg-muted)] cursor-pointer">
-                  <Switch checked={ovPaused} onCheckedChange={setOvPaused} />
+                  <Switch checked={ovPaused} disabled={!canWritePolicies} onCheckedChange={setOvPaused} />
                   <span>{t.status.paused}</span>
                 </label>
-                <Button type="submit" disabled={saveOverrideMut.isPending}>
-                  <Save className="h-4 w-4" />
-                  <span>{t.policies.saveOverride}</span>
-                </Button>
+                {canWritePolicies && (
+                  <Button type="submit" disabled={saveOverrideMut.isPending}>
+                    <Save className="h-4 w-4" />
+                    <span>{t.policies.saveOverride}</span>
+                  </Button>
+                )}
               </div>
             </form>
           </DomainCard>
@@ -571,15 +702,25 @@ export function PoliciesPage() {
                         </Badge>
                       )}
                       {ov.merge_method && <Badge variant="neutral">merge={ov.merge_method}</Badge>}
+                      {ov.batch_enabled !== null && ov.batch_enabled !== undefined && (
+                        <Badge variant={ov.batch_enabled ? 'primary' : 'neutral'}>
+                          batch={String(ov.batch_enabled)}
+                        </Badge>
+                      )}
+                      {ov.cancel_queued_pr_ci !== null && ov.cancel_queued_pr_ci !== undefined && (
+                        <Badge variant="info">cancel_queued={String(ov.cancel_queued_pr_ci)}</Badge>
+                      )}
                     </div>
-                    <Button
-                      size="iconSm"
-                      variant="danger"
-                      aria-label={t.policies.delete}
-                      onClick={() => setDeleteOvTarget({ owner: o, repo: r })}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    {canWritePolicies && (
+                      <Button
+                        size="iconSm"
+                        variant="danger"
+                        aria-label={t.policies.delete}
+                        onClick={() => setDeleteOvTarget({ owner: o, repo: r })}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                   </div>
                 )
               })}

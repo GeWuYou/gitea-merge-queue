@@ -5,10 +5,14 @@ import (
 	"time"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
 )
 
 func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequestObject) (generated.GetOverviewResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+		return nil, err
+	}
 	gp := s.policy.Global()
 	pools := s.policy.Pools()
 	openItems, err := s.store.ListOpenQueueItems(ctx)

@@ -53,7 +53,10 @@
 | **优先级插队与堆叠 PR 依赖** | 支持 `priority/urgent`、`priority/high`、`ci` 非抢占式插队，以及 PR 正文 `Depends-On: #123` 前置依赖拓扑排序。 |
 | **首页价值仪表盘、ECharts 与 Prometheus `/metrics`** | 直观量化自动合入数、自动更新分支次数、拦截问题 PR、节省冗余 `main` CI 次数、端到端/排队/CI 耗时与 Webhook 健康度，并内置零依赖 OpenMetrics `/metrics` 指标端点。 |
 | **完成历史、一键重试与全端响应式适配** | 独立 `/queues` 实时队列与历史双标签工作台，支持阶段实时计时、ETA 预估与被踢出 PR 一键重试；手机/平板端自动切换抽屉导航与卡片列表布局。 |
-| **左上角一键验签自动更新** | 点击控制台左上角版本号即可自动检查 GitHub Release、校验 SHA-256 签名清单、`VACUUM INTO` 热备份 SQLite、平滑重启并在失败时自动回滚。 |
+| **批量打包模式（Speculative Batching）** | 将同分支 2～N 条排队 PR 自动合成临时 `mq-batch-<id>` PR，本地精准踢出文本冲突 PR 并保留健康成员，只跑 **1 次 CI** 全绿后 `fast-forward-only` 秒合入 `main`，失败自动退回串行或二分定位坏 PR。 |
+| **排队 PR 抢占式 CI 回收** | 可选开启 `cancel_queued_pr_ci`，当同仓已有活跃头节点或活跃 Batch 占用单机 Runner 时，自动取消排队中 PR 的无效 `pull_request` 流水线。 |
+| **标准双 Token 登录、Gitea OAuth2 与 R1 权限模型** | 内存短期 HS256 Access JWT + 轮换 HttpOnly Refresh Token（含复用检测与整族吊销）、Gitea OAuth2 + PKCE 登录、`viewer`/`operator`/`admin` 11 项能力级 RBAC 与可吊销最小权限 `mqk_...` 服务 API Token。 |
+| **独立版本检查与一键验签自动更新** | 点击左上角 Logo / 标题返回首页，点击下方独立版本号 / 检查更新按钮即可验签 GitHub Release、`VACUUM INTO` 热备份 SQLite、平滑重启并在失败时自动回滚。 |
 
 ---
 
@@ -196,7 +199,8 @@ MQ_UPDATE_EXECUTOR_TOKEN=$(openssl rand -hex 24) \
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [docs/gitea-setup.md](docs/gitea-setup.md) | 专用机器人账号、PAT 权限、System Webhook 与分支保护配置指南 |
+| [docs/security-and-auth.md](docs/security-and-auth.md) | 标准双 Token 会话、Gitea OAuth2 + PKCE、R1 能力级 RBAC、服务 API Token 与 Nginx 反代加固模板 |
+| [docs/gitea-setup.md](docs/gitea-setup.md) | 专用机器人账号、PAT 权限、System Webhook、Batch 前置条件与分支保护配置指南 |
 | [docs/architecture.md](docs/architecture.md) | 状态机不变量、防假绿校验、遥测指标与 SQLite WAL 表结构设计 |
 | [docs/observability-and-ui.md](docs/observability-and-ui.md) | Prometheus `/metrics` 指标清单、分析 API、ECharts 规范与全端响应式设计契约 |
 | [docs/dynamic-tuning.md](docs/dynamic-tuning.md) | Runner 算力池、三层热继承策略与 `.gitea/merge-queue.toml` 参考 |

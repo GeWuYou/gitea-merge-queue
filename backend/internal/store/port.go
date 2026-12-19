@@ -72,4 +72,31 @@ type Store interface {
 	// Known repositories cache
 	UpsertKnownRepo(ctx context.Context, repo domain.KnownRepo) error
 	ListKnownRepos(ctx context.Context) ([]domain.KnownRepo, error)
+
+	// Speculative batches
+	CreateBatch(ctx context.Context, batch domain.QueueBatch) (domain.QueueBatch, error)
+	UpdateBatch(ctx context.Context, batch domain.QueueBatch) error
+	GetActiveBatch(ctx context.Context, repoFullName, baseBranch string) (*domain.QueueBatch, error)
+	ListActiveBatches(ctx context.Context) ([]domain.QueueBatch, error)
+	ListActiveBatchesByRepo(ctx context.Context, repoFullName string) ([]domain.QueueBatch, error)
+
+	// System secrets, users, dual-token sessions, and service API tokens
+	GetOrCreateSystemSecret(ctx context.Context, key string, generator func() (string, error)) (string, error)
+	UpsertUserByExternal(ctx context.Context, u domain.User, defaultRole string) (domain.User, error)
+	EnsureBreakGlassUser(ctx context.Context) (domain.User, error)
+	GetUserByID(ctx context.Context, id int64) (*domain.User, error)
+	ListUsers(ctx context.Context) ([]domain.User, error)
+	UpdateUserRoleAndStatus(ctx context.Context, id int64, role string, disabled bool) (domain.User, error)
+
+	CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error)
+	RotateAuthSession(ctx context.Context, oldTokenHash, newTokenHash string, newExpiresAt time.Time, userAgent, ip string) (rotated domain.AuthSession, reusedFamilyID string, err error)
+	RevokeAuthSessionFamily(ctx context.Context, familyID string) error
+	ListActiveAuthSessions(ctx context.Context, userID int64) ([]domain.AuthSession, error)
+	DeleteExpiredAuthSessions(ctx context.Context, before time.Time) error
+
+	CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain.APIToken, error)
+	FindAPITokenByHash(ctx context.Context, tokenHash string) (*domain.APIToken, error)
+	TouchAPIToken(ctx context.Context, id int64, at time.Time) error
+	ListAPITokens(ctx context.Context, userID int64) ([]domain.APIToken, error)
+	RevokeAPIToken(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error
 }

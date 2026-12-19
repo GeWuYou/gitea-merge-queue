@@ -53,7 +53,7 @@ paths:
     post:
       tags: [auth]
       operationId: login
-      summary: Authenticate with admin token and set HttpOnly session cookie
+      summary: Authenticate with admin token and issue short-lived Access JWT plus HttpOnly rotating Refresh Cookie
       requestBody:
         required: true
         content:
@@ -62,13 +62,43 @@ paths:
               $ref: '#/components/schemas/LoginRequest'
       responses:
         '200':
-          description: Authenticated
+          description: Authenticated with dual-token session
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthStatusResponse'
+                $ref: '#/components/schemas/LoginResponse'
         '401':
           description: Invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many login attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshAuth
+      summary: Rotate HttpOnly Refresh Token cookie and issue a fresh short-lived Access JWT
+      responses:
+        '200':
+          description: Session rotated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Missing, expired, revoked, or replayed refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many refresh attempts
           content:
             application/json:
               schema:
@@ -77,7 +107,7 @@ paths:
     post:
       tags: [auth]
       operationId: logout
-      summary: Clear admin session cookie
+      summary: Revoke current refresh token family and clear Refresh Token cookie
       responses:
         '200':
           description: Logged out
@@ -89,7 +119,7 @@ paths:
     get:
       tags: [auth]
       operationId: getAuthStatus
-      summary: Check whether admin auth is required and current session state
+      summary: Check authentication requirements, current user profile, and granted capabilities
       responses:
         '200':
           description: Auth status
@@ -97,6 +127,139 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthStatusResponse'
+  /api/v1/auth/sessions:
+    get:
+      tags: [auth]
+      operationId: listAuthSessions
+      summary: List active refresh token sessions (all sessions for admin, own sessions otherwise)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Active sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionListResponse'
+  /api/v1/auth/sessions/{family_id}:
+    delete:
+      tags: [auth]
+      operationId: revokeAuthSession
+      summary: Revoke a refresh token session family immediately
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: family_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/auth/tokens:
+    get:
+      tags: [auth]
+      operationId: listAPITokens
+      summary: List service API tokens (all tokens for admin, own tokens otherwise)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Service API tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APITokenListResponse'
+    post:
+      tags: [auth]
+      operationId: createAPIToken
+      summary: Create a revocable service API token (plaintext returned once)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAPITokenRequest'
+      responses:
+        '201':
+          description: Created API token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateAPITokenResponse'
+  /api/v1/auth/tokens/{id}:
+    delete:
+      tags: [auth]
+      operationId: revokeAPIToken
+      summary: Revoke a service API token
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: API token revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/users:
+    get:
+      tags: [auth]
+      operationId: listUsers
+      summary: List console users and their assigned roles (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Console users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+  /api/v1/users/{id}:
+    patch:
+      tags: [auth]
+      operationId: updateUser
+      summary: Update a console user's role or disabled status (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '409':
+          description: Cannot disable or demote the last active admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/overview:
     get:
       tags: [overview]
@@ -516,6 +679,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResult'
+  /api/v1/queues/{owner}/{repo}/batch/abort:
+    post:
+      tags: [queues]
+      operationId: abortRepoBatch
+      summary: Abort the active speculative batch on this repository and return members to serial verification
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Batch aborted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
   /api/v1/repos:
     get:
       tags: [repos]
@@ -547,6 +727,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SyncLabelsResponse'
+  /api/v1/repos/{owner}/{repo}/enable-batch-prerequisites:
+    post:
+      tags: [repos]
+      operationId: enableRepoBatchPrerequisites
+      summary: Enable fast-forward-only, manual merge, and autodetect manual merge settings on the repository
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Repository batch prerequisites enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
   /api/v1/events:
     get:
       tags: [events]
@@ -739,6 +936,51 @@ components:
       properties:
         token:
           type: string
+    UserRole:
+      type: string
+      enum: [viewer, operator, admin]
+    UserProfile:
+      type: object
+      required: [id, username, display_name, source, role, disabled, created_at]
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+        email:
+          type: string
+        source:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+        disabled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        last_login_at:
+          type: string
+          format: date-time
+    UserListResponse:
+      type: object
+      required: [users]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserProfile'
+    UpdateUserRequest:
+      type: object
+      required: [role, disabled]
+      properties:
+        role:
+          $ref: '#/components/schemas/UserRole'
+        disabled:
+          type: boolean
     AuthStatusResponse:
       type: object
       required: [auth_required, authenticated]
@@ -747,6 +989,128 @@ components:
           type: boolean
         authenticated:
           type: boolean
+        oauth_gitea_enabled:
+          type: boolean
+        admin_token_enabled:
+          type: boolean
+        user:
+          $ref: '#/components/schemas/UserProfile'
+        capabilities:
+          type: array
+          items:
+            type: string
+    LoginResponse:
+      type: object
+      required: [auth_required, authenticated, access_token, token_type, expires_in]
+      properties:
+        auth_required:
+          type: boolean
+        authenticated:
+          type: boolean
+        access_token:
+          type: string
+        token_type:
+          type: string
+        expires_in:
+          type: integer
+        user:
+          $ref: '#/components/schemas/UserProfile'
+        capabilities:
+          type: array
+          items:
+            type: string
+    AuthSessionView:
+      type: object
+      required: [family_id, user_id, username, user_agent, ip, created_at, expires_at, current]
+      properties:
+        family_id:
+          type: string
+        user_id:
+          type: integer
+        username:
+          type: string
+        user_agent:
+          type: string
+        ip:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+    AuthSessionListResponse:
+      type: object
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuthSessionView'
+    APITokenView:
+      type: object
+      required: [id, name, user_id, username, role, scopes, token_prefix, created_at]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        user_id:
+          type: integer
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+        scopes:
+          type: array
+          items:
+            type: string
+        token_prefix:
+          type: string
+        last_used_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    APITokenListResponse:
+      type: object
+      required: [tokens]
+      properties:
+        tokens:
+          type: array
+          items:
+            $ref: '#/components/schemas/APITokenView'
+    CreateAPITokenRequest:
+      type: object
+      required: [name, role]
+      properties:
+        name:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+        scopes:
+          type: array
+          items:
+            type: string
+        expires_in_days:
+          type: integer
+    CreateAPITokenResponse:
+      type: object
+      required: [token, plain_token]
+      properties:
+        token:
+          $ref: '#/components/schemas/APITokenView'
+        plain_token:
+          type: string
     EjectRequest:
       type: object
       properties:
@@ -828,6 +1192,10 @@ components:
           type: integer
         branch_update_count:
           type: integer
+        batch_id:
+          type: integer
+        force_serial:
+          type: boolean
         eject_category:
           $ref: '#/components/schemas/EjectCategory'
         ci_timeout_min:
@@ -937,6 +1305,45 @@ components:
       enum:
         - label
         - auto_ready
+    ActiveBatchView:
+      type: object
+      required: [id, repo_full_name, base_branch, batch_branch, batch_pr_number, batch_head_sha, state, member_prs, created_at, state_entered_at]
+      properties:
+        id:
+          type: integer
+        repo_full_name:
+          type: string
+        base_branch:
+          type: string
+        base_sha:
+          type: string
+        batch_branch:
+          type: string
+        batch_pr_number:
+          type: integer
+        batch_pr_url:
+          type: string
+        batch_head_sha:
+          type: string
+        state:
+          type: string
+          enum: [BUILDING, WAITING_CI, MERGING, MERGED, FALLBACK, ABORTED]
+        member_prs:
+          type: array
+          items:
+            type: integer
+        last_ci_summary:
+          type: string
+        last_ci_url:
+          type: string
+        ci_timeout_min:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        state_entered_at:
+          type: string
+          format: date-time
     RepoQueueView:
       type: object
       required: [repo_full_name, pool_name, paused, dry_run, enrollment_mode, items]
@@ -951,6 +1358,10 @@ components:
           type: boolean
         enrollment_mode:
           $ref: '#/components/schemas/EnrollmentMode'
+        batch_enabled:
+          type: boolean
+        active_batch:
+          $ref: '#/components/schemas/ActiveBatchView'
         active_head:
           $ref: '#/components/schemas/QueueItem'
         items:
@@ -1328,10 +1739,24 @@ components:
           type: integer
         cancel_superseded_main_ci:
           type: boolean
+        cancel_queued_pr_ci:
+          type: boolean
         superseded_main_workflows:
           type: array
           items:
             type: string
+        batch_enabled:
+          type: boolean
+        batch_max_size:
+          type: integer
+        batch_min_wait_sec:
+          type: integer
+        batch_fallback_strategy:
+          type: string
+          enum: [bisect, serial]
+        batch_commit_style:
+          type: string
+          enum: [merge, squash]
         labels:
           $ref: '#/components/schemas/LabelConfig'
         hold_labels:
@@ -1409,10 +1834,26 @@ components:
         cancel_superseded_main_ci:
           type: boolean
           nullable: true
+        cancel_queued_pr_ci:
+          type: boolean
+          nullable: true
         superseded_main_workflows:
           type: array
           items:
             type: string
+        batch_enabled:
+          type: boolean
+          nullable: true
+        batch_max_size:
+          type: integer
+          nullable: true
+        batch_min_wait_sec:
+          type: integer
+          nullable: true
+        batch_fallback_strategy:
+          type: string
+        batch_commit_style:
+          type: string
         updated_at:
           type: string
           format: date-time
@@ -1464,6 +1905,18 @@ components:
           type: boolean
         block_admin_merge_override:
           type: boolean
+        required_approvals:
+          type: integer
+        allow_fast_forward_only_merge:
+          type: boolean
+        allow_manual_merge:
+          type: boolean
+        autodetect_manual_merge:
+          type: boolean
+        batch_compatible:
+          type: boolean
+        batch_incompatibility_reason:
+          type: string
         status_check_contexts:
           type: array
           items:
@@ -1507,6 +1960,8 @@ components:
         to_state:
           type: string
         head_sha:
+          type: string
+        actor:
           type: string
         message:
           type: string

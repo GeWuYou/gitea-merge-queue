@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/handler"
 	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
@@ -42,18 +43,30 @@ func New(
 		engine.POST("/webhook", webhookHandler.Handle)
 	}
 
-	// Optional Prometheus / OpenMetrics text endpoint (protected by admin token when auth is enabled).
+	// Optional Prometheus / OpenMetrics text endpoint (requires metrics.read capability when auth is enabled).
 	if opts.MetricsEnabled && opts.MetricsHandler != nil {
 		engine.GET("/metrics", func(c *gin.Context) {
-			if !apiServer.RequestAuthenticated(c) {
-				errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "admin authentication required")
+			actor, err := apiServer.AuthenticateGin(c)
+			if err != nil {
+				c.Header("WWW-Authenticate", "Bearer")
+				errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
+				return
+			}
+			if err := auth.Authorize(actor, auth.CapMetricsRead); err != nil {
+				errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "metrics.read capability required")
 				return
 			}
 			opts.MetricsHandler(c)
 		})
 	}
 
-	// Admin auth middleware protects /api/v1/* except health/ready/auth endpoints.
+	// Browser redirect OAuth2 endpoints for Gitea Authorization Code + PKCE flow.
+	if authSvc := apiServer.AuthService(); authSvc != nil {
+		engine.GET("/api/v1/auth/oauth/gitea/start", authSvc.StartGiteaOAuth)
+		engine.GET("/api/v1/auth/oauth/gitea/callback", authSvc.HandleGiteaCallback)
+	}
+
+	// Auth middleware protects /api/v1/* except health/ready/auth lifecycle endpoints.
 	engine.Use(adminAuthMiddleware(apiServer, errorWriter))
 
 	strict := generated.NewStrictHandlerWithOptions(
@@ -76,7 +89,12 @@ func New(
 				case errors.Is(err, domain.ErrPRNotOpen):
 					errorWriter.WriteError(c, http.StatusConflict, "pr_not_open", err.Error())
 				case errors.Is(err, domain.ErrUnauthorized):
+					c.Header("WWW-Authenticate", "Bearer")
 					errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", err.Error())
+				case errors.Is(err, domain.ErrForbidden):
+					errorWriter.WriteError(c, http.StatusForbidden, "forbidden", err.Error())
+				case errors.Is(err, domain.ErrLastAdmin):
+					errorWriter.WriteError(c, http.StatusConflict, "last_admin", err.Error())
 				default:
 					errorWriter.InternalError(c, err)
 				}
@@ -112,14 +130,19 @@ func adminAuthMiddleware(apiServer *handler.Server, errorWriter *httpresponse.Wr
 			return
 		}
 		switch p {
-		case "/api/v1/health", "/api/v1/ready", "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me":
+		case "/api/v1/health", "/api/v1/ready",
+			"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/me",
+			"/api/v1/auth/oauth/gitea/start", "/api/v1/auth/oauth/gitea/callback":
 			c.Next()
 			return
 		}
-		if !apiServer.RequestAuthenticated(c) {
-			errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "admin authentication required")
+		actor, err := apiServer.AuthenticateGin(c)
+		if err != nil {
+			c.Header("WWW-Authenticate", "Bearer")
+			errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
 			return
 		}
+		auth.SetGinActor(c, actor)
 		c.Next()
 	}
 }

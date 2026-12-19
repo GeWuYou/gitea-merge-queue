@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from '@/components/ui/controls'
 import { formatRelativeTime, shortSha } from '@/lib/utils'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -48,6 +49,8 @@ export function UpdateDialog() {
   const { locale, updateModalOpen, setUpdateModalOpen, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const { can } = useAuthCapabilities()
+  const canUpdateSystem = can('system.update')
 
   const [forceWhenBusy, setForceWhenBusy] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -247,15 +250,17 @@ export function UpdateDialog() {
                   {t.update.checkedAt} {formatRelativeTime(info.last_checked_at)}
                 </span>
               )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => checkMut.mutate()}
-                disabled={checkMut.isPending || operationRunning}
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${checkMut.isPending ? 'animate-spin' : ''}`} />
-                <span>{t.update.checkNow}</span>
-              </Button>
+              {canUpdateSystem && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => checkMut.mutate()}
+                  disabled={checkMut.isPending || operationRunning}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${checkMut.isPending ? 'animate-spin' : ''}`} />
+                  <span>{t.update.checkNow}</span>
+                </Button>
+              )}
             </div>
           </div>
 
@@ -445,7 +450,7 @@ export function UpdateDialog() {
           <Button variant="outline" onClick={() => setUpdateModalOpen(false)}>
             {t.status.close}
           </Button>
-          {info?.can_apply && !operationRunning && !upgradedReady && (
+          {canUpdateSystem && info?.can_apply && !operationRunning && !upgradedReady && (
             <Button
               onClick={() => applyMut.mutate()}
               disabled={applyMut.isPending || (info.active_heads > 0 && !forceWhenBusy)}

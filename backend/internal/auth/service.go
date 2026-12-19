@@ -1,0 +1,526 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+const (
+	RefreshCookieName    = "mq_refresh"
+	RefreshCookiePath    = "/api/v1/auth"
+	OAuthStateCookieName = "mq_oauth_state"
+	APITokenPrefix       = "mqk_"
+)
+
+// Options configures the dual-token authentication and RBAC service.
+type Options struct {
+	AdminToken             string
+	JWTSecret              string
+	PublicURL              string
+	GiteaURL               string
+	GiteaPublicURL         string
+	GiteaOAuthClientID     string
+	GiteaOAuthClientSecret string
+	TrustedOrigins         []string
+	AccessTokenTTL         time.Duration
+	RefreshTokenTTL        time.Duration
+	HTTPClient             *http.Client
+}
+
+// TokenPair is returned on successful login or refresh.
+type TokenPair struct {
+	AccessToken      string
+	ExpiresInSec     int
+	RefreshToken     string
+	RefreshExpiresAt time.Time
+	Actor            Actor
+}
+
+// Service coordinates dual-token issuance, refresh rotation with reuse detection,
+// Gitea OAuth2, break-glass MQ_ADMIN_TOKEN, and revocable service API tokens.
+type Service struct {
+	store           store.Store
+	opts            Options
+	jwtSecret       []byte
+	httpClient      *http.Client
+	loginLimiter    *RateLimiter
+	refreshLimiter  *RateLimiter
+	now             func() time.Time
+	trustedOrigins  map[string]bool
+}
+
+// NewService initializes the auth service, loading or persisting a random HS256 secret when needed.
+func NewService(ctx context.Context, st store.Store, opts Options) (*Service, error) {
+	if opts.AccessTokenTTL <= 0 {
+		opts.AccessTokenTTL = 15 * time.Minute
+	}
+	if opts.RefreshTokenTTL <= 0 {
+		opts.RefreshTokenTTL = 7 * 24 * time.Hour
+	}
+	opts.AdminToken = strings.TrimSpace(opts.AdminToken)
+	opts.PublicURL = strings.TrimRight(strings.TrimSpace(opts.PublicURL), "/")
+	opts.GiteaURL = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(opts.GiteaURL), "/"), "/api/v1")
+	opts.GiteaPublicURL = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(opts.GiteaPublicURL), "/"), "/api/v1")
+	if opts.GiteaPublicURL == "" {
+		opts.GiteaPublicURL = opts.GiteaURL
+	}
+	opts.GiteaOAuthClientID = strings.TrimSpace(opts.GiteaOAuthClientID)
+	opts.GiteaOAuthClientSecret = strings.TrimSpace(opts.GiteaOAuthClientSecret)
+
+	var secretBytes []byte
+	if s := strings.TrimSpace(opts.JWTSecret); s != "" {
+		secretBytes = []byte(s)
+		if len(secretBytes) < 32 {
+			sum := sha256.Sum256(secretBytes)
+			secretBytes = sum[:]
+		}
+	} else {
+		persisted, err := st.GetOrCreateSystemSecret(ctx, "jwt_hs256_secret", func() (string, error) {
+			raw, err := randomBytes(32)
+			if err != nil {
+				return "", err
+			}
+			return base64.RawURLEncoding.EncodeToString(raw), nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("init jwt signing secret: %w", err)
+		}
+		decoded, decErr := base64.RawURLEncoding.DecodeString(persisted)
+		if decErr == nil && len(decoded) >= 32 {
+			secretBytes = decoded
+		} else {
+			sum := sha256.Sum256([]byte(persisted))
+			secretBytes = sum[:]
+		}
+	}
+
+	httpClient := opts.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
+
+	trusted := make(map[string]bool)
+	for _, o := range opts.TrustedOrigins {
+		if norm := normalizeOrigin(o); norm != "" {
+			trusted[norm] = true
+		}
+	}
+	if opts.PublicURL != "" {
+		if norm := normalizeOrigin(opts.PublicURL); norm != "" {
+			trusted[norm] = true
+		}
+	}
+
+	return &Service{
+		store:          st,
+		opts:           opts,
+		jwtSecret:      secretBytes,
+		httpClient:     httpClient,
+		loginLimiter:   NewRateLimiter(15, time.Minute),
+		refreshLimiter: NewRateLimiter(45, time.Minute),
+		now:            func() time.Time { return time.Now().UTC() },
+		trustedOrigins: trusted,
+	}, nil
+}
+
+// AuthRequired reports whether authentication is enforced (either admin token or Gitea OAuth2 configured).
+func (s *Service) AuthRequired() bool {
+	return s.opts.AdminToken != "" || s.GiteaOAuthEnabled()
+}
+
+// AdminTokenEnabled reports whether break-glass MQ_ADMIN_TOKEN login is configured.
+func (s *Service) AdminTokenEnabled() bool {
+	return s.opts.AdminToken != ""
+}
+
+// GiteaOAuthEnabled reports whether Gitea OAuth2 authorization code login is configured.
+func (s *Service) GiteaOAuthEnabled() bool {
+	return s.opts.GiteaOAuthClientID != "" && s.opts.GiteaOAuthClientSecret != "" && s.opts.GiteaURL != ""
+}
+
+// RefreshTTLSeconds returns cookie max-age matching the server refresh session lifetime.
+func (s *Service) RefreshTTLSeconds() int {
+	return int(s.opts.RefreshTokenTTL.Seconds())
+}
+
+// ValidateAdminToken checks candidate against MQ_ADMIN_TOKEN in constant time.
+func (s *Service) ValidateAdminToken(candidate string) bool {
+	if s.opts.AdminToken == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(candidate)), []byte(s.opts.AdminToken)) == 1
+}
+
+// SyntheticLocalAdmin returns an anonymous local admin actor used only when authentication is disabled.
+func (s *Service) SyntheticLocalAdmin() Actor {
+	return Actor{
+		UserID:       0,
+		Username:     "local-admin",
+		DisplayName:  "Local Admin",
+		Role:         RoleAdmin,
+		AuthMethod:   "anonymous_local",
+		Capabilities: CapabilitiesForRole(RoleAdmin),
+	}
+}
+
+// LoginWithAdminToken validates MQ_ADMIN_TOKEN and issues a standard dual-token session.
+func (s *Service) LoginWithAdminToken(ctx context.Context, token, userAgent, ip string) (TokenPair, error) {
+	if !s.ValidateAdminToken(token) {
+		return TokenPair{}, domain.ErrUnauthorized
+	}
+	user, err := s.store.EnsureBreakGlassUser(ctx)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	pair, err := s.issueDualTokenSession(ctx, user, "admin_token_login", userAgent, ip)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: "_system",
+		Kind:         "auth_login",
+		Actor:        user.Username,
+		Message:      "Signed in via MQ_ADMIN_TOKEN (dual-token session issued)",
+	})
+	return pair, nil
+}
+
+// Refresh rotates a refresh token atomically; replays revoke the whole session family.
+func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip string) (TokenPair, error) {
+	rawRefreshToken = strings.TrimSpace(rawRefreshToken)
+	if rawRefreshToken == "" {
+		return TokenPair{}, domain.ErrUnauthorized
+	}
+	oldHash := hashSecret(rawRefreshToken)
+	newRaw, err := randomTokenString(32)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	newHash := hashSecret(newRaw)
+	now := s.now()
+	newExp := now.Add(s.opts.RefreshTokenTTL)
+
+	rotated, reusedFamilyID, err := s.store.RotateAuthSession(ctx, oldHash, newHash, newExp, userAgent, ip)
+	if err != nil {
+		if errors.Is(err, domain.ErrTokenReused) {
+			_ = s.store.AppendEvent(ctx, domain.AuditEvent{
+				RepoFullName: "_system",
+				Kind:         "auth_token_reuse_detected",
+				Message:      fmt.Sprintf("Revoked session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+			})
+		}
+		return TokenPair{}, err
+	}
+
+	user, err := s.store.GetUserByID(ctx, rotated.UserID)
+	if err != nil || user == nil || user.Disabled {
+		_ = s.store.RevokeAuthSessionFamily(ctx, rotated.FamilyID)
+		return TokenPair{}, domain.ErrUnauthorized
+	}
+
+	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, user.Role, rotated.FamilyID, now, s.opts.AccessTokenTTL)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	return TokenPair{
+		AccessToken:      accessJWT,
+		ExpiresInSec:     int(s.opts.AccessTokenTTL.Seconds()),
+		RefreshToken:     newRaw,
+		RefreshExpiresAt: newExp,
+		Actor:            actorFromUser(*user, "jwt", rotated.FamilyID, nil),
+	}, nil
+}
+
+// Logout revokes the session family associated with rawRefreshToken or the current actor's family.
+func (s *Service) Logout(ctx context.Context, rawRefreshToken string, actor *Actor) error {
+	if actor != nil && actor.SessionFamilyID != "" {
+		return s.store.RevokeAuthSessionFamily(ctx, actor.SessionFamilyID)
+	}
+	if strings.TrimSpace(rawRefreshToken) != "" {
+		hash := hashSecret(strings.TrimSpace(rawRefreshToken))
+		rotated, reusedFam, err := s.store.RotateAuthSession(ctx, hash, hashSecret("logout-"+uuid.NewString()), s.now().Add(-time.Second), "", "")
+		if err == nil && rotated.FamilyID != "" {
+			return s.store.RevokeAuthSessionFamily(ctx, rotated.FamilyID)
+		}
+		if reusedFam != "" {
+			return s.store.RevokeAuthSessionFamily(ctx, reusedFam)
+		}
+	}
+	return nil
+}
+
+// AuthenticateRequest resolves the Actor from Authorization: Bearer header (JWT, mqk_ API token, or legacy MQ_ADMIN_TOKEN).
+// When auth is disabled, returns a synthetic local admin actor.
+func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
+	if !s.AuthRequired() {
+		a := s.SyntheticLocalAdmin()
+		return &a, nil
+	}
+	authz := strings.TrimSpace(c.GetHeader("Authorization"))
+	if !strings.HasPrefix(strings.ToLower(authz), "bearer ") {
+		return nil, domain.ErrUnauthorized
+	}
+	raw := strings.TrimSpace(authz[7:])
+	if raw == "" {
+		return nil, domain.ErrUnauthorized
+	}
+	ctx := c.Request.Context()
+
+	// 1. Short-lived Access JWT (reload authoritative role/disabled state from SQLite).
+	if strings.Count(raw, ".") == 2 {
+		claims, err := VerifyAccessToken(s.jwtSecret, raw, s.now())
+		if err == nil {
+			uid, idErr := claims.UserID()
+			if idErr == nil {
+				user, uErr := s.store.GetUserByID(ctx, uid)
+				if uErr == nil && user != nil && !user.Disabled {
+					a := actorFromUser(*user, "jwt", claims.SessionID, nil)
+					return &a, nil
+				}
+			}
+		}
+		return nil, domain.ErrUnauthorized
+	}
+
+	// 2. Service API Token (mqk_...).
+	if strings.HasPrefix(raw, APITokenPrefix) {
+		tok, err := s.store.FindAPITokenByHash(ctx, hashSecret(raw))
+		if err != nil || tok == nil {
+			return nil, domain.ErrUnauthorized
+		}
+		if tok.RevokedAt != nil && !tok.RevokedAt.IsZero() {
+			return nil, domain.ErrUnauthorized
+		}
+		if tok.ExpiresAt != nil && !tok.ExpiresAt.IsZero() && s.now().After(*tok.ExpiresAt) {
+			return nil, domain.ErrUnauthorized
+		}
+		owner, err := s.store.GetUserByID(ctx, tok.UserID)
+		if err != nil || owner == nil || owner.Disabled {
+			return nil, domain.ErrUnauthorized
+		}
+		_ = s.store.TouchAPIToken(ctx, tok.ID, s.now())
+		// Effective role cannot exceed token role or owner's current role.
+		effRole := minRole(Role(tok.Role), Role(owner.Role))
+		caps := ResolveEffectiveCapabilities(effRole, tok.Scopes)
+		a := Actor{
+			UserID:       owner.ID,
+			Username:     owner.Username,
+			DisplayName:  owner.DisplayName,
+			AvatarURL:    owner.AvatarURL,
+			Role:         effRole,
+			AuthMethod:   "api_token",
+			Scopes:       caps,
+			Capabilities: caps,
+		}
+		return &a, nil
+	}
+
+	// 3. Backward-compatible static MQ_ADMIN_TOKEN Bearer header (Prometheus / CLI scripts).
+	if s.ValidateAdminToken(raw) {
+		user, err := s.store.EnsureBreakGlassUser(ctx)
+		if err == nil {
+			a := actorFromUser(user, "admin_token", "", nil)
+			return &a, nil
+		}
+		a := Actor{
+			UserID:       0,
+			Username:     "admin-token",
+			DisplayName:  "Admin Token",
+			Role:         RoleAdmin,
+			AuthMethod:   "admin_token",
+			Capabilities: CapabilitiesForRole(RoleAdmin),
+		}
+		return &a, nil
+	}
+
+	return nil, domain.ErrUnauthorized
+}
+
+// CreateServiceAPIToken mints a revocable mqk_... token returning plaintext once.
+func (s *Service) CreateServiceAPIToken(
+	ctx context.Context,
+	actor Actor,
+	name string,
+	role Role,
+	scopes []string,
+	expiresInDays int,
+) (domain.APIToken, string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 80 {
+		return domain.APIToken{}, "", fmt.Errorf("%w: token name must be 1..80 chars", domain.ErrInvalidPolicy)
+	}
+	if !IsValidRole(string(role)) {
+		return domain.APIToken{}, "", fmt.Errorf("%w: invalid token role %q", domain.ErrInvalidPolicy, role)
+	}
+	// Non-admins cannot mint a token with higher privileges than their own role.
+	if roleRank(role) > roleRank(actor.Role) {
+		return domain.APIToken{}, "", fmt.Errorf("%w: cannot mint token above your own role", domain.ErrForbidden)
+	}
+	cleanScopes := make([]string, 0, len(scopes))
+	for _, sc := range scopes {
+		sc = strings.TrimSpace(sc)
+		if sc == "" {
+			continue
+		}
+		if !IsValidCapability(sc) {
+			return domain.APIToken{}, "", fmt.Errorf("%w: unknown capability scope %q", domain.ErrInvalidPolicy, sc)
+		}
+		cleanScopes = append(cleanScopes, sc)
+	}
+	userID := actor.UserID
+	if userID <= 0 {
+		u, err := s.store.EnsureBreakGlassUser(ctx)
+		if err != nil {
+			return domain.APIToken{}, "", err
+		}
+		userID = u.ID
+	}
+	rawBytes, err := randomBytes(24)
+	if err != nil {
+		return domain.APIToken{}, "", err
+	}
+	plain := APITokenPrefix + hex.EncodeToString(rawBytes)
+	prefix := plain[:12]
+
+	var expPtr *time.Time
+	if expiresInDays > 0 {
+		if expiresInDays > 365 {
+			expiresInDays = 365
+		}
+		exp := s.now().Add(time.Duration(expiresInDays) * 24 * time.Hour)
+		expPtr = &exp
+	}
+	created, err := s.store.CreateAPIToken(ctx, domain.APIToken{
+		Name:        name,
+		UserID:      userID,
+		Username:    actor.Username,
+		Role:        string(role),
+		Scopes:      cleanScopes,
+		TokenPrefix: prefix,
+		TokenHash:   hashSecret(plain),
+		ExpiresAt:   expPtr,
+		CreatedAt:   s.now(),
+	})
+	if err != nil {
+		return domain.APIToken{}, "", err
+	}
+	return created, plain, nil
+}
+
+func (s *Service) issueDualTokenSession(ctx context.Context, user domain.User, authMethod, userAgent, ip string) (TokenPair, error) {
+	now := s.now()
+	familyID := uuid.NewString()
+	rawRefresh, err := randomTokenString(32)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	refreshExp := now.Add(s.opts.RefreshTokenTTL)
+	if _, err := s.store.CreateAuthSession(ctx, domain.AuthSession{
+		FamilyID:  familyID,
+		UserID:    user.ID,
+		TokenHash: hashSecret(rawRefresh),
+		ExpiresAt: refreshExp,
+		UserAgent: truncateUA(userAgent),
+		IP:        ip,
+		CreatedAt: now,
+	}); err != nil {
+		return TokenPair{}, err
+	}
+	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, user.Role, familyID, now, s.opts.AccessTokenTTL)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	return TokenPair{
+		AccessToken:      accessJWT,
+		ExpiresInSec:     int(s.opts.AccessTokenTTL.Seconds()),
+		RefreshToken:     rawRefresh,
+		RefreshExpiresAt: refreshExp,
+		Actor:            actorFromUser(user, authMethod, familyID, nil),
+	}, nil
+}
+
+func actorFromUser(u domain.User, authMethod, familyID string, scopes []string) Actor {
+	role := Role(u.Role)
+	if !IsValidRole(u.Role) {
+		role = RoleViewer
+	}
+	caps := ResolveEffectiveCapabilities(role, scopes)
+	return Actor{
+		UserID:          u.ID,
+		Username:        u.Username,
+		DisplayName:     u.DisplayName,
+		AvatarURL:       u.AvatarURL,
+		Role:            role,
+		AuthMethod:      authMethod,
+		SessionFamilyID: familyID,
+		Capabilities:    caps,
+	}
+}
+
+func roleRank(r Role) int {
+	switch r {
+	case RoleAdmin:
+		return 3
+	case RoleOperator:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func minRole(a, b Role) Role {
+	if roleRank(a) <= roleRank(b) {
+		return a
+	}
+	return b
+}
+
+func hashSecret(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func randomBytes(n int) ([]byte, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func randomTokenString(n int) (string, error) {
+	b, err := randomBytes(n)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func shortID(v string) string {
+	if len(v) > 8 {
+		return v[:8]
+	}
+	return v
+}
+
+func truncateUA(ua string) string {
+	ua = strings.TrimSpace(ua)
+	if len(ua) > 200 {
+		return ua[:200]
+	}
+	return ua
+}

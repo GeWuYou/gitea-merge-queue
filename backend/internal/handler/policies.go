@@ -2,17 +2,26 @@ package handler
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 )
 
-func (s *Server) GetGlobalPolicy(_ context.Context, _ generated.GetGlobalPolicyRequestObject) (generated.GetGlobalPolicyResponseObject, error) {
+func (s *Server) GetGlobalPolicy(ctx context.Context, _ generated.GetGlobalPolicyRequestObject) (generated.GetGlobalPolicyResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
+		return nil, err
+	}
 	return generated.GetGlobalPolicy200JSONResponse(toGlobalPolicyDTO(s.policy.Global())), nil
 }
 
 func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.UpdateGlobalPolicyRequestObject) (generated.UpdateGlobalPolicyResponseObject, error) {
+	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	if err != nil {
+		return nil, err
+	}
 	if request.Body == nil {
 		return generated.UpdateGlobalPolicy400JSONResponse{
 			Code:      "bad_request",
@@ -39,10 +48,19 @@ func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.Updat
 		}
 		return nil, err
 	}
+	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: "_system",
+		Kind:         "policy_updated",
+		Actor:        actor.Username,
+		Message:      fmt.Sprintf("Updated global policy to v%d (enabled=%v, dry_run=%v, batch=%v)", saved.Version, saved.Enabled, saved.DryRun, saved.BatchEnabled),
+	})
 	return generated.UpdateGlobalPolicy200JSONResponse(toGlobalPolicyDTO(saved)), nil
 }
 
-func (s *Server) ListRunnerPools(_ context.Context, _ generated.ListRunnerPoolsRequestObject) (generated.ListRunnerPoolsResponseObject, error) {
+func (s *Server) ListRunnerPools(ctx context.Context, _ generated.ListRunnerPoolsRequestObject) (generated.ListRunnerPoolsResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
+		return nil, err
+	}
 	pools := s.policy.Pools()
 	out := make([]generated.RunnerPool, 0, len(pools))
 	for _, p := range pools {
@@ -52,6 +70,10 @@ func (s *Server) ListRunnerPools(_ context.Context, _ generated.ListRunnerPoolsR
 }
 
 func (s *Server) UpsertRunnerPool(ctx context.Context, request generated.UpsertRunnerPoolRequestObject) (generated.UpsertRunnerPoolResponseObject, error) {
+	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	if err != nil {
+		return nil, err
+	}
 	if request.Body == nil {
 		return nil, domain.ErrInvalidPolicy
 	}
@@ -65,17 +87,36 @@ func (s *Server) UpsertRunnerPool(ctx context.Context, request generated.UpsertR
 	if err != nil {
 		return nil, err
 	}
+	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: "_system",
+		Kind:         "pool_updated",
+		Actor:        actor.Username,
+		Message:      fmt.Sprintf("Saved runner pool %q (max_active=%d, enabled=%v)", saved.Name, saved.MaxActive, saved.Enabled),
+	})
 	return generated.UpsertRunnerPool200JSONResponse(toRunnerPoolDTO(saved)), nil
 }
 
 func (s *Server) DeleteRunnerPool(ctx context.Context, request generated.DeleteRunnerPoolRequestObject) (generated.DeleteRunnerPoolResponseObject, error) {
+	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.policy.DeletePool(ctx, request.Name); err != nil {
 		return nil, err
 	}
+	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: "_system",
+		Kind:         "pool_deleted",
+		Actor:        actor.Username,
+		Message:      fmt.Sprintf("Deleted runner pool %q", request.Name),
+	})
 	return generated.DeleteRunnerPool200JSONResponse{Ok: true, Message: "runner pool deleted"}, nil
 }
 
-func (s *Server) ListRepoOverrides(_ context.Context, _ generated.ListRepoOverridesRequestObject) (generated.ListRepoOverridesResponseObject, error) {
+func (s *Server) ListRepoOverrides(ctx context.Context, _ generated.ListRepoOverridesRequestObject) (generated.ListRepoOverridesResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
+		return nil, err
+	}
 	ovs := s.policy.RepoOverrides()
 	out := make([]generated.RepoOverride, 0, len(ovs))
 	for _, ov := range ovs {
@@ -85,6 +126,10 @@ func (s *Server) ListRepoOverrides(_ context.Context, _ generated.ListRepoOverri
 }
 
 func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.UpsertRepoOverrideRequestObject) (generated.UpsertRepoOverrideResponseObject, error) {
+	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	if err != nil {
+		return nil, err
+	}
 	if request.Body == nil {
 		return nil, domain.ErrInvalidPolicy
 	}
@@ -93,13 +138,30 @@ func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.Upser
 	if err != nil {
 		return nil, err
 	}
+	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: saved.RepoFullName,
+		Kind:         "repo_override_updated",
+		Actor:        actor.Username,
+		Message:      fmt.Sprintf("Updated repository policy override for %s", saved.RepoFullName),
+	})
 	return generated.UpsertRepoOverride200JSONResponse(toRepoOverrideDTO(saved)), nil
 }
 
 func (s *Server) DeleteRepoOverride(ctx context.Context, request generated.DeleteRepoOverrideRequestObject) (generated.DeleteRepoOverrideResponseObject, error) {
-	if err := s.policy.DeleteRepoOverride(ctx, request.Owner+"/"+request.Repo); err != nil {
+	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	if err != nil {
 		return nil, err
 	}
+	fullName := request.Owner + "/" + request.Repo
+	if err := s.policy.DeleteRepoOverride(ctx, fullName); err != nil {
+		return nil, err
+	}
+	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: fullName,
+		Kind:         "repo_override_deleted",
+		Actor:        actor.Username,
+		Message:      fmt.Sprintf("Deleted repository policy override for %s", fullName),
+	})
 	return generated.DeleteRepoOverride200JSONResponse{Ok: true, Message: "repo override deleted"}, nil
 }
 
@@ -125,6 +187,8 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 	for k, v := range p.PriorityWeights {
 		weights[k] = v
 	}
+	fallback := generated.GlobalPolicyBatchFallbackStrategy(p.EffectiveBatchFallbackStrategy())
+	commitStyle := generated.GlobalPolicyBatchCommitStyle(p.EffectiveBatchCommitStyle())
 	return generated.GlobalPolicy{
 		Version:                 p.Version,
 		Enabled:                 p.Enabled,
@@ -142,7 +206,13 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 		ReconcileActiveSec:      p.ReconcileActiveSec,
 		ReconcileIdleSec:        p.ReconcileIdleSec,
 		CancelSupersededMainCi:  p.CancelSupersededMainCI,
+		CancelQueuedPrCi:        boolPtr(p.CancelQueuedPRCI),
 		SupersededMainWorkflows: wfs,
+		BatchEnabled:            boolPtr(p.BatchEnabled),
+		BatchMaxSize:            intPtr(p.EffectiveBatchMaxSize()),
+		BatchMinWaitSec:         intPtr(p.BatchMinWaitSec),
+		BatchFallbackStrategy:   &fallback,
+		BatchCommitStyle:        &commitStyle,
 		Labels: generated.LabelConfig{
 			Queue:  p.Labels.Queue,
 			Failed: p.Labels.Failed,
@@ -172,6 +242,30 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 	if enrollmentMode == "" {
 		enrollmentMode = "label"
 	}
+	cancelQueuedPRCI := false
+	if dto.CancelQueuedPrCi != nil {
+		cancelQueuedPRCI = *dto.CancelQueuedPrCi
+	}
+	batchEnabled := false
+	if dto.BatchEnabled != nil {
+		batchEnabled = *dto.BatchEnabled
+	}
+	batchMaxSize := 3
+	if dto.BatchMaxSize != nil {
+		batchMaxSize = *dto.BatchMaxSize
+	}
+	batchMinWait := 15
+	if dto.BatchMinWaitSec != nil {
+		batchMinWait = *dto.BatchMinWaitSec
+	}
+	batchFallback := "bisect"
+	if dto.BatchFallbackStrategy != nil && string(*dto.BatchFallbackStrategy) != "" {
+		batchFallback = string(*dto.BatchFallbackStrategy)
+	}
+	batchStyle := "merge"
+	if dto.BatchCommitStyle != nil && string(*dto.BatchCommitStyle) != "" {
+		batchStyle = string(*dto.BatchCommitStyle)
+	}
 	return domain.GlobalPolicy{
 		Version:                dto.Version,
 		Enabled:                dto.Enabled,
@@ -189,7 +283,13 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 		ReconcileActiveSec:     dto.ReconcileActiveSec,
 		ReconcileIdleSec:       dto.ReconcileIdleSec,
 		CancelSupersededMainCI: dto.CancelSupersededMainCi,
+		CancelQueuedPRCI:       cancelQueuedPRCI,
 		SupersededMainWorkflow: append([]string(nil), dto.SupersededMainWorkflows...),
+		BatchEnabled:           batchEnabled,
+		BatchMaxSize:           batchMaxSize,
+		BatchMinWaitSec:        batchMinWait,
+		BatchFallbackStrategy:  batchFallback,
+		BatchCommitStyle:       batchStyle,
 		Labels: domain.LabelConfig{
 			Queue:  dto.Labels.Queue,
 			Failed: dto.Labels.Failed,
@@ -241,7 +341,13 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		OnActivePush:            strPtrOrNil(ov.OnActivePush),
 		CiTimeoutMin:            ov.CITimeoutMin,
 		CancelSupersededMainCi:  ov.CancelSupersededMainCI,
+		CancelQueuedPrCi:        ov.CancelQueuedPRCI,
 		SupersededMainWorkflows: wfs,
+		BatchEnabled:            ov.BatchEnabled,
+		BatchMaxSize:            ov.BatchMaxSize,
+		BatchMinWaitSec:         ov.BatchMinWaitSec,
+		BatchFallbackStrategy:   strPtrOrNil(ov.BatchFallbackStrategy),
+		BatchCommitStyle:        strPtrOrNil(ov.BatchCommitStyle),
 		UpdatedAt:               &upd,
 	}
 }
@@ -253,6 +359,16 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 		DryRun:                 dto.DryRun,
 		CITimeoutMin:           dto.CiTimeoutMin,
 		CancelSupersededMainCI: dto.CancelSupersededMainCi,
+		CancelQueuedPRCI:       dto.CancelQueuedPrCi,
+		BatchEnabled:           dto.BatchEnabled,
+		BatchMaxSize:           dto.BatchMaxSize,
+		BatchMinWaitSec:        dto.BatchMinWaitSec,
+	}
+	if dto.BatchFallbackStrategy != nil {
+		ov.BatchFallbackStrategy = *dto.BatchFallbackStrategy
+	}
+	if dto.BatchCommitStyle != nil {
+		ov.BatchCommitStyle = *dto.BatchCommitStyle
 	}
 	if dto.EnrollmentMode != nil {
 		ov.EnrollmentMode = *dto.EnrollmentMode

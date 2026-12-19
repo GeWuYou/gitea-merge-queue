@@ -8,10 +8,14 @@ import (
 	"time"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 )
 
 func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalyticsRequestObject) (generated.GetAnalyticsResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 
 	window := "7d"
@@ -84,7 +88,7 @@ func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalytic
 			summary.EnqueuedTotal++
 		case "branch_updated":
 			summary.BranchUpdates++
-		case "superseded_main_ci_cancelled":
+		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled":
 			summary.CancelledMainCi++
 		}
 	}
@@ -197,7 +201,7 @@ func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalytic
 			agg.ejected++
 		case "branch_updated":
 			agg.branchUpdates++
-		case "superseded_main_ci_cancelled":
+		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled":
 			agg.cancelledMainCI++
 		}
 	}
@@ -445,7 +449,7 @@ func buildAnalyticsTrends(
 			points[idx].Ejected++
 		case "branch_updated":
 			points[idx].BranchUpdates++
-		case "superseded_main_ci_cancelled":
+		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled":
 			points[idx].CancelledMainCi++
 		case "enqueued":
 			points[idx].Enqueued++

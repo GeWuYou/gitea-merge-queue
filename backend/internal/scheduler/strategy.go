@@ -77,21 +77,23 @@ func (SerialPoolStrategy) SelectNext(
 	return ScheduleDecision{Promote: &chosen}
 }
 
-// CountPoolActive counts how many active head PRs currently run across all repos matching pool.
+// CountPoolActive counts how many active (repo, base_branch) runner slots currently run across repos matching pool.
+// A multi-PR speculative batch on one (repo, base_branch) counts as 1 runner slot.
 func CountPoolActive(allOpen []domain.QueueItem, pool *domain.RunnerPool) int {
 	if pool == nil {
 		return 0
 	}
-	cnt := 0
+	slots := make(map[string]struct{})
 	for _, it := range allOpen {
 		if !it.State.IsActive() {
 			continue
 		}
 		if repoMatchesPool(it.RepoFullName, pool) {
-			cnt++
+			key := strings.ToLower(it.RepoFullName) + "\x00" + it.BaseBranch
+			slots[key] = struct{}{}
 		}
 	}
-	return cnt
+	return len(slots)
 }
 
 // CountPoolQueued counts how many queued/waiting PRs belong to pool.

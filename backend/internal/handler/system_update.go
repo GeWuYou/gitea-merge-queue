@@ -5,23 +5,33 @@ import (
 	"errors"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
 	"github.com/GeWuYou/gitea-merge-queue/internal/updater"
 )
 
 func (s *Server) GetSystemUpdate(ctx context.Context, _ generated.GetSystemUpdateRequestObject) (generated.GetSystemUpdateResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+		return nil, err
+	}
 	activeHeads := s.countActiveHeads(ctx)
 	info := s.updater.GetInfo(ctx, activeHeads)
 	return generated.GetSystemUpdate200JSONResponse(toGeneratedUpdateInfo(info)), nil
 }
 
 func (s *Server) CheckSystemUpdate(ctx context.Context, _ generated.CheckSystemUpdateRequestObject) (generated.CheckSystemUpdateResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapSystemUpdate); err != nil {
+		return nil, err
+	}
 	activeHeads := s.countActiveHeads(ctx)
 	info := s.updater.ForceCheck(ctx, activeHeads)
 	return generated.CheckSystemUpdate200JSONResponse(toGeneratedUpdateInfo(info)), nil
 }
 
 func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySystemUpdateRequestObject) (generated.ApplySystemUpdateResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapSystemUpdate); err != nil {
+		return nil, err
+	}
 	applyReq := updater.ApplyRequest{}
 	if req.Body != nil {
 		if req.Body.TargetVersion != nil {
@@ -67,7 +77,10 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 	return generated.ApplySystemUpdate202JSONResponse(toGeneratedOperationStatus(op)), nil
 }
 
-func (s *Server) GetSystemUpdateStatus(_ context.Context, _ generated.GetSystemUpdateStatusRequestObject) (generated.GetSystemUpdateStatusResponseObject, error) {
+func (s *Server) GetSystemUpdateStatus(ctx context.Context, _ generated.GetSystemUpdateStatusRequestObject) (generated.GetSystemUpdateStatusResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+		return nil, err
+	}
 	op := s.updater.ReadStatus()
 	return generated.GetSystemUpdateStatus200JSONResponse(toGeneratedOperationStatus(op)), nil
 }

@@ -4,23 +4,36 @@
 
 ```text
 cmd/mergequeue (explicit dependency assembly, zero init() magic)
-  ├── internal/router   (Gin wiring, Admin Auth, /webhook, /metrics, Embedded SPA)
-  ├── internal/handler  (Strict OpenAPI REST handlers: overview, analytics, queues, repos, policies, events)
+  ├── internal/router   (Gin wiring, Dual-Token Auth middleware, OAuth2 routes, /webhook, /metrics, Embedded SPA)
+  ├── internal/auth     (HS256 Access JWT, rotating opaque Refresh sessions, Gitea OAuth2+PKCE, R1 11-capability RBAC, CSRF & rate limiter)
+  ├── internal/handler  (Strict OpenAPI REST handlers: overview, analytics, queues, repos, policies, events, auth, access, system_update)
   ├── internal/metrics  (Zero-dependency Prometheus / OpenMetrics v0.0.4 /metrics exporter)
   ├── internal/webhook  (HMAC-SHA256 Gitea webhook verifier, delivery recorder, & debounced signal)
   ├── internal/policy   (3-layer runtime policy + zero-HTTP EffectiveLocal fast path)
-  └── internal/scheduler (Per-repo mutex + Pool Quota Strategy + Reconciler + Dual-Source CI Evaluator)
-        ├── internal/domain   (Pure models, queue states, EjectCategory, timing helpers, priority ordering)
+  └── internal/scheduler (Per-repo mutex + Pool Quota Strategy + Serial/Batch Coordinator + Queued-PR CI Canceller + Dual-Source CI Evaluator)
+        ├── internal/domain   (Pure models, queue/batch states, EjectCategory, timing helpers, priority ordering)
         ├── internal/forge    (ForgeClient port -> internal/forge/gitea REST v1 adapter)
-        ├── internal/store    (Store port -> internal/store/sqlite WAL + embedded migrations 001/002)
+        ├── internal/gitops   (Isolated local git batch builder with GIT_CONFIG_COUNT auth, core.hooksPath=/dev/null, & single-PR conflict ejection)
+        ├── internal/store    (Store port -> internal/store/sqlite WAL + embedded migrations 001..004)
         └── internal/resolver (Phase 2 ConflictResolver port -> NoopResolver default)
 ```
 
-## State Machine
+## State Machine (Serial & Speculative Batching)
 
-Each `(repo_full_name, base_branch)` pair allows at most **one** active head PR enforced both by an in-memory per-repository mutex and a SQLite partial unique index:
+Each `(repo_full_name, base_branch)` pair allows at most **one** active pipeline (either one serial head PR or one speculative batch) enforced by both a per-repository mutex and SQLite partial unique indexes:
 
-`QUEUED` / `WAITING_DEP` → `CHECKING_HEAD` → `UPDATING` (skipped if `merge_base == base.sha`) → `WAITING_CI` → `MERGING` → `MERGED` (or `EJECTED` on conflict/CI failure/timeout).
+- **Serial mode (default)**: `QUEUED` / `WAITING_DEP` → `CHECKING_HEAD` → `UPDATING` (skipped if `merge_base == base.sha`) → `WAITING_CI` → `MERGING` → `MERGED` (or `EJECTED` on conflict/CI failure/timeout).
+- **Speculative Batching mode (`batch_enabled: true`)**:
+  1. When 2..`batch_max_size` eligible `QUEUED` PRs target the same base branch (or after `batch_min_wait_sec` elapses for a single PR, falling back to serial), `internal/gitops.ExecBuilder` fetches `base` + `refs/pull/<N>/head` into an isolated cache dir (`/data/git-cache`), merges each PR sequentially onto `mq-batch-<id>` (`merge --no-ff` default or `squash`), **ejects only conflicting PRs** without aborting healthy members, and pushes `mq-batch-<id>`.
+  2. Opens an ephemeral Batch PR (`mq-batch-<id>` → `base`, labeled `mq:batch`, ignored by normal enrollment) so Gitea Actions runs **one** `pull_request` CI pass for the entire batch.
+  3. On green CI, merges the Batch PR via `fast-forward-only` (preserving exact tested SHAs), deletes `mq-batch-<id>`, and closes member PRs via Gitea `autodetect_manual_merge` or `POST /pulls/{pr}/merge` (`Do: "manually-merged"`).
+  4. On CI failure/timeout, closes the Batch PR, deletes `mq-batch-<id>`, and falls back to `serial` (N ≤ 3) or `bisect` (N ≥ 4, halving batch size) to isolate the bad PR.
+  5. **Safety degradation**: Automatically degrades to serial mode if branch protection enforces `required_approvals > 0` or the repository lacks `allow_fast_forward_only_merge` / `allow_manual_merge` (`autodetect_manual_merge`).
+- **Preempted Queued-PR CI Cancellation (`cancel_queued_pr_ci`)**: When an active head or active batch occupies `(repo, base_branch)`, optional policy switch cancels in-flight `pull_request` / `pull_request_sync` Actions runs for waiting `QUEUED`/`WAITING_DEP` PRs (recording `queued_pr_ci_cancelled`) so single-host runners stay focused on the active pipeline.
+
+## Container Runtime
+
+The runtime image uses `alpine:3.21` with `git`, `ca-certificates`, and `tzdata` running as **exact `nonroot` UID/GID `65532:65532`** (preserving full `/data` volume ownership compatibility with prior distroless images) and recommended `mem_limit: 512m` for local git batch merges.
 
 ## Dual-Engine Reconciliation
 
@@ -36,4 +49,4 @@ Migration `002_metrics_and_telemetry.sql` extends SQLite with first-class value 
 - **Webhook Pulse**: `webhook_deliveries` records every webhook outcome (`accepted`, `ignored`, `invalid_signature`, `bad_request`) and is automatically pruned to a 30-day rolling window during the idle reconcile loop.
 - **Zero-HTTP Read Path**: Both `GET /api/v1/analytics` and `GET /metrics` resolve repository state exclusively from SQLite and `policy.Manager.EffectiveLocal(...)`, never blocking on external Gitea API calls.
 
-See [docs/observability-and-ui.md](docs/observability-and-ui.md) for the complete Prometheus metric catalog, ECharts dashboard design, and mobile/tablet responsive contract.
+See [docs/observability-and-ui.md](docs/observability-and-ui.md) for the Prometheus metric catalog, ECharts dashboard design, and mobile/tablet responsive contract, and [docs/security-and-auth.md](docs/security-and-auth.md) for Dual-Token Auth, Gitea OAuth2, R1 RBAC, and reverse-proxy hardening.

@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { useUIStore } from '@/stores/uiStore'
 import { App } from './App'
@@ -216,18 +216,65 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     window.history.pushState({}, '', '/')
   })
 
-  it('renders auth gate when auth_required is true and not authenticated', async () => {
+  afterEach(() => {
+    useUIStore.getState().setUpdateModalOpen(false)
+    cleanup()
+  })
+
+  it('renders auth gate with Gitea OAuth2 button when oauth_gitea_enabled is true', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({ auth_required: true, authenticated: false }),
+      vi.fn().mockImplementation((input: string | URL) => {
+        const url = String(input)
+        if (url.includes('/auth/refresh')) {
+          return Promise.resolve({ ok: false, status: 401, text: async () => JSON.stringify({ code: 'unauthorized' }) })
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              auth_required: true,
+              authenticated: false,
+              oauth_gitea_enabled: true,
+              admin_token_enabled: true,
+            }),
+        })
       }),
     )
     render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
     await waitFor(() => {
       expect(screen.getByText('Gitea Merge Queue')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Gitea/i })).toBeInTheDocument()
+    })
+  })
+
+  it('uses 仪表盘 nav label and separates Brand home navigation from Check Updates dialog', async () => {
+    const fetchMock = createFetchMock()
+    vi.stubGlobal('fetch', fetchMock)
+    useUIStore.getState().setLocale('zh-CN')
+    window.history.pushState({}, '', '/queues')
+
+    render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
+    await waitFor(() => {
+      expect(screen.queryByText('首页仪表盘')).not.toBeInTheDocument()
+      expect(screen.queryByText('合并队列仪表盘')).not.toBeInTheDocument()
+      expect(screen.getAllByText('仪表盘').length).toBeGreaterThanOrEqual(1)
+    })
+
+    // Clicking the brand link navigates to "/" without opening UpdateDialog.
+    const brandLinks = screen.getAllByRole('link', { name: /Gitea Merge Queue/i })
+    fireEvent.click(brandLinks[0])
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/')
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    // Clicking the separate version / check updates button opens UpdateDialog.
+    const updateBtns = screen.getAllByRole('button', { name: /系统版本与自动更新|Version & Updates|检查更新/i })
+    fireEvent.click(updateBtns[0])
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
   })
 

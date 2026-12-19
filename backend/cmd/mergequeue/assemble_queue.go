@@ -6,6 +6,7 @@ import (
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/config"
 	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
+	"github.com/GeWuYou/gitea-merge-queue/internal/gitops"
 	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
 	"github.com/GeWuYou/gitea-merge-queue/internal/resolver"
 	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
@@ -42,6 +43,7 @@ func assembleQueue(
 	if err != nil {
 		return nil, nil, err
 	}
-	eng := scheduler.NewEngine(st, fc, pm, resolver.NoopResolver{}, logger)
+	eng := scheduler.NewEngine(st, fc, pm, resolver.NoopResolver{}, logger).
+		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.GiteaURL, cfg.GiteaToken))
 	return pm, eng, nil
 }

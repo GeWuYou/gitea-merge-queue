@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUpCircle,
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   FolderGit2,
   GitMerge,
+  KeyRound,
   Languages,
   LayoutDashboard,
   LogOut,
@@ -20,7 +21,7 @@ import {
   Sliders,
   Sun,
 } from 'lucide-react'
-import { api } from '@/api/client'
+import { api, type UserProfile } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -42,6 +43,7 @@ import { useUIStore, type AccentPreset } from '@/stores/uiStore'
 
 interface AppShellProps {
   authRequired: boolean
+  user?: UserProfile
 }
 
 const ACCENT_SWATCHES: { id: AccentPreset; color: string }[] = [
@@ -51,7 +53,7 @@ const ACCENT_SWATCHES: { id: AccentPreset; color: string }[] = [
   { id: 'emerald', color: '#16805a' },
 ]
 
-export function AppShell({ authRequired }: AppShellProps) {
+export function AppShell({ authRequired, user }: AppShellProps) {
   const {
     theme,
     setTheme,
@@ -118,10 +120,13 @@ export function AppShell({ authRequired }: AppShellProps) {
           { to: '/repos', label: t.nav.repos, icon: FolderGit2, end: false, badge: 0 },
           { to: '/policies', label: t.nav.policies, icon: Sliders, end: false, badge: 0 },
           { to: '/events', label: t.nav.events, icon: ScrollText, end: false, badge: 0 },
+          ...(authRequired
+            ? [{ to: '/access', label: t.nav.access, icon: KeyRound, end: false, badge: 0 }]
+            : []),
         ],
       },
     ],
-    [t, liveQueueCount],
+    [t, liveQueueCount, authRequired],
   )
 
   const currentPageLabel = useMemo(() => {
@@ -200,63 +205,70 @@ export function AppShell({ authRequired }: AppShellProps) {
             sidebarCollapsed ? 'w-[72px]' : 'w-[248px]',
           )}
         >
-          {/* Top-left Brand + Clickable Version & Auto-Update Pill */}
+          {/* Top-left Brand Link (to /) + Independent Version / Check-Update Button */}
           <div
             className={cn(
               'h-16 border-b border-[var(--app-border)] flex items-center shrink-0',
               sidebarCollapsed ? 'justify-center px-2' : 'px-4 gap-3',
             )}
           >
-            <Tooltip
-              content={`${t.brand} · ${displayVersion}${hasUpdate ? ` (${t.update.updateAvailable}: ${updateInfo?.latest_tag})` : ''}`}
-              disabled={!sidebarCollapsed}
-            >
-              <button
-                type="button"
-                onClick={() => setUpdateModalOpen(true)}
-                className={cn(
-                  'group relative flex items-center text-left rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-                  sidebarCollapsed ? 'p-1.5 hover:bg-[var(--app-surface-muted)]' : 'w-full gap-3 py-1.5 px-1 -mx-1 hover:bg-[var(--app-surface-muted)]/70',
-                )}
-                aria-label={t.update.title}
-              >
-                <div className="relative h-9 w-9 shrink-0 group-hover:scale-[1.04] transition-transform">
+            {sidebarCollapsed ? (
+              <Tooltip content={`${t.brand} · ${t.nav.dashboard}`}>
+                <Link
+                  to="/"
+                  aria-label={`${t.brand} - ${t.nav.dashboard}`}
+                  className="group relative flex items-center justify-center rounded-xl p-1.5 hover:bg-[var(--app-surface-muted)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                >
                   <img
                     src="/logo.png"
                     alt={t.brand}
-                    className="h-9 w-9 rounded-[10px] shadow-2xs object-cover"
+                    className="h-9 w-9 rounded-[10px] shadow-2xs object-cover group-hover:scale-[1.04] transition-transform"
                   />
-                  {hasUpdate && (
-                    <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--app-primary)] opacity-75" />
-                      <span className="relative inline-flex rounded-full h-3 w-3 bg-[var(--app-primary)] border-2 border-[var(--app-surface)]" />
+                </Link>
+              </Tooltip>
+            ) : (
+              <div className="flex items-center gap-3 w-full min-w-0">
+                <Link
+                  to="/"
+                  aria-label={`${t.brand} - ${t.nav.dashboard}`}
+                  className="group relative h-9 w-9 shrink-0 rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                >
+                  <img
+                    src="/logo.png"
+                    alt={t.brand}
+                    className="h-9 w-9 rounded-[10px] shadow-2xs object-cover group-hover:scale-[1.04] transition-transform"
+                  />
+                </Link>
+                <div className="min-w-0 flex-1">
+                  <Link
+                    to="/"
+                    className="block text-sm font-semibold tracking-tight text-[var(--app-fg)] hover:text-[var(--app-primary-text)] truncate leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
+                  >
+                    {t.brand}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setUpdateModalOpen(true)}
+                    aria-label={t.update.title}
+                    className="mt-0.5 inline-flex items-center gap-1.5 max-w-full rounded-md px-1 -ml-1 py-0.5 text-left hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                  >
+                    <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">
+                      {displayVersion}
                     </span>
-                  )}
-                </div>
-                {!sidebarCollapsed && (
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold tracking-tight text-[var(--app-fg)] truncate leading-tight">
-                      {t.brand}
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5">
-                      <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">
-                        {displayVersion}
+                    {hasUpdate ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-[10px] font-semibold">
+                        <ArrowUpCircle className="h-2.5 w-2.5" />
+                        {updateInfo?.latest_tag}
                       </span>
-                      {hasUpdate ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-[10px] font-semibold">
-                          <ArrowUpCircle className="h-2.5 w-2.5" />
-                          {updateInfo?.latest_tag}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-[var(--app-fg-faint)] group-hover:text-[var(--app-primary-text)] transition-colors">
-                          · {t.update.checkNow}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </button>
-            </Tooltip>
+                    ) : (
+                      <span className="text-[10px] text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] transition-colors">
+                        · {t.update.checkNow}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Grouped Navigation */}
@@ -265,17 +277,36 @@ export function AppShell({ authRequired }: AppShellProps) {
           {/* Sidebar Footer: Bot & Live Mode Card */}
           <div className="p-3 border-t border-[var(--app-border)] shrink-0">
             {sidebarCollapsed ? (
-              <Tooltip content={`${overview?.bot_login || 'bot'} · ${overview?.global_dry_run ? t.status.dryRun : t.status.live}`}>
-                <div className="mx-auto h-10 w-10 rounded-xl bg-[var(--app-surface-muted)] border border-[var(--app-border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--app-fg)] relative">
-                  {botInitial}
-                  <span
-                    className={cn(
-                      'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--app-surface)]',
-                      overview?.global_dry_run ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-success)]',
+              <div className="flex flex-col items-center gap-2">
+                <Tooltip content={`${t.update.title} (${displayVersion})`}>
+                  <Button
+                    variant={hasUpdate ? 'secondary' : 'ghost'}
+                    size="icon"
+                    className="relative"
+                    onClick={() => setUpdateModalOpen(true)}
+                    aria-label={t.update.title}
+                  >
+                    <ArrowUpCircle className="h-4.5 w-4.5" />
+                    {hasUpdate && (
+                      <span className="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--app-primary)] opacity-75" />
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[var(--app-primary)]" />
+                      </span>
                     )}
-                  />
-                </div>
-              </Tooltip>
+                  </Button>
+                </Tooltip>
+                <Tooltip content={`${overview?.bot_login || 'bot'} · ${overview?.global_dry_run ? t.status.dryRun : t.status.live}`}>
+                  <div className="mx-auto h-10 w-10 rounded-xl bg-[var(--app-surface-muted)] border border-[var(--app-border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--app-fg)] relative">
+                    {botInitial}
+                    <span
+                      className={cn(
+                        'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--app-surface)]',
+                        overview?.global_dry_run ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-success)]',
+                      )}
+                    />
+                  </div>
+                </Tooltip>
+              </div>
             ) : (
               <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3 space-y-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -343,11 +374,16 @@ export function AppShell({ authRequired }: AppShellProps) {
 
               {/* Breadcrumb */}
               <div className="flex items-center gap-1.5 text-sm min-w-0">
-                <span className="hidden sm:inline text-[var(--app-fg-muted)] truncate">{t.brand}</span>
-                <ChevronRight className="hidden sm:inline h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+                <Link
+                  to="/"
+                  className="hidden xl:inline text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] transition-colors truncate"
+                >
+                  {t.brand}
+                </Link>
+                <ChevronRight className="hidden xl:inline h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
                 <span className="font-semibold text-[var(--app-fg)] truncate">{currentPageLabel}</span>
                 {overview?.global_dry_run && (
-                  <Badge variant="warning" className="ml-1.5 hidden sm:inline-flex">
+                  <Badge variant="warning" className="ml-1.5 hidden md:inline-flex shrink-0">
                     {t.status.dryRun}
                   </Badge>
                 )}
@@ -464,10 +500,25 @@ export function AppShell({ authRequired }: AppShellProps) {
                 <span className="text-xs">{locale === 'zh-CN' ? 'EN' : '中文'}</span>
               </Button>
 
+              {authRequired && user && (
+                <Link
+                  to="/access"
+                  className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2.5 py-1 text-xs hover:bg-[var(--app-surface-muted)] transition-colors"
+                >
+                  <span className="font-medium text-[var(--app-fg)] max-w-[110px] truncate">{user.username}</span>
+                  <Badge
+                    variant={user.role === 'admin' ? 'primary' : user.role === 'operator' ? 'info' : 'neutral'}
+                    className="text-[10px] px-1.5 py-0"
+                  >
+                    {user.role}
+                  </Badge>
+                </Link>
+              )}
+
               {authRequired && (
-                <Button variant="ghost" size="sm" onClick={handleLogout}>
+                <Button variant="ghost" size="sm" onClick={handleLogout} aria-label={t.status.signOut} title={t.status.signOut}>
                   <LogOut className="h-4 w-4" />
-                  <span className="hidden sm:inline text-xs">{t.status.signOut}</span>
+                  <span className="hidden lg:inline text-xs">{t.status.signOut}</span>
                 </Button>
               )}
             </div>
@@ -485,9 +536,15 @@ export function AppShell({ authRequired }: AppShellProps) {
         <Dialog open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
           <DialogContent className="w-[min(86vw,20rem)] left-0 top-0 bottom-0 translate-x-0 translate-y-0 max-h-none rounded-none rounded-r-2xl p-4 flex flex-col gap-2">
             <DialogHeader className="pb-3 border-b border-[var(--app-border)]">
-              <DialogTitle className="flex items-center gap-2.5 text-base">
-                <img src="/logo.png" alt={t.brand} className="h-8 w-8 rounded-lg shadow-2xs object-cover" />
-                <span className="truncate">{t.brand}</span>
+              <DialogTitle className="text-base">
+                <Link
+                  to="/"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2.5 min-w-0 hover:opacity-90"
+                >
+                  <img src="/logo.png" alt={t.brand} className="h-8 w-8 rounded-lg shadow-2xs object-cover shrink-0" />
+                  <span className="truncate">{t.brand}</span>
+                </Link>
               </DialogTitle>
             </DialogHeader>
             {renderNavItems(false, () => setMobileMenuOpen(false))}

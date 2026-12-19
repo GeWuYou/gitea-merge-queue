@@ -7,13 +7,18 @@ type apiUser struct {
 }
 
 type apiRepo struct {
-	FullName            string `json:"full_name"`
-	DefaultBranch       string `json:"default_branch"`
-	DefaultMergeStyle   string `json:"default_merge_style"`
-	DefaultDeleteBranch bool   `json:"default_delete_branch_after_merge"`
-	HasActions          bool   `json:"has_actions"`
-	Archived            bool   `json:"archived"`
-	HTMLURL             string `json:"html_url"`
+	FullName                  string `json:"full_name"`
+	DefaultBranch             string `json:"default_branch"`
+	DefaultMergeStyle         string `json:"default_merge_style"`
+	DefaultDeleteBranch       bool   `json:"default_delete_branch_after_merge"`
+	AllowMergeCommits         bool   `json:"allow_merge_commits"`
+	AllowSquashMerge          bool   `json:"allow_squash_merge"`
+	AllowFastForwardOnlyMerge bool   `json:"allow_fast_forward_only_merge"`
+	AllowManualMerge          bool   `json:"allow_manual_merge"`
+	AutodetectManualMerge     bool   `json:"autodetect_manual_merge"`
+	HasActions                bool   `json:"has_actions"`
+	Archived                  bool   `json:"archived"`
+	HTMLURL                   string `json:"html_url"`
 }
 
 type apiBranch struct {

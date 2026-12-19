@@ -17,6 +17,36 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ActiveBatchViewState.
+const (
+	ActiveBatchViewStateABORTED   ActiveBatchViewState = "ABORTED"
+	ActiveBatchViewStateBUILDING  ActiveBatchViewState = "BUILDING"
+	ActiveBatchViewStateFALLBACK  ActiveBatchViewState = "FALLBACK"
+	ActiveBatchViewStateMERGED    ActiveBatchViewState = "MERGED"
+	ActiveBatchViewStateMERGING   ActiveBatchViewState = "MERGING"
+	ActiveBatchViewStateWAITINGCI ActiveBatchViewState = "WAITING_CI"
+)
+
+// Valid indicates whether the value is a known member of the ActiveBatchViewState enum.
+func (e ActiveBatchViewState) Valid() bool {
+	switch e {
+	case ActiveBatchViewStateABORTED:
+		return true
+	case ActiveBatchViewStateBUILDING:
+		return true
+	case ActiveBatchViewStateFALLBACK:
+		return true
+	case ActiveBatchViewStateMERGED:
+		return true
+	case ActiveBatchViewStateMERGING:
+		return true
+	case ActiveBatchViewStateWAITINGCI:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AnalyticsResponseBucketUnit.
 const (
 	Day  AnalyticsResponseBucketUnit = "day"
@@ -89,6 +119,42 @@ func (e EnrollmentMode) Valid() bool {
 	case AutoReady:
 		return true
 	case Label:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GlobalPolicyBatchCommitStyle.
+const (
+	GlobalPolicyBatchCommitStyleMerge  GlobalPolicyBatchCommitStyle = "merge"
+	GlobalPolicyBatchCommitStyleSquash GlobalPolicyBatchCommitStyle = "squash"
+)
+
+// Valid indicates whether the value is a known member of the GlobalPolicyBatchCommitStyle enum.
+func (e GlobalPolicyBatchCommitStyle) Valid() bool {
+	switch e {
+	case GlobalPolicyBatchCommitStyleMerge:
+		return true
+	case GlobalPolicyBatchCommitStyleSquash:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GlobalPolicyBatchFallbackStrategy.
+const (
+	Bisect GlobalPolicyBatchFallbackStrategy = "bisect"
+	Serial GlobalPolicyBatchFallbackStrategy = "serial"
+)
+
+// Valid indicates whether the value is a known member of the GlobalPolicyBatchFallbackStrategy enum.
+func (e GlobalPolicyBatchFallbackStrategy) Valid() bool {
+	switch e {
+	case Bisect:
+		return true
+	case Serial:
 		return true
 	default:
 		return false
@@ -323,6 +389,27 @@ func (e UpdateOperationState) Valid() bool {
 	}
 }
 
+// Defines values for UserRole.
+const (
+	Admin    UserRole = "admin"
+	Operator UserRole = "operator"
+	Viewer   UserRole = "viewer"
+)
+
+// Valid indicates whether the value is a known member of the UserRole enum.
+func (e UserRole) Valid() bool {
+	switch e {
+	case Admin:
+		return true
+	case Operator:
+		return true
+	case Viewer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetAnalyticsParamsWindow.
 const (
 	All  GetAnalyticsParamsWindow = "all"
@@ -368,11 +455,53 @@ func (e ListQueueHistoryParamsState) Valid() bool {
 	}
 }
 
+// APITokenListResponse defines model for APITokenListResponse.
+type APITokenListResponse struct {
+	Tokens []APITokenView `json:"tokens"`
+}
+
+// APITokenView defines model for APITokenView.
+type APITokenView struct {
+	CreatedAt   time.Time  `json:"created_at"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	ID          int        `json:"id"`
+	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+	Name        string     `json:"name"`
+	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
+	Role        UserRole   `json:"role"`
+	Scopes      []string   `json:"scopes"`
+	TokenPrefix string     `json:"token_prefix"`
+	UserID      int        `json:"user_id"`
+	Username    string     `json:"username"`
+}
+
 // ActionResult defines model for ActionResult.
 type ActionResult struct {
 	Message string `json:"message"`
 	Ok      bool   `json:"ok"`
 }
+
+// ActiveBatchView defines model for ActiveBatchView.
+type ActiveBatchView struct {
+	BaseBranch     string               `json:"base_branch"`
+	BaseSha        *string              `json:"base_sha,omitempty"`
+	BatchBranch    string               `json:"batch_branch"`
+	BatchHeadSha   string               `json:"batch_head_sha"`
+	BatchPrNumber  int                  `json:"batch_pr_number"`
+	BatchPrURL     *string              `json:"batch_pr_url,omitempty"`
+	CiTimeoutMin   *int                 `json:"ci_timeout_min,omitempty"`
+	CreatedAt      time.Time            `json:"created_at"`
+	ID             int                  `json:"id"`
+	LastCiSummary  *string              `json:"last_ci_summary,omitempty"`
+	LastCiURL      *string              `json:"last_ci_url,omitempty"`
+	MemberPrs      []int                `json:"member_prs"`
+	RepoFullName   string               `json:"repo_full_name"`
+	State          ActiveBatchViewState `json:"state"`
+	StateEnteredAt time.Time            `json:"state_entered_at"`
+}
+
+// ActiveBatchViewState defines model for ActiveBatchView.State.
+type ActiveBatchViewState string
 
 // AnalyticsResponse defines model for AnalyticsResponse.
 type AnalyticsResponse struct {
@@ -431,6 +560,7 @@ type ApplyUpdateRequest struct {
 
 // AuditEvent defines model for AuditEvent.
 type AuditEvent struct {
+	Actor        *string   `json:"actor,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 	DetailsJSON  *string   `json:"details_json,omitempty"`
 	FromState    *string   `json:"from_state,omitempty"`
@@ -449,10 +579,45 @@ type AuditEventListResponse struct {
 	Total  int          `json:"total"`
 }
 
+// AuthSessionListResponse defines model for AuthSessionListResponse.
+type AuthSessionListResponse struct {
+	Sessions []AuthSessionView `json:"sessions"`
+}
+
+// AuthSessionView defines model for AuthSessionView.
+type AuthSessionView struct {
+	CreatedAt time.Time `json:"created_at"`
+	Current   bool      `json:"current"`
+	ExpiresAt time.Time `json:"expires_at"`
+	FamilyID  string    `json:"family_id"`
+	IP        string    `json:"ip"`
+	UserAgent string    `json:"user_agent"`
+	UserID    int       `json:"user_id"`
+	Username  string    `json:"username"`
+}
+
 // AuthStatusResponse defines model for AuthStatusResponse.
 type AuthStatusResponse struct {
-	AuthRequired  bool `json:"auth_required"`
-	Authenticated bool `json:"authenticated"`
+	AdminTokenEnabled *bool        `json:"admin_token_enabled,omitempty"`
+	AuthRequired      bool         `json:"auth_required"`
+	Authenticated     bool         `json:"authenticated"`
+	Capabilities      *[]string    `json:"capabilities,omitempty"`
+	OauthGiteaEnabled *bool        `json:"oauth_gitea_enabled,omitempty"`
+	User              *UserProfile `json:"user,omitempty"`
+}
+
+// CreateAPITokenRequest defines model for CreateAPITokenRequest.
+type CreateAPITokenRequest struct {
+	ExpiresInDays *int      `json:"expires_in_days,omitempty"`
+	Name          string    `json:"name"`
+	Role          UserRole  `json:"role"`
+	Scopes        *[]string `json:"scopes,omitempty"`
+}
+
+// CreateAPITokenResponse defines model for CreateAPITokenResponse.
+type CreateAPITokenResponse struct {
+	PlainToken string       `json:"plain_token"`
+	Token      APITokenView `json:"token"`
 }
 
 // EjectCategory defines model for EjectCategory.
@@ -492,6 +657,12 @@ type ErrorResponse struct {
 
 // GlobalPolicy defines model for GlobalPolicy.
 type GlobalPolicy struct {
+	BatchCommitStyle        *GlobalPolicyBatchCommitStyle      `json:"batch_commit_style,omitempty"`
+	BatchEnabled            *bool                              `json:"batch_enabled,omitempty"`
+	BatchFallbackStrategy   *GlobalPolicyBatchFallbackStrategy `json:"batch_fallback_strategy,omitempty"`
+	BatchMaxSize            *int                               `json:"batch_max_size,omitempty"`
+	BatchMinWaitSec         *int                               `json:"batch_min_wait_sec,omitempty"`
+	CancelQueuedPrCi        *bool                              `json:"cancel_queued_pr_ci,omitempty"`
 	CancelSupersededMainCi  bool                               `json:"cancel_superseded_main_ci"`
 	CiAppearTimeoutSec      int                                `json:"ci_appear_timeout_sec"`
 	CiTimeoutMin            int                                `json:"ci_timeout_min"`
@@ -515,6 +686,12 @@ type GlobalPolicy struct {
 	UpdateStyle             GlobalPolicyUpdateStyle            `json:"update_style"`
 	Version                 int                                `json:"version"`
 }
+
+// GlobalPolicyBatchCommitStyle defines model for GlobalPolicy.BatchCommitStyle.
+type GlobalPolicyBatchCommitStyle string
+
+// GlobalPolicyBatchFallbackStrategy defines model for GlobalPolicy.BatchFallbackStrategy.
+type GlobalPolicyBatchFallbackStrategy string
 
 // GlobalPolicyDeleteBranchAfterMerge defines model for GlobalPolicy.DeleteBranchAfterMerge.
 type GlobalPolicyDeleteBranchAfterMerge string
@@ -547,6 +724,17 @@ type LabelConfig struct {
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	Token string `json:"token"`
+}
+
+// LoginResponse defines model for LoginResponse.
+type LoginResponse struct {
+	AccessToken   string       `json:"access_token"`
+	AuthRequired  bool         `json:"auth_required"`
+	Authenticated bool         `json:"authenticated"`
+	Capabilities  *[]string    `json:"capabilities,omitempty"`
+	ExpiresIn     int          `json:"expires_in"`
+	TokenType     string       `json:"token_type"`
+	User          *UserProfile `json:"user,omitempty"`
 }
 
 // OverviewResponse defines model for OverviewResponse.
@@ -615,6 +803,7 @@ type QueueItem struct {
 	AuthorPushCount    *int           `json:"author_push_count,omitempty"`
 	BaseBranch         string         `json:"base_branch"`
 	BaseSha            *string        `json:"base_sha,omitempty"`
+	BatchID            *int           `json:"batch_id,omitempty"`
 	BranchUpdateCount  *int           `json:"branch_update_count,omitempty"`
 	CiStartedAt        *time.Time     `json:"ci_started_at,omitempty"`
 	CiTimeoutMin       *int           `json:"ci_timeout_min,omitempty"`
@@ -622,6 +811,7 @@ type QueueItem struct {
 	DependsOn          *[]int         `json:"depends_on,omitempty"`
 	EjectCategory      *EjectCategory `json:"eject_category,omitempty"`
 	EnqueuedAt         time.Time      `json:"enqueued_at"`
+	ForceSerial        *bool          `json:"force_serial,omitempty"`
 	HeadBranch         string         `json:"head_branch"`
 	HeadSha            string         `json:"head_sha"`
 	HTMLURL            *string        `json:"html_url,omitempty"`
@@ -676,20 +866,26 @@ type RepoAnalytics struct {
 
 // RepoDiagnostic defines model for RepoDiagnostic.
 type RepoDiagnostic struct {
-	BlockAdminMergeOverride bool            `json:"block_admin_merge_override"`
-	BlockOnOutdatedBranch   bool            `json:"block_on_outdated_branch"`
-	DefaultBranch           string          `json:"default_branch"`
-	DefaultMergeStyle       string          `json:"default_merge_style"`
-	DryRun                  bool            `json:"dry_run"`
-	EnrollmentMode          *EnrollmentMode `json:"enrollment_mode,omitempty"`
-	FullName                string          `json:"full_name"`
-	HasBranchProtection     bool            `json:"has_branch_protection"`
-	HTMLURL                 *string         `json:"html_url,omitempty"`
-	Managed                 bool            `json:"managed"`
-	Paused                  bool            `json:"paused"`
-	PoolName                string          `json:"pool_name"`
-	StatusCheckContexts     []string        `json:"status_check_contexts"`
-	StatusCheckEnabled      bool            `json:"status_check_enabled"`
+	AllowFastForwardOnlyMerge  *bool           `json:"allow_fast_forward_only_merge,omitempty"`
+	AllowManualMerge           *bool           `json:"allow_manual_merge,omitempty"`
+	AutodetectManualMerge      *bool           `json:"autodetect_manual_merge,omitempty"`
+	BatchCompatible            *bool           `json:"batch_compatible,omitempty"`
+	BatchIncompatibilityReason *string         `json:"batch_incompatibility_reason,omitempty"`
+	BlockAdminMergeOverride    bool            `json:"block_admin_merge_override"`
+	BlockOnOutdatedBranch      bool            `json:"block_on_outdated_branch"`
+	DefaultBranch              string          `json:"default_branch"`
+	DefaultMergeStyle          string          `json:"default_merge_style"`
+	DryRun                     bool            `json:"dry_run"`
+	EnrollmentMode             *EnrollmentMode `json:"enrollment_mode,omitempty"`
+	FullName                   string          `json:"full_name"`
+	HasBranchProtection        bool            `json:"has_branch_protection"`
+	HTMLURL                    *string         `json:"html_url,omitempty"`
+	Managed                    bool            `json:"managed"`
+	Paused                     bool            `json:"paused"`
+	PoolName                   string          `json:"pool_name"`
+	RequiredApprovals          *int            `json:"required_approvals,omitempty"`
+	StatusCheckContexts        []string        `json:"status_check_contexts"`
+	StatusCheckEnabled         bool            `json:"status_check_enabled"`
 }
 
 // RepoDiagnosticsListResponse defines model for RepoDiagnosticsListResponse.
@@ -699,6 +895,12 @@ type RepoDiagnosticsListResponse struct {
 
 // RepoOverride defines model for RepoOverride.
 type RepoOverride struct {
+	BatchCommitStyle        *string    `json:"batch_commit_style,omitempty"`
+	BatchEnabled            *bool      `json:"batch_enabled,omitempty"`
+	BatchFallbackStrategy   *string    `json:"batch_fallback_strategy,omitempty"`
+	BatchMaxSize            *int       `json:"batch_max_size,omitempty"`
+	BatchMinWaitSec         *int       `json:"batch_min_wait_sec,omitempty"`
+	CancelQueuedPrCi        *bool      `json:"cancel_queued_pr_ci,omitempty"`
 	CancelSupersededMainCi  *bool      `json:"cancel_superseded_main_ci,omitempty"`
 	CiTimeoutMin            *int       `json:"ci_timeout_min,omitempty"`
 	DeleteBranchAfterMerge  *string    `json:"delete_branch_after_merge,omitempty"`
@@ -722,13 +924,15 @@ type RepoOverrideListResponse struct {
 
 // RepoQueueView defines model for RepoQueueView.
 type RepoQueueView struct {
-	ActiveHead     *QueueItem     `json:"active_head,omitempty"`
-	DryRun         bool           `json:"dry_run"`
-	EnrollmentMode EnrollmentMode `json:"enrollment_mode"`
-	Items          []QueueItem    `json:"items"`
-	Paused         bool           `json:"paused"`
-	PoolName       string         `json:"pool_name"`
-	RepoFullName   string         `json:"repo_full_name"`
+	ActiveBatch    *ActiveBatchView `json:"active_batch,omitempty"`
+	ActiveHead     *QueueItem       `json:"active_head,omitempty"`
+	BatchEnabled   *bool            `json:"batch_enabled,omitempty"`
+	DryRun         bool             `json:"dry_run"`
+	EnrollmentMode EnrollmentMode   `json:"enrollment_mode"`
+	Items          []QueueItem      `json:"items"`
+	Paused         bool             `json:"paused"`
+	PoolName       string           `json:"pool_name"`
+	RepoFullName   string           `json:"repo_full_name"`
 }
 
 // RunnerPool defines model for RunnerPool.
@@ -798,6 +1002,34 @@ type UpdateOperationStatus struct {
 	UpdatedAt     time.Time            `json:"updated_at"`
 }
 
+// UpdateUserRequest defines model for UpdateUserRequest.
+type UpdateUserRequest struct {
+	Disabled bool     `json:"disabled"`
+	Role     UserRole `json:"role"`
+}
+
+// UserListResponse defines model for UserListResponse.
+type UserListResponse struct {
+	Users []UserProfile `json:"users"`
+}
+
+// UserProfile defines model for UserProfile.
+type UserProfile struct {
+	AvatarURL   *string    `json:"avatar_url,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	Disabled    bool       `json:"disabled"`
+	DisplayName string     `json:"display_name"`
+	Email       *string    `json:"email,omitempty"`
+	ID          int        `json:"id"`
+	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
+	Role        UserRole   `json:"role"`
+	Source      string     `json:"source"`
+	Username    string     `json:"username"`
+}
+
+// UserRole defines model for UserRole.
+type UserRole string
+
 // WebhookTelemetry defines model for WebhookTelemetry.
 type WebhookTelemetry struct {
 	Accepted24H    int        `json:"accepted_24h"`
@@ -853,6 +1085,9 @@ type ListQueueHistoryParamsState string
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
+// CreateAPITokenJSONRequestBody defines body for CreateAPIToken for application/json ContentType.
+type CreateAPITokenJSONRequestBody = CreateAPITokenRequest
+
 // UpdateGlobalPolicyJSONRequestBody defines body for UpdateGlobalPolicy for application/json ContentType.
 type UpdateGlobalPolicyJSONRequestBody = GlobalPolicy
 
@@ -868,20 +1103,41 @@ type EjectQueueItemJSONRequestBody = EjectRequest
 // ApplySystemUpdateJSONRequestBody defines body for ApplySystemUpdate for application/json ContentType.
 type ApplySystemUpdateJSONRequestBody = ApplyUpdateRequest
 
+// UpdateUserJSONRequestBody defines body for UpdateUser for application/json ContentType.
+type UpdateUserJSONRequestBody = UpdateUserRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
 	// (GET /api/v1/analytics)
 	GetAnalytics(c *gin.Context, params GetAnalyticsParams)
-	// Login Authenticate with admin token and set HttpOnly session cookie
+	// Login Authenticate with admin token and issue short-lived Access JWT plus HttpOnly rotating Refresh Cookie
 	// (POST /api/v1/auth/login)
 	Login(c *gin.Context)
-	// Logout Clear admin session cookie
+	// Logout Revoke current refresh token family and clear Refresh Token cookie
 	// (POST /api/v1/auth/logout)
 	Logout(c *gin.Context)
-	// GetAuthStatus Check whether admin auth is required and current session state
+	// GetAuthStatus Check authentication requirements, current user profile, and granted capabilities
 	// (GET /api/v1/auth/me)
 	GetAuthStatus(c *gin.Context)
+	// RefreshAuth Rotate HttpOnly Refresh Token cookie and issue a fresh short-lived Access JWT
+	// (POST /api/v1/auth/refresh)
+	RefreshAuth(c *gin.Context)
+	// ListAuthSessions List active refresh token sessions (all sessions for admin, own sessions otherwise)
+	// (GET /api/v1/auth/sessions)
+	ListAuthSessions(c *gin.Context)
+	// RevokeAuthSession Revoke a refresh token session family immediately
+	// (DELETE /api/v1/auth/sessions/{family_id})
+	RevokeAuthSession(c *gin.Context, familyID string)
+	// ListAPITokens List service API tokens (all tokens for admin, own tokens otherwise)
+	// (GET /api/v1/auth/tokens)
+	ListAPITokens(c *gin.Context)
+	// CreateAPIToken Create a revocable service API token (plaintext returned once)
+	// (POST /api/v1/auth/tokens)
+	CreateAPIToken(c *gin.Context)
+	// RevokeAPIToken Revoke a service API token
+	// (DELETE /api/v1/auth/tokens/{id})
+	RevokeAPIToken(c *gin.Context, id int)
 	// ListEvents List recent audit events with optional filtering
 	// (GET /api/v1/events)
 	ListEvents(c *gin.Context, params ListEventsParams)
@@ -927,6 +1183,9 @@ type ServerInterface interface {
 	// GetRepoQueue Get queue snapshot for a single repository
 	// (GET /api/v1/queues/{owner}/{repo})
 	GetRepoQueue(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// AbortRepoBatch Abort the active speculative batch on this repository and return members to serial verification
+	// (POST /api/v1/queues/{owner}/{repo}/batch/abort)
+	AbortRepoBatch(c *gin.Context, owner OwnerParam, repo RepoParam)
 	// EjectQueueItem Manually eject a PR from the queue
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/eject)
 	EjectQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
@@ -951,6 +1210,9 @@ type ServerInterface interface {
 	// ListRepos List discovered Gitea repositories with branch protection diagnostics
 	// (GET /api/v1/repos)
 	ListRepos(c *gin.Context)
+	// EnableRepoBatchPrerequisites Enable fast-forward-only, manual merge, and autodetect manual merge settings on the repository
+	// (POST /api/v1/repos/{owner}/{repo}/enable-batch-prerequisites)
+	EnableRepoBatchPrerequisites(c *gin.Context, owner OwnerParam, repo RepoParam)
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(c *gin.Context, owner OwnerParam, repo RepoParam)
@@ -966,6 +1228,12 @@ type ServerInterface interface {
 	// GetSystemUpdateStatus Read latest persisted self-update operation progress
 	// (GET /api/v1/system/update/status)
 	GetSystemUpdateStatus(c *gin.Context)
+	// ListUsers List console users and their assigned roles (admin only)
+	// (GET /api/v1/users)
+	ListUsers(c *gin.Context)
+	// UpdateUser Update a console user's role or disabled status (admin only)
+	// (PATCH /api/v1/users/{id})
+	UpdateUser(c *gin.Context, id int)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1057,6 +1325,108 @@ func (siw *ServerInterfaceWrapper) GetAuthStatus(c *gin.Context) {
 	}
 
 	siw.Handler.GetAuthStatus(c)
+}
+
+// RefreshAuth operation middleware
+func (siw *ServerInterfaceWrapper) RefreshAuth(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RefreshAuth(c)
+}
+
+// ListAuthSessions operation middleware
+func (siw *ServerInterfaceWrapper) ListAuthSessions(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListAuthSessions(c)
+}
+
+// RevokeAuthSession operation middleware
+func (siw *ServerInterfaceWrapper) RevokeAuthSession(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "family_id" -------------
+	var familyID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "family_id", c.Param("family_id"), &familyID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter family_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RevokeAuthSession(c, familyID)
+}
+
+// ListAPITokens operation middleware
+func (siw *ServerInterfaceWrapper) ListAPITokens(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListAPITokens(c)
+}
+
+// CreateAPIToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateAPIToken(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateAPIToken(c)
+}
+
+// RevokeAPIToken operation middleware
+func (siw *ServerInterfaceWrapper) RevokeAPIToken(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RevokeAPIToken(c, id)
 }
 
 // ListEvents operation middleware
@@ -1425,6 +1795,40 @@ func (siw *ServerInterfaceWrapper) GetRepoQueue(c *gin.Context) {
 	siw.Handler.GetRepoQueue(c, owner, repo)
 }
 
+// AbortRepoBatch operation middleware
+func (siw *ServerInterfaceWrapper) AbortRepoBatch(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.AbortRepoBatch(c, owner, repo)
+}
+
 // EjectQueueItem operation middleware
 func (siw *ServerInterfaceWrapper) EjectQueueItem(c *gin.Context) {
 
@@ -1682,6 +2086,40 @@ func (siw *ServerInterfaceWrapper) ListRepos(c *gin.Context) {
 	siw.Handler.ListRepos(c)
 }
 
+// EnableRepoBatchPrerequisites operation middleware
+func (siw *ServerInterfaceWrapper) EnableRepoBatchPrerequisites(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.EnableRepoBatchPrerequisites(c, owner, repo)
+}
+
 // SyncRepoLabels operation middleware
 func (siw *ServerInterfaceWrapper) SyncRepoLabels(c *gin.Context) {
 
@@ -1768,6 +2206,44 @@ func (siw *ServerInterfaceWrapper) GetSystemUpdateStatus(c *gin.Context) {
 	siw.Handler.GetSystemUpdateStatus(c)
 }
 
+// ListUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListUsers(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListUsers(c)
+}
+
+// UpdateUser operation middleware
+func (siw *ServerInterfaceWrapper) UpdateUser(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateUser(c, id)
+}
+
 // GinServerOptions provides options for the Gin server.
 type GinServerOptions struct {
 	BaseURL      string
@@ -1798,8 +2274,16 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/health", wrapper.GetHealth)
 	router.GET(options.BaseURL+"/api/v1/ready", wrapper.GetReady)
 	router.POST(options.BaseURL+"/api/v1/auth/login", wrapper.Login)
+	router.POST(options.BaseURL+"/api/v1/auth/refresh", wrapper.RefreshAuth)
 	router.POST(options.BaseURL+"/api/v1/auth/logout", wrapper.Logout)
 	router.GET(options.BaseURL+"/api/v1/auth/me", wrapper.GetAuthStatus)
+	router.GET(options.BaseURL+"/api/v1/auth/sessions", wrapper.ListAuthSessions)
+	router.DELETE(options.BaseURL+"/api/v1/auth/sessions/:family_id", wrapper.RevokeAuthSession)
+	router.GET(options.BaseURL+"/api/v1/auth/tokens", wrapper.ListAPITokens)
+	router.POST(options.BaseURL+"/api/v1/auth/tokens", wrapper.CreateAPIToken)
+	router.DELETE(options.BaseURL+"/api/v1/auth/tokens/:id", wrapper.RevokeAPIToken)
+	router.GET(options.BaseURL+"/api/v1/users", wrapper.ListUsers)
+	router.PATCH(options.BaseURL+"/api/v1/users/:id", wrapper.UpdateUser)
 	router.GET(options.BaseURL+"/api/v1/overview", wrapper.GetOverview)
 	router.GET(options.BaseURL+"/api/v1/analytics", wrapper.GetAnalytics)
 	router.GET(options.BaseURL+"/api/v1/queues", wrapper.ListQueues)
@@ -1820,8 +2304,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/policies/repos", wrapper.ListRepoOverrides)
 	router.DELETE(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.DeleteRepoOverride)
 	router.PUT(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.UpsertRepoOverride)
+	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/batch/abort", wrapper.AbortRepoBatch)
 	router.GET(options.BaseURL+"/api/v1/repos", wrapper.ListRepos)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/sync-labels", wrapper.SyncRepoLabels)
+	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/enable-batch-prerequisites", wrapper.EnableRepoBatchPrerequisites)
 	router.GET(options.BaseURL+"/api/v1/events", wrapper.ListEvents)
 	router.GET(options.BaseURL+"/api/v1/system/update", wrapper.GetSystemUpdate)
 	router.POST(options.BaseURL+"/api/v1/system/update/check", wrapper.CheckSystemUpdate)
@@ -1859,7 +2345,7 @@ type LoginResponseObject interface {
 	VisitLoginResponse(w http.ResponseWriter) error
 }
 
-type Login200JSONResponse AuthStatusResponse
+type Login200JSONResponse LoginResponse
 
 func (response Login200JSONResponse) VisitLoginResponse(w http.ResponseWriter) error {
 
@@ -1883,6 +2369,20 @@ func (response Login401JSONResponse) VisitLoginResponse(w http.ResponseWriter) e
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type Login429JSONResponse ErrorResponse
+
+func (response Login429JSONResponse) VisitLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1918,6 +2418,163 @@ type GetAuthStatusResponseObject interface {
 type GetAuthStatus200JSONResponse AuthStatusResponse
 
 func (response GetAuthStatus200JSONResponse) VisitGetAuthStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshAuthRequestObject struct {
+}
+
+type RefreshAuthResponseObject interface {
+	VisitRefreshAuthResponse(w http.ResponseWriter) error
+}
+
+type RefreshAuth200JSONResponse LoginResponse
+
+func (response RefreshAuth200JSONResponse) VisitRefreshAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshAuth401JSONResponse ErrorResponse
+
+func (response RefreshAuth401JSONResponse) VisitRefreshAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefreshAuth429JSONResponse ErrorResponse
+
+func (response RefreshAuth429JSONResponse) VisitRefreshAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuthSessionsRequestObject struct {
+}
+
+type ListAuthSessionsResponseObject interface {
+	VisitListAuthSessionsResponse(w http.ResponseWriter) error
+}
+
+type ListAuthSessions200JSONResponse AuthSessionListResponse
+
+func (response ListAuthSessions200JSONResponse) VisitListAuthSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeAuthSessionRequestObject struct {
+	FamilyID string `json:"family_id"`
+}
+
+type RevokeAuthSessionResponseObject interface {
+	VisitRevokeAuthSessionResponse(w http.ResponseWriter) error
+}
+
+type RevokeAuthSession200JSONResponse ActionResult
+
+func (response RevokeAuthSession200JSONResponse) VisitRevokeAuthSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAPITokensRequestObject struct {
+}
+
+type ListAPITokensResponseObject interface {
+	VisitListAPITokensResponse(w http.ResponseWriter) error
+}
+
+type ListAPITokens200JSONResponse APITokenListResponse
+
+func (response ListAPITokens200JSONResponse) VisitListAPITokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAPITokenRequestObject struct {
+	Body *CreateAPITokenJSONRequestBody
+}
+
+type CreateAPITokenResponseObject interface {
+	VisitCreateAPITokenResponse(w http.ResponseWriter) error
+}
+
+type CreateAPIToken201JSONResponse CreateAPITokenResponse
+
+func (response CreateAPIToken201JSONResponse) VisitCreateAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeAPITokenRequestObject struct {
+	ID int `json:"id"`
+}
+
+type RevokeAPITokenResponseObject interface {
+	VisitRevokeAPITokenResponse(w http.ResponseWriter) error
+}
+
+type RevokeAPIToken200JSONResponse ActionResult
+
+func (response RevokeAPIToken200JSONResponse) VisitRevokeAPITokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -2285,6 +2942,29 @@ func (response GetRepoQueue200JSONResponse) VisitGetRepoQueueResponse(w http.Res
 	return err
 }
 
+type AbortRepoBatchRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+}
+
+type AbortRepoBatchResponseObject interface {
+	VisitAbortRepoBatchResponse(w http.ResponseWriter) error
+}
+
+type AbortRepoBatch200JSONResponse ActionResult
+
+func (response AbortRepoBatch200JSONResponse) VisitAbortRepoBatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type EjectQueueItemRequestObject struct {
 	Owner OwnerParam `json:"owner"`
 	Repo  RepoParam  `json:"repo"`
@@ -2525,6 +3205,29 @@ func (response ListRepos200JSONResponse) VisitListReposResponse(w http.ResponseW
 	return err
 }
 
+type EnableRepoBatchPrerequisitesRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+}
+
+type EnableRepoBatchPrerequisitesResponseObject interface {
+	VisitEnableRepoBatchPrerequisitesResponse(w http.ResponseWriter) error
+}
+
+type EnableRepoBatchPrerequisites200JSONResponse ActionResult
+
+func (response EnableRepoBatchPrerequisites200JSONResponse) VisitEnableRepoBatchPrerequisitesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SyncRepoLabelsRequestObject struct {
 	Owner OwnerParam `json:"owner"`
 	Repo  RepoParam  `json:"repo"`
@@ -2675,20 +3378,96 @@ func (response GetSystemUpdateStatus200JSONResponse) VisitGetSystemUpdateStatusR
 	return err
 }
 
+type ListUsersRequestObject struct {
+}
+
+type ListUsersResponseObject interface {
+	VisitListUsersResponse(w http.ResponseWriter) error
+}
+
+type ListUsers200JSONResponse UserListResponse
+
+func (response ListUsers200JSONResponse) VisitListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateUserRequestObject struct {
+	ID   int `json:"id"`
+	Body *UpdateUserJSONRequestBody
+}
+
+type UpdateUserResponseObject interface {
+	VisitUpdateUserResponse(w http.ResponseWriter) error
+}
+
+type UpdateUser200JSONResponse UserProfile
+
+func (response UpdateUser200JSONResponse) VisitUpdateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateUser409JSONResponse ErrorResponse
+
+func (response UpdateUser409JSONResponse) VisitUpdateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
 	// (GET /api/v1/analytics)
 	GetAnalytics(ctx context.Context, request GetAnalyticsRequestObject) (GetAnalyticsResponseObject, error)
-	// Login Authenticate with admin token and set HttpOnly session cookie
+	// Login Authenticate with admin token and issue short-lived Access JWT plus HttpOnly rotating Refresh Cookie
 	// (POST /api/v1/auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
-	// Logout Clear admin session cookie
+	// Logout Revoke current refresh token family and clear Refresh Token cookie
 	// (POST /api/v1/auth/logout)
 	Logout(ctx context.Context, request LogoutRequestObject) (LogoutResponseObject, error)
-	// GetAuthStatus Check whether admin auth is required and current session state
+	// GetAuthStatus Check authentication requirements, current user profile, and granted capabilities
 	// (GET /api/v1/auth/me)
 	GetAuthStatus(ctx context.Context, request GetAuthStatusRequestObject) (GetAuthStatusResponseObject, error)
+	// RefreshAuth Rotate HttpOnly Refresh Token cookie and issue a fresh short-lived Access JWT
+	// (POST /api/v1/auth/refresh)
+	RefreshAuth(ctx context.Context, request RefreshAuthRequestObject) (RefreshAuthResponseObject, error)
+	// ListAuthSessions List active refresh token sessions (all sessions for admin, own sessions otherwise)
+	// (GET /api/v1/auth/sessions)
+	ListAuthSessions(ctx context.Context, request ListAuthSessionsRequestObject) (ListAuthSessionsResponseObject, error)
+	// RevokeAuthSession Revoke a refresh token session family immediately
+	// (DELETE /api/v1/auth/sessions/{family_id})
+	RevokeAuthSession(ctx context.Context, request RevokeAuthSessionRequestObject) (RevokeAuthSessionResponseObject, error)
+	// ListAPITokens List service API tokens (all tokens for admin, own tokens otherwise)
+	// (GET /api/v1/auth/tokens)
+	ListAPITokens(ctx context.Context, request ListAPITokensRequestObject) (ListAPITokensResponseObject, error)
+	// CreateAPIToken Create a revocable service API token (plaintext returned once)
+	// (POST /api/v1/auth/tokens)
+	CreateAPIToken(ctx context.Context, request CreateAPITokenRequestObject) (CreateAPITokenResponseObject, error)
+	// RevokeAPIToken Revoke a service API token
+	// (DELETE /api/v1/auth/tokens/{id})
+	RevokeAPIToken(ctx context.Context, request RevokeAPITokenRequestObject) (RevokeAPITokenResponseObject, error)
 	// ListEvents List recent audit events with optional filtering
 	// (GET /api/v1/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
@@ -2734,6 +3513,9 @@ type StrictServerInterface interface {
 	// GetRepoQueue Get queue snapshot for a single repository
 	// (GET /api/v1/queues/{owner}/{repo})
 	GetRepoQueue(ctx context.Context, request GetRepoQueueRequestObject) (GetRepoQueueResponseObject, error)
+	// AbortRepoBatch Abort the active speculative batch on this repository and return members to serial verification
+	// (POST /api/v1/queues/{owner}/{repo}/batch/abort)
+	AbortRepoBatch(ctx context.Context, request AbortRepoBatchRequestObject) (AbortRepoBatchResponseObject, error)
 	// EjectQueueItem Manually eject a PR from the queue
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/eject)
 	EjectQueueItem(ctx context.Context, request EjectQueueItemRequestObject) (EjectQueueItemResponseObject, error)
@@ -2758,6 +3540,9 @@ type StrictServerInterface interface {
 	// ListRepos List discovered Gitea repositories with branch protection diagnostics
 	// (GET /api/v1/repos)
 	ListRepos(ctx context.Context, request ListReposRequestObject) (ListReposResponseObject, error)
+	// EnableRepoBatchPrerequisites Enable fast-forward-only, manual merge, and autodetect manual merge settings on the repository
+	// (POST /api/v1/repos/{owner}/{repo}/enable-batch-prerequisites)
+	EnableRepoBatchPrerequisites(ctx context.Context, request EnableRepoBatchPrerequisitesRequestObject) (EnableRepoBatchPrerequisitesResponseObject, error)
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(ctx context.Context, request SyncRepoLabelsRequestObject) (SyncRepoLabelsResponseObject, error)
@@ -2773,6 +3558,12 @@ type StrictServerInterface interface {
 	// GetSystemUpdateStatus Read latest persisted self-update operation progress
 	// (GET /api/v1/system/update/status)
 	GetSystemUpdateStatus(ctx context.Context, request GetSystemUpdateStatusRequestObject) (GetSystemUpdateStatusResponseObject, error)
+	// ListUsers List console users and their assigned roles (admin only)
+	// (GET /api/v1/users)
+	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
+	// UpdateUser Update a console user's role or disabled status (admin only)
+	// (PATCH /api/v1/users/{id})
+	UpdateUser(ctx context.Context, request UpdateUserRequestObject) (UpdateUserResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx *gin.Context, request any) (any, error)
@@ -2930,6 +3721,161 @@ func (sh *strictHandler) GetAuthStatus(ctx *gin.Context) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetAuthStatusResponseObject); ok {
 		if err := validResponse.VisitGetAuthStatusResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RefreshAuth operation middleware
+func (sh *strictHandler) RefreshAuth(ctx *gin.Context) {
+	var request RefreshAuthRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.RefreshAuth(ctx, request.(RefreshAuthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RefreshAuth")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RefreshAuthResponseObject); ok {
+		if err := validResponse.VisitRefreshAuthResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAuthSessions operation middleware
+func (sh *strictHandler) ListAuthSessions(ctx *gin.Context) {
+	var request ListAuthSessionsRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAuthSessions(ctx, request.(ListAuthSessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuthSessions")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListAuthSessionsResponseObject); ok {
+		if err := validResponse.VisitListAuthSessionsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeAuthSession operation middleware
+func (sh *strictHandler) RevokeAuthSession(ctx *gin.Context, familyID string) {
+	var request RevokeAuthSessionRequestObject
+
+	request.FamilyID = familyID
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokeAuthSession(ctx, request.(RevokeAuthSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeAuthSession")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RevokeAuthSessionResponseObject); ok {
+		if err := validResponse.VisitRevokeAuthSessionResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAPITokens operation middleware
+func (sh *strictHandler) ListAPITokens(ctx *gin.Context) {
+	var request ListAPITokensRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAPITokens(ctx, request.(ListAPITokensRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAPITokens")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListAPITokensResponseObject); ok {
+		if err := validResponse.VisitListAPITokensResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAPIToken operation middleware
+func (sh *strictHandler) CreateAPIToken(ctx *gin.Context) {
+	var request CreateAPITokenRequestObject
+
+	var body CreateAPITokenJSONRequestBody
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAPIToken(ctx, request.(CreateAPITokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAPIToken")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(CreateAPITokenResponseObject); ok {
+		if err := validResponse.VisitCreateAPITokenResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeAPIToken operation middleware
+func (sh *strictHandler) RevokeAPIToken(ctx *gin.Context, id int) {
+	var request RevokeAPITokenRequestObject
+
+	request.ID = id
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokeAPIToken(ctx, request.(RevokeAPITokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeAPIToken")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RevokeAPITokenResponseObject); ok {
+		if err := validResponse.VisitRevokeAPITokenResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -3335,6 +4281,33 @@ func (sh *strictHandler) GetRepoQueue(ctx *gin.Context, owner OwnerParam, repo R
 	}
 }
 
+// AbortRepoBatch operation middleware
+func (sh *strictHandler) AbortRepoBatch(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
+	var request AbortRepoBatchRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.AbortRepoBatch(ctx, request.(AbortRepoBatchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AbortRepoBatch")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(AbortRepoBatchResponseObject); ok {
+		if err := validResponse.VisitAbortRepoBatchResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // EjectQueueItem operation middleware
 func (sh *strictHandler) EjectQueueItem(ctx *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam) {
 	var request EjectQueueItemRequestObject
@@ -3558,6 +4531,33 @@ func (sh *strictHandler) ListRepos(ctx *gin.Context) {
 	}
 }
 
+// EnableRepoBatchPrerequisites operation middleware
+func (sh *strictHandler) EnableRepoBatchPrerequisites(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
+	var request EnableRepoBatchPrerequisitesRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.EnableRepoBatchPrerequisites(ctx, request.(EnableRepoBatchPrerequisitesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EnableRepoBatchPrerequisites")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(EnableRepoBatchPrerequisitesResponseObject); ok {
+		if err := validResponse.VisitEnableRepoBatchPrerequisitesResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SyncRepoLabels operation middleware
 func (sh *strictHandler) SyncRepoLabels(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
 	var request SyncRepoLabelsRequestObject
@@ -3684,6 +4684,63 @@ func (sh *strictHandler) GetSystemUpdateStatus(ctx *gin.Context) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetSystemUpdateStatusResponseObject); ok {
 		if err := validResponse.VisitGetSystemUpdateStatusResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListUsers operation middleware
+func (sh *strictHandler) ListUsers(ctx *gin.Context) {
+	var request ListUsersRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListUsers(ctx, request.(ListUsersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUsers")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListUsersResponseObject); ok {
+		if err := validResponse.VisitListUsersResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateUser operation middleware
+func (sh *strictHandler) UpdateUser(ctx *gin.Context, id int) {
+	var request UpdateUserRequestObject
+
+	request.ID = id
+
+	var body UpdateUserJSONRequestBody
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateUser(ctx, request.(UpdateUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateUser")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(UpdateUserResponseObject); ok {
+		if err := validResponse.VisitUpdateUserResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

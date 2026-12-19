@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Languages, Lock, Moon, Sun } from 'lucide-react'
+import { ChevronDown, ChevronUp, GitBranch, Languages, Lock, Moon, Sun } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -8,15 +8,27 @@ import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
 interface AuthGateProps {
+  oauthGiteaEnabled?: boolean
+  adminTokenEnabled?: boolean
   onAuthenticated: () => void
 }
 
-export function AuthGate({ onAuthenticated }: AuthGateProps) {
+export function AuthGate({
+  oauthGiteaEnabled = false,
+  adminTokenEnabled = true,
+  onAuthenticated,
+}: AuthGateProps) {
   const { locale, toggleLocale, theme, toggleTheme } = useUIStore()
   const t = getMessages(locale)
   const [token, setToken] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(() => {
+    if (typeof window === 'undefined') return ''
+    const params = new URLSearchParams(window.location.search)
+    const errCode = params.get('auth_error')
+    return errCode ? `${t.auth.oauthError}: ${errCode}` : ''
+  })
   const [loading, setLoading] = useState(false)
+  const [showTokenForm, setShowTokenForm] = useState(!oauthGiteaEnabled)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -30,6 +42,10 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
     } finally {
       setLoading(false)
     }
+  }
+
+  function handleGiteaOAuth() {
+    window.location.href = '/api/v1/auth/oauth/gitea/start'
   }
 
   return (
@@ -59,32 +75,64 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         </div>
         <CardContent className="p-6 space-y-5">
           <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">{t.auth.desc}</p>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-token-input">MQ_ADMIN_TOKEN</Label>
-              <div className="relative">
-                <Lock className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
-                <Input
-                  id="admin-token-input"
-                  type="password"
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  placeholder={t.auth.placeholder}
-                  className="pl-9"
-                  autoFocus
-                  required
-                />
-              </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-3 py-2 text-xs text-[var(--app-danger)]"
+            >
+              {error}
             </div>
-            {error && (
-              <div className="rounded-lg border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-3 py-2 text-xs text-[var(--app-danger)]">
-                {error}
+          )}
+
+          {oauthGiteaEnabled && (
+            <div className="space-y-3">
+              <Button type="button" size="lg" className="w-full" onClick={handleGiteaOAuth}>
+                <GitBranch className="h-4 w-4" />
+                <span>{t.auth.signInGitea}</span>
+              </Button>
+              {adminTokenEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setShowTokenForm((v) => !v)}
+                  className="w-full flex items-center justify-center gap-1.5 text-xs text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] py-1 cursor-pointer transition-colors"
+                >
+                  <span>{t.auth.tokenToggle}</span>
+                  {showTokenForm ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                </button>
+              )}
+            </div>
+          )}
+
+          {adminTokenEnabled && showTokenForm && (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-token-input">MQ_ADMIN_TOKEN</Label>
+                <div className="relative">
+                  <Lock className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
+                  <Input
+                    id="admin-token-input"
+                    type="password"
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    placeholder={t.auth.placeholder}
+                    className="pl-9"
+                    autoFocus={!oauthGiteaEnabled}
+                    required
+                  />
+                </div>
               </div>
-            )}
-            <Button type="submit" size="lg" className="w-full" disabled={loading || !token.trim()}>
-              {t.auth.submit}
-            </Button>
-          </form>
+              <Button
+                type="submit"
+                size="lg"
+                variant={oauthGiteaEnabled ? 'outline' : 'default'}
+                className="w-full"
+                disabled={loading || !token.trim()}
+              >
+                {t.auth.submit}
+              </Button>
+            </form>
+          )}
         </CardContent>
       </Card>
     </div>

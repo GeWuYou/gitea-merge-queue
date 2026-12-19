@@ -125,7 +125,11 @@ func NewHandler(version string, st store.Store, pm *policy.Manager, eng *schedul
 
 		fmt.Fprintf(&b, "# HELP mergequeue_events_total Cumulative merge queue audit events by kind.\n")
 		fmt.Fprintf(&b, "# TYPE mergequeue_events_total counter\n")
-		knownKinds := []string{"enqueued", "branch_updated", "merged", "merged_externally", "ejected", "removed", "superseded_main_ci_cancelled"}
+		knownKinds := []string{
+			"enqueued", "branch_updated", "merged", "merged_externally", "ejected", "removed",
+			"superseded_main_ci_cancelled", "queued_pr_ci_cancelled",
+			"batch_created", "batch_conflict_ejected", "batch_merged", "batch_fallback", "batch_aborted",
+		}
 		seenKinds := make(map[string]bool, len(knownKinds))
 		for _, k := range knownKinds {
 			seenKinds[k] = true

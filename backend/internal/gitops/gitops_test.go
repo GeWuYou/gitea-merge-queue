@@ -1,0 +1,160 @@
+package gitops
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func runGitTest(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=Tester",
+		"GIT_AUTHOR_EMAIL=tester@example.com",
+		"GIT_COMMITTER_NAME=Tester",
+		"GIT_COMMITTER_EMAIL=tester@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(out))
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func setupLocalBareFixture(t *testing.T) (bareDir string, baseSHA string, prSHAs map[int]string) {
+	t.Helper()
+	root := t.TempDir()
+	bareDir = filepath.Join(root, "remote.git")
+	workDir := filepath.Join(root, "work")
+	if err := os.MkdirAll(bareDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(workDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, bareDir, "init", "--bare", "--initial-branch=main")
+	runGitTest(t, workDir, "init", "--initial-branch=main")
+	runGitTest(t, workDir, "remote", "add", "origin", bareDir)
+
+	if err := os.WriteFile(filepath.Join(workDir, "shared.txt"), []byte("line-1\nbase-content\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, workDir, "add", ".")
+	runGitTest(t, workDir, "commit", "-m", "initial commit")
+	baseSHA = runGitTest(t, workDir, "rev-parse", "HEAD")
+	runGitTest(t, workDir, "push", "origin", "main")
+
+	prSHAs = make(map[int]string)
+
+	// PR #1: touches shared.txt + adds a.txt (clean against base)
+	runGitTest(t, workDir, "checkout", "-b", "feat-1", "main")
+	if err := os.WriteFile(filepath.Join(workDir, "shared.txt"), []byte("line-1\nfrom-pr-1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "a.txt"), []byte("hello from pr1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, workDir, "add", ".")
+	runGitTest(t, workDir, "commit", "-m", "feat: pr1")
+	prSHAs[1] = runGitTest(t, workDir, "rev-parse", "HEAD")
+	runGitTest(t, workDir, "push", "origin", "HEAD:refs/pull/1/head", "HEAD:refs/heads/feat-1")
+
+	// PR #2: modifies shared.txt differently -> conflicts with PR #1!
+	runGitTest(t, workDir, "checkout", "-b", "feat-2", "main")
+	if err := os.WriteFile(filepath.Join(workDir, "shared.txt"), []byte("line-1\nfrom-pr-2-conflict\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, workDir, "add", ".")
+	runGitTest(t, workDir, "commit", "-m", "feat: pr2 conflict")
+	prSHAs[2] = runGitTest(t, workDir, "rev-parse", "HEAD")
+	runGitTest(t, workDir, "push", "origin", "HEAD:refs/pull/2/head", "HEAD:refs/heads/feat-2")
+
+	// PR #3: adds c.txt -> clean against both main and PR #1!
+	runGitTest(t, workDir, "checkout", "-b", "feat-3", "main")
+	if err := os.WriteFile(filepath.Join(workDir, "c.txt"), []byte("hello from pr3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, workDir, "add", ".")
+	runGitTest(t, workDir, "commit", "-m", "feat: pr3")
+	prSHAs[3] = runGitTest(t, workDir, "rev-parse", "HEAD")
+	runGitTest(t, workDir, "push", "origin", "HEAD:refs/pull/3/head", "HEAD:refs/heads/feat-3")
+
+	return bareDir, baseSHA, prSHAs
+}
+
+func TestExecBuilder_ConflictSingleEjectionPreservesHealthyPRs(t *testing.T) {
+	bareDir, baseSHA, prSHAs := setupLocalBareFixture(t)
+	cacheDir := filepath.Join(t.TempDir(), "git-cache")
+	builder := NewLocalExecBuilder(cacheDir, func(_, _ string) string { return bareDir })
+
+	res, err := builder.BuildBatchBranch(context.Background(), BuildBatchRequest{
+		Owner:       "gewuyou",
+		Repo:        "CoreGrid",
+		BaseBranch:  "main",
+		BaseSHA:     baseSHA,
+		BatchBranch: "mq-batch-1",
+		CommitStyle: "merge",
+		Items: []BatchPRInput{
+			{PRNumber: 1, HeadBranch: "feat-1", HeadSHA: prSHAs[1], Title: "PR 1"},
+			{PRNumber: 2, HeadBranch: "feat-2", HeadSHA: prSHAs[2], Title: "PR 2 Conflict"},
+			{PRNumber: 3, HeadBranch: "feat-3", HeadSHA: prSHAs[3], Title: "PR 3"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildBatchBranch failed: %v", err)
+	}
+	if len(res.Included) != 2 || res.Included[0].PRNumber != 1 || res.Included[1].PRNumber != 3 {
+		t.Fatalf("expected PR #1 and #3 included, got %+v", res.Included)
+	}
+	if len(res.Conflicted) != 1 || res.Conflicted[0].PRNumber != 2 {
+		t.Fatalf("expected ONLY PR #2 conflicted, got %+v", res.Conflicted)
+	}
+	if res.BatchHeadSHA == "" {
+		t.Fatal("expected non-empty BatchHeadSHA")
+	}
+
+	// Verify mq-batch-1 was pushed to the bare remote and contains both a.txt and c.txt.
+	pushedSHA := runGitTest(t, bareDir, "rev-parse", "refs/heads/mq-batch-1")
+	if pushedSHA != res.BatchHeadSHA {
+		t.Fatalf("expected bare mq-batch-1 SHA %s, got %s", res.BatchHeadSHA, pushedSHA)
+	}
+	treeFiles := runGitTest(t, bareDir, "ls-tree", "--name-only", pushedSHA)
+	if !strings.Contains(treeFiles, "a.txt") || !strings.Contains(treeFiles, "c.txt") {
+		t.Fatalf("expected pushed batch tree to contain a.txt and c.txt, got:\n%s", treeFiles)
+	}
+}
+
+func TestExecBuilder_SquashStyleBuildsLinearCommits(t *testing.T) {
+	bareDir, baseSHA, prSHAs := setupLocalBareFixture(t)
+	cacheDir := filepath.Join(t.TempDir(), "git-cache")
+	builder := NewLocalExecBuilder(cacheDir, func(_, _ string) string { return bareDir })
+
+	res, err := builder.BuildBatchBranch(context.Background(), BuildBatchRequest{
+		Owner:       "gewuyou",
+		Repo:        "CoreGrid",
+		BaseBranch:  "main",
+		BaseSHA:     baseSHA,
+		BatchBranch: "mq-batch-2",
+		CommitStyle: "squash",
+		Items: []BatchPRInput{
+			{PRNumber: 1, HeadBranch: "feat-1", HeadSHA: prSHAs[1], Title: "Add A"},
+			{PRNumber: 3, HeadBranch: "feat-3", HeadSHA: prSHAs[3], Title: "Add C"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildBatchBranch squash failed: %v", err)
+	}
+	if len(res.Included) != 2 || len(res.Conflicted) != 0 {
+		t.Fatalf("unexpected squash result: %+v", res)
+	}
+	// Verify linear history (each squash commit has 1 parent).
+	parents := runGitTest(t, bareDir, "rev-list", "--parents", "-n", "1", res.BatchHeadSHA)
+	if len(strings.Fields(parents)) != 2 {
+		t.Fatalf("expected single parent for squash commit, got %q", parents)
+	}
+}

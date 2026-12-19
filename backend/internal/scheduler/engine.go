@@ -8,8 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
+	"github.com/GeWuYou/gitea-merge-queue/internal/gitops"
 	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
 	"github.com/GeWuYou/gitea-merge-queue/internal/resolver"
 	"github.com/GeWuYou/gitea-merge-queue/internal/store"
@@ -17,20 +19,26 @@ import (
 
 // RepoDiagnostic summarizes live Gitea branch protection and queue status for a repository.
 type RepoDiagnostic struct {
-	FullName                string   `json:"full_name"`
-	DefaultBranch           string   `json:"default_branch"`
-	DefaultMergeStyle       string   `json:"default_merge_style"`
-	Managed                 bool     `json:"managed"`
-	Paused                  bool     `json:"paused"`
-	DryRun                  bool     `json:"dry_run"`
-	PoolName                string   `json:"pool_name"`
-	EnrollmentMode          string   `json:"enrollment_mode"`
-	HasBranchProtection     bool     `json:"has_branch_protection"`
-	StatusCheckEnabled      bool     `json:"status_check_enabled"`
-	BlockOnOutdatedBranch   bool     `json:"block_on_outdated_branch"`
-	BlockAdminMergeOverride bool     `json:"block_admin_merge_override"`
-	StatusCheckContexts     []string `json:"status_check_contexts"`
-	HTMLURL                 string   `json:"html_url"`
+	FullName                  string   `json:"full_name"`
+	DefaultBranch             string   `json:"default_branch"`
+	DefaultMergeStyle         string   `json:"default_merge_style"`
+	Managed                   bool     `json:"managed"`
+	Paused                    bool     `json:"paused"`
+	DryRun                    bool     `json:"dry_run"`
+	PoolName                  string   `json:"pool_name"`
+	EnrollmentMode            string   `json:"enrollment_mode"`
+	HasBranchProtection       bool     `json:"has_branch_protection"`
+	StatusCheckEnabled        bool     `json:"status_check_enabled"`
+	BlockOnOutdatedBranch     bool     `json:"block_on_outdated_branch"`
+	BlockAdminMergeOverride   bool     `json:"block_admin_merge_override"`
+	RequiredApprovals         int      `json:"required_approvals"`
+	AllowFastForwardOnlyMerge bool     `json:"allow_fast_forward_only_merge"`
+	AllowManualMerge          bool     `json:"allow_manual_merge"`
+	AutodetectManualMerge     bool     `json:"autodetect_manual_merge"`
+	BatchCompatible           bool     `json:"batch_compatible"`
+	BatchIncompatibility      string   `json:"batch_incompatibility_reason,omitempty"`
+	StatusCheckContexts       []string `json:"status_check_contexts"`
+	HTMLURL                   string   `json:"html_url"`
 }
 
 // RuntimeSnapshot captures lightweight in-memory engine health and uptime telemetry.
@@ -43,12 +51,13 @@ type RuntimeSnapshot struct {
 
 // Engine coordinates webhook wakeups, background reconciliation, per-repo locks, and pool scheduling.
 type Engine struct {
-	store    store.Store
-	forge    forge.Client
-	policy   *policy.Manager
-	resolver resolver.ConflictResolver
-	strategy SchedulingStrategy
-	logger   *slog.Logger
+	store      store.Store
+	forge      forge.Client
+	policy     *policy.Manager
+	resolver   resolver.ConflictResolver
+	gitBuilder gitops.Builder
+	strategy   SchedulingStrategy
+	logger     *slog.Logger
 
 	baseCtx   context.Context
 	now       func() time.Time
@@ -61,6 +70,9 @@ type Engine struct {
 
 	repoLocksMu sync.Mutex
 	repoLocks   map[string]*sync.Mutex
+
+	bisectMu   sync.Mutex
+	bisectCaps map[string]int
 
 	wakeCh chan string
 	wakeMu sync.Mutex
@@ -98,13 +110,20 @@ func NewEngine(
 		baseCtx:   context.Background(),
 		now:       nowFn,
 		startedAt: nowFn(),
-		repoLocks: make(map[string]*sync.Mutex),
-		wakeCh:    make(chan string, 256),
-		queued:    make(map[string]struct{}),
+		repoLocks:  make(map[string]*sync.Mutex),
+		bisectCaps: make(map[string]int),
+		wakeCh:     make(chan string, 256),
+		queued:     make(map[string]struct{}),
 	}
 	pm.Subscribe(func() {
 		e.NotifyAllKnown()
 	})
+	return e
+}
+
+// WithGitBuilder attaches an optional gitops.Builder to enable speculative batch mode.
+func (e *Engine) WithGitBuilder(b gitops.Builder) *Engine {
+	e.gitBuilder = b
 	return e
 }
 
@@ -229,6 +248,7 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 						pruneCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 						defer cancel()
 						_ = e.store.PruneWebhookDeliveries(pruneCtx, cutoff)
+						_ = e.store.DeleteExpiredAuthSessions(pruneCtx, now.Add(-14*24*time.Hour))
 					}(now.Add(-30 * 24 * time.Hour))
 				}
 			}
@@ -458,6 +478,7 @@ func (e *Engine) ManualRetry(ctx context.Context, owner, repo string, prNumber i
 		PRNumber:     prNumber,
 		Kind:         "manual_retry",
 		HeadSHA:      pr.HeadSHA,
+		Actor:        auth.ActorUsername(ctx),
 		Message:      fmt.Sprintf("Manually retried PR #%d via console", prNumber),
 	})
 	e.NotifyRepo(owner, repo)
@@ -491,6 +512,7 @@ func (e *Engine) ManualPromote(ctx context.Context, owner, repo string, prNumber
 		FromState:    string(item.State),
 		ToState:      string(item.State),
 		HeadSHA:      item.HeadSHA,
+		Actor:        auth.ActorUsername(ctx),
 		Message:      fmt.Sprintf("Manually promoted PR #%d to top of waiting queue", prNumber),
 	})
 	e.NotifyRepo(owner, repo)
@@ -558,16 +580,19 @@ func (e *Engine) RepoDiagnostics(ctx context.Context) ([]RepoDiagnostic, error) 
 		}
 		eff := e.policy.Effective(ctx, owner, repo, r.DefaultBranch)
 		diag := RepoDiagnostic{
-			FullName:            r.FullName,
-			DefaultBranch:       r.DefaultBranch,
-			DefaultMergeStyle:   r.DefaultMergeStyle,
-			Managed:             gp.IsRepoAllowed(r.FullName),
-			Paused:              eff.Paused,
-			DryRun:              eff.DryRun,
-			PoolName:            eff.PoolName,
-			EnrollmentMode:      eff.EffectiveEnrollmentMode(),
-			StatusCheckContexts: []string{},
-			HTMLURL:             r.HTMLURL,
+			FullName:                  r.FullName,
+			DefaultBranch:             r.DefaultBranch,
+			DefaultMergeStyle:         r.DefaultMergeStyle,
+			Managed:                   gp.IsRepoAllowed(r.FullName),
+			Paused:                    eff.Paused,
+			DryRun:                    eff.DryRun,
+			PoolName:                  eff.PoolName,
+			EnrollmentMode:            eff.EffectiveEnrollmentMode(),
+			AllowFastForwardOnlyMerge: r.AllowFastForwardOnlyMerge,
+			AllowManualMerge:          r.AllowManualMerge,
+			AutodetectManualMerge:     r.AutodetectManualMerge,
+			StatusCheckContexts:       []string{},
+			HTMLURL:                   r.HTMLURL,
 		}
 		if bps, bpErr := e.forge.ListBranchProtections(ctx, owner, repo); bpErr == nil {
 			for _, bp := range bps {
@@ -587,8 +612,15 @@ func (e *Engine) RepoDiagnostics(ctx context.Context) ([]RepoDiagnostic, error) 
 					if bp.BlockAdminMergeOverride {
 						diag.BlockAdminMergeOverride = true
 					}
+					if bp.RequiredApprovals > diag.RequiredApprovals {
+						diag.RequiredApprovals = bp.RequiredApprovals
+					}
 				}
 			}
+			diag.BatchCompatible, diag.BatchIncompatibility, _ = evaluateBatchCompatibility(r, bps, r.DefaultBranch)
+		} else {
+			diag.BatchCompatible = false
+			diag.BatchIncompatibility = "unable to inspect branch protections"
 		}
 		if diag.Managed && !diag.HasBranchProtection {
 			unprotected++

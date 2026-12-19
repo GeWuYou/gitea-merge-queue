@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
 	"github.com/GeWuYou/gitea-merge-queue/internal/resolver"
@@ -168,22 +169,32 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		}
 	}
 
-	// 4. Advance any existing active head PR first.
+	// 4. Advance any existing active speculative batch first, then any serial active head PR.
 	reloaded, err := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+	if err != nil {
+		return err
+	}
+	reloadedByPR := make(map[int]domain.QueueItem, len(reloaded))
+	for _, it := range reloaded {
+		reloadedByPR[it.PRNumber] = it
+	}
+	e.advanceActiveBatches(ctx, owner, repo, repoInfo, eff, prByNum, reloadedByPR)
+
+	reloaded, err = e.store.ListOpenQueueItemsByRepo(ctx, fullName)
 	if err != nil {
 		return err
 	}
 	advanced := false
 	for i := range reloaded {
-		if !reloaded[i].State.IsActive() {
+		if !reloaded[i].State.IsActive() || reloaded[i].BatchID > 0 {
 			continue
 		}
 		advanced = true
 		e.advanceActiveHead(ctx, owner, repo, repoInfo, eff, reloaded[i])
 	}
 
-	// 5. Promote and advance eligible queued PRs in a bounded domino loop whenever
-	// a head PR finishes (merged/ejected/removed) within the same reconciliation pass.
+	// 5. Promote eligible queued PRs via speculative batching (when enabled & compatible)
+	// or bounded serial domino loop.
 	pool := e.policy.ResolvePool(fullName)
 	const maxDominoIterations = 16
 	for range maxDominoIterations {
@@ -194,6 +205,9 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		allOpen, err := e.store.ListOpenQueueItems(ctx)
 		if err != nil {
 			return err
+		}
+		if e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, allOpen, pool) {
+			break
 		}
 		decision := e.strategy.SelectNext(fullName, eff, reloaded, allOpen, pool)
 		if decision.Promote == nil {
@@ -209,6 +223,41 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		after, err := e.store.GetOpenQueueItem(ctx, fullName, head.PRNumber)
 		if err != nil || (after != nil && after.State.IsActive()) {
 			break
+		}
+	}
+
+	// 6. Optionally cancel preempted CI runs on non-active queued PRs while an active head/batch holds the branch.
+	if eff.CancelQueuedPRCI && !eff.DryRun {
+		if latest, lErr := e.store.ListOpenQueueItemsByRepo(ctx, fullName); lErr == nil {
+			activeByBranch := make(map[string]map[string]bool)
+			queuedByBranch := make(map[string][]domain.QueueItem)
+			for _, it := range latest {
+				if it.State.IsActive() {
+					if activeByBranch[it.BaseBranch] == nil {
+						activeByBranch[it.BaseBranch] = make(map[string]bool)
+					}
+					if it.HeadSHA != "" {
+						activeByBranch[it.BaseBranch][strings.ToLower(it.HeadSHA)] = true
+					}
+				} else if it.State == domain.StateQueued || it.State == domain.StateWaitingDep {
+					queuedByBranch[it.BaseBranch] = append(queuedByBranch[it.BaseBranch], it)
+				}
+			}
+			if activeBatches, bErr := e.store.ListActiveBatchesByRepo(ctx, fullName); bErr == nil {
+				for _, b := range activeBatches {
+					if activeByBranch[b.BaseBranch] == nil {
+						activeByBranch[b.BaseBranch] = make(map[string]bool)
+					}
+					if b.BatchHeadSHA != "" {
+						activeByBranch[b.BaseBranch][strings.ToLower(b.BatchHeadSHA)] = true
+					}
+				}
+			}
+			for branch, activeSHAs := range activeByBranch {
+				if queued := queuedByBranch[branch]; len(queued) > 0 {
+					e.cancelQueuedPRCI(ctx, owner, repo, branch, activeSHAs, queued)
+				}
+			}
 		}
 	}
 	_ = advanced
@@ -675,6 +724,9 @@ func (e *Engine) isPREligible(
 	eff domain.EffectivePolicy,
 	pr forge.PullRequest,
 ) (bool, string) {
+	if isInternalBatchPR(pr) {
+		return false, "internal merge-queue batch PR"
+	}
 	if pr.Draft {
 		return false, "PR is draft"
 	}
@@ -767,6 +819,7 @@ func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next do
 		FromState:    string(prev),
 		ToState:      string(next),
 		HeadSHA:      item.HeadSHA,
+		Actor:        auth.ActorUsername(ctx),
 		Message:      msg,
 	})
 }

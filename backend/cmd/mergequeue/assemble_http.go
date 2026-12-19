@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/config"
 	"github.com/GeWuYou/gitea-merge-queue/internal/handler"
 	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
@@ -43,7 +45,22 @@ func assembleHTTP(
 		Store:         st,
 		Logger:        logger,
 	})
-	apiSrv := handler.NewServer(version, cfg.GiteaURL, cfg.AdminToken, st, pm, eng, upd)
+	authSvc, authErr := auth.NewService(context.Background(), st, auth.Options{
+		AdminToken:             cfg.AdminToken,
+		JWTSecret:              cfg.JWTSecret,
+		PublicURL:              cfg.PublicURL,
+		GiteaURL:               cfg.GiteaURL,
+		GiteaPublicURL:         cfg.GiteaPublicURL,
+		GiteaOAuthClientID:     cfg.GiteaOAuthClientID,
+		GiteaOAuthClientSecret: cfg.GiteaOAuthClientSecret,
+		TrustedOrigins:         cfg.TrustedOrigins,
+		AccessTokenTTL:         time.Duration(cfg.AccessTokenTTLMin) * time.Minute,
+		RefreshTokenTTL:        time.Duration(cfg.RefreshTokenTTLDays) * 24 * time.Hour,
+	})
+	if authErr != nil {
+		logger.Error("failed to initialize auth service", "error", authErr)
+	}
+	apiSrv := handler.NewServer(version, cfg.GiteaURL, cfg.AdminToken, st, pm, eng, upd).WithAuthService(authSvc)
 	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).WithRecorder(st)
 	var webHandler http.Handler
 	if cfg.WebEnabled {

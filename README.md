@@ -51,7 +51,10 @@ Running parallel AI coding agents against a self-hosted Gitea instance produces 
 | **Priority & Stacked PR Dependencies** | Non-preemptive priority labels (`priority/urgent`, `priority/high`, `ci`) plus `Depends-On: #123` ordering for stacked agent branches. |
 | **Value Dashboard, ECharts & Prometheus `/metrics`** | Quantify auto-merges, automated branch updates, guarded ejections, cancelled redundant `main` CI runs, lead/wait/CI durations, and webhook health via modular Apache ECharts SVG charts and a zero-dep OpenMetrics `/metrics` endpoint. |
 | **Completed History, One-Click Retry & Mobile UI** | Dedicated `/queues` dual-tab workbench with stage timers, ETA estimates, one-click retry for ejected PRs, and full mobile/tablet responsive card layouts. |
-| **One-Click Verified Self-Update** | Click the top-left version pill to verify SHA-256 GitHub Release manifests, run a SQLite `VACUUM INTO` hot backup, upgrade via an optional sidecar, and auto-rollback on unhealthy boot. |
+| **Speculative Batching Mode (`Batching`)** | Pack 2–N queued PRs into one ephemeral `mq-batch-<id>` PR, eject only conflicting PRs locally, run **1 CI pass** instead of N, fast-forward merge to `main`, and auto-fallback to `serial` or `bisect` on failure. |
+| **Preempted Queued-PR CI Cancellation** | Optional `cancel_queued_pr_ci` cancels in-flight `pull_request` workflows for waiting queued PRs while an active head or batch holds the runner slot. |
+| **Dual-Token Auth, Gitea OAuth2 & R1 RBAC** | Short-lived in-memory HS256 Access JWT + rotating HttpOnly Refresh Token cookie with family reuse detection, Gitea OAuth2 + PKCE sign-in, `viewer`/`operator`/`admin` capability RBAC, and revocable scoped `mqk_...` Service API Tokens. |
+| **One-Click Verified Self-Update** | Click the version pill / Check Updates button under the brand header to verify SHA-256 GitHub Release manifests, run a SQLite `VACUUM INTO` hot backup, upgrade via an optional sidecar, and auto-rollback on unhealthy boot. |
 
 ---
 
@@ -194,7 +197,8 @@ Versions are calculated deterministically from Conventional Commits via [`script
 
 | Document | Description |
 | :--- | :--- |
-| [docs/gitea-setup.md](docs/gitea-setup.md) | Bot account, PAT scopes, Gitea System Webhook, and Branch Protection checklist |
+| [docs/security-and-auth.md](docs/security-and-auth.md) | Dual-Token session lifecycle, Gitea OAuth2 + PKCE, R1 Capability RBAC, Service API Tokens, and hardened Nginx reverse proxy |
+| [docs/gitea-setup.md](docs/gitea-setup.md) | Bot account, PAT scopes, Gitea System Webhook, Batch prerequisites, and Branch Protection checklist |
 | [docs/architecture.md](docs/architecture.md) | State machine invariants, anti-false-green checks, telemetry schema, and SQLite WAL architecture |
 | [docs/observability-and-ui.md](docs/observability-and-ui.md) | Prometheus `/metrics` catalog, Analytics APIs, ECharts conventions, and responsive UI contract |
 | [docs/dynamic-tuning.md](docs/dynamic-tuning.md) | Runner Pools, 3-layer policy inheritance, and `.gitea/merge-queue.toml` reference |

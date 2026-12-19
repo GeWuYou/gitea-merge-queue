@@ -14,4 +14,7 @@ var (
 	ErrAlreadyQueued     = errors.New("pull request is already in the merge queue")
 	ErrPRNotOpen         = errors.New("pull request is not open")
 	ErrUnauthorized      = errors.New("unauthorized")
+	ErrForbidden         = errors.New("forbidden")
+	ErrTokenReused       = errors.New("refresh token reuse detected")
+	ErrLastAdmin         = errors.New("cannot disable or demote the last active administrator")
 )

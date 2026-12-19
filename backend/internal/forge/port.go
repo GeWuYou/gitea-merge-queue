@@ -11,13 +11,25 @@ type User struct {
 
 // Repository captures essential repository metadata.
 type Repository struct {
-	FullName                string
-	DefaultBranch           string
-	DefaultMergeStyle       string
-	DefaultDeleteBranch     bool
-	HasActions              bool
-	Archived                bool
-	HTMLURL                 string
+	FullName                  string
+	DefaultBranch             string
+	DefaultMergeStyle         string
+	DefaultDeleteBranch       bool
+	AllowMergeCommits         bool
+	AllowSquashMerge          bool
+	AllowFastForwardOnlyMerge bool
+	AllowManualMerge          bool
+	AutodetectManualMerge     bool
+	HasActions                bool
+	Archived                  bool
+	HTMLURL                   string
+}
+
+// RepoSettingsPatch updates supported repository merge settings via PATCH /repos/{owner}/{repo}.
+type RepoSettingsPatch struct {
+	AllowFastForwardOnlyMerge *bool
+	AllowManualMerge          *bool
+	AutodetectManualMerge     *bool
 }
 
 // Branch captures a branch's current head commit SHA.
@@ -130,6 +142,11 @@ type Client interface {
 	GetPull(ctx context.Context, owner, repo string, number int) (PullRequest, error)
 	UpdatePullBranch(ctx context.Context, owner, repo string, number int, style string) error
 	MergePull(ctx context.Context, owner, repo string, number int, opts MergeOptions) (string, error)
+	CreatePull(ctx context.Context, owner, repo, title, body, head, base string, labelIDs []int64) (PullRequest, error)
+	ClosePull(ctx context.Context, owner, repo string, number int) error
+	DeleteBranch(ctx context.Context, owner, repo, branch string) error
+	MarkPullManuallyMerged(ctx context.Context, owner, repo string, number int, mergeCommitID string, deleteBranch bool) error
+	UpdateRepoSettings(ctx context.Context, owner, repo string, patch RepoSettingsPatch) (Repository, error)
 	ListBranchProtections(ctx context.Context, owner, repo string) ([]BranchProtection, error)
 	GetCombinedStatus(ctx context.Context, owner, repo, sha string) (CombinedStatus, error)
 	ListActionRuns(ctx context.Context, owner, repo string, limit int) ([]ActionRun, error)

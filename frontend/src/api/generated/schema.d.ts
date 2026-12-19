@@ -47,8 +47,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Authenticate with admin token and set HttpOnly session cookie */
+        /** Authenticate with admin token and issue short-lived Access JWT plus HttpOnly rotating Refresh Cookie */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate HttpOnly Refresh Token cookie and issue a fresh short-lived Access JWT */
+        post: operations["refreshAuth"];
         delete?: never;
         options?: never;
         head?: never;
@@ -64,7 +81,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Clear admin session cookie */
+        /** Revoke current refresh token family and clear Refresh Token cookie */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -79,7 +96,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Check whether admin auth is required and current session state */
+        /** Check authentication requirements, current user profile, and granted capabilities */
         get: operations["getAuthStatus"];
         put?: never;
         post?: never;
@@ -87,6 +104,109 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active refresh token sessions (all sessions for admin, own sessions otherwise) */
+        get: operations["listAuthSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions/{family_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a refresh token session family immediately */
+        delete: operations["revokeAuthSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List service API tokens (all tokens for admin, own tokens otherwise) */
+        get: operations["listAPITokens"];
+        put?: never;
+        /** Create a revocable service API token (plaintext returned once) */
+        post: operations["createAPIToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a service API token */
+        delete: operations["revokeAPIToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List console users and their assigned roles (admin only) */
+        get: operations["listUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a console user's role or disabled status (admin only) */
+        patch: operations["updateUser"];
         trace?: never;
     };
     "/api/v1/overview": {
@@ -381,6 +501,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/queues/{owner}/{repo}/batch/abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Abort the active speculative batch on this repository and return members to serial verification */
+        post: operations["abortRepoBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repos": {
         parameters: {
             query?: never;
@@ -409,6 +546,23 @@ export interface paths {
         put?: never;
         /** Ensure standard merge queue labels exist on the repository */
         post: operations["syncRepoLabels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repos/{owner}/{repo}/enable-batch-prerequisites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enable fast-forward-only, manual merge, and autodetect manual merge settings on the repository */
+        post: operations["enableRepoBatchPrerequisites"];
         delete?: never;
         options?: never;
         head?: never;
@@ -526,9 +680,90 @@ export interface components {
         LoginRequest: {
             token: string;
         };
+        /** @enum {string} */
+        UserRole: "viewer" | "operator" | "admin";
+        UserProfile: {
+            id: number;
+            username: string;
+            display_name: string;
+            avatar_url?: string;
+            email?: string;
+            source: string;
+            role: components["schemas"]["UserRole"];
+            disabled: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_login_at?: string;
+        };
+        UserListResponse: {
+            users: components["schemas"]["UserProfile"][];
+        };
+        UpdateUserRequest: {
+            role: components["schemas"]["UserRole"];
+            disabled: boolean;
+        };
         AuthStatusResponse: {
             auth_required: boolean;
             authenticated: boolean;
+            oauth_gitea_enabled?: boolean;
+            admin_token_enabled?: boolean;
+            user?: components["schemas"]["UserProfile"];
+            capabilities?: string[];
+        };
+        LoginResponse: {
+            auth_required: boolean;
+            authenticated: boolean;
+            access_token: string;
+            token_type: string;
+            expires_in: number;
+            user?: components["schemas"]["UserProfile"];
+            capabilities?: string[];
+        };
+        AuthSessionView: {
+            family_id: string;
+            user_id: number;
+            username: string;
+            user_agent: string;
+            ip: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            current: boolean;
+        };
+        AuthSessionListResponse: {
+            sessions: components["schemas"]["AuthSessionView"][];
+        };
+        APITokenView: {
+            id: number;
+            name: string;
+            user_id: number;
+            username: string;
+            role: components["schemas"]["UserRole"];
+            scopes: string[];
+            token_prefix: string;
+            /** Format: date-time */
+            last_used_at?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /** Format: date-time */
+            revoked_at?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        APITokenListResponse: {
+            tokens: components["schemas"]["APITokenView"][];
+        };
+        CreateAPITokenRequest: {
+            name: string;
+            role: components["schemas"]["UserRole"];
+            scopes?: string[];
+            expires_in_days?: number;
+        };
+        CreateAPITokenResponse: {
+            token: components["schemas"]["APITokenView"];
+            plain_token: string;
         };
         EjectRequest: {
             reason?: string;
@@ -555,6 +790,8 @@ export interface components {
             author_push_count?: number;
             conflict_check_count?: number;
             branch_update_count?: number;
+            batch_id?: number;
+            force_serial?: boolean;
             eject_category?: components["schemas"]["EjectCategory"];
             ci_timeout_min?: number;
             last_error?: string;
@@ -606,12 +843,34 @@ export interface components {
         };
         /** @enum {string} */
         EnrollmentMode: "label" | "auto_ready";
+        ActiveBatchView: {
+            id: number;
+            repo_full_name: string;
+            base_branch: string;
+            base_sha?: string;
+            batch_branch: string;
+            batch_pr_number: number;
+            batch_pr_url?: string;
+            batch_head_sha: string;
+            /** @enum {string} */
+            state: "BUILDING" | "WAITING_CI" | "MERGING" | "MERGED" | "FALLBACK" | "ABORTED";
+            member_prs: number[];
+            last_ci_summary?: string;
+            last_ci_url?: string;
+            ci_timeout_min?: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            state_entered_at: string;
+        };
         RepoQueueView: {
             repo_full_name: string;
             pool_name: string;
             paused: boolean;
             dry_run: boolean;
             enrollment_mode: components["schemas"]["EnrollmentMode"];
+            batch_enabled?: boolean;
+            active_batch?: components["schemas"]["ActiveBatchView"];
             active_head?: components["schemas"]["QueueItem"];
             items: components["schemas"]["QueueItem"][];
         };
@@ -755,7 +1014,15 @@ export interface components {
             reconcile_active_sec: number;
             reconcile_idle_sec: number;
             cancel_superseded_main_ci: boolean;
+            cancel_queued_pr_ci?: boolean;
             superseded_main_workflows: string[];
+            batch_enabled?: boolean;
+            batch_max_size?: number;
+            batch_min_wait_sec?: number;
+            /** @enum {string} */
+            batch_fallback_strategy?: "bisect" | "serial";
+            /** @enum {string} */
+            batch_commit_style?: "merge" | "squash";
             labels: components["schemas"]["LabelConfig"];
             hold_labels: string[];
             priority_weights: {
@@ -788,7 +1055,13 @@ export interface components {
             on_active_push?: string;
             ci_timeout_min?: number | null;
             cancel_superseded_main_ci?: boolean | null;
+            cancel_queued_pr_ci?: boolean | null;
             superseded_main_workflows?: string[];
+            batch_enabled?: boolean | null;
+            batch_max_size?: number | null;
+            batch_min_wait_sec?: number | null;
+            batch_fallback_strategy?: string;
+            batch_commit_style?: string;
             /** Format: date-time */
             updated_at?: string;
         };
@@ -808,6 +1081,12 @@ export interface components {
             status_check_enabled: boolean;
             block_on_outdated_branch: boolean;
             block_admin_merge_override: boolean;
+            required_approvals?: number;
+            allow_fast_forward_only_merge?: boolean;
+            allow_manual_merge?: boolean;
+            autodetect_manual_merge?: boolean;
+            batch_compatible?: boolean;
+            batch_incompatibility_reason?: string;
             status_check_contexts: string[];
             html_url?: string;
         };
@@ -826,6 +1105,7 @@ export interface components {
             from_state?: string;
             to_state?: string;
             head_sha?: string;
+            actor?: string;
             message: string;
             details_json?: string;
             /** Format: date-time */
@@ -957,17 +1237,64 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Authenticated */
+            /** @description Authenticated with dual-token session */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthStatusResponse"];
+                    "application/json": components["schemas"]["LoginResponse"];
                 };
             };
             /** @description Invalid token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many login attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    refreshAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session rotated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Missing, expired, revoked, or replayed refresh token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many refresh attempts */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1013,6 +1340,169 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthStatusResponse"];
+                };
+            };
+        };
+    };
+    listAuthSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active sessions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthSessionListResponse"];
+                };
+            };
+        };
+    };
+    revokeAuthSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    listAPITokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Service API tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APITokenListResponse"];
+                };
+            };
+        };
+    };
+    createAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAPITokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Created API token */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateAPITokenResponse"];
+                };
+            };
+        };
+    };
+    revokeAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description API token revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    listUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Console users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserListResponse"];
+                };
+            };
+        };
+    };
+    updateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfile"];
+                };
+            };
+            /** @description Cannot disable or demote the last active admin */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1521,6 +2011,29 @@ export interface operations {
             };
         };
     };
+    abortRepoBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch aborted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
     listRepos: {
         parameters: {
             query?: never;
@@ -1560,6 +2073,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyncLabelsResponse"];
+                };
+            };
+        };
+    };
+    enableRepoBatchPrerequisites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Repository batch prerequisites enabled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
                 };
             };
         };

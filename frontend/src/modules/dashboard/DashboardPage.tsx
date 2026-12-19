@@ -21,6 +21,7 @@ import { PlatformImpactCard } from './PlatformImpactCard'
 import { RepoImpactCard } from './RepoImpactCard'
 import { ThroughputTrendCard } from './ThroughputTrendCard'
 import { getEventMeta } from '@/lib/eventMeta'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -36,6 +37,8 @@ export function DashboardPage() {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const { can } = useAuthCapabilities()
+  const canOperateQueues = can('queues.operate')
 
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('7d')
   const [selectedRepo, setSelectedRepo] = useState<string>('')
@@ -192,17 +195,19 @@ export function DashboardPage() {
         title={t.dashboard.title}
         description={t.dashboard.description}
         actions={
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => reconcileAllMut.mutate()}
-              disabled={reconcileAllMut.isPending}
-              className="w-full sm:w-auto"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
-              <span>{t.dashboard.reconcileAll}</span>
-            </Button>
+          <div className={cn('sm:flex sm:items-center gap-2 w-full sm:w-auto', canOperateQueues ? 'grid grid-cols-2' : 'flex')}>
+            {canOperateQueues && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => reconcileAllMut.mutate()}
+                disabled={reconcileAllMut.isPending}
+                className="w-full sm:w-auto"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
+                <span>{t.dashboard.reconcileAll}</span>
+              </Button>
+            )}
 
             <Button
               variant="outline"
@@ -309,6 +314,7 @@ export function DashboardPage() {
             queues={filteredQueues}
             repoStats={analytics?.repos ?? []}
             isLoading={loadingQueues}
+            canOperate={canOperateQueues}
             onReconcile={(full) => reconcileMut.mutate(full)}
             onEject={setEjectTarget}
             reconciling={reconcileMut.isPending}

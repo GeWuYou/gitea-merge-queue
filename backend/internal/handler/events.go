@@ -4,10 +4,14 @@ import (
 	"context"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
 	"github.com/GeWuYou/gitea-merge-queue/internal/store"
 )
 
 func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsRequestObject) (generated.ListEventsResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapEventsRead); err != nil {
+		return nil, err
+	}
 	filter := store.EventFilter{Limit: 50}
 	if request.Params.Repo != nil {
 		filter.RepoFullName = *request.Params.Repo
@@ -38,6 +42,7 @@ func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsReq
 			FromState:    strPtrOrNil(ev.FromState),
 			ToState:      strPtrOrNil(ev.ToState),
 			HeadSha:      strPtrOrNil(ev.HeadSHA),
+			Actor:        strPtrOrNil(ev.Actor),
 			Message:      ev.Message,
 			DetailsJSON:  strPtrOrNil(ev.DetailsJSON),
 			CreatedAt:    ev.CreatedAt,

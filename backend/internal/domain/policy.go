@@ -34,7 +34,13 @@ type GlobalPolicy struct {
 	ReconcileActiveSec     int            `json:"reconcile_active_sec" yaml:"reconcile_active_sec"`
 	ReconcileIdleSec       int            `json:"reconcile_idle_sec" yaml:"reconcile_idle_sec"`
 	CancelSupersededMainCI bool           `json:"cancel_superseded_main_ci" yaml:"cancel_superseded_main_ci"`
+	CancelQueuedPRCI       bool           `json:"cancel_queued_pr_ci" yaml:"cancel_queued_pr_ci"`
 	SupersededMainWorkflow []string       `json:"superseded_main_workflows" yaml:"superseded_main_workflows"`
+	BatchEnabled           bool           `json:"batch_enabled" yaml:"batch_enabled"`
+	BatchMaxSize           int            `json:"batch_max_size" yaml:"batch_max_size"`
+	BatchMinWaitSec        int            `json:"batch_min_wait_sec" yaml:"batch_min_wait_sec"`
+	BatchFallbackStrategy  string         `json:"batch_fallback_strategy" yaml:"batch_fallback_strategy"`
+	BatchCommitStyle       string         `json:"batch_commit_style" yaml:"batch_commit_style"`
 	Labels                 LabelConfig    `json:"labels" yaml:"labels"`
 	HoldLabels             []string       `json:"hold_labels" yaml:"hold_labels"`
 	PriorityWeights        map[string]int `json:"priority_weights" yaml:"priority_weights"`
@@ -66,7 +72,13 @@ type RepoOverride struct {
 	OnActivePush           string    `json:"on_active_push,omitempty" yaml:"on_active_push,omitempty" toml:"on_active_push"`
 	CITimeoutMin           *int      `json:"ci_timeout_min,omitempty" yaml:"ci_timeout_min,omitempty" toml:"ci_timeout_min"`
 	CancelSupersededMainCI *bool     `json:"cancel_superseded_main_ci,omitempty" yaml:"cancel_superseded_main_ci,omitempty" toml:"cancel_superseded_main_ci"`
+	CancelQueuedPRCI       *bool     `json:"cancel_queued_pr_ci,omitempty" yaml:"cancel_queued_pr_ci,omitempty" toml:"cancel_queued_pr_ci"`
 	SupersededMainWorkflow []string  `json:"superseded_main_workflows,omitempty" yaml:"superseded_main_workflows,omitempty" toml:"superseded_main_workflows"`
+	BatchEnabled           *bool     `json:"batch_enabled,omitempty" yaml:"batch_enabled,omitempty" toml:"batch_enabled"`
+	BatchMaxSize           *int      `json:"batch_max_size,omitempty" yaml:"batch_max_size,omitempty" toml:"batch_max_size"`
+	BatchMinWaitSec        *int      `json:"batch_min_wait_sec,omitempty" yaml:"batch_min_wait_sec,omitempty" toml:"batch_min_wait_sec"`
+	BatchFallbackStrategy  string    `json:"batch_fallback_strategy,omitempty" yaml:"batch_fallback_strategy,omitempty" toml:"batch_fallback_strategy"`
+	BatchCommitStyle       string    `json:"batch_commit_style,omitempty" yaml:"batch_commit_style,omitempty" toml:"batch_commit_style"`
 	UpdatedAt              time.Time `json:"updated_at,omitempty" yaml:"-" toml:"-"`
 }
 
@@ -96,7 +108,13 @@ func DefaultGlobalPolicy() GlobalPolicy {
 		ReconcileActiveSec:     15,
 		ReconcileIdleSec:       180,
 		CancelSupersededMainCI: true,
+		CancelQueuedPRCI:       false,
 		SupersededMainWorkflow: []string{"ci.yml", "ci.yaml"},
+		BatchEnabled:           false,
+		BatchMaxSize:           3,
+		BatchMinWaitSec:        15,
+		BatchFallbackStrategy:  "bisect",
+		BatchCommitStyle:       "merge",
 		Labels: LabelConfig{
 			Queue:  "merge-queue",
 			Failed: "merge-queue:failed",
@@ -150,6 +168,18 @@ func (p GlobalPolicy) Validate() error {
 	if p.ReconcileIdleSec < 15 || p.ReconcileIdleSec > 3600 {
 		return fmt.Errorf("%w: reconcile_idle_sec must be in 15..3600", ErrInvalidPolicy)
 	}
+	if p.BatchMaxSize != 0 && (p.BatchMaxSize < 2 || p.BatchMaxSize > 10) {
+		return fmt.Errorf("%w: batch_max_size must be in 2..10", ErrInvalidPolicy)
+	}
+	if p.BatchMinWaitSec < 0 || p.BatchMinWaitSec > 300 {
+		return fmt.Errorf("%w: batch_min_wait_sec must be in 0..300", ErrInvalidPolicy)
+	}
+	if err := validateBatchFallbackStrategy(p.BatchFallbackStrategy, true); err != nil {
+		return err
+	}
+	if err := validateBatchCommitStyle(p.BatchCommitStyle, true); err != nil {
+		return err
+	}
 	if strings.TrimSpace(p.Labels.Queue) == "" || strings.TrimSpace(p.Labels.Failed) == "" {
 		return fmt.Errorf("%w: labels.queue and labels.failed are required", ErrInvalidPolicy)
 	}
@@ -189,6 +219,18 @@ func (o RepoOverride) Validate() error {
 	}
 	if o.CITimeoutMin != nil && (*o.CITimeoutMin < 1 || *o.CITimeoutMin > 360) {
 		return fmt.Errorf("%w: ci_timeout_min must be in 1..360", ErrInvalidPolicy)
+	}
+	if o.BatchMaxSize != nil && (*o.BatchMaxSize < 2 || *o.BatchMaxSize > 10) {
+		return fmt.Errorf("%w: batch_max_size must be in 2..10", ErrInvalidPolicy)
+	}
+	if o.BatchMinWaitSec != nil && (*o.BatchMinWaitSec < 0 || *o.BatchMinWaitSec > 300) {
+		return fmt.Errorf("%w: batch_min_wait_sec must be in 0..300", ErrInvalidPolicy)
+	}
+	if err := validateBatchFallbackStrategy(o.BatchFallbackStrategy, true); err != nil {
+		return err
+	}
+	if err := validateBatchCommitStyle(o.BatchCommitStyle, true); err != nil {
+		return err
 	}
 	return nil
 }
@@ -231,8 +273,26 @@ func (e EffectivePolicy) ApplyOverride(o *RepoOverride) EffectivePolicy {
 	if o.CancelSupersededMainCI != nil {
 		e.CancelSupersededMainCI = *o.CancelSupersededMainCI
 	}
+	if o.CancelQueuedPRCI != nil {
+		e.CancelQueuedPRCI = *o.CancelQueuedPRCI
+	}
 	if len(o.SupersededMainWorkflow) > 0 {
 		e.SupersededMainWorkflow = append([]string(nil), o.SupersededMainWorkflow...)
+	}
+	if o.BatchEnabled != nil {
+		e.BatchEnabled = *o.BatchEnabled
+	}
+	if o.BatchMaxSize != nil {
+		e.BatchMaxSize = *o.BatchMaxSize
+	}
+	if o.BatchMinWaitSec != nil {
+		e.BatchMinWaitSec = *o.BatchMinWaitSec
+	}
+	if o.BatchFallbackStrategy != "" {
+		e.BatchFallbackStrategy = o.BatchFallbackStrategy
+	}
+	if o.BatchCommitStyle != "" {
+		e.BatchCommitStyle = o.BatchCommitStyle
 	}
 	return e
 }
@@ -290,6 +350,30 @@ func (p GlobalPolicy) EffectiveEnrollmentMode() string {
 		return "label"
 	}
 	return p.EnrollmentMode
+}
+
+// EffectiveBatchMaxSize returns the normalized maximum batch size (default 3).
+func (p GlobalPolicy) EffectiveBatchMaxSize() int {
+	if p.BatchMaxSize < 2 || p.BatchMaxSize > 10 {
+		return 3
+	}
+	return p.BatchMaxSize
+}
+
+// EffectiveBatchFallbackStrategy returns the normalized fallback strategy ("bisect" or "serial").
+func (p GlobalPolicy) EffectiveBatchFallbackStrategy() string {
+	if p.BatchFallbackStrategy == "serial" {
+		return "serial"
+	}
+	return "bisect"
+}
+
+// EffectiveBatchCommitStyle returns the normalized batch commit style ("merge" or "squash").
+func (p GlobalPolicy) EffectiveBatchCommitStyle() string {
+	if p.BatchCommitStyle == "squash" {
+		return "squash"
+	}
+	return "merge"
 }
 
 // HasHoldLabel reports whether any PR label matches a configured hold label or the paused label.
@@ -376,5 +460,29 @@ func validateOnActivePush(v string, allowEmpty bool) error {
 		return nil
 	default:
 		return fmt.Errorf("%w: invalid on_active_push %q", ErrInvalidPolicy, v)
+	}
+}
+
+func validateBatchFallbackStrategy(v string, allowEmpty bool) error {
+	if allowEmpty && v == "" {
+		return nil
+	}
+	switch v {
+	case "bisect", "serial":
+		return nil
+	default:
+		return fmt.Errorf("%w: invalid batch_fallback_strategy %q", ErrInvalidPolicy, v)
+	}
+}
+
+func validateBatchCommitStyle(v string, allowEmpty bool) error {
+	if allowEmpty && v == "" {
+		return nil
+	}
+	switch v {
+	case "merge", "squash":
+		return nil
+	default:
+		return fmt.Errorf("%w: invalid batch_commit_style %q", ErrInvalidPolicy, v)
 	}
 }

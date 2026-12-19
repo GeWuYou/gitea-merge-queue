@@ -10,7 +10,7 @@ services:
     volumes:
       - ./data:/data
       - ./config.yaml:/config/config.yaml:ro
-    mem_limit: 256m
+    mem_limit: 512m
     healthcheck:
       test: ["CMD", "/mergequeue", "--healthcheck"]
       interval: 30s

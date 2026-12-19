@@ -26,7 +26,10 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
     -o /out/mergequeue ./cmd/mergequeue
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM alpine:3.21
+RUN apk add --no-cache git ca-certificates tzdata \
+    && addgroup -g 65532 -S nonroot \
+    && adduser -u 65532 -S -G nonroot -h /home/nonroot nonroot
 ARG VCS_REF=unknown
 ARG VERSION=dev
 LABEL org.opencontainers.image.source="https://github.com/GeWuYou/gitea-merge-queue" \
@@ -35,6 +38,6 @@ LABEL org.opencontainers.image.source="https://github.com/GeWuYou/gitea-merge-qu
       org.opencontainers.image.licenses="MIT"
 COPY --from=go-build /out/mergequeue /mergequeue
 EXPOSE 8090
-USER nonroot:nonroot
+USER 65532:65532
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD ["/mergequeue", "--healthcheck"]
 ENTRYPOINT ["/mergequeue"]

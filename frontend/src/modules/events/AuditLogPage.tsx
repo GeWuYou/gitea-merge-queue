@@ -136,9 +136,16 @@ export function AuditLogPage() {
                     className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <Badge variant={meta.tone} title={ev.kind}>
-                        {meta.label}
-                      </Badge>
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        <Badge variant={meta.tone} title={ev.kind}>
+                          {meta.label}
+                        </Badge>
+                        {ev.actor && (
+                          <Badge variant="neutral" className="font-mono text-[10px]">
+                            @{ev.actor}
+                          </Badge>
+                        )}
+                      </div>
                       <span
                         className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0"
                         title={new Date(ev.created_at).toLocaleString()}
@@ -178,6 +185,7 @@ export function AuditLogPage() {
                   <th className="px-5 py-3 font-semibold">{t.events.time}</th>
                   <th className="px-5 py-3 font-semibold">{t.events.repo}</th>
                   <th className="px-5 py-3 font-semibold">{t.events.kind}</th>
+                  <th className="px-5 py-3 font-semibold">{t.events.actor}</th>
                   <th className="px-5 py-3 font-semibold">{t.events.transition}</th>
                   <th className="px-5 py-3 font-semibold">{t.events.message}</th>
                 </tr>
@@ -201,6 +209,9 @@ export function AuditLogPage() {
                         <Badge variant={meta.tone} title={ev.kind}>
                           {meta.label}
                         </Badge>
+                      </td>
+                      <td className="px-5 py-3.5 whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]">
+                        {ev.actor ? `@${ev.actor}` : 'bot'}
                       </td>
                       <td className="px-5 py-3.5 whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]">
                         {ev.from_state || ev.to_state ? `${ev.from_state || '·'} → ${ev.to_state || '·'}` : '—'}

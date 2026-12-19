@@ -1,0 +1,444 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check, Copy, KeyRound, Laptop, Plus, Shield, Trash2, Users } from 'lucide-react'
+import { api, type UserRole } from '@/api/client'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { DomainCard } from '@/components/ui/card'
+import {
+  AppSelect,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  EmptyState,
+  Input,
+  Label,
+  PageHeader,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/controls'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { formatRelativeTime } from '@/lib/utils'
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
+
+export function AccessControlPage() {
+  const { locale, showToast } = useUIStore()
+  const t = getMessages(locale)
+  const qc = useQueryClient()
+  const { isAdmin, user: currentUser } = useAuthCapabilities()
+
+  const { data: usersData } = useQuery({
+    queryKey: ['access-users'],
+    queryFn: api.listUsers,
+    enabled: isAdmin,
+  })
+  const { data: sessionsData } = useQuery({
+    queryKey: ['access-sessions'],
+    queryFn: api.listAuthSessions,
+  })
+  const { data: tokensData } = useQuery({
+    queryKey: ['access-tokens'],
+    queryFn: api.listAPITokens,
+  })
+
+  const [tokenName, setTokenName] = useState('')
+  const [tokenRole, setTokenRole] = useState<UserRole>('viewer')
+  const [scopePreset, setScopePreset] = useState<'all' | 'metrics' | 'readonly'>('all')
+  const [expiresDays, setExpiresDays] = useState(90)
+  const [createdPlain, setCreatedPlain] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const updateUserMut = useMutation({
+    mutationFn: ({ id, role, disabled }: { id: number; role: UserRole; disabled: boolean }) =>
+      api.updateUser(id, { role, disabled }),
+    onSuccess: () => {
+      showToast('success', t.access.userUpdated)
+      void qc.invalidateQueries({ queryKey: ['access-users'] })
+      void qc.invalidateQueries({ queryKey: ['auth'] })
+    },
+    onError: (e: Error) => showToast('error', e.message),
+  })
+
+  const revokeSessionMut = useMutation({
+    mutationFn: (familyId: string) => api.revokeAuthSession(familyId),
+    onSuccess: () => {
+      showToast('success', t.access.sessionRevoked)
+      void qc.invalidateQueries({ queryKey: ['access-sessions'] })
+    },
+    onError: (e: Error) => showToast('error', e.message),
+  })
+
+  const createTokenMut = useMutation({
+    mutationFn: () => {
+      const scopes =
+        scopePreset === 'metrics'
+          ? ['metrics.read']
+          : scopePreset === 'readonly'
+            ? ['dashboard.read', 'queues.read', 'repos.read', 'policies.read', 'events.read']
+            : []
+      return api.createAPIToken({
+        name: tokenName.trim(),
+        role: tokenRole,
+        scopes,
+        expires_in_days: Math.max(0, Number(expiresDays) || 0),
+      })
+    },
+    onSuccess: (res) => {
+      setTokenName('')
+      setCreatedPlain(res.plain_token)
+      void qc.invalidateQueries({ queryKey: ['access-tokens'] })
+    },
+    onError: (e: Error) => showToast('error', e.message),
+  })
+
+  const revokeTokenMut = useMutation({
+    mutationFn: (id: number) => api.revokeAPIToken(id),
+    onSuccess: () => {
+      showToast('success', t.access.tokenRevoked)
+      void qc.invalidateQueries({ queryKey: ['access-tokens'] })
+    },
+    onError: (e: Error) => showToast('error', e.message),
+  })
+
+  const users = usersData?.users ?? []
+  const sessions = sessionsData?.sessions ?? []
+  const tokens = tokensData?.tokens ?? []
+
+  const roleOptions = [
+    { value: 'viewer', label: t.access.roleViewer },
+    ...(currentUser?.role !== 'viewer' ? [{ value: 'operator', label: t.access.roleOperator }] : []),
+    ...(isAdmin ? [{ value: 'admin', label: t.access.roleAdmin }] : []),
+  ]
+
+  async function handleCopyToken() {
+    if (!createdPlain) return
+    try {
+      await navigator.clipboard.writeText(createdPlain)
+      setCopied(true)
+      showToast('success', t.status.copied)
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      showToast('error', 'Clipboard unavailable')
+    }
+  }
+
+  return (
+    <div className="min-w-0 space-y-6">
+      <PageHeader title={t.access.title} description={t.access.subtitle} />
+
+      <Tabs defaultValue={isAdmin ? 'users' : 'sessions'} className="space-y-5">
+        <TabsList>
+          {isAdmin && (
+            <TabsTrigger value="users">
+              <Users className="h-4 w-4" />
+              <span>{t.access.tabUsers}</span>
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="sessions">
+            <Laptop className="h-4 w-4" />
+            <span>{t.access.tabSessions}</span>
+          </TabsTrigger>
+          <TabsTrigger value="tokens">
+            <KeyRound className="h-4 w-4" />
+            <span>{t.access.tabTokens}</span>
+          </TabsTrigger>
+        </TabsList>
+
+        {isAdmin && (
+          <TabsContent value="users" className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {[
+                { role: 'viewer', label: t.access.roleViewer, hint: t.access.roleHintViewer, tone: 'neutral' as const },
+                { role: 'operator', label: t.access.roleOperator, hint: t.access.roleHintOperator, tone: 'info' as const },
+                { role: 'admin', label: t.access.roleAdmin, hint: t.access.roleHintAdmin, tone: 'primary' as const },
+              ].map((r) => (
+                <div key={r.role} className="app-surface-card p-3.5 space-y-1.5">
+                  <Badge variant={r.tone}>{r.label}</Badge>
+                  <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{r.hint}</p>
+                </div>
+              ))}
+            </div>
+
+            <DomainCard title={t.access.tabUsers} icon={Shield}>
+              {/* Mobile / Tablet cards (< lg) */}
+              <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3">
+                {users.map((u) => (
+                  <article
+                    key={u.id}
+                    className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-sm font-semibold text-[var(--app-fg)] truncate">{u.username}</div>
+                        <div className="text-xs text-[var(--app-fg-muted)] truncate">{u.display_name}</div>
+                      </div>
+                      <Badge variant="neutral">{u.source}</Badge>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <AppSelect
+                        value={u.role}
+                        onValueChange={(nextRole) =>
+                          updateUserMut.mutate({ id: u.id, role: nextRole as UserRole, disabled: u.disabled })
+                        }
+                        options={[
+                          { value: 'viewer', label: t.access.roleViewer },
+                          { value: 'operator', label: t.access.roleOperator },
+                          { value: 'admin', label: t.access.roleAdmin },
+                        ]}
+                        className="flex-1 h-9 text-xs"
+                      />
+                      <Switch
+                        checked={!u.disabled}
+                        onCheckedChange={(enabled) =>
+                          updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })
+                        }
+                      />
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {/* Desktop table (>= lg) */}
+              <div className="hidden lg:block overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-xs text-[var(--app-fg-muted)]">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">{t.access.colUser}</th>
+                      <th className="px-4 py-3 font-semibold">{t.access.colSource}</th>
+                      <th className="px-4 py-3 font-semibold">{t.access.colRole}</th>
+                      <th className="px-4 py-3 font-semibold">{t.access.colStatus}</th>
+                      <th className="px-4 py-3 font-semibold">{t.access.colLastLogin}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--app-border)]">
+                    {users.map((u) => (
+                      <tr key={u.id}>
+                        <td className="px-4 py-3">
+                          <div className="font-mono font-semibold text-[var(--app-fg)]">{u.username}</div>
+                          <div className="text-xs text-[var(--app-fg-muted)]">{u.display_name}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant="neutral">{u.source}</Badge>
+                        </td>
+                        <td className="px-4 py-3 w-48">
+                          <AppSelect
+                            value={u.role}
+                            onValueChange={(nextRole) =>
+                              updateUserMut.mutate({ id: u.id, role: nextRole as UserRole, disabled: u.disabled })
+                            }
+                            options={[
+                              { value: 'viewer', label: t.access.roleViewer },
+                              { value: 'operator', label: t.access.roleOperator },
+                              { value: 'admin', label: t.access.roleAdmin },
+                            ]}
+                            className="h-9 text-xs"
+                          />
+                        </td>
+                        <td className="px-4 py-3">
+                          <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer">
+                            <Switch
+                              checked={!u.disabled}
+                              onCheckedChange={(enabled) =>
+                                updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })
+                              }
+                            />
+                            <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
+                          </label>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[var(--app-fg-muted)] tabular-nums">
+                          {u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </DomainCard>
+          </TabsContent>
+        )}
+
+        <TabsContent value="sessions" className="space-y-4">
+          <DomainCard title={t.access.tabSessions} icon={Laptop}>
+            {sessions.length === 0 ? (
+              <EmptyState icon={Laptop} title={t.access.noSessions} />
+            ) : (
+              <div className="space-y-2.5">
+                {sessions.map((s) => (
+                  <div
+                    key={s.family_id}
+                    className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center flex-wrap gap-2">
+                        <span className="font-mono text-xs font-semibold text-[var(--app-fg)]">{s.username}</span>
+                        <Badge variant="neutral" className="font-mono text-[10px]">
+                          {s.ip || 'local'}
+                        </Badge>
+                        {s.current && <Badge variant="success">{t.access.sessionCurrent}</Badge>}
+                      </div>
+                      <div className="text-xs text-[var(--app-fg-muted)] break-all line-clamp-1">
+                        {s.user_agent || '—'}
+                      </div>
+                      <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
+                        {formatRelativeTime(s.created_at, locale)} · exp {new Date(s.expires_at).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      className="w-full sm:w-auto shrink-0"
+                      onClick={() => revokeSessionMut.mutate(s.family_id)}
+                      disabled={revokeSessionMut.isPending}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{t.access.sessionRevoke}</span>
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </DomainCard>
+        </TabsContent>
+
+        <TabsContent value="tokens" className="space-y-5">
+          <DomainCard title={t.access.createToken} icon={KeyRound}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (!tokenName.trim()) return
+                createTokenMut.mutate()
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end"
+            >
+              <div className="space-y-1.5 lg:col-span-3">
+                <Label>{t.access.tokenName}</Label>
+                <Input
+                  value={tokenName}
+                  onChange={(e) => setTokenName(e.target.value)}
+                  placeholder={t.access.tokenNamePlaceholder}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5 lg:col-span-2">
+                <Label>{t.access.tokenRole}</Label>
+                <AppSelect
+                  value={tokenRole}
+                  onValueChange={(v) => setTokenRole(v as UserRole)}
+                  options={roleOptions}
+                />
+              </div>
+              <div className="space-y-1.5 lg:col-span-3">
+                <Label>{t.access.tokenScopePreset}</Label>
+                <AppSelect
+                  value={scopePreset}
+                  onValueChange={(v) => setScopePreset(v as 'all' | 'metrics' | 'readonly')}
+                  options={[
+                    { value: 'all', label: t.access.scopeAllRole },
+                    { value: 'metrics', label: t.access.scopeMetricsOnly },
+                    { value: 'readonly', label: t.access.scopeReadOnly },
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5 lg:col-span-2">
+                <Label>{t.access.tokenExpiresDays}</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={expiresDays}
+                  onChange={(e) => setExpiresDays(Number(e.target.value))}
+                />
+              </div>
+              <div className="lg:col-span-2">
+                <Button type="submit" className="w-full" disabled={createTokenMut.isPending || !tokenName.trim()}>
+                  <Plus className="h-4 w-4" />
+                  <span>{t.access.createToken}</span>
+                </Button>
+              </div>
+            </form>
+          </DomainCard>
+
+          <DomainCard title={t.access.tabTokens} icon={KeyRound}>
+            {tokens.length === 0 ? (
+              <EmptyState icon={KeyRound} title={t.access.noTokens} />
+            ) : (
+              <div className="space-y-2.5">
+                {tokens.map((tok) => {
+                  const revoked = Boolean(tok.revoked_at)
+                  return (
+                    <div
+                      key={tok.id}
+                      className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center flex-wrap gap-2">
+                          <span className="text-sm font-semibold text-[var(--app-fg)]">{tok.name}</span>
+                          <Badge variant="neutral" className="font-mono text-[11px]">
+                            {tok.token_prefix}…
+                          </Badge>
+                          <Badge variant="info">{tok.role}</Badge>
+                          {revoked && <Badge variant="danger">{t.access.tokenRevoked}</Badge>}
+                        </div>
+                        <div className="text-xs text-[var(--app-fg-muted)] flex flex-wrap gap-2">
+                          <span>{tok.username}</span>
+                          <span>·</span>
+                          <span>{tok.scopes.length > 0 ? tok.scopes.join(', ') : t.access.scopeAllRole}</span>
+                          {tok.last_used_at && (
+                            <>
+                              <span>·</span>
+                              <span>last used {formatRelativeTime(tok.last_used_at, locale)}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {!revoked && (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          className="w-full sm:w-auto shrink-0"
+                          onClick={() => revokeTokenMut.mutate(tok.id)}
+                          disabled={revokeTokenMut.isPending}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>{t.access.tokenRevoke}</span>
+                        </Button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </DomainCard>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={Boolean(createdPlain)} onOpenChange={(open) => !open && setCreatedPlain(null)}>
+        <DialogContent className="w-[min(92vw,32rem)]">
+          <DialogHeader>
+            <DialogTitle>{t.access.tokenCreatedTitle}</DialogTitle>
+            <DialogDescription>{t.access.tokenCreatedDesc}</DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <code className="flex-1 min-w-0 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-xs font-mono break-all select-all">
+              {createdPlain}
+            </code>
+            <Button size="sm" variant="outline" onClick={handleCopyToken} className="shrink-0">
+              {copied ? <Check className="h-3.5 w-3.5 text-[var(--app-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{copied ? t.status.copied : t.status.copy}</span>
+            </Button>
+          </div>
+          <DialogFooter>
+            <Button onClick={() => setCreatedPlain(null)}>{t.status.close}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
