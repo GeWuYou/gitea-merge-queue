@@ -36,6 +36,21 @@ Full specification in [docs/observability-and-ui.md](docs/observability-and-ui.m
 - **Responsive Breakpoints**: Fixed desktop sidebar activates at `lg:` (`1024px`); `< 1024px` (phones + `768px` tablets) uses the slide-out drawer. Every data table MUST pair with a narrow-viewport card-list fallback (`data-testid="*-mobile-cards"`): `lg:hidden` (`md:grid-cols-2`) for wide tables (`QueueHistoryTable`, `ReposPage`, `AuditLogPage`) and `md:hidden` for `RepoImpactCard`.
 - **Anti-Overflow Controls**: `PageHeader` uses split grid `sm:grid-cols-[minmax(0,1fr)_auto]`, `TabsList` wraps (`flex-wrap sm:flex-nowrap`), `AppSelect` enforces left-aligned single-line ellipsis (`text-left min-w-0 [&>span]:truncate`), never put `shrink-0` on wrapping card metadata rows, and keep zero horizontal page overflow across `360px` / `390px` / `768px` / `1440px`.
 
+## Git, Branch & Pull Request Workflow (MUST)
+
+Aligned with `GFramework` repository governance:
+
+- **PR-Only `main` Branch**: Direct pushes, force-pushes, and branch deletions on `main` are blocked by the repository `main` Ruleset (`bypass_actors: []`). Never push commits directly to `main`.
+- **Task Branch Startup**: When starting a new task on `main`, first fast-forward local `main` from `origin/main`, then create and switch to a dedicated branch named `<type>/<topic-or-scope>` (for example `feat/batch-bisect`, `fix/oauth-state-cookie`, `chore/repo-workflow-governance`).
+- **Conventional Commits Release Semantics**: Use `<type>(<scope>): <summary>` matching release semantics rather than author intent:
+  - `feat` → minor release bump (user-facing capability only; never use `feat` for docs/chore/CI changes).
+  - `fix`, `perf`, `refactor` → patch release bump.
+  - `docs`, `test`, `chore`, `build`, `ci`, `style` → non-releasing maintenance categories.
+  - `BREAKING CHANGE` / `!:` → major bump (or minor on `0.x`).
+- **Required Merge Gate (`CI Result`)**: Every PR targeting `main` MUST pass the aggregated **`CI Result`** status check (`Governance & Secret Scan`, `Backend`, `Frontend`, `Docker`) against an up-to-date `main` branch (`strict_required_status_checks_policy: true`). Merged PR branches are deleted automatically (`delete_branch_on_merge: true`).
+- **PR Review Discipline**: Inspect and resolve all review comments, inline threads, and CI findings with concrete verification evidence before merging.
+- **Public Artifact Neutrality**: Keep issues, PRs, commits, and documentation product-neutral and free of secrets, tokens, or private downstream repository internals.
+
 ## Validation
 
 - Run `just check` (`go vet`, `go test -race ./...`, frontend `typecheck` + `test` + `build`, static Go binary build), `cd backend && golangci-lint run ./...`, `bun install --frozen-lockfile`, and `just check-api-generated` before committing.
