@@ -250,6 +250,17 @@ func (c *Client) GetRepoQueue(ctx context.Context, owner, repo string) (generate
 	return out, err
 }
 
+func (c *Client) QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID int64) (generated.QueueItemDiagnostics, error) {
+	var out generated.QueueItemDiagnostics
+	path := fmt.Sprintf("/api/v1/queues/%s/%s/items/%d/diagnostics", url.PathEscape(owner), url.PathEscape(repo), pr)
+	query := url.Values{}
+	if attemptID > 0 {
+		query.Set("attempt_id", strconv.FormatInt(attemptID, 10))
+	}
+	err := c.doJSON(ctx, http.MethodGet, withQuery(path, query), nil, &out)
+	return out, err
+}
+
 func (c *Client) ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error) {
 	q := url.Values{}
 	if strings.TrimSpace(repo) != "" {

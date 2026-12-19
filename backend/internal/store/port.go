@@ -25,7 +25,24 @@ type HistoryFilter struct {
 }
 
 // Store defines the persistence port (default: pure-Go SQLite WAL; pluggable for Postgres).
+// QueueDiagnosticSnapshot combines local facts for one queue item at one SQLite read point.
+type QueueDiagnosticSnapshot struct {
+	ObservedAt    time.Time
+	DefaultBranch string
+	Item          domain.QueueItem
+	Batch         *domain.QueueBatch
+	Slots         []ActiveQueueSlot
+	Events        []domain.AuditEvent
+}
+
+type ActiveQueueSlot struct {
+	RepoFullName string
+	BaseBranch   string
+}
+
 type Store interface {
+	GetQueueDiagnosticSnapshot(ctx context.Context, repoFullName string, prNumber int, attemptID int64, includeSlots bool) (*QueueDiagnosticSnapshot, error)
+
 	Ping(ctx context.Context) error
 	Close() error
 	Backup(ctx context.Context, destPath string) error

@@ -25,9 +25,11 @@ const (
 
 // CheckEvaluation summarizes the dual-source CI check result.
 type CheckEvaluation struct {
-	Outcome CheckOutcome
-	Summary string
-	URL     string
+	Outcome            CheckOutcome
+	Summary            string
+	URL                string
+	AwaitingAppearance bool
+	EvidenceIncomplete bool
 }
 
 // EvaluateChecks verifies CI readiness using Branch Protection contexts, Commit Statuses,
@@ -68,8 +70,8 @@ func EvaluateChecks(
 	if err != nil {
 		return CheckEvaluation{}, fmt.Errorf("get combined status: %w", err)
 	}
-	runs, err := client.ListActionRuns(ctx, owner, repo, 30)
-	if err != nil {
+	runs, actionsErr := client.ListActionRuns(ctx, owner, repo, 30)
+	if actionsErr != nil {
 		// Actions may be disabled on some repos; commit statuses still apply.
 		runs = nil
 	}
@@ -138,9 +140,10 @@ func EvaluateChecks(
 				}, nil
 			}
 			return CheckEvaluation{
-				Outcome: ChecksPending,
-				Summary: fmt.Sprintf("Waiting for required checks to start: %s", strings.Join(missing, ", ")),
-				URL:     passURL,
+				Outcome:            ChecksPending,
+				Summary:            fmt.Sprintf("Waiting for required checks to start: %s", strings.Join(missing, ", ")),
+				AwaitingAppearance: true,
+				URL:                passURL,
 			}, nil
 		}
 		if len(pending) > 0 {
@@ -187,8 +190,10 @@ func EvaluateChecks(
 			}, nil
 		}
 		return CheckEvaluation{
-			Outcome: ChecksPending,
-			Summary: "Waiting for CI checks to appear",
+			Outcome:            ChecksPending,
+			Summary:            "Waiting for CI checks to appear",
+			AwaitingAppearance: true,
+			EvidenceIncomplete: actionsErr != nil,
 		}, nil
 	}
 

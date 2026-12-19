@@ -607,6 +607,12 @@ func TestScenario5_CIFailureAndAntiFalseGreenMissingTimeout(t *testing.T) {
 	}
 	if it2, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 2); it2 == nil || it2.State != domain.StateWaitingCI {
 		t.Fatalf("expected #2 waiting for CI to appear, got %+v", it2)
+	} else if observed := it2.CIObservation; observed.Reason != "checks_not_seen" || observed.HeadSHA != "h2" || !observed.ObservedAt.Equal(now) {
+		t.Fatalf("expected missing CI evidence for #2's checked head, got %+v", observed)
+	}
+	failed, err := st.GetQueueDiagnosticSnapshot(ctx, "gewuyou/CoreGrid", 1, 0, false)
+	if err != nil || failed == nil || failed.Item.CIObservation.Reason != "ci_failed" || failed.Item.CIObservation.HeadSHA != "h1" {
+		t.Fatalf("failed CI evidence was not preserved: %+v, %v", failed, err)
 	}
 
 	// Advance clock past CIAppearTimeoutSec -> anti-false-green ejects #2 instead of merging!
@@ -617,6 +623,56 @@ func TestScenario5_CIFailureAndAntiFalseGreenMissingTimeout(t *testing.T) {
 	}
 	if it2, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 2); it2 != nil {
 		t.Fatalf("expected #2 ejected after missing CI timeout, got %+v", it2)
+	}
+}
+
+func TestQueueDiagnosticTerminalEventBelongsToItsAttempt(t *testing.T) {
+	ctx := context.Background()
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	now := time.Now().UTC().Add(-time.Minute)
+	eng.now = func() time.Time { return now }
+
+	const fullName = "acme/app"
+	ff.addRepo(fullName, "base")
+	ff.addPR(fullName, forge.PullRequest{
+		Number: 1, HeadSHA: "head", MergeBase: "base", Mergeable: true,
+		Labels: []forge.Label{{ID: 1, Name: "merge-queue"}},
+	})
+	ff.setStatus(fullName, "head", "CI", "failure")
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := st.GetQueueDiagnosticSnapshot(ctx, fullName, 1, 0, false)
+	if err != nil || failed == nil || failed.Item.State != domain.StateEjected || len(failed.Events) == 0 {
+		t.Fatalf("terminal attempt was missing its transition event: %+v, %v", failed, err)
+	}
+	final := failed.Events[0]
+	if final.Kind != "ejected" || !final.CreatedAt.Equal(failed.Item.CompletedAt) {
+		t.Fatalf("terminal event does not share the completion boundary: %+v", final)
+	}
+
+	now = now.Add(time.Second)
+	ff.setStatus(fullName, "head", "CI", "pending")
+	if err := eng.ManualRetry(ctx, "acme", "app", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatal(err)
+	}
+	retried, err := st.GetQueueDiagnosticSnapshot(ctx, fullName, 1, 0, false)
+	if err != nil || retried == nil || retried.Item.ID == failed.Item.ID || retried.Item.State != domain.StateWaitingCI || len(retried.Events) == 0 {
+		t.Fatalf("retry was missing its own transition events: %+v, %v", retried, err)
+	}
+	for _, event := range retried.Events {
+		if event.Kind == "ejected" {
+			t.Fatalf("retry included a previous attempt's event: %+v", event)
+		}
+	}
+	past, err := st.GetQueueDiagnosticSnapshot(ctx, fullName, 1, failed.Item.ID, false)
+	if err != nil || past == nil || len(past.Events) != len(failed.Events) || past.Events[0] != final {
+		t.Fatalf("history changed after retry: %+v, %v", past, err)
 	}
 }
 

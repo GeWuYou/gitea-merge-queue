@@ -205,6 +205,20 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 				data, err = s.client.ListQueues(ctx)
 			}
 		}
+	case "mq_get_queue_item_diagnostics":
+		var a struct {
+			Repo      string `json:"repo"`
+			PR        int    `json:"pr"`
+			AttemptID int64  `json:"attempt_id"`
+		}
+		if err = json.Unmarshal(rawArgs, &a); err == nil {
+			owner, repo, ok := splitRepo(a.Repo)
+			if !ok || a.PR < 1 || a.AttemptID < 0 {
+				err = fmt.Errorf("repo must be owner/repo, pr must be positive, and attempt_id must be positive if provided")
+			} else {
+				data, err = s.client.QueueItemDiagnostics(ctx, owner, repo, a.PR, a.AttemptID)
+			}
+		}
 	case "mq_list_queue_history":
 		var a struct {
 			Repo  string `json:"repo"`
@@ -500,6 +514,19 @@ func toolDefinitions() []toolDefinition {
 				"type": "object",
 				"properties": map[string]any{
 					"repo": map[string]any{"type": "string", "description": "Optional owner/repo to fetch a single repository queue"},
+				},
+			},
+		},
+		{
+			Name:        "mq_get_queue_item_diagnostics",
+			Description: "Explain one queued or completed PR attempt from local scheduler evidence. Returns a reason, observed time, evidence, and suggested read-only next step.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"repo", "pr"},
+				"properties": map[string]any{
+					"repo":       map[string]any{"type": "string", "description": "Repository as owner/repo"},
+					"pr":         map[string]any{"type": "integer", "minimum": 1},
+					"attempt_id": map[string]any{"type": "integer", "minimum": 1, "description": "Exact queue history attempt ID. Defaults to current or most recent."},
 				},
 			},
 		},

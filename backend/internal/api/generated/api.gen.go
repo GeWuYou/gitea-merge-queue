@@ -332,6 +332,108 @@ func (e LinkRepoRequestEnrollmentMode) Valid() bool {
 	}
 }
 
+// Defines values for QueueDiagnosticAction.
+const (
+	InspectCi           QueueDiagnosticAction = "inspect_ci"
+	InspectEvents       QueueDiagnosticAction = "inspect_events"
+	None                QueueDiagnosticAction = "none"
+	ReviewDependencies  QueueDiagnosticAction = "review_dependencies"
+	WaitForConfirmation QueueDiagnosticAction = "wait_for_confirmation"
+	WaitForSlot         QueueDiagnosticAction = "wait_for_slot"
+)
+
+// Valid indicates whether the value is a known member of the QueueDiagnosticAction enum.
+func (e QueueDiagnosticAction) Valid() bool {
+	switch e {
+	case InspectCi:
+		return true
+	case InspectEvents:
+		return true
+	case None:
+		return true
+	case ReviewDependencies:
+		return true
+	case WaitForConfirmation:
+		return true
+	case WaitForSlot:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueueDiagnosticEvidenceKind.
+const (
+	Candidate QueueDiagnosticEvidenceKind = "candidate"
+	Ci        QueueDiagnosticEvidenceKind = "ci"
+	Event     QueueDiagnosticEvidenceKind = "event"
+	Pool      QueueDiagnosticEvidenceKind = "pool"
+	Queue     QueueDiagnosticEvidenceKind = "queue"
+)
+
+// Valid indicates whether the value is a known member of the QueueDiagnosticEvidenceKind enum.
+func (e QueueDiagnosticEvidenceKind) Valid() bool {
+	switch e {
+	case Candidate:
+		return true
+	case Ci:
+		return true
+	case Event:
+		return true
+	case Pool:
+		return true
+	case Queue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueueDiagnosticReason.
+const (
+	QueueDiagnosticReasonCandidateConfirmationPending QueueDiagnosticReason = "candidate_confirmation_pending"
+	QueueDiagnosticReasonChecksNotSeen                QueueDiagnosticReason = "checks_not_seen"
+	QueueDiagnosticReasonChecksRunning                QueueDiagnosticReason = "checks_running"
+	QueueDiagnosticReasonCiFailed                     QueueDiagnosticReason = "ci_failed"
+	QueueDiagnosticReasonEjected                      QueueDiagnosticReason = "ejected"
+	QueueDiagnosticReasonMergeConfirmationPending     QueueDiagnosticReason = "merge_confirmation_pending"
+	QueueDiagnosticReasonMerged                       QueueDiagnosticReason = "merged"
+	QueueDiagnosticReasonRemoved                      QueueDiagnosticReason = "removed"
+	QueueDiagnosticReasonRunnerPoolFull               QueueDiagnosticReason = "runner_pool_full"
+	QueueDiagnosticReasonUnknown                      QueueDiagnosticReason = "unknown"
+	QueueDiagnosticReasonWaitingDependencies          QueueDiagnosticReason = "waiting_dependencies"
+)
+
+// Valid indicates whether the value is a known member of the QueueDiagnosticReason enum.
+func (e QueueDiagnosticReason) Valid() bool {
+	switch e {
+	case QueueDiagnosticReasonCandidateConfirmationPending:
+		return true
+	case QueueDiagnosticReasonChecksNotSeen:
+		return true
+	case QueueDiagnosticReasonChecksRunning:
+		return true
+	case QueueDiagnosticReasonCiFailed:
+		return true
+	case QueueDiagnosticReasonEjected:
+		return true
+	case QueueDiagnosticReasonMergeConfirmationPending:
+		return true
+	case QueueDiagnosticReasonMerged:
+		return true
+	case QueueDiagnosticReasonRemoved:
+		return true
+	case QueueDiagnosticReasonRunnerPoolFull:
+		return true
+	case QueueDiagnosticReasonUnknown:
+		return true
+	case QueueDiagnosticReasonWaitingDependencies:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueueState.
 const (
 	QueueStateAUTORESOLVE  QueueState = "AUTO_RESOLVE"
@@ -974,6 +1076,30 @@ type PoolStatus struct {
 	RepoPatterns []string `json:"repo_patterns"`
 }
 
+// QueueDiagnosticAction defines model for QueueDiagnosticAction.
+type QueueDiagnosticAction string
+
+// QueueDiagnosticEvidence defines model for QueueDiagnosticEvidence.
+type QueueDiagnosticEvidence struct {
+	Kind       QueueDiagnosticEvidenceKind `json:"kind"`
+	Message    string                      `json:"message"`
+	ObservedAt *time.Time                  `json:"observed_at,omitempty"`
+	URL        *string                     `json:"url,omitempty"`
+}
+
+// QueueDiagnosticEvidenceKind defines model for QueueDiagnosticEvidence.Kind.
+type QueueDiagnosticEvidenceKind string
+
+// QueueDiagnosticPool defines model for QueueDiagnosticPool.
+type QueueDiagnosticPool struct {
+	Active    int    `json:"active"`
+	MaxActive int    `json:"max_active"`
+	Name      string `json:"name"`
+}
+
+// QueueDiagnosticReason defines model for QueueDiagnosticReason.
+type QueueDiagnosticReason string
+
 // QueueHistoryItem defines model for QueueHistoryItem.
 type QueueHistoryItem struct {
 	Author            *string        `json:"author,omitempty"`
@@ -1038,6 +1164,32 @@ type QueueItem struct {
 	StateEnteredAt     *time.Time     `json:"state_entered_at,omitempty"`
 	Title              string         `json:"title"`
 	UpdatedAt          time.Time      `json:"updated_at"`
+}
+
+// QueueItemDiagnostics defines model for QueueItemDiagnostics.
+type QueueItemDiagnostics struct {
+	AttemptID         int64   `json:"attempt_id"`
+	CandidatePrNumber *int    `json:"candidate_pr_number,omitempty"`
+	CandidateSha      *string `json:"candidate_sha,omitempty"`
+
+	// Dependencies Dependencies recorded for this attempt. Some may already be merged.
+	Dependencies *[]int                    `json:"dependencies,omitempty"`
+	Evidence     []QueueDiagnosticEvidence `json:"evidence"`
+
+	// HeadSha Head of the recorded pull request attempt, when known.
+	HeadSha    *string               `json:"head_sha,omitempty"`
+	NextAction QueueDiagnosticAction `json:"next_action"`
+
+	// ObservedAt Time of the evidence supporting the reported reason. For unknown, the time of the diagnostic evaluation.
+	ObservedAt   time.Time             `json:"observed_at"`
+	Pool         *QueueDiagnosticPool  `json:"pool,omitempty"`
+	PrNumber     int                   `json:"pr_number"`
+	Reason       QueueDiagnosticReason `json:"reason"`
+	RepoFullName string                `json:"repo_full_name"`
+
+	// Since Earliest known observation of the reason. Omitted when its start is unknown.
+	Since *time.Time `json:"since,omitempty"`
+	State QueueState `json:"state"`
 }
 
 // QueueListResponse defines model for QueueListResponse.
@@ -1306,6 +1458,12 @@ type ListQueueHistoryParams struct {
 // ListQueueHistoryParamsState defines parameters for ListQueueHistory.
 type ListQueueHistoryParamsState string
 
+// GetQueueItemDiagnosticsParams defines parameters for GetQueueItemDiagnostics.
+type GetQueueItemDiagnosticsParams struct {
+	// AttemptID Exact queue item ID from history. Defaults to the current or most recent attempt.
+	AttemptID *int64 `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
+}
+
 // ListAvailableReposParams defines parameters for ListAvailableRepos.
 type ListAvailableReposParams struct {
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
@@ -1451,6 +1609,9 @@ type ServerInterface interface {
 	// AbortRepoBatch Abort the active speculative batch on this repository and return members to serial verification
 	// (POST /api/v1/queues/{owner}/{repo}/batch/abort)
 	AbortRepoBatch(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// GetQueueItemDiagnostics Explain the recorded state of a single pull request queue attempt
+	// (GET /api/v1/queues/{owner}/{repo}/items/{pr}/diagnostics)
+	GetQueueItemDiagnostics(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam, params GetQueueItemDiagnosticsParams)
 	// EjectQueueItem Manually eject a PR from the queue
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/eject)
 	EjectQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
@@ -2253,6 +2414,60 @@ func (siw *ServerInterfaceWrapper) AbortRepoBatch(c *gin.Context) {
 	siw.Handler.AbortRepoBatch(c, owner, repo)
 }
 
+// GetQueueItemDiagnostics operation middleware
+func (siw *ServerInterfaceWrapper) GetQueueItemDiagnostics(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr PRParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", c.Param("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pr: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetQueueItemDiagnosticsParams
+
+	// ------------- Optional query parameter "attempt_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt_id", c.Request.URL.Query(), &params.AttemptID, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter attempt_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetQueueItemDiagnostics(c, owner, repo, pr, params)
+}
+
 // EjectQueueItem operation middleware
 func (siw *ServerInterfaceWrapper) EjectQueueItem(c *gin.Context) {
 
@@ -2819,6 +3034,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/reconcile", wrapper.ReconcileRepo)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/pause", wrapper.PauseRepo)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/resume", wrapper.ResumeRepo)
+	router.GET(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/diagnostics", wrapper.GetQueueItemDiagnostics)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/eject", wrapper.EjectQueueItem)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/promote", wrapper.PromoteQueueItem)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/retry", wrapper.RetryQueueItem)
@@ -3711,6 +3927,45 @@ func (response AbortRepoBatch200JSONResponse) VisitAbortRepoBatchResponse(w http
 	return err
 }
 
+type GetQueueItemDiagnosticsRequestObject struct {
+	Owner  OwnerParam `json:"owner"`
+	Repo   RepoParam  `json:"repo"`
+	Pr     PRParam    `json:"pr"`
+	Params GetQueueItemDiagnosticsParams
+}
+
+type GetQueueItemDiagnosticsResponseObject interface {
+	VisitGetQueueItemDiagnosticsResponse(w http.ResponseWriter) error
+}
+
+type GetQueueItemDiagnostics200JSONResponse QueueItemDiagnostics
+
+func (response GetQueueItemDiagnostics200JSONResponse) VisitGetQueueItemDiagnosticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetQueueItemDiagnostics404JSONResponse ErrorResponse
+
+func (response GetQueueItemDiagnostics404JSONResponse) VisitGetQueueItemDiagnosticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type EjectQueueItemRequestObject struct {
 	Owner OwnerParam `json:"owner"`
 	Repo  RepoParam  `json:"repo"`
@@ -4355,6 +4610,9 @@ type StrictServerInterface interface {
 	// AbortRepoBatch Abort the active speculative batch on this repository and return members to serial verification
 	// (POST /api/v1/queues/{owner}/{repo}/batch/abort)
 	AbortRepoBatch(ctx context.Context, request AbortRepoBatchRequestObject) (AbortRepoBatchResponseObject, error)
+	// GetQueueItemDiagnostics Explain the recorded state of a single pull request queue attempt
+	// (GET /api/v1/queues/{owner}/{repo}/items/{pr}/diagnostics)
+	GetQueueItemDiagnostics(ctx context.Context, request GetQueueItemDiagnosticsRequestObject) (GetQueueItemDiagnosticsResponseObject, error)
 	// EjectQueueItem Manually eject a PR from the queue
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/eject)
 	EjectQueueItem(ctx context.Context, request EjectQueueItemRequestObject) (EjectQueueItemResponseObject, error)
@@ -5459,6 +5717,35 @@ func (sh *strictHandler) AbortRepoBatch(ctx *gin.Context, owner OwnerParam, repo
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(AbortRepoBatchResponseObject); ok {
 		if err := validResponse.VisitAbortRepoBatchResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetQueueItemDiagnostics operation middleware
+func (sh *strictHandler) GetQueueItemDiagnostics(ctx *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam, params GetQueueItemDiagnosticsParams) {
+	var request GetQueueItemDiagnosticsRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+	request.Pr = pr
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetQueueItemDiagnostics(ctx, request.(GetQueueItemDiagnosticsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetQueueItemDiagnostics")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetQueueItemDiagnosticsResponseObject); ok {
+		if err := validResponse.VisitGetQueueItemDiagnosticsResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

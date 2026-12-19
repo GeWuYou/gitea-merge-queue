@@ -89,6 +89,7 @@ type QueueBatch struct {
 	LastError      string         `json:"last_error,omitempty"`
 	LastCISummary  string         `json:"last_ci_summary,omitempty"`
 	LastCIURL      string         `json:"last_ci_url,omitempty"`
+	CIObservation  CIObservation  `json:"-"`
 	CreatedAt      time.Time      `json:"created_at"`
 	StateEnteredAt time.Time      `json:"state_entered_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`
@@ -166,6 +167,7 @@ type QueueItem struct {
 	LastError          string        `json:"last_error"`
 	LastCISummary      string        `json:"last_ci_summary"`
 	LastCIURL          string        `json:"last_ci_url"`
+	CIObservation      CIObservation `json:"-"`
 	EnqueuedAt         time.Time     `json:"enqueued_at"`
 	PromotedAt         time.Time     `json:"promoted_at,omitempty"`
 	CIStartedAt        time.Time     `json:"ci_started_at,omitempty"`

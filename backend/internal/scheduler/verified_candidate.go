@@ -271,7 +271,7 @@ func evaluateVerifiedChecks(
 		if now.Sub(observedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
 			return CheckEvaluation{Outcome: ChecksMissing, Summary: fmt.Sprintf("Missing verified Actions run for required check %q", pattern)}, nil
 		}
-		return CheckEvaluation{Outcome: ChecksPending, Summary: fmt.Sprintf("Waiting for verified Actions run for %q", pattern)}, nil
+		return CheckEvaluation{Outcome: ChecksPending, AwaitingAppearance: true, Summary: fmt.Sprintf("Waiting for verified Actions run for %q", pattern)}, nil
 	nextContext:
 	}
 	return CheckEvaluation{Outcome: ChecksPassed, Summary: fmt.Sprintf("All %d required Actions checks verified for PR #%d", len(required), number), URL: successURL}, nil
