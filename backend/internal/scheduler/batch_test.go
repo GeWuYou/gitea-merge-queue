@@ -14,8 +14,9 @@ import (
 )
 
 type fakeGitBuilder struct {
-	fn    func(ctx context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error)
-	calls []gitops.BuildBatchRequest
+	firstParent bool
+	fn          func(ctx context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error)
+	calls       []gitops.BuildBatchRequest
 }
 
 func (f *fakeGitBuilder) BuildBatchBranch(ctx context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
@@ -34,6 +35,10 @@ func (f *fakeGitBuilder) BuildBatchBranch(ctx context.Context, req gitops.BuildB
 		})
 	}
 	return res, nil
+}
+
+func (f *fakeGitBuilder) HasFirstParent(context.Context, string, string, string, string, gitops.BatchPRInput) (bool, error) {
+	return f.firstParent, nil
 }
 
 func TestBatchMode_HappyPathFastForwardAndManuallyMerged(t *testing.T) {

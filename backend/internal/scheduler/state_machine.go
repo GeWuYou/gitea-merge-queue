@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/gitops"
 	"github.com/GeWuYou/mergerail/internal/resolver"
 	"github.com/GeWuYou/mergerail/internal/store"
 )
@@ -68,10 +70,14 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		deps := ParseDependsOn(pr.Body, pr.Number)
 		if existing, ok := itemByPR[pr.Number]; ok {
 			changed := false
-			if existing.Title != pr.Title || existing.BaseBranch != pr.BaseBranch || existing.HeadBranch != pr.HeadBranch {
+			if existing.Title != pr.Title || existing.HeadBranch != pr.HeadBranch {
 				existing.Title = pr.Title
-				existing.BaseBranch = pr.BaseBranch
 				existing.HeadBranch = pr.HeadBranch
+				changed = true
+			}
+			// Keep the target of any active merge intent stable until reconciled.
+			if !existing.State.IsActive() && existing.BaseBranch != pr.BaseBranch {
+				existing.BaseBranch = pr.BaseBranch
 				changed = true
 			}
 			if existing.PriorityWeight != weight || existing.PriorityLabel != prioLabel {
@@ -139,11 +145,20 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 
 	// 2. Clean up tracked items whose PR closed, merged externally, or became ineligible.
 	for prNum, it := range itemByPR {
+		// A pending merge must see authoritative PR readback before removing it,
+		// including members whose temporary PR has already advanced the base.
+		if it.State == domain.StateMerging {
+			continue
+		}
 		_, stillOpen := prByNum[prNum]
 		if !stillOpen {
 			// Check whether PR was externally merged vs closed.
 			fetched, err := e.forge.GetPull(ctx, owner, repo, prNum)
-			if err == nil && fetched.Merged {
+			if err != nil {
+				e.logger.Warn("read missing pull request failed", "repo", fullName, "pr", prNum, "error", err)
+				continue
+			}
+			if fetched.Merged {
 				e.transition(ctx, &it, domain.StateMerged, "merged_externally", "PR was merged outside the merge queue")
 			} else {
 				e.removeItem(ctx, it, "PR closed")
@@ -208,6 +223,17 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		}
 		if e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, allOpen, pool) {
 			break
+		}
+		activeBatches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
+		if err != nil {
+			return err
+		}
+		for _, batch := range activeBatches {
+			// An interrupted terminal transition may have detached some members
+			// already. The active batch still owns its branch until it is closed.
+			reloaded = slices.DeleteFunc(reloaded, func(item domain.QueueItem) bool {
+				return item.State == domain.StateQueued && item.BaseBranch == batch.BaseBranch
+			})
 		}
 		decision := e.strategy.SelectNext(fullName, eff, reloaded, allOpen, pool)
 		if decision.Promote == nil {
@@ -283,15 +309,45 @@ func (e *Engine) advanceActiveHead(
 		return
 	}
 	if pr.Merged {
+		if item.State == domain.StateMerging && item.MergeAttemptMethod != "" {
+			if item.MergeAttemptMethod == verifiedMergeMethod &&
+				(!strings.EqualFold(pr.MergeCommitSHA, item.HeadSHA) || pr.BaseBranch != item.BaseBranch) {
+				e.recordUnconfirmedMerge(ctx, &item, "Merged PR does not match the verified head and target")
+				return
+			}
+			if pr.MergeCommitSHA == "" {
+				e.recordUnconfirmedMerge(ctx, &item, "Merged PR is missing its resulting commit SHA")
+				return
+			}
+			e.finishSerialMerge(ctx, owner, repo, eff, item, pr.MergeCommitSHA, "merge_reconciled")
+			return
+		}
 		e.transition(ctx, &item, domain.StateMerged, "merged_externally", "PR was merged outside the merge queue")
 		return
 	}
 	if pr.State != "open" {
-		e.removeItem(ctx, item, "PR no longer open while active")
+		if item.MergeAttemptMethod == "" {
+			e.removeItem(ctx, item, "PR no longer open while active")
+		} else {
+			e.recordUnconfirmedMerge(ctx, &item, "PR closed while the previous merge write remains unconfirmed")
+		}
 		return
 	}
 	if eligible, reason := e.isPREligible(ctx, owner, repo, repoInfo.DefaultBranch, eff, pr); !eligible {
-		e.removeItem(ctx, item, "PR no longer eligible while active: "+reason)
+		if item.MergeAttemptMethod == "" {
+			e.removeItem(ctx, item, "PR no longer eligible while active: "+reason)
+		}
+		return
+	}
+
+	if item.BaseBranch != pr.BaseBranch {
+		if item.State == domain.StateMerging && item.MergeAttemptMethod != "" {
+			e.recordUnconfirmedMerge(ctx, &item, "PR target moved while merge outcome was pending")
+			return
+		}
+		item.BaseBranch = pr.BaseBranch
+		e.transition(ctx, &item, domain.StateQueued, "base_retargeted", "PR target changed; returning to the queue")
+		e.NotifyRepo(owner, repo)
 		return
 	}
 
@@ -303,8 +359,16 @@ func (e *Engine) advanceActiveHead(
 
 	switch item.State {
 	case domain.StateCheckingHead:
+		if !eff.DryRun && e.usesVerifiedFastForward(eff) {
+			e.handleVerifiedHead(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
+			return
+		}
 		e.stepCheckingHead(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
 	case domain.StateUpdating:
+		if !eff.DryRun && e.usesVerifiedFastForward(eff) {
+			e.handleVerifiedHead(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
+			return
+		}
 		e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
 	case domain.StateAutoResolve:
 		e.stepAutoResolve(ctx, owner, repo, eff, item, pr, baseBranch)
@@ -476,6 +540,17 @@ func (e *Engine) stepWaitingCI(
 	baseBranch forge.Branch,
 ) {
 	now := e.now()
+	if !eff.DryRun && e.usesVerifiedFastForward(eff) {
+		if !strings.EqualFold(pr.HeadSHA, item.HeadSHA) {
+			e.handleVerifiedPush(ctx, owner, repo, eff, item, pr, domain.StateCheckingHead)
+			return
+		}
+		if !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
+			e.transition(ctx, &item, domain.StateCheckingHead, "verified_candidate_drifted", "Base changed; verifying the new candidate")
+			e.NotifyRepo(owner, repo)
+			return
+		}
+	}
 
 	// Detect external push to PR head while waiting for CI.
 	if pr.HeadSHA != item.HeadSHA && !strings.EqualFold(pr.HeadSHA, item.BotUpdatedSHA) {
@@ -521,15 +596,25 @@ func (e *Engine) stepWaitingCI(
 		return
 	}
 
-	// Watchdog timeout check.
-	if now.Sub(item.StateEnteredAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
+	// Keep the original CI deadline across pre-merge rechecks.
+	observedAt := item.StateEnteredAt
+	if e.usesVerifiedFastForward(eff) && !item.CIStartedAt.IsZero() {
+		observedAt = item.CIStartedAt
+	}
+	if now.Sub(observedAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
 		e.eject(ctx, owner, repo, eff, item, domain.EjectCITimeout,
 			fmt.Sprintf("CI checks timed out after %d minutes for commit `%s`.", eff.CITimeoutMin, shortSHA(item.HeadSHA)),
 			item.LastCIURL)
 		return
 	}
 
-	eval, err := EvaluateChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, item.StateEnteredAt, eff, now)
+	var eval CheckEvaluation
+	var err error
+	if e.usesVerifiedFastForward(eff) && !eff.DryRun {
+		eval, err = evaluateVerifiedChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, pr.Number, observedAt, eff, now)
+	} else {
+		eval, err = EvaluateChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, item.StateEnteredAt, eff, now)
+	}
 	if err != nil {
 		e.logger.Warn("evaluate checks failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
 		return
@@ -551,7 +636,10 @@ func (e *Engine) stepWaitingCI(
 		e.eject(ctx, owner, repo, eff, item, domain.EjectCIMissing, eval.Summary, eval.URL)
 		return
 	case ChecksPassed:
-		e.transition(ctx, &item, domain.StateMerging, "ci_passed", eval.Summary)
+		item.LastError = ""
+		if !e.transition(ctx, &item, domain.StateMerging, "ci_passed", eval.Summary) {
+			return
+		}
 		e.stepMerging(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
 	}
 }
@@ -565,6 +653,28 @@ func (e *Engine) stepMerging(
 	pr forge.PullRequest,
 	baseBranch forge.Branch,
 ) {
+	// A pending write can take effect even after its response timed out.
+	// Never retry against a target that has already moved.
+	if item.MergeAttemptMethod != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
+		e.recordUnconfirmedMerge(ctx, &item, "Base moved after the merge intent; waiting for PR readback")
+		return
+	}
+	if !eff.DryRun && e.usesVerifiedFastForward(eff) &&
+		!strings.EqualFold(pr.HeadSHA, item.HeadSHA) && item.MergeAttemptMethod == "" {
+		e.handleVerifiedPush(ctx, owner, repo, eff, item, pr, domain.StateCheckingHead)
+		return
+	}
+	if !eff.DryRun && e.usesVerifiedFastForward(eff) &&
+		(!strings.EqualFold(baseBranch.CommitID, item.BaseSHA) || !strings.EqualFold(pr.HeadSHA, item.HeadSHA)) {
+		if item.MergeAttemptMethod != "" {
+			e.recordUnconfirmedMerge(ctx, &item, "PR head or base changed while the previous write is unconfirmed")
+			return
+		}
+		e.transition(ctx, &item, domain.StateCheckingHead, "verified_candidate_drifted", "Base or PR head changed before merge")
+		e.NotifyRepo(owner, repo)
+		return
+	}
+
 	// Final pre-merge double check for base drift or head drift.
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
 		e.transition(ctx, &item, domain.StateUpdating, "base_drifted_before_merge",
@@ -573,6 +683,10 @@ func (e *Engine) stepMerging(
 		return
 	}
 	if !strings.EqualFold(pr.HeadSHA, item.HeadSHA) {
+		if item.MergeAttemptMethod != "" {
+			e.recordUnconfirmedMerge(ctx, &item, "PR head changed while the previous merge write remains unconfirmed")
+			return
+		}
 		item.HeadSHA = pr.HeadSHA
 		item.CIStartedAt = e.now()
 		e.transition(ctx, &item, domain.StateWaitingCI, "head_drifted_before_merge",
@@ -587,6 +701,10 @@ func (e *Engine) stepMerging(
 			mergeMethod = "merge"
 		}
 	}
+	if item.MergeAttemptMethod != "" && item.MergeAttemptMethod != mergeMethod {
+		e.recordUnconfirmedMerge(ctx, &item, "Merge policy changed while the previous write is unconfirmed")
+		return
+	}
 	deleteBranch := repoInfo.DefaultDeleteBranch
 	switch eff.DeleteBranchAfterMerge {
 	case "true":
@@ -596,6 +714,10 @@ func (e *Engine) stepMerging(
 	}
 
 	if eff.DryRun {
+		if item.MergeAttemptMethod != "" {
+			e.recordUnconfirmedMerge(ctx, &item, "Dry-run enabled while the previous merge write is unconfirmed")
+			return
+		}
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 			RepoFullName: item.RepoFullName,
 			PRNumber:     item.PRNumber,
@@ -612,12 +734,72 @@ func (e *Engine) stepMerging(
 		return
 	}
 
+	if e.usesVerifiedFastForward(eff) {
+		if !repoInfo.AllowFastForwardOnlyMerge || e.gitBuilder == nil {
+			if item.MergeAttemptMethod == "" {
+				e.eject(ctx, owner, repo, eff, item, domain.EjectMergeRejected, "Verified fast-forward capability is unavailable", "")
+			}
+			return
+		}
+		firstParent, err := e.gitBuilder.HasFirstParent(ctx, owner, repo, pr.BaseBranch, item.BaseSHA,
+			gitops.BatchPRInput{PRNumber: pr.Number, HeadSHA: item.HeadSHA})
+		if err != nil {
+			e.logger.Warn("recheck fast-forward history failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+			e.waitForSerialCheck(ctx, item)
+			return
+		}
+		if !firstParent {
+			if item.MergeAttemptMethod != "" {
+				e.recordUnconfirmedMerge(ctx, &item, "Fast-forward ancestry could not be confirmed for the previous merge write")
+				return
+			}
+			e.transition(ctx, &item, domain.StateCheckingHead, "verified_candidate_requires_build", "PR does not descend from the base on its first-parent chain")
+			e.NotifyRepo(owner, repo)
+			return
+		}
+		eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, pr.BaseBranch, item.HeadSHA, pr.Number, item.CIStartedAt, eff, e.now())
+		if err != nil {
+			e.logger.Warn("recheck required Actions jobs failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+			e.waitForSerialCheck(ctx, item)
+			return
+		}
+		if eval.Outcome != ChecksPassed {
+			e.waitForSerialCheck(ctx, item)
+			return
+		}
+	}
+
+	hadPendingAttempt := item.MergeAttemptMethod != ""
+	if e.usesVerifiedFastForward(eff) && !e.confirmSerialCandidate(ctx, owner, repo, repoInfo, eff, &item) {
+		return
+	}
+	if !hadPendingAttempt {
+		item.MergeAttemptMethod = mergeMethod
+		item.LastError = "Merge write pending PR readback"
+		item.UpdatedAt = e.now()
+		if err := e.store.UpdateQueueItem(ctx, item); err != nil {
+			e.logger.Warn("persist serial merge attempt failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+			return
+		}
+	}
 	mergeSHA, err := e.forge.MergePull(ctx, owner, repo, item.PRNumber, forge.MergeOptions{
 		Method:                 mergeMethod,
 		HeadCommitID:           item.HeadSHA,
 		DeleteBranchAfterMerge: deleteBranch,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrMergeOutcomeUnknown) || hadPendingAttempt {
+			e.recordUnconfirmedMerge(ctx, &item, err.Error())
+			return
+		}
+		item.MergeAttemptMethod = ""
+		item.LastError = ""
+		if e.usesVerifiedFastForward(eff) &&
+			(errors.Is(err, domain.ErrHeadDrift) || errors.Is(err, domain.ErrMergeConflict)) {
+			e.transition(ctx, &item, domain.StateCheckingHead, "verified_candidate_drifted", "Gitea rejected fast-forward against the previous candidate")
+			e.scheduleDelayedWake(owner, repo, 5*time.Second)
+			return
+		}
 		if errors.Is(err, domain.ErrHeadDrift) {
 			freshPR, fErr := e.forge.GetPull(ctx, owner, repo, item.PRNumber)
 			if fErr == nil && freshPR.HeadSHA != "" {
@@ -635,25 +817,101 @@ func (e *Engine) stepMerging(
 		return
 	}
 
-	item.MergedByQueue = true
-	e.transition(ctx, &item, domain.StateMerged, "merged", fmt.Sprintf("Merged PR #%d via %s (merge_sha=%s)", item.PRNumber, mergeMethod, shortSHA(mergeSHA)))
+	if e.usesVerifiedFastForward(eff) && !strings.EqualFold(mergeSHA, item.HeadSHA) {
+		e.recordUnconfirmedMerge(ctx, &item, "Fast-forward did not confirm the verified SHA")
+		return
+	}
+	e.finishSerialMerge(ctx, owner, repo, eff, item, mergeSHA, "merged")
+}
 
-	// Check if more PRs remain queued for this repo; if so, optionally cancel intermediate main CI!
+// confirmSerialCandidate narrows the interval between CI lookup and merge.
+// Gitea also verifies head_commit_id atomically with its merge operation.
+func (e *Engine) waitForSerialCheck(ctx context.Context, item domain.QueueItem) {
+	if item.MergeAttemptMethod != "" {
+		return
+	}
+	e.transition(ctx, &item, domain.StateWaitingCI, "verified_checks_changed", "Waiting for current verification evidence")
+}
+
+func (e *Engine) confirmSerialCandidate(ctx context.Context, owner, repo string, repoInfo forge.Repository, eff domain.EffectivePolicy, item *domain.QueueItem) bool {
+	pr, err := e.forge.GetPull(ctx, owner, repo, item.PRNumber)
+	if err != nil {
+		e.logger.Warn("read original PR before verified merge failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+		e.waitForSerialCheck(ctx, *item)
+		return false
+	}
+	if pr.State != "open" || pr.Merged {
+		e.NotifyRepo(owner, repo)
+		return false
+	}
+	eligible, reason := e.isPREligible(ctx, owner, repo, repoInfo.DefaultBranch, eff, pr)
+	if !eligible {
+		if item.MergeAttemptMethod == "" {
+			e.removeItem(ctx, *item, reason)
+		}
+		return false
+	}
+	dependencies := ParseDependsOn(pr.Body, pr.Number)
+	if !e.allDepsMerged(ctx, owner, repo, dependencies, nil) {
+		if item.MergeAttemptMethod == "" {
+			item.DependsOn = dependencies
+			e.transition(ctx, item, domain.StateWaitingDep, "dependencies_changed", "PR dependencies changed during verification")
+		}
+		return false
+	}
+	base, err := e.forge.GetBranch(ctx, owner, repo, item.BaseBranch)
+	if err != nil {
+		e.logger.Warn("read target before verified merge failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+		e.waitForSerialCheck(ctx, *item)
+		return false
+	}
+	if pr.BaseBranch == item.BaseBranch && strings.EqualFold(pr.HeadSHA, item.HeadSHA) &&
+		strings.EqualFold(base.CommitID, item.BaseSHA) {
+		return true
+	}
+	if item.MergeAttemptMethod == "" {
+		if !strings.EqualFold(pr.HeadSHA, item.HeadSHA) {
+			e.handleVerifiedPush(ctx, owner, repo, eff, *item, pr, domain.StateCheckingHead)
+			return false
+		}
+		e.transition(ctx, item, domain.StateCheckingHead, "verified_candidate_drifted", "Base or PR head moved during the final CI check")
+		e.NotifyRepo(owner, repo)
+	}
+	return false
+}
+
+func (e *Engine) recordUnconfirmedMerge(ctx context.Context, item *domain.QueueItem, reason string) {
+	if item.LastError == reason {
+		return
+	}
+	item.LastError = reason
+	item.UpdatedAt = e.now()
+	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
+		e.logger.Warn("record unconfirmed merge failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+	}
+}
+
+func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, mergeSHA, kind string) {
+	item.MergedByQueue = true
+	item.MergeAttemptMethod = ""
+	item.LastError = ""
+	if !e.transition(ctx, &item, domain.StateMerged, kind, fmt.Sprintf("Merged PR #%d (merge_sha=%s)", item.PRNumber, shortSHA(mergeSHA))) {
+		return
+	}
 	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, item.RepoFullName)
 	if err == nil && len(remaining) > 0 {
-		if eff.CancelSupersededMainCI && mergeSHA != "" {
+		if !e.usesVerifiedFastForward(eff) && eff.CancelSupersededMainCI && mergeSHA != "" {
 			bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
 			go func() {
 				defer cancel()
-				e.cancelSupersededMainCI(bgCtx, owner, repo, pr.BaseBranch, mergeSHA, item.PRNumber, eff.SupersededMainWorkflow)
+				e.cancelSupersededMainCI(bgCtx, owner, repo, item.BaseBranch, mergeSHA, item.PRNumber, eff.SupersededMainWorkflow)
 			}()
 		}
-		// Immediately wake repo to promote the next PR in the domino loop!
 		e.NotifyRepo(owner, repo)
 	}
 }
 
-func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, category domain.EjectCategory, reason, ciURL string) {
+func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, category domain.EjectCategory, reason, ciURL string) bool {
 	item.LastError = reason
 	if category == "" {
 		category = domain.ClassifyEjectReason(reason)
@@ -674,10 +932,13 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 			e.logger.Warn("post eject comment failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
 		}
 	}
-	e.transition(ctx, &item, domain.StateEjected, "ejected", reason)
+	if !e.transition(ctx, &item, domain.StateEjected, "ejected", reason) {
+		return false
+	}
 	// Immediately advance next PR in this repo and notify sibling repos in the same pool.
 	e.NotifyRepo(owner, repo)
 	e.NotifyAllActive()
+	return true
 }
 
 func (e *Engine) updateLabelsOnEject(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, prNumber int) {
@@ -807,7 +1068,7 @@ func (e *Engine) removeItem(ctx context.Context, item domain.QueueItem, reason s
 	}
 }
 
-func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next domain.QueueState, kind, msg string) {
+func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next domain.QueueState, kind, msg string) bool {
 	prev := item.State
 	now := e.now()
 	item.State = next
@@ -818,7 +1079,7 @@ func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next do
 	}
 	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
 		e.logger.Error("update queue item transition failed", "repo", item.RepoFullName, "pr", item.PRNumber, "next", next, "error", err)
-		return
+		return false
 	}
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: item.RepoFullName,
@@ -830,6 +1091,7 @@ func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next do
 		Actor:        auth.ActorUsername(ctx),
 		Message:      msg,
 	})
+	return true
 }
 
 func (e *Engine) allDepsMerged(ctx context.Context, owner, repo string, deps []int, openPRs map[int]forge.PullRequest) bool {

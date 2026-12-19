@@ -53,6 +53,7 @@ type RuntimeSnapshot struct {
 type Engine struct {
 	store      store.Store
 	forge      forge.Client
+	forgeType  string
 	policy     *policy.Manager
 	resolver   resolver.ConflictResolver
 	gitBuilder gitops.Builder
@@ -101,15 +102,16 @@ func NewEngine(
 	}
 	nowFn := func() time.Time { return time.Now().UTC() }
 	e := &Engine{
-		store:     st,
-		forge:     fc,
-		policy:    pm,
-		resolver:  res,
-		strategy:  SerialPoolStrategy{},
-		logger:    logger,
-		baseCtx:   context.Background(),
-		now:       nowFn,
-		startedAt: nowFn(),
+		store:      st,
+		forge:      fc,
+		forgeType:  forge.TypeGitea,
+		policy:     pm,
+		resolver:   res,
+		strategy:   SerialPoolStrategy{},
+		logger:     logger,
+		baseCtx:    context.Background(),
+		now:        nowFn,
+		startedAt:  nowFn(),
 		repoLocks:  make(map[string]*sync.Mutex),
 		bisectCaps: make(map[string]int),
 		wakeCh:     make(chan string, 256),
@@ -124,6 +126,12 @@ func NewEngine(
 // WithGitBuilder attaches an optional gitops.Builder to enable speculative batch mode.
 func (e *Engine) WithGitBuilder(b gitops.Builder) *Engine {
 	e.gitBuilder = b
+	return e
+}
+
+// WithForgeType configures features that depend on a specific forge's CI contract.
+func (e *Engine) WithForgeType(forgeType string) *Engine {
+	e.forgeType = forgeType
 	return e
 }
 
@@ -418,6 +426,20 @@ func (e *Engine) ManualEject(ctx context.Context, owner, repo string, prNumber i
 	}
 	if item == nil {
 		return domain.ErrNotFound
+	}
+	if item.State == domain.StateMerging && item.MergeAttemptMethod != "" {
+		return fmt.Errorf("%w: PR #%d has a pending merge intent", domain.ErrVersionConflict, prNumber)
+	}
+	if item.BatchID > 0 {
+		batches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
+		if err != nil {
+			return err
+		}
+		for _, batch := range batches {
+			if batch.ID == item.BatchID && batch.State == domain.BatchMerging && batch.LastError != "" {
+				return fmt.Errorf("%w: candidate for PR #%d has a pending merge intent", domain.ErrVersionConflict, prNumber)
+			}
+		}
 	}
 	if strings.TrimSpace(reason) == "" {
 		reason = "Manually ejected via merge queue console"

@@ -161,6 +161,9 @@ func (c *Client) MergePull(ctx context.Context, owner, repo string, number int, 
 	p := fmt.Sprintf("/repos/%s/%s/pulls/%d/merge", url.PathEscape(owner), url.PathEscape(repo), number)
 	status, msg, err := c.doRaw(ctx, http.MethodPost, p, payload, nil)
 	if err != nil {
+		if status == 0 || status == http.StatusRequestTimeout || status >= 500 {
+			return "", fmt.Errorf("%w: %w", domain.ErrMergeOutcomeUnknown, err)
+		}
 		switch status {
 		case http.StatusConflict:
 			if strings.Contains(strings.ToLower(msg), "head") || strings.Contains(strings.ToLower(msg), "sha") {
@@ -178,10 +181,13 @@ func (c *Client) MergePull(ctx context.Context, owner, repo string, number int, 
 	// Read back PR to confirm merged state and capture merge_commit_sha.
 	pr, err := c.GetPull(ctx, owner, repo, number)
 	if err != nil {
-		return "", fmt.Errorf("readback merged pull #%d: %w", number, err)
+		return "", fmt.Errorf("%w: readback merged pull #%d: %w", domain.ErrMergeOutcomeUnknown, number, err)
 	}
 	if !pr.Merged {
-		return "", fmt.Errorf("merge API returned 200 but PR #%d is not marked merged", number)
+		return "", fmt.Errorf("%w: merge API accepted PR #%d but it is not yet marked merged", domain.ErrMergeOutcomeUnknown, number)
+	}
+	if method == "fast-forward-only" && !strings.EqualFold(pr.MergeCommitSHA, opts.HeadCommitID) {
+		return "", fmt.Errorf("%w: fast-forward readback does not match verified head", domain.ErrMergeOutcomeUnknown)
 	}
 	return pr.MergeCommitSHA, nil
 }
@@ -292,6 +298,7 @@ func (c *Client) GetCombinedStatus(ctx context.Context, owner, repo, sha string)
 	}
 	for _, st := range raw.Statuses {
 		out.Statuses = append(out.Statuses, forge.CommitStatus{
+			CreatorID:   st.Creator.ID,
 			Context:     st.Context,
 			Status:      st.Status,
 			Description: st.Description,
@@ -312,17 +319,42 @@ func (c *Client) ListActionRuns(ctx context.Context, owner, repo string, limit i
 	}
 	out := make([]forge.ActionRun, 0, len(raw.WorkflowRuns))
 	for _, r := range raw.WorkflowRuns {
+		pullNumbers := make([]int, 0, len(r.PullRequests))
+		for _, pr := range r.PullRequests {
+			pullNumbers = append(pullNumbers, pr.Number)
+		}
 		out = append(out, forge.ActionRun{
-			ID:         r.ID,
-			RunNumber:  r.RunNumber,
-			Path:       r.Path,
-			Event:      r.Event,
-			Status:     r.Status,
-			Conclusion: r.Conclusion,
-			HeadBranch: r.HeadBranch,
-			HeadSHA:    r.HeadSHA,
-			HTMLURL:    r.HTMLURL,
+			PullNumbers: pullNumbers,
+			ID:          r.ID,
+			RunNumber:   r.RunNumber,
+			Path:        r.Path,
+			Event:       r.Event,
+			Status:      r.Status,
+			Conclusion:  r.Conclusion,
+			HeadBranch:  r.HeadBranch,
+			HeadSHA:     r.HeadSHA,
+			HTMLURL:     r.HTMLURL,
 		})
+	}
+	return out, nil
+}
+
+func (c *Client) ListActionRunJobs(ctx context.Context, owner, repo string, runID int64) ([]forge.ActionJob, error) {
+	var raw struct {
+		Jobs []struct {
+			ID         int64  `json:"id"`
+			Name       string `json:"name"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+		} `json:"jobs"`
+	}
+	p := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/jobs?limit=50", url.PathEscape(owner), url.PathEscape(repo), runID)
+	if err := c.doJSON(ctx, http.MethodGet, p, nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]forge.ActionJob, 0, len(raw.Jobs))
+	for _, job := range raw.Jobs {
+		out = append(out, forge.ActionJob{ID: job.ID, Name: job.Name, Status: job.Status, Conclusion: job.Conclusion})
 	}
 	return out, nil
 }

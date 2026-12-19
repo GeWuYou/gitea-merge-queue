@@ -31,6 +31,22 @@ Each `(repo_full_name, base_branch)` pair allows at most **one** active pipeline
   5. **Safety degradation**: Automatically degrades to serial mode if branch protection enforces `required_approvals > 0` or the repository lacks `allow_fast_forward_only_merge` / `allow_manual_merge` (`autodetect_manual_merge`).
 - **Preempted Queued-PR CI Cancellation (`cancel_queued_pr_ci`)**: When an active head or active batch occupies `(repo, base_branch)`, optional policy switch cancels in-flight `pull_request` / `pull_request_sync` Actions runs for waiting `QUEUED`/`WAITING_DEP` PRs (recording `queued_pr_ci_cancelled`) so single-host runners stay focused on the active pipeline.
 
+## Verified Fast-Forward and Recovery
+
+The explicit `merge_method: fast-forward-only` policy first checks the target
+commit against the original head's first-parent history. Named Gitea branch
+checks must resolve to successful jobs on that PR and SHA before the queue can
+reuse the original head. Behind or incompatible histories use the candidate
+builder with one pinned member and `main` as first parent. This preserves the
+target's first-parent history without pushing to the PR source branch.
+
+The queue persists the merge intent, including the serial merge method, before calling Gitea. A transport error or
+incomplete readback leaves the entry in `MERGING`. Reconciliation checks the PR
+and target before any retry. A landed batch stays active while member PRs are
+being reconciled. If the target moves and the PR still cannot confirm an
+uncertain write, the queue holds the intent for reconciliation instead of
+trying another merge against the new target.
+
 ## Container Runtime
 
 The runtime image uses `alpine:3.21` with `git`, `ca-certificates`, and `tzdata` running as **exact `nonroot` UID/GID `65532:65532`** (preserving full `/data` volume ownership compatibility with prior distroless images) and recommended `mem_limit: 512m` for local git batch merges.

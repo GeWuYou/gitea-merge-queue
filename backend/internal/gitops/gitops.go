@@ -24,15 +24,16 @@ type BatchPRInput struct {
 
 // BuildBatchRequest specifies parameters for constructing a speculative batch branch.
 type BuildBatchRequest struct {
-	Owner       string
-	Repo        string
-	BaseBranch  string
-	BaseSHA     string
-	BatchBranch string
-	CommitStyle string // "merge" (default: git merge --no-ff) or "squash"
-	AuthorName  string
-	AuthorEmail string
-	Items       []BatchPRInput
+	Owner           string
+	Repo            string
+	BaseBranch      string
+	BaseSHA         string
+	BatchBranch     string
+	SingleCandidate bool   // Push a one-member candidate for serial verification.
+	CommitStyle     string // "merge" (default: git merge --no-ff) or "squash"
+	AuthorName      string
+	AuthorEmail     string
+	Items           []BatchPRInput
 }
 
 // BuiltMember records a PR successfully merged into the batch branch.
@@ -59,6 +60,12 @@ type BuildBatchResult struct {
 // Builder abstracts Git workspace operations for building speculative batch branches.
 type Builder interface {
 	BuildBatchBranch(ctx context.Context, req BuildBatchRequest) (BuildBatchResult, error)
+	HasFirstParent(ctx context.Context, owner, repo, baseBranch, baseSHA string, pr BatchPRInput) (bool, error)
+}
+
+// CandidateBranchCleaner can delete an ephemeral ref only if it still has its recorded SHA.
+type CandidateBranchCleaner interface {
+	DeleteCandidateBranch(ctx context.Context, owner, repo, branch, sha string) error
 }
 
 // ExecBuilder implements Builder using isolated per-repository git workspaces.
@@ -109,30 +116,12 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 	if strings.TrimSpace(req.BaseBranch) == "" || strings.TrimSpace(req.BatchBranch) == "" {
 		return BuildBatchResult{}, errors.New("gitops: base_branch and batch_branch are required")
 	}
-	if b.baseDir == "" {
-		return BuildBatchResult{}, errors.New("gitops: cache directory not configured")
+	repoDir, err := b.prepareRepo(ctx, req.Owner, req.Repo)
+	if err != nil {
+		return BuildBatchResult{}, err
 	}
-
-	repoDir := filepath.Join(b.baseDir, sanitizeRepoDir(req.Owner, req.Repo))
-	if err := os.MkdirAll(repoDir, 0o750); err != nil {
-		return BuildBatchResult{}, fmt.Errorf("create git cache dir: %w", err)
-	}
-
-	remote := b.remoteURL(req.Owner, req.Repo)
-	if _, err := os.Stat(filepath.Join(repoDir, ".git")); errors.Is(err, os.ErrNotExist) {
-		if _, err := b.runGit(ctx, repoDir, false, "init", "--quiet"); err != nil {
-			return BuildBatchResult{}, fmt.Errorf("git init: %w", err)
-		}
-		if _, err := b.runGit(ctx, repoDir, false, "remote", "add", "origin", remote); err != nil {
-			return BuildBatchResult{}, fmt.Errorf("git remote add: %w", err)
-		}
-	} else {
-		_, _ = b.runGit(ctx, repoDir, false, "merge", "--abort")
-		_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard")
-		_, _ = b.runGit(ctx, repoDir, false, "clean", "-fdx")
-		if _, err := b.runGit(ctx, repoDir, false, "remote", "set-url", "origin", remote); err != nil {
-			_, _ = b.runGit(ctx, repoDir, false, "remote", "add", "origin", remote)
-		}
+	if err := b.fetchExactRefs(ctx, repoDir, req.BaseBranch, req.BaseSHA, req.Items); err != nil {
+		return BuildBatchResult{}, err
 	}
 
 	authorName := strings.TrimSpace(req.AuthorName)
@@ -146,60 +135,14 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 	_, _ = b.runGit(ctx, repoDir, false, "config", "user.name", authorName)
 	_, _ = b.runGit(ctx, repoDir, false, "config", "user.email", authorEmail)
 
-	// Fetch base branch and all candidate PR heads in one network round-trip.
-	fetchArgs := []string{
-		"fetch", "--no-tags", "--prune", "origin",
-		fmt.Sprintf("+refs/heads/%s:refs/mq/base", req.BaseBranch),
-	}
-	for _, it := range req.Items {
-		fetchArgs = append(fetchArgs, fmt.Sprintf("+refs/pull/%d/head:refs/mq/pr-%d", it.PRNumber, it.PRNumber))
-	}
-	if _, err := b.runGit(ctx, repoDir, true, fetchArgs...); err != nil {
-		// Fallback for non-Gitea remotes without refs/pull/<N>/head: try head branch names.
-		fallbackArgs := []string{
-			"fetch", "--no-tags", "--prune", "origin",
-			fmt.Sprintf("+refs/heads/%s:refs/mq/base", req.BaseBranch),
-		}
-		for _, it := range req.Items {
-			if strings.TrimSpace(it.HeadBranch) != "" {
-				fallbackArgs = append(fallbackArgs, fmt.Sprintf("+refs/heads/%s:refs/mq/pr-%d", it.HeadBranch, it.PRNumber))
-			}
-		}
-		if _, fbErr := b.runGit(ctx, repoDir, true, fallbackArgs...); fbErr != nil {
-			return BuildBatchResult{}, fmt.Errorf("git fetch batch refs: %w (fallback: %v)", err, fbErr)
-		}
-	}
-
-	baseRef := "refs/mq/base"
-	if strings.TrimSpace(req.BaseSHA) != "" {
-		if _, err := b.runGit(ctx, repoDir, false, "cat-file", "-e", req.BaseSHA+"^{commit}"); err == nil {
-			baseRef = req.BaseSHA
-		}
-	}
-	if _, err := b.runGit(ctx, repoDir, false, "checkout", "-B", req.BatchBranch, baseRef); err != nil {
+	if _, err := b.runGit(ctx, repoDir, false, "checkout", "-B", req.BatchBranch, req.BaseSHA); err != nil {
 		return BuildBatchResult{}, fmt.Errorf("git checkout batch branch: %w", err)
 	}
 
 	var result BuildBatchResult
 	style := strings.ToLower(strings.TrimSpace(req.CommitStyle))
 	for _, it := range req.Items {
-		prRef := fmt.Sprintf("refs/mq/pr-%d", it.PRNumber)
-		resolvedSHA, err := b.runGit(ctx, repoDir, false, "rev-parse", prRef)
-		if err != nil {
-			result.Conflicted = append(result.Conflicted, ConflictedMember{
-				PRNumber: it.PRNumber,
-				HeadSHA:  it.HeadSHA,
-				Reason:   fmt.Sprintf("unable to resolve PR #%d ref: %v", it.PRNumber, err),
-			})
-			continue
-		}
-		resolvedSHA = strings.TrimSpace(resolvedSHA)
-		if it.HeadSHA != "" && !strings.EqualFold(resolvedSHA, it.HeadSHA) {
-			// Head moved while fetching; prefer exact expected SHA if reachable.
-			if _, catErr := b.runGit(ctx, repoDir, false, "cat-file", "-e", it.HeadSHA+"^{commit}"); catErr == nil {
-				resolvedSHA = it.HeadSHA
-			}
-		}
+		resolvedSHA := it.HeadSHA
 
 		if style == "squash" {
 			if out, mErr := b.runGit(ctx, repoDir, false, "merge", "--squash", resolvedSHA); mErr != nil {
@@ -232,6 +175,10 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 			msg := fmt.Sprintf("Merge pull request #%d into %s", it.PRNumber, req.BatchBranch)
 			if strings.TrimSpace(it.Title) != "" {
 				msg = fmt.Sprintf("Merge pull request #%d: %s", it.PRNumber, strings.TrimSpace(it.Title))
+			}
+			if req.SingleCandidate {
+				msg = fmt.Sprintf("Merge pull request '%s' (#%d) from %s into %s",
+					strings.TrimSpace(it.Title), it.PRNumber, it.HeadBranch, req.BaseBranch)
 			}
 			if out, mErr := b.runGit(ctx, repoDir, false, "merge", "--no-ff", "--no-edit", "--no-verify", "-m", msg, resolvedSHA); mErr != nil {
 				_, _ = b.runGit(ctx, repoDir, false, "merge", "--abort")
@@ -268,12 +215,109 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 	result.BatchHeadSHA = strings.TrimSpace(headSHA)
 
 	// Only push when >=2 PRs remain; caller may fall back to serial when 1 PR remains.
-	if len(result.Included) >= 2 {
-		if _, err := b.runGit(ctx, repoDir, true, "push", "--force", "origin", fmt.Sprintf("HEAD:refs/heads/%s", req.BatchBranch)); err != nil {
+	if len(result.Included) >= 2 || (req.SingleCandidate && len(result.Included) == 1) {
+		if _, err := b.runGit(ctx, repoDir, true, "push", "--force-with-lease=refs/heads/"+req.BatchBranch+":", "origin", fmt.Sprintf("HEAD:refs/heads/%s", req.BatchBranch)); err != nil {
 			return BuildBatchResult{}, fmt.Errorf("git push batch branch %s: %w", req.BatchBranch, err)
 		}
 	}
 	return result, nil
+}
+
+// HasFirstParent checks the exact PR history used by snapshot versioning.
+func (b *ExecBuilder) HasFirstParent(ctx context.Context, owner, repo, baseBranch, baseSHA string, pr BatchPRInput) (bool, error) {
+	dir, err := b.prepareRepo(ctx, owner, repo)
+	if err != nil {
+		return false, err
+	}
+	if err := b.fetchExactRefs(ctx, dir, baseBranch, baseSHA, []BatchPRInput{pr}); err != nil {
+		return false, err
+	}
+	if strings.EqualFold(baseSHA, pr.HeadSHA) {
+		return true, nil
+	}
+	// Exclude everything already reachable from the base. The first parent of
+	// the oldest remaining commit identifies where the PR first-parent chain joins it.
+	out, err := b.runGit(ctx, dir, false, "rev-list", "--first-parent", pr.HeadSHA, "^"+baseSHA)
+	if err != nil || out == "" {
+		return false, err
+	}
+	commits := strings.Fields(out)
+	firstParents, err := b.runGit(ctx, dir, false, "rev-list", "--parents", "-n", "1", commits[len(commits)-1])
+	if err != nil {
+		return false, err
+	}
+	fields := strings.Fields(firstParents)
+	return len(fields) > 1 && strings.EqualFold(fields[1], baseSHA), nil
+}
+
+func (b *ExecBuilder) DeleteCandidateBranch(ctx context.Context, owner, repo, branch, sha string) error {
+	dir, err := b.prepareRepo(ctx, owner, repo)
+	if err != nil {
+		return err
+	}
+	ref := "refs/heads/" + branch
+	_, err = b.runGit(ctx, dir, true, "push", "--force-with-lease="+ref+":"+sha, "origin", ":"+ref)
+	return err
+}
+
+func (b *ExecBuilder) prepareRepo(ctx context.Context, owner, repo string) (string, error) {
+	if b.baseDir == "" {
+		return "", errors.New("gitops: cache directory not configured")
+	}
+
+	repoDir := filepath.Join(b.baseDir, sanitizeRepoDir(owner, repo))
+	if err := os.MkdirAll(repoDir, 0o750); err != nil {
+		return "", fmt.Errorf("create git cache dir: %w", err)
+	}
+
+	remote := b.remoteURL(owner, repo)
+	if _, err := os.Stat(filepath.Join(repoDir, ".git")); errors.Is(err, os.ErrNotExist) {
+		if _, err := b.runGit(ctx, repoDir, false, "init", "--quiet"); err != nil {
+			return "", fmt.Errorf("git init: %w", err)
+		}
+		if _, err := b.runGit(ctx, repoDir, false, "remote", "add", "origin", remote); err != nil {
+			return "", fmt.Errorf("git remote add: %w", err)
+		}
+	} else {
+		_, _ = b.runGit(ctx, repoDir, false, "merge", "--abort")
+		_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard")
+		_, _ = b.runGit(ctx, repoDir, false, "clean", "-fdx")
+		if _, err := b.runGit(ctx, repoDir, false, "remote", "set-url", "origin", remote); err != nil {
+			_, _ = b.runGit(ctx, repoDir, false, "remote", "add", "origin", remote)
+		}
+	}
+
+	return repoDir, nil
+}
+
+func (b *ExecBuilder) fetchExactRefs(ctx context.Context, dir, baseBranch, baseSHA string, items []BatchPRInput) error {
+	args := []string{"fetch", "--no-tags", "--prune", "origin",
+		fmt.Sprintf("+refs/heads/%s:refs/mq/base", baseBranch)}
+	for _, it := range items {
+		args = append(args, fmt.Sprintf("+refs/pull/%d/head:refs/mq/pr-%d", it.PRNumber, it.PRNumber))
+	}
+	if _, err := b.runGit(ctx, dir, true, args...); err != nil {
+		return fmt.Errorf("git fetch candidate refs: %w", err)
+	}
+	verify := func(ref, expected string) error {
+		actual, err := b.runGit(ctx, dir, false, "rev-parse", ref)
+		if err != nil {
+			return err
+		}
+		if expected == "" || !strings.EqualFold(actual, expected) {
+			return fmt.Errorf("candidate ref %s moved before fetch", ref)
+		}
+		return nil
+	}
+	if err := verify("refs/mq/base", baseSHA); err != nil {
+		return err
+	}
+	for _, it := range items {
+		if err := verify(fmt.Sprintf("refs/mq/pr-%d", it.PRNumber), it.HeadSHA); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (b *ExecBuilder) runGit(ctx context.Context, dir string, withAuth bool, args ...string) (string, error) {
