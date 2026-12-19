@@ -1086,6 +1086,7 @@ func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next do
 		HeadSHA:      item.HeadSHA,
 		Actor:        auth.ActorUsername(ctx),
 		Message:      msg,
+		CreatedAt:    now,
 	})
 	return true
 }
