@@ -27,6 +27,7 @@ type jwtHeader struct {
 type AccessClaims struct {
 	Issuer    string `json:"iss"`
 	Subject   string `json:"sub"`
+	Audience  string `json:"aud,omitempty"`
 	Username  string `json:"usr"`
 	Role      string `json:"rol"`
 	SessionID string `json:"sid,omitempty"`
@@ -42,6 +43,11 @@ func (c AccessClaims) UserID() (int64, error) {
 
 // IssueAccessToken signs a short-lived HS256 JWT using stdlib HMAC-SHA256.
 func IssueAccessToken(secret []byte, userID int64, username, role, familyID string, now time.Time, ttl time.Duration) (string, error) {
+	return IssueAccessTokenWithAudience(secret, userID, username, role, familyID, "", now, ttl)
+}
+
+// IssueAccessTokenWithAudience signs a short-lived HS256 JWT optionally bound to an RFC 8707 audience URI.
+func IssueAccessTokenWithAudience(secret []byte, userID int64, username, role, familyID, audience string, now time.Time, ttl time.Duration) (string, error) {
 	if len(secret) < 16 {
 		return "", errors.New("jwt signing secret too short")
 	}
@@ -52,6 +58,7 @@ func IssueAccessToken(secret []byte, userID int64, username, role, familyID stri
 	claims := AccessClaims{
 		Issuer:    jwtIssuer,
 		Subject:   strconv.FormatInt(userID, 10),
+		Audience:  strings.TrimSpace(audience),
 		Username:  username,
 		Role:      role,
 		SessionID: familyID,

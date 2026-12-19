@@ -174,11 +174,27 @@ func (c *DockerClient) TagImage(ctx context.Context, sourceRef, repo, tag string
 type ContainerInspect struct {
 	ID              string         `json:"Id"`
 	Name            string         `json:"Name"`
+	Image           string         `json:"Image"`
 	Config          map[string]any `json:"Config"`
 	HostConfig      map[string]any `json:"HostConfig"`
 	NetworkSettings struct {
 		Networks map[string]EndpointConfig `json:"Networks"`
 	} `json:"NetworkSettings"`
+}
+
+// ContainerSummary captures the subset of GET /containers/json fields needed for orphan rollback cleanup.
+type ContainerSummary struct {
+	ID      string   `json:"Id"`
+	Names   []string `json:"Names"`
+	State   string   `json:"State"`
+	ImageID string   `json:"ImageID"`
+}
+
+// ImageSummary captures the subset of GET /images/json fields needed for scoped image cleanup.
+type ImageSummary struct {
+	ID          string   `json:"Id"`
+	RepoTags    []string `json:"RepoTags"`
+	RepoDigests []string `json:"RepoDigests"`
 }
 
 // EndpointConfig preserves network aliases and optional IPAM settings on recreate.
@@ -366,4 +382,89 @@ func (c *DockerClient) RemoveContainer(ctx context.Context, name string, force b
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	return fmt.Errorf("docker remove %s HTTP %d: %s", name, resp.StatusCode, strings.TrimSpace(string(body)))
+}
+
+// ListContainers returns containers reported by Docker Engine (including stopped containers when all is true).
+func (c *DockerClient) ListContainers(ctx context.Context, all bool) ([]ContainerSummary, error) {
+	allParam := "false"
+	if all {
+		allParam = "true"
+	}
+	u, err := c.endpoint(ctx, "/containers/json?all="+allParam)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("docker list containers HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var out []ContainerSummary
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("decode docker containers: %w", err)
+	}
+	return out, nil
+}
+
+// ListImages returns local images reported by Docker Engine.
+func (c *DockerClient) ListImages(ctx context.Context) ([]ImageSummary, error) {
+	u, err := c.endpoint(ctx, "/images/json")
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("docker list images HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var out []ImageSummary
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("decode docker images: %w", err)
+	}
+	return out, nil
+}
+
+// RemoveImage deletes or untags an image without forcing removal of in-use images.
+// Returns (true, false, nil) on 200/204, (false, false, nil) on 404, and (false, true, nil) on 409 conflict.
+func (c *DockerClient) RemoveImage(ctx context.Context, refOrID string) (removed bool, conflict bool, err error) {
+	u, err := c.endpoint(ctx, "/images/"+url.PathEscape(refOrID)+"?force=false&noprune=false")
+	if err != nil {
+		return false, false, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, u, nil)
+	if err != nil {
+		return false, false, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return false, false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusNoContent:
+		return true, false, nil
+	case http.StatusNotFound:
+		return false, false, nil
+	case http.StatusConflict:
+		return false, true, nil
+	default:
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return false, false, fmt.Errorf("docker remove image %s HTTP %d: %s", refOrID, resp.StatusCode, strings.TrimSpace(string(body)))
+	}
 }

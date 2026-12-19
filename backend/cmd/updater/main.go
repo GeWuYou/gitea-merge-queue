@@ -49,6 +49,7 @@ func main() {
 	healthURL := envOr("MERGERAIL_UPDATER_HEALTH_URL", fmt.Sprintf("http://%s:8090/api/v1/health", target))
 	stateDir := envOr("MERGERAIL_UPDATER_STATE_DIR", "/data/update")
 	socketPath := envOr("MERGERAIL_UPDATER_DOCKER_SOCKET", "/var/run/docker.sock")
+	cleanupDefault := envBoolOr("MERGERAIL_UPDATER_CLEANUP_DEFAULT", true)
 
 	exec := &Executor{
 		docker:          NewDockerClient(socketPath),
@@ -57,6 +58,7 @@ func main() {
 		allowedImage:    allowedImage,
 		healthURL:       healthURL,
 		stateDir:        stateDir,
+		cleanupDefault:  &cleanupDefault,
 		healthTimeout:   45 * time.Second,
 		pollInterval:    time.Second,
 		logger:          logger,
@@ -124,6 +126,7 @@ func main() {
 			"version", version,
 			"target", target,
 			"allowed_image", allowedImage,
+			"cleanup_default", cleanupDefault,
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("updater server failed", "error", err)
@@ -142,6 +145,21 @@ func envOr(k, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func envBoolOr(k string, fallback bool) bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(k)))
+	if v == "" {
+		return fallback
+	}
+	switch v {
+	case "0", "false", "no", "off":
+		return false
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return fallback
+	}
 }
 
 func runHealthcheck() int {

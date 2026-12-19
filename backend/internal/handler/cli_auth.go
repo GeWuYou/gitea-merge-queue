@@ -140,6 +140,10 @@ func (s *Server) GetCLIAuthRequest(ctx context.Context, request generated.GetCLI
 		}
 		return nil, err
 	}
+	var redirectURI *string
+	if req.Mode() == "oauth_redirect" {
+		redirectURI = strPtrOrNil(req.LoopbackURI)
+	}
 	return generated.GetCLIAuthRequest200JSONResponse{
 		RequestID:       req.ID,
 		UserCode:        req.UserCode,
@@ -147,6 +151,8 @@ func (s *Server) GetCLIAuthRequest(ctx context.Context, request generated.GetCLI
 		RequestedIP:     req.RequestedIP,
 		RequestedPreset: strPtrOrNil(req.RequestedPreset),
 		Mode:            generated.CLIAuthMode(req.Mode()),
+		RedirectURI:     redirectURI,
+		OauthResource:   strPtrOrNil(req.OAuthResource),
 		Status:          generated.CLIAuthRequestViewStatus(req.Status),
 		ExpiresAt:       req.ExpiresAt,
 	}, nil
@@ -196,12 +202,14 @@ func (s *Server) DenyCLIAuthRequest(ctx context.Context, request generated.DenyC
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authSvc.DenyCLIAuthRequest(requestContext(ctx), request.ID, *actor); err != nil {
+	res, err := s.authSvc.DenyCLIAuthRequestWithResult(requestContext(ctx), request.ID, *actor)
+	if err != nil {
 		return nil, err
 	}
 	return generated.DenyCLIAuthRequest200JSONResponse{
-		Ok:      true,
-		Message: "CLI authorization request denied",
+		Ok:          true,
+		Message:     "CLI authorization request denied",
+		CallbackURL: strPtrOrNil(res.CallbackURL),
 	}, nil
 }
 

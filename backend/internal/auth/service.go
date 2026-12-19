@@ -75,13 +75,15 @@ type Service struct {
 	logger             *slog.Logger
 	settingsMu         sync.RWMutex
 	settings           SettingsProvider
-	loginLimiter       *RateLimiter
-	refreshLimiter     *RateLimiter
-	cliStartLimiter    *RateLimiter
-	cliExchangeLimiter *RateLimiter
-	cliPollLimiter     *RateLimiter
-	cliRefreshLimiter  *RateLimiter
-	passkeys           *passkeyChallengeStore
+	loginLimiter         *RateLimiter
+	refreshLimiter       *RateLimiter
+	cliStartLimiter      *RateLimiter
+	cliExchangeLimiter   *RateLimiter
+	cliPollLimiter       *RateLimiter
+	cliRefreshLimiter    *RateLimiter
+	oauthRegisterLimiter *RateLimiter
+	oauthTokenLimiter    *RateLimiter
+	passkeys             *passkeyChallengeStore
 	now                func() time.Time
 	trustedOrigins     map[string]bool
 }
@@ -159,13 +161,15 @@ func NewService(ctx context.Context, st store.Store, opts Options) (*Service, er
 		jwtSecret:          secretBytes,
 		httpClient:         httpClient,
 		logger:             opts.Logger,
-		loginLimiter:       NewRateLimiter(15, time.Minute),
-		refreshLimiter:     NewRateLimiter(45, time.Minute),
-		cliStartLimiter:    NewRateLimiter(15, time.Minute),
-		cliExchangeLimiter: NewRateLimiter(30, time.Minute),
-		cliPollLimiter:     NewRateLimiter(60, time.Minute),
-		cliRefreshLimiter:  NewRateLimiter(45, time.Minute),
-		passkeys:           newPasskeyChallengeStore(),
+		loginLimiter:         NewRateLimiter(15, time.Minute),
+		refreshLimiter:       NewRateLimiter(45, time.Minute),
+		cliStartLimiter:      NewRateLimiter(15, time.Minute),
+		cliExchangeLimiter:   NewRateLimiter(30, time.Minute),
+		cliPollLimiter:       NewRateLimiter(60, time.Minute),
+		cliRefreshLimiter:    NewRateLimiter(45, time.Minute),
+		oauthRegisterLimiter: NewRateLimiter(15, time.Minute),
+		oauthTokenLimiter:    NewRateLimiter(45, time.Minute),
+		passkeys:             newPasskeyChallengeStore(),
 		now:                func() time.Time { return time.Now().UTC() },
 		trustedOrigins:     trusted,
 	}, nil
@@ -434,6 +438,10 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 	if strings.Count(raw, ".") == 2 {
 		claims, err := VerifyAccessToken(s.jwtSecret, raw, s.now())
 		if err == nil {
+			// RFC 8707 audience isolation: MCP-scoped OAuth 2.1 tokens must not access /api/v1/*.
+			if strings.TrimSpace(claims.Audience) != "" {
+				return nil, domain.ErrUnauthorized
+			}
 			uid, idErr := claims.UserID()
 			if idErr == nil {
 				user, uErr := s.store.GetUserByID(ctx, uid)
@@ -447,6 +455,9 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 							return nil, domain.ErrUnauthorized
 						}
 						if fam.UserID != 0 && fam.UserID != user.ID {
+							return nil, domain.ErrUnauthorized
+						}
+						if fam.SessionKind == "mcp" {
 							return nil, domain.ErrUnauthorized
 						}
 						sessionKind = fam.SessionKind
@@ -463,56 +474,128 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 
 	// 2. Service API Token (mrk_...).
 	if strings.HasPrefix(raw, APITokenPrefix) {
-		tok, err := s.store.FindAPITokenByHash(ctx, hashSecret(raw))
-		if err != nil || tok == nil {
-			return nil, domain.ErrUnauthorized
-		}
-		if tok.RevokedAt != nil && !tok.RevokedAt.IsZero() {
-			return nil, domain.ErrUnauthorized
-		}
-		if tok.ExpiresAt != nil && !tok.ExpiresAt.IsZero() && s.now().After(*tok.ExpiresAt) {
-			return nil, domain.ErrUnauthorized
-		}
-		owner, err := s.store.GetUserByID(ctx, tok.UserID)
-		if err != nil || owner == nil || owner.Disabled {
-			return nil, domain.ErrUnauthorized
-		}
-		_ = s.store.TouchAPIToken(ctx, tok.ID, s.now())
-		// Effective role cannot exceed token role or owner's current role.
-		effRole := minRole(Role(tok.Role), Role(owner.Role))
-		caps := ResolveEffectiveCapabilities(effRole, tok.Scopes)
-		a := Actor{
-			UserID:       owner.ID,
-			Username:     owner.Username,
-			DisplayName:  owner.DisplayName,
-			AvatarURL:    owner.AvatarURL,
-			Role:         effRole,
-			AuthMethod:   "api_token",
-			Scopes:       caps,
-			Capabilities: caps,
-		}
-		return &a, nil
+		return s.authenticateAPIToken(ctx, raw)
 	}
 
 	// 3. Backward-compatible static MERGERAIL_ADMIN_TOKEN Bearer header (Prometheus / CLI scripts).
 	if s.ValidateAdminToken(raw) {
-		user, err := s.store.EnsureBreakGlassUser(ctx)
-		if err == nil {
-			a := actorFromUser(user, "admin_token", "", nil)
-			return &a, nil
-		}
-		a := Actor{
-			UserID:       0,
-			Username:     "admin-token",
-			DisplayName:  "Admin Token",
-			Role:         RoleAdmin,
-			AuthMethod:   "admin_token",
-			Capabilities: CapabilitiesForRole(RoleAdmin),
-		}
-		return &a, nil
+		return s.authenticateAdminToken(ctx)
 	}
 
 	return nil, domain.ErrUnauthorized
+}
+
+// AuthenticateMCPRequest resolves the Actor for Streamable HTTP /mcp requests.
+// Accepts audience-bound MCP OAuth 2.1 JWTs (aud == expectedResource, session_kind == "mcp"),
+// revocable mrk_... Service API Tokens, or MERGERAIL_ADMIN_TOKEN.
+func (s *Service) AuthenticateMCPRequest(c *gin.Context, expectedResource string) (*Actor, error) {
+	if !s.AuthRequired() {
+		a := s.SyntheticLocalAdmin()
+		return &a, nil
+	}
+	authz := strings.TrimSpace(c.GetHeader("Authorization"))
+	if !strings.HasPrefix(strings.ToLower(authz), "bearer ") {
+		return nil, domain.ErrUnauthorized
+	}
+	raw := strings.TrimSpace(authz[7:])
+	if raw == "" {
+		return nil, domain.ErrUnauthorized
+	}
+	ctx := c.Request.Context()
+
+	// 1. Audience-bound MCP OAuth 2.1 Access JWT.
+	if strings.Count(raw, ".") == 2 {
+		claims, err := VerifyAccessToken(s.jwtSecret, raw, s.now())
+		if err != nil {
+			return nil, domain.ErrUnauthorized
+		}
+		audNorm := NormalizeResourceURI(claims.Audience)
+		expNorm := NormalizeResourceURI(expectedResource)
+		if audNorm == "" || expNorm == "" || audNorm != expNorm {
+			return nil, domain.ErrUnauthorized
+		}
+		if strings.TrimSpace(claims.SessionID) == "" {
+			return nil, domain.ErrUnauthorized
+		}
+		uid, idErr := claims.UserID()
+		if idErr != nil {
+			return nil, domain.ErrUnauthorized
+		}
+		user, uErr := s.store.GetUserByID(ctx, uid)
+		if uErr != nil || user == nil || user.Disabled {
+			return nil, domain.ErrUnauthorized
+		}
+		fam, famErr := s.store.GetAuthSessionFamilyStatus(ctx, claims.SessionID)
+		if famErr != nil || fam == nil || !fam.Active || fam.SessionKind != "mcp" {
+			return nil, domain.ErrUnauthorized
+		}
+		if fam.UserID != 0 && fam.UserID != user.ID {
+			return nil, domain.ErrUnauthorized
+		}
+		a := actorFromUserWithCap(*user, "jwt", claims.SessionID, "mcp", fam.RoleCap, fam.Scopes)
+		return &a, nil
+	}
+
+	// 2. Service API Token (mrk_...).
+	if strings.HasPrefix(raw, APITokenPrefix) {
+		return s.authenticateAPIToken(ctx, raw)
+	}
+
+	// 3. Static MERGERAIL_ADMIN_TOKEN Bearer header.
+	if s.ValidateAdminToken(raw) {
+		return s.authenticateAdminToken(ctx)
+	}
+
+	return nil, domain.ErrUnauthorized
+}
+
+func (s *Service) authenticateAPIToken(ctx context.Context, raw string) (*Actor, error) {
+	tok, err := s.store.FindAPITokenByHash(ctx, hashSecret(raw))
+	if err != nil || tok == nil {
+		return nil, domain.ErrUnauthorized
+	}
+	if tok.RevokedAt != nil && !tok.RevokedAt.IsZero() {
+		return nil, domain.ErrUnauthorized
+	}
+	if tok.ExpiresAt != nil && !tok.ExpiresAt.IsZero() && s.now().After(*tok.ExpiresAt) {
+		return nil, domain.ErrUnauthorized
+	}
+	owner, err := s.store.GetUserByID(ctx, tok.UserID)
+	if err != nil || owner == nil || owner.Disabled {
+		return nil, domain.ErrUnauthorized
+	}
+	_ = s.store.TouchAPIToken(ctx, tok.ID, s.now())
+	// Effective role cannot exceed token role or owner's current role.
+	effRole := minRole(Role(tok.Role), Role(owner.Role))
+	caps := ResolveEffectiveCapabilities(effRole, tok.Scopes)
+	a := Actor{
+		UserID:       owner.ID,
+		Username:     owner.Username,
+		DisplayName:  owner.DisplayName,
+		AvatarURL:    owner.AvatarURL,
+		Role:         effRole,
+		AuthMethod:   "api_token",
+		Scopes:       caps,
+		Capabilities: caps,
+	}
+	return &a, nil
+}
+
+func (s *Service) authenticateAdminToken(ctx context.Context) (*Actor, error) {
+	user, err := s.store.EnsureBreakGlassUser(ctx)
+	if err == nil {
+		a := actorFromUser(user, "admin_token", "", nil)
+		return &a, nil
+	}
+	a := Actor{
+		UserID:       0,
+		Username:     "admin-token",
+		DisplayName:  "Admin Token",
+		Role:         RoleAdmin,
+		AuthMethod:   "admin_token",
+		Capabilities: CapabilitiesForRole(RoleAdmin),
+	}
+	return &a, nil
 }
 
 // CreateServiceAPIToken mints a revocable mrk_... token returning plaintext once.

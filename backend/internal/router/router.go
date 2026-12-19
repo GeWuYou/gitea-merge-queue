@@ -15,12 +15,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Options configures router middleware, metrics endpoint, and optional embedded SPA hosting.
+// Options configures router middleware, metrics endpoint, remote MCP handler, and optional embedded SPA hosting.
 type Options struct {
 	WebEnabled     bool
 	WebHandler     http.Handler
 	MetricsEnabled bool
 	MetricsHandler gin.HandlerFunc
+	MCPHandler     interface{ RegisterRoutes(*gin.Engine) }
 }
 
 // New builds the Gin HTTP engine following Aruhaia's explicit middleware & strict-handler chain.
@@ -64,6 +65,11 @@ func New(
 	if authSvc := apiServer.AuthService(); authSvc != nil {
 		engine.GET("/api/v1/auth/oauth/forge/start", authSvc.StartForgeOAuth)
 		engine.GET("/api/v1/auth/oauth/forge/callback", authSvc.HandleForgeCallback)
+	}
+
+	// Streamable HTTP /mcp + OAuth 2.1 Discovery & Authorization Server endpoints (own auth & origin checks).
+	if opts.MCPHandler != nil {
+		opts.MCPHandler.RegisterRoutes(engine)
 	}
 
 	// Auth middleware protects /api/v1/* except health/ready/auth lifecycle endpoints.
@@ -111,7 +117,9 @@ func New(
 
 	engine.NoRoute(func(c *gin.Context) {
 		p := c.Request.URL.Path
-		if strings.HasPrefix(p, "/api/") || p == "/webhook" || p == "/metrics" {
+		if strings.HasPrefix(p, "/api/") || p == "/webhook" || p == "/metrics" ||
+			p == "/mcp" || strings.HasPrefix(p, "/mcp/") ||
+			strings.HasPrefix(p, "/oauth/") || strings.HasPrefix(p, "/.well-known/") {
 			errorWriter.WriteError(c, http.StatusNotFound, "not_found", "route not found")
 			return
 		}

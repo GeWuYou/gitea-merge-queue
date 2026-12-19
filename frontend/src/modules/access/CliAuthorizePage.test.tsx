@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { api, ApiError, type CLIAuthRequestView, type UserRole } from '@/api/client'
-import { CliAuthorizePage, isSafeLoopbackCallbackURL } from './CliAuthorizePage'
+import { CliAuthorizePage } from './CliAuthorizePage'
+import { isSafeLoopbackCallbackURL, isSafeOAuthCallbackURL } from './cliAuthorizeHelpers'
 import { useUIStore } from '@/stores/uiStore'
 
 function mockAuthUser(role: UserRole, caps: string[]) {
@@ -66,6 +67,35 @@ describe('isSafeLoopbackCallbackURL', () => {
     expect(isSafeLoopbackCallbackURL('javascript:alert(1)')).toBe(false)
     expect(isSafeLoopbackCallbackURL('')).toBe(false)
     expect(isSafeLoopbackCallbackURL(undefined)).toBe(false)
+  })
+})
+
+describe('isSafeOAuthCallbackURL', () => {
+  it('accepts validated loopback http with port, https, and allowlisted IDE schemes while rejecting unsafe URLs', () => {
+    expect(isSafeOAuthCallbackURL('http://127.0.0.1:45678/oauth/callback?code=abc&state=xyz')).toBe(true)
+    expect(isSafeOAuthCallbackURL('http://localhost:3334/cb?code=abc')).toBe(true)
+    expect(isSafeOAuthCallbackURL('http://[::1]:54321/callback?code=abc')).toBe(true)
+    expect(isSafeOAuthCallbackURL('https://claude.ai/api/mcp/auth_callback?code=abc')).toBe(true)
+    expect(isSafeOAuthCallbackURL('cursor://anysphere.cursor-retrieval/oauth/callback?code=abc')).toBe(true)
+    expect(isSafeOAuthCallbackURL('vscode://mcp/callback?code=abc')).toBe(true)
+    expect(isSafeOAuthCallbackURL('vscode-insiders://mcp/callback?code=abc')).toBe(true)
+    expect(isSafeOAuthCallbackURL('windsurf://mcp/callback?code=abc')).toBe(true)
+    expect(isSafeOAuthCallbackURL('antigravity://oauth/callback?code=abc')).toBe(true)
+    expect(isSafeOAuthCallbackURL('claude://oauth/callback?code=abc')).toBe(true)
+
+    expect(isSafeOAuthCallbackURL('javascript:alert(1)')).toBe(false)
+    expect(isSafeOAuthCallbackURL('data:text/html,<script>alert(1)</script>')).toBe(false)
+    expect(isSafeOAuthCallbackURL('http://evil.example.com:8080/callback?code=abc')).toBe(false)
+    expect(isSafeOAuthCallbackURL('http://127.0.0.1/callback?code=abc')).toBe(false)
+    const oauthWithUserInfo = new URL('https://claude.ai/callback?code=abc')
+    oauthWithUserInfo.username = 'alice'
+    oauthWithUserInfo.password = 'pw'
+    expect(isSafeOAuthCallbackURL(oauthWithUserInfo.toString())).toBe(false)
+    expect(isSafeOAuthCallbackURL('https://claude.ai/callback?code=abc#frag')).toBe(false)
+    expect(isSafeOAuthCallbackURL('cursor://host/callback#frag')).toBe(false)
+    expect(isSafeOAuthCallbackURL('evilscheme://steal?code=abc')).toBe(false)
+    expect(isSafeOAuthCallbackURL('')).toBe(false)
+    expect(isSafeOAuthCallbackURL(undefined)).toBe(false)
   })
 })
 
@@ -274,5 +304,113 @@ describe('CliAuthorizePage', () => {
     vi.spyOn(api, 'getCLIAuthRequest').mockRejectedValue(new ApiError(404, 'not_found', 'not found'))
     renderConsent('/auth/cli?req=missing-id')
     expect(await screen.findByText('Authorization request not found')).toBeInTheDocument()
+  })
+
+  it('renders oauth_redirect request without user code, shows resource/redirect URI, and approves to IDE scheme', async () => {
+    vi.spyOn(api, 'getCLIAuthRequest').mockResolvedValue({
+      request_id: 'req-oauth-1',
+      user_code: '',
+      client_name: 'Cursor MCP Client',
+      requested_ip: '127.0.0.1',
+      requested_preset: 'analyst',
+      mode: 'oauth_redirect',
+      status: 'pending',
+      oauth_resource: 'https://mergerail.example.com/mcp',
+      redirect_uri: 'cursor://anysphere.cursor-retrieval/oauth/callback',
+      expires_at: '2026-12-19T16:00:00Z',
+    })
+    const approveSpy = vi.spyOn(api, 'approveCLIAuthRequest').mockResolvedValue({
+      ok: true,
+      mode: 'oauth_redirect',
+      callback_url: 'cursor://anysphere.cursor-retrieval/oauth/callback?code=oauth-code&state=s1',
+    })
+    const redirectSpy = vi.fn()
+
+    renderConsent('/auth/cli?req=req-oauth-1', redirectSpy)
+
+    expect(await screen.findByText('Cursor MCP Client')).toBeInTheDocument()
+    expect(screen.queryByTestId('cli-auth-user-code')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Review the client and requested capabilities before issuing a revocable OAuth 2.1 MCP session/i),
+    ).toBeInTheDocument()
+    expect(screen.getByText('MCP OAuth 2.1 (PKCE)')).toBeInTheDocument()
+    expect(screen.getByText('https://mergerail.example.com/mcp')).toBeInTheDocument()
+    expect(screen.getByText('cursor://anysphere.cursor-retrieval/oauth/callback')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Approve Access/i }))
+
+    await waitFor(() => {
+      expect(approveSpy).toHaveBeenCalledWith('req-oauth-1', expect.objectContaining({ role: 'viewer' }))
+      expect(redirectSpy).toHaveBeenCalledWith(
+        'cursor://anysphere.cursor-retrieval/oauth/callback?code=oauth-code&state=s1',
+      )
+    })
+
+    expect(screen.getByText(/Authorized — returning to MCP client/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Return to MCP Client/i })).toHaveAttribute(
+      'href',
+      'cursor://anysphere.cursor-retrieval/oauth/callback?code=oauth-code&state=s1',
+    )
+  })
+
+  it('blocks unsafe callback URL on oauth_redirect approve and redirects safely on oauth_redirect deny', async () => {
+    vi.spyOn(api, 'getCLIAuthRequest').mockResolvedValue({
+      request_id: 'req-oauth-bad',
+      user_code: '',
+      client_name: 'Suspicious MCP Client',
+      requested_ip: '127.0.0.1',
+      mode: 'oauth_redirect',
+      status: 'pending',
+      oauth_resource: 'https://mergerail.example.com/mcp',
+      redirect_uri: 'http://evil.example.com/cb',
+      expires_at: '2026-12-19T16:00:00Z',
+    })
+    vi.spyOn(api, 'approveCLIAuthRequest').mockResolvedValue({
+      ok: true,
+      mode: 'oauth_redirect',
+      callback_url: 'javascript:alert(1)',
+    })
+    const redirectSpy = vi.fn()
+
+    renderConsent('/auth/cli?req=req-oauth-bad', redirectSpy)
+    expect(await screen.findByText('Suspicious MCP Client')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Approve Access/i }))
+    expect(await screen.findByText(/Blocked unsafe callback URL/i)).toBeInTheDocument()
+    expect(redirectSpy).not.toHaveBeenCalled()
+    cleanup()
+
+    vi.spyOn(api, 'getCLIAuthRequest').mockResolvedValue({
+      request_id: 'req-oauth-deny',
+      user_code: '',
+      client_name: 'Claude Desktop',
+      requested_ip: '127.0.0.1',
+      mode: 'oauth_redirect',
+      status: 'pending',
+      oauth_resource: 'https://mergerail.example.com/mcp',
+      redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+      expires_at: '2026-12-19T16:00:00Z',
+    })
+    vi.spyOn(api, 'denyCLIAuthRequest').mockResolvedValue({
+      ok: true,
+      message: 'denied',
+      callback_url: 'https://claude.ai/api/mcp/auth_callback?error=access_denied&state=s2',
+    })
+    const denyRedirectSpy = vi.fn()
+
+    renderConsent('/auth/cli?req=req-oauth-deny', denyRedirectSpy)
+    expect(await screen.findByText('Claude Desktop')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Deny$/i }))
+    await waitFor(() => {
+      expect(denyRedirectSpy).toHaveBeenCalledWith(
+        'https://claude.ai/api/mcp/auth_callback?error=access_denied&state=s2',
+      )
+    })
+    expect(screen.getByText(/Authorization denied — returning to your MCP client/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Return to MCP Client/i })).toHaveAttribute(
+      'href',
+      'https://claude.ai/api/mcp/auth_callback?error=access_denied&state=s2',
+    )
   })
 })

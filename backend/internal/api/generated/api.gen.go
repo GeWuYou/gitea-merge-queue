@@ -71,6 +71,7 @@ func (e AnalyticsResponseBucketUnit) Valid() bool {
 // Defines values for AuthSessionViewSessionKind.
 const (
 	Cli AuthSessionViewSessionKind = "cli"
+	Mcp AuthSessionViewSessionKind = "mcp"
 	Web AuthSessionViewSessionKind = "web"
 )
 
@@ -78,6 +79,8 @@ const (
 func (e AuthSessionViewSessionKind) Valid() bool {
 	switch e {
 	case Cli:
+		return true
+	case Mcp:
 		return true
 	case Web:
 		return true
@@ -88,8 +91,9 @@ func (e AuthSessionViewSessionKind) Valid() bool {
 
 // Defines values for CLIAuthMode.
 const (
-	Device   CLIAuthMode = "device"
-	Loopback CLIAuthMode = "loopback"
+	Device        CLIAuthMode = "device"
+	Loopback      CLIAuthMode = "loopback"
+	OauthRedirect CLIAuthMode = "oauth_redirect"
 )
 
 // Valid indicates whether the value is a known member of the CLIAuthMode enum.
@@ -98,6 +102,8 @@ func (e CLIAuthMode) Valid() bool {
 	case Device:
 		return true
 	case Loopback:
+		return true
+	case OauthRedirect:
 		return true
 	default:
 		return false
@@ -935,8 +941,9 @@ type AnalyticsTrendPoint struct {
 
 // ApplyUpdateRequest defines model for ApplyUpdateRequest.
 type ApplyUpdateRequest struct {
-	ForceWhenBusy *bool   `json:"force_when_busy,omitempty"`
-	TargetVersion *string `json:"target_version,omitempty"`
+	CleanupOldArtifacts *bool   `json:"cleanup_old_artifacts,omitempty"`
+	ForceWhenBusy       *bool   `json:"force_when_busy,omitempty"`
+	TargetVersion       *string `json:"target_version,omitempty"`
 }
 
 // AuditEvent defines model for AuditEvent.
@@ -1036,6 +1043,13 @@ type CLIAuthApproveResponse struct {
 	Ok          bool        `json:"ok"`
 }
 
+// CLIAuthDenyResponse defines model for CLIAuthDenyResponse.
+type CLIAuthDenyResponse struct {
+	CallbackURL *string `json:"callback_url,omitempty"`
+	Message     string  `json:"message"`
+	Ok          bool    `json:"ok"`
+}
+
 // CLIAuthExchangeRequest defines model for CLIAuthExchangeRequest.
 type CLIAuthExchangeRequest struct {
 	Code         string `json:"code"`
@@ -1066,6 +1080,8 @@ type CLIAuthRequestView struct {
 	ClientName      string                   `json:"client_name"`
 	ExpiresAt       time.Time                `json:"expires_at"`
 	Mode            CLIAuthMode              `json:"mode"`
+	OauthResource   *string                  `json:"oauth_resource,omitempty"`
+	RedirectURI     *string                  `json:"redirect_uri,omitempty"`
 	RequestID       string                   `json:"request_id"`
 	RequestedIP     string                   `json:"requested_ip"`
 	RequestedPreset *string                  `json:"requested_preset,omitempty"`
@@ -1666,18 +1682,19 @@ type SystemLogLevel string
 
 // SystemSettings defines model for SystemSettings.
 type SystemSettings struct {
-	AccessTokenTTLMin      int                 `json:"access_token_ttl_min"`
-	AuditRetentionDays     int                 `json:"audit_retention_days"`
-	CliRefreshTokenTTLDays int                 `json:"cli_refresh_token_ttl_days"`
-	DefaultOauthRole       UserRole            `json:"default_oauth_role"`
-	LogLevel               SystemLogLevel      `json:"log_level"`
-	NotifyEvents           []NotifyEventType   `json:"notify_events"`
-	NotifyWebhookURL       string              `json:"notify_webhook_url"`
-	RefreshTokenTTLDays    int                 `json:"refresh_token_ttl_days"`
-	UpdateChannel          SystemUpdateChannel `json:"update_channel"`
-	UpdateCheckEnabled     bool                `json:"update_check_enabled"`
-	WebauthnEnabled        bool                `json:"webauthn_enabled"`
-	WebhookRetentionDays   int                 `json:"webhook_retention_days"`
+	AccessTokenTTLMin         int                 `json:"access_token_ttl_min"`
+	AuditRetentionDays        int                 `json:"audit_retention_days"`
+	CliRefreshTokenTTLDays    int                 `json:"cli_refresh_token_ttl_days"`
+	DefaultOauthRole          UserRole            `json:"default_oauth_role"`
+	LogLevel                  SystemLogLevel      `json:"log_level"`
+	NotifyEvents              []NotifyEventType   `json:"notify_events"`
+	NotifyWebhookURL          string              `json:"notify_webhook_url"`
+	RefreshTokenTTLDays       int                 `json:"refresh_token_ttl_days"`
+	UpdateChannel             SystemUpdateChannel `json:"update_channel"`
+	UpdateCheckEnabled        bool                `json:"update_check_enabled"`
+	UpdateCleanupOldArtifacts bool                `json:"update_cleanup_old_artifacts"`
+	WebauthnEnabled           bool                `json:"webauthn_enabled"`
+	WebhookRetentionDays      int                 `json:"webhook_retention_days"`
 }
 
 // SystemSettingsResponse defines model for SystemSettingsResponse.
@@ -1715,43 +1732,53 @@ type SystemSettingsWrite struct {
 	NotifyEvents           []NotifyEventType `json:"notify_events"`
 
 	// NotifyWebhookSecret Write-only HMAC-SHA256 secret; omit or leave empty to preserve the existing secret unless clear_notify_webhook_secret is true
-	NotifyWebhookSecret  *string             `json:"notify_webhook_secret,omitempty"`
-	NotifyWebhookURL     string              `json:"notify_webhook_url"`
-	RefreshTokenTTLDays  int                 `json:"refresh_token_ttl_days"`
-	UpdateChannel        SystemUpdateChannel `json:"update_channel"`
-	UpdateCheckEnabled   bool                `json:"update_check_enabled"`
-	WebauthnEnabled      bool                `json:"webauthn_enabled"`
-	WebhookRetentionDays int                 `json:"webhook_retention_days"`
+	NotifyWebhookSecret       *string             `json:"notify_webhook_secret,omitempty"`
+	NotifyWebhookURL          string              `json:"notify_webhook_url"`
+	RefreshTokenTTLDays       int                 `json:"refresh_token_ttl_days"`
+	UpdateChannel             SystemUpdateChannel `json:"update_channel"`
+	UpdateCheckEnabled        bool                `json:"update_check_enabled"`
+	UpdateCleanupOldArtifacts *bool               `json:"update_cleanup_old_artifacts,omitempty"`
+	WebauthnEnabled           bool                `json:"webauthn_enabled"`
+	WebhookRetentionDays      int                 `json:"webhook_retention_days"`
 }
 
 // SystemUpdateChannel defines model for SystemUpdateChannel.
 type SystemUpdateChannel string
+
+// UpdateCleanupSummary defines model for UpdateCleanupSummary.
+type UpdateCleanupSummary struct {
+	RemovedContainers int       `json:"removed_containers"`
+	RemovedImages     int       `json:"removed_images"`
+	Skipped           bool      `json:"skipped"`
+	Warnings          *[]string `json:"warnings,omitempty"`
+}
 
 // UpdateExecutorMode defines model for UpdateExecutorMode.
 type UpdateExecutorMode string
 
 // UpdateInfoResponse defines model for UpdateInfoResponse.
 type UpdateInfoResponse struct {
-	ActiveHeads      int                       `json:"active_heads"`
-	BuildTime        string                    `json:"build_time"`
-	CanApply         bool                      `json:"can_apply"`
-	Channel          UpdateInfoResponseChannel `json:"channel"`
-	CheckEnabled     bool                      `json:"check_enabled"`
-	CheckError       *string                   `json:"check_error,omitempty"`
-	CurrentVersion   string                    `json:"current_version"`
-	ExecutorMode     UpdateExecutorMode        `json:"executor_mode"`
-	GitCommit        string                    `json:"git_commit"`
-	ImageDigest      *string                   `json:"image_digest,omitempty"`
-	ImageRef         *string                   `json:"image_ref,omitempty"`
-	LastCheckedAt    *time.Time                `json:"last_checked_at,omitempty"`
-	LatestTag        *string                   `json:"latest_tag,omitempty"`
-	LatestVersion    *string                   `json:"latest_version,omitempty"`
-	ManifestVerified bool                      `json:"manifest_verified"`
-	Operation        *UpdateOperationStatus    `json:"operation,omitempty"`
-	PublishedAt      *time.Time                `json:"published_at,omitempty"`
-	ReleaseNotes     *string                   `json:"release_notes,omitempty"`
-	ReleaseURL       *string                   `json:"release_url,omitempty"`
-	UpdateAvailable  bool                      `json:"update_available"`
+	ActiveHeads         int                       `json:"active_heads"`
+	BuildTime           string                    `json:"build_time"`
+	CanApply            bool                      `json:"can_apply"`
+	Channel             UpdateInfoResponseChannel `json:"channel"`
+	CheckEnabled        bool                      `json:"check_enabled"`
+	CheckError          *string                   `json:"check_error,omitempty"`
+	CleanupOldArtifacts bool                      `json:"cleanup_old_artifacts"`
+	CurrentVersion      string                    `json:"current_version"`
+	ExecutorMode        UpdateExecutorMode        `json:"executor_mode"`
+	GitCommit           string                    `json:"git_commit"`
+	ImageDigest         *string                   `json:"image_digest,omitempty"`
+	ImageRef            *string                   `json:"image_ref,omitempty"`
+	LastCheckedAt       *time.Time                `json:"last_checked_at,omitempty"`
+	LatestTag           *string                   `json:"latest_tag,omitempty"`
+	LatestVersion       *string                   `json:"latest_version,omitempty"`
+	ManifestVerified    bool                      `json:"manifest_verified"`
+	Operation           *UpdateOperationStatus    `json:"operation,omitempty"`
+	PublishedAt         *time.Time                `json:"published_at,omitempty"`
+	ReleaseNotes        *string                   `json:"release_notes,omitempty"`
+	ReleaseURL          *string                   `json:"release_url,omitempty"`
+	UpdateAvailable     bool                      `json:"update_available"`
 }
 
 // UpdateInfoResponseChannel defines model for UpdateInfoResponse.Channel.
@@ -1762,16 +1789,17 @@ type UpdateOperationState string
 
 // UpdateOperationStatus defines model for UpdateOperationStatus.
 type UpdateOperationStatus struct {
-	BackupPath    *string              `json:"backup_path,omitempty"`
-	Error         *string              `json:"error,omitempty"`
-	FromVersion   string               `json:"from_version"`
-	Message       string               `json:"message"`
-	OperationID   string               `json:"operation_id"`
-	Progress      int                  `json:"progress"`
-	StartedAt     *time.Time           `json:"started_at,omitempty"`
-	State         UpdateOperationState `json:"state"`
-	TargetVersion string               `json:"target_version"`
-	UpdatedAt     time.Time            `json:"updated_at"`
+	BackupPath     *string               `json:"backup_path,omitempty"`
+	CleanupSummary *UpdateCleanupSummary `json:"cleanup_summary,omitempty"`
+	Error          *string               `json:"error,omitempty"`
+	FromVersion    string                `json:"from_version"`
+	Message        string                `json:"message"`
+	OperationID    string                `json:"operation_id"`
+	Progress       int                   `json:"progress"`
+	StartedAt      *time.Time            `json:"started_at,omitempty"`
+	State          UpdateOperationState  `json:"state"`
+	TargetVersion  string                `json:"target_version"`
+	UpdatedAt      time.Time             `json:"updated_at"`
 }
 
 // UpdateUserRequest defines model for UpdateUserRequest.
@@ -3963,7 +3991,7 @@ type DenyCLIAuthRequestResponseObject interface {
 	VisitDenyCLIAuthRequestResponse(w http.ResponseWriter) error
 }
 
-type DenyCLIAuthRequest200JSONResponse ActionResult
+type DenyCLIAuthRequest200JSONResponse CLIAuthDenyResponse
 
 func (response DenyCLIAuthRequest200JSONResponse) VisitDenyCLIAuthRequestResponse(w http.ResponseWriter) error {
 

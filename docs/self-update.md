@@ -16,6 +16,11 @@
    - Before invoking the executor, the main server creates a WAL-consistent SQLite snapshot via `VACUUM INTO` under `/data/backups/` (keeping the 5 most recent snapshots).
    - The updater clones the running container's exact mounts, env, ports, labels, and network aliases, renames the old container to `*-rollback-<ts>`, starts the new container, and polls `/api/v1/health` for the target version (up to 45 s).
    - If health verification fails, the updater immediately deletes the failed container, restores the rollback container's original name, restarts it, and records `rolled_back` in `/data/update/status.json`.
+5. **Scoped post-update artifact cleanup**:
+   - Enabled by default (`MERGERAIL_UPDATE_CLEANUP_ENABLED=true` on the server and `MERGERAIL_UPDATER_CLEANUP_DEFAULT=true` on the sidecar). Admins can toggle the default dynamically under **System Settings -> Updates & Notifications** or override it per update inside the **Update** dialog.
+   - After the new container passes health verification, the updater removes the staged rollback container, any stopped orphan `<target>-rollback-<ts>` containers, and unused previous images matching `MERGERAIL_UPDATER_ALLOWED_IMAGE`.
+   - Cleanup is strictly scoped and best-effort (bounded to 30 s): it never deletes the newly running image, never deletes images shared with foreign tags by ID, never touches unrelated host containers/images, skips in-use (`409`) images gracefully, and never fails or rolls back a healthy upgrade.
+   - When disabled, the previous rollback container and image are retained for manual offline rollback and reported as skipped in `cleanup_summary`.
 
 ## Enabling One-Click Updates (Docker Compose)
 
@@ -29,6 +34,10 @@
    docker compose --profile self-update pull
    docker compose --profile self-update up -d
    ```
+   > **Updating the sidecar itself**: One-click self-update replaces only the `mergerail` target container. To pick up newer `mergerail-updater` sidecar releases (such as post-update cleanup support), run `docker compose --profile self-update pull && docker compose --profile self-update up -d` on the host.
+3. Optional cleanup defaults:
+   - `MERGERAIL_UPDATE_CLEANUP_ENABLED=true` (server `.env`, seeds the initial System Settings toggle)
+   - `MERGERAIL_UPDATER_CLEANUP_DEFAULT=true` (sidecar fallback if an apply payload omits `cleanup_old_artifacts`)
 
 ## Custom Webhook Mode
 
@@ -37,7 +46,7 @@ If you manage deployments with Portainer, ArgoCD, or a custom host script, set:
 - `MERGERAIL_UPDATE_EXECUTOR_URL=https://your-cd.internal/hooks/mergeraild-update`
 - `MERGERAIL_UPDATE_EXECUTOR_TOKEN=<shared-hmac-secret>`
 
-The server POSTs an HMAC-SHA256-signed JSON payload `{ operation_id, from_version, target_version, target_tag, image_ref, image_digest, backup_path }`.
+The server POSTs an HMAC-SHA256-signed JSON payload `{ operation_id, from_version, target_version, target_tag, image_ref, image_digest, backup_path, cleanup_old_artifacts }`.
 
 ## CLI Installation & Verified Self-Update (`mergerail`)
 

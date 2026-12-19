@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,9 @@ func TestExecutorHappyPathAndDocker29Negotiation(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
 	var createdPayload map[string]any
+	var deletedContainers []string
+	var deletedImages []string
+	inspectCount := 0
 
 	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -33,13 +37,42 @@ func TestExecutorHappyPathAndDocker29Negotiation(t *testing.T) {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tag"):
 			w.WriteHeader(http.StatusCreated)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/mergerail/json":
-			_, _ = w.Write([]byte(`{
-				"Id": "11112222333344445555",
-				"Name": "/mergerail",
-				"Config": {"Hostname": "111122223333", "Image": "ghcr.io/gewuyou/mergerail:0.1.0", "Env": ["A=1"]},
-				"HostConfig": {"Memory": 268435456},
-				"NetworkSettings": {"Networks": {"gitea_gitea": {"Aliases": ["mergerail", "111122223333"]}}}
-			}`))
+			mu.Lock()
+			inspectCount++
+			n := inspectCount
+			mu.Unlock()
+			if n == 1 {
+				_, _ = w.Write([]byte(`{
+					"Id": "11112222333344445555",
+					"Name": "/mergerail",
+					"Image": "sha256:oldimageid0001",
+					"Config": {"Hostname": "111122223333", "Image": "ghcr.io/gewuyou/mergerail:0.1.0", "Env": ["A=1"]},
+					"HostConfig": {"Memory": 268435456},
+					"NetworkSettings": {"Networks": {"gitea_gitea": {"Aliases": ["mergerail", "111122223333"]}}}
+				}`))
+			} else {
+				_, _ = w.Write([]byte(`{
+					"Id": "newcontainerid",
+					"Name": "/mergerail",
+					"Image": "sha256:newimageid0002",
+					"Config": {"Image": "ghcr.io/gewuyou/mergerail:v0.2.0"}
+				}`))
+			}
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/json":
+			_, _ = w.Write([]byte(`[
+				{"Id":"orphan-stopped","Names":["/mergerail-rollback-1700000000"],"State":"exited","ImageID":"sha256:olderimg"},
+				{"Id":"orphan-running","Names":["/mergerail-rollback-1700000001"],"State":"running","ImageID":"sha256:olderimg"},
+				{"Id":"other-svc","Names":["/gitea"],"State":"exited","ImageID":"sha256:giteaimg"}
+			]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/images/json":
+			_, _ = w.Write([]byte(`[
+				{"Id":"sha256:newimageid0002","RepoTags":["ghcr.io/gewuyou/mergerail:v0.2.0","ghcr.io/gewuyou/mergerail:latest"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:newdigest"]},
+				{"Id":"sha256:oldimageid0001","RepoTags":["ghcr.io/gewuyou/mergerail:v0.1.0"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:olddigest"]},
+				{"Id":"sha256:danglingmr0003","RepoTags":["<none>:<none>"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:staledigest"]},
+				{"Id":"sha256:sharedimg0004","RepoTags":["ghcr.io/gewuyou/mergerail:v0.0.9","custom/alias:keep"],"RepoDigests":[]},
+				{"Id":"sha256:inuseimg0005","RepoTags":["ghcr.io/gewuyou/mergerail:v0.0.8"],"RepoDigests":[]},
+				{"Id":"sha256:unrelated0006","RepoTags":["postgres:16"],"RepoDigests":["postgres@sha256:pg"]}
+			]`))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop"):
 			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rename"):
@@ -51,8 +84,27 @@ func TestExecutorHappyPathAndDocker29Negotiation(t *testing.T) {
 			_, _ = w.Write([]byte(`{"Id":"newcontainerid"}`))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start"):
 			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "rollback"):
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.51/containers/"):
+			name := strings.TrimPrefix(r.URL.Path, "/v1.51/containers/")
+			mu.Lock()
+			deletedContainers = append(deletedContainers, name)
+			mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.51/images/"):
+			rawRef := strings.TrimPrefix(r.URL.EscapedPath(), "/v1.51/images/")
+			ref, _ := url.PathUnescape(rawRef)
+			mu.Lock()
+			deletedImages = append(deletedImages, ref)
+			mu.Unlock()
+			switch ref {
+			case "sha256:oldimageid0001":
+				// Already deleted when final tag was removed.
+				w.WriteHeader(http.StatusNotFound)
+			case "ghcr.io/gewuyou/mergerail:v0.0.8", "sha256:inuseimg0005":
+				w.WriteHeader(http.StatusConflict)
+			default:
+				w.WriteHeader(http.StatusOK)
+			}
 		default:
 			t.Errorf("unexpected docker call: %s %s", r.Method, r.URL.String())
 			w.WriteHeader(http.StatusNotFound)
@@ -98,6 +150,25 @@ func TestExecutorHappyPathAndDocker29Negotiation(t *testing.T) {
 	}
 	if _, hasOldHost := createdPayload["Hostname"]; hasOldHost {
 		t.Fatalf("expected old container short-ID Hostname to be stripped, got %v", createdPayload["Hostname"])
+	}
+	if res.CleanupSummary == nil || res.CleanupSummary.Skipped {
+		t.Fatalf("expected non-skipped cleanup summary, got %+v", res.CleanupSummary)
+	}
+	if res.CleanupSummary.RemovedContainers != 2 {
+		t.Fatalf("expected 2 removed containers (current rollback + stopped orphan), got %+v (deleted=%v)", res.CleanupSummary, deletedContainers)
+	}
+	if res.CleanupSummary.RemovedImages != 2 {
+		t.Fatalf("expected 2 removed images (old + dangling), got %+v (deleted=%v)", res.CleanupSummary, deletedImages)
+	}
+	for _, c := range deletedContainers {
+		if c == "gitea" || c == "mergerail-rollback-1700000001" {
+			t.Fatalf("must not delete running or unrelated container %q", c)
+		}
+	}
+	for _, img := range deletedImages {
+		if img == "sha256:newimageid0002" || img == "sha256:sharedimg0004" || img == "sha256:unrelated0006" || img == "postgres:16" {
+			t.Fatalf("must not delete protected/foreign/unrelated image %q", img)
+		}
 	}
 }
 
@@ -161,6 +232,142 @@ func TestExecutorAutomaticRollbackOnUnhealthyNewContainer(t *testing.T) {
 	})
 	if res.State != updater.StateRolledBack || !rolledBackRename || !restartedOld {
 		t.Fatalf("expected automatic rollback, got state=%s renamed=%v restarted=%v", res.State, rolledBackRename, restartedOld)
+	}
+	if res.CleanupSummary != nil {
+		t.Fatalf("cleanup must not run on rollback, got %+v", res.CleanupSummary)
+	}
+}
+
+func TestExecutorSkipsCleanupWhenDisabled(t *testing.T) {
+	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/version":
+			_, _ = w.Write([]byte(`{"ApiVersion":"1.51"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.51/images/create":
+			_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tag"):
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/mergerail/json":
+			_, _ = w.Write([]byte(`{"Id":"old123","Image":"sha256:old","Config":{"Image":"old"},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rename"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.51/containers/create":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"Id":"new123"}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start"):
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("cleanup disabled must not call %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer dockerSrv.Close()
+
+	healthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok","version":"v0.2.0"}`))
+	}))
+	defer healthSrv.Close()
+
+	digest := "sha256:" + strings.Repeat("e", 64)
+	disable := false
+	exec := &Executor{
+		docker:          NewDockerClientWithHTTP(dockerSrv.URL, dockerSrv.Client()),
+		healthClient:    healthSrv.Client(),
+		targetContainer: "mergerail",
+		allowedImage:    "ghcr.io/gewuyou/mergerail",
+		healthURL:       healthSrv.URL,
+		stateDir:        t.TempDir(),
+		healthTimeout:   2 * time.Second,
+		pollInterval:    20 * time.Millisecond,
+		logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	res := exec.Execute(context.Background(), updater.ApplyPayload{
+		OperationID:         "op-skip",
+		FromVersion:         "v0.1.0",
+		TargetVersion:       "0.2.0",
+		TargetTag:           "v0.2.0",
+		ImageRef:            "ghcr.io/gewuyou/mergerail@" + digest,
+		ImageDigest:         digest,
+		CleanupOldArtifacts: &disable,
+	})
+	if res.State != updater.StateSucceeded {
+		t.Fatalf("expected succeeded, got %+v", res)
+	}
+	if res.CleanupSummary == nil || !res.CleanupSummary.Skipped || res.CleanupSummary.RemovedContainers != 0 || res.CleanupSummary.RemovedImages != 0 {
+		t.Fatalf("expected skipped cleanup summary, got %+v", res.CleanupSummary)
+	}
+	if !strings.Contains(res.Message, "retained previous container & image") {
+		t.Fatalf("expected retained notice in message, got %q", res.Message)
+	}
+}
+
+func TestExecutorCleanupErrorsDoNotFailUpdate(t *testing.T) {
+	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/version":
+			_, _ = w.Write([]byte(`{"ApiVersion":"1.51"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.51/images/create":
+			_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tag"):
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/mergerail/json":
+			_, _ = w.Write([]byte(`{"Id":"old123","Image":"sha256:old","Config":{"Image":"old"},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rename"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.51/containers/create":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"Id":"new123"}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.51/containers/"):
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("daemon busy"))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/json":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("list failed"))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/images/json":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("images list failed"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer dockerSrv.Close()
+
+	healthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok","version":"v0.2.0"}`))
+	}))
+	defer healthSrv.Close()
+
+	digest := "sha256:" + strings.Repeat("f", 64)
+	exec := &Executor{
+		docker:          NewDockerClientWithHTTP(dockerSrv.URL, dockerSrv.Client()),
+		healthClient:    healthSrv.Client(),
+		targetContainer: "mergerail",
+		allowedImage:    "ghcr.io/gewuyou/mergerail",
+		healthURL:       healthSrv.URL,
+		stateDir:        t.TempDir(),
+		healthTimeout:   2 * time.Second,
+		pollInterval:    20 * time.Millisecond,
+		logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	res := exec.Execute(context.Background(), updater.ApplyPayload{
+		OperationID:   "op-warn",
+		FromVersion:   "v0.1.0",
+		TargetVersion: "0.2.0",
+		TargetTag:     "v0.2.0",
+		ImageRef:      "ghcr.io/gewuyou/mergerail@" + digest,
+		ImageDigest:   digest,
+	})
+	if res.State != updater.StateSucceeded {
+		t.Fatalf("cleanup failure must never fail or roll back update, got %+v", res)
+	}
+	if res.CleanupSummary == nil || len(res.CleanupSummary.Warnings) < 3 {
+		t.Fatalf("expected cleanup warnings recorded, got %+v", res.CleanupSummary)
 	}
 }
 

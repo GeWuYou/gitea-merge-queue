@@ -127,6 +127,12 @@ type Store interface {
 	ConsumeCLIAuthRequest(ctx context.Context, id string) (domain.CLIAuthRequest, error)
 	PruneExpiredCLIAuthRequests(ctx context.Context, before time.Time) error
 
+	// Dynamically registered OAuth 2.1 clients (RFC 7591 for remote MCP)
+	CreateOAuthClient(ctx context.Context, client domain.OAuthClient) (domain.OAuthClient, error)
+	GetOAuthClientByID(ctx context.Context, clientID string) (*domain.OAuthClient, error)
+	TouchOAuthClient(ctx context.Context, clientID string, at time.Time) error
+	PruneOAuthClients(ctx context.Context, before time.Time, maxKeep int) error
+
 	CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain.APIToken, error)
 	FindAPITokenByHash(ctx context.Context, tokenHash string) (*domain.APIToken, error)
 	TouchAPIToken(ctx context.Context, id int64, at time.Time) error

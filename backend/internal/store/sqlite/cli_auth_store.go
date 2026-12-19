@@ -12,6 +12,7 @@ import (
 
 const cliAuthRequestSelectCols = `
 	id, user_code, device_code_hash, code_challenge, loopback_uri,
+	flow_kind, oauth_client_id, oauth_state, oauth_resource,
 	client_name, requested_ip, requested_preset, status,
 	approved_user_id, approved_role, approved_scopes_json, approved_expires_in_days,
 	auth_code_hash, auth_code_expires_at, expires_at, created_at`
@@ -21,6 +22,7 @@ func scanCLIAuthRequestRow(scanner interface{ Scan(...any) error }) (*domain.CLI
 	var statusStr, scopesRaw, authCodeExp, expStr, createdStr string
 	if err := scanner.Scan(
 		&r.ID, &r.UserCode, &r.DeviceCodeHash, &r.CodeChallenge, &r.LoopbackURI,
+		&r.FlowKind, &r.OAuthClientID, &r.OAuthState, &r.OAuthResource,
 		&r.ClientName, &r.RequestedIP, &r.RequestedPreset, &statusStr,
 		&r.ApprovedUserID, &r.ApprovedRole, &scopesRaw, &r.ApprovedExpiresDays,
 		&r.AuthCodeHash, &authCodeExp, &expStr, &createdStr,
@@ -29,6 +31,9 @@ func scanCLIAuthRequestRow(scanner interface{ Scan(...any) error }) (*domain.CLI
 			return nil, nil
 		}
 		return nil, err
+	}
+	if r.FlowKind == "" {
+		r.FlowKind = "cli"
 	}
 	r.Status = domain.CLIAuthRequestStatus(statusStr)
 	r.ApprovedScopes = unmarshalStringSlice(scopesRaw)
@@ -45,14 +50,19 @@ func (s *Store) CreateCLIAuthRequest(ctx context.Context, req domain.CLIAuthRequ
 	if req.Status == "" {
 		req.Status = domain.CLIAuthStatusPending
 	}
+	if req.FlowKind == "" {
+		req.FlowKind = "cli"
+	}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO cli_auth_requests (
 			id, user_code, device_code_hash, code_challenge, loopback_uri,
+			flow_kind, oauth_client_id, oauth_state, oauth_resource,
 			client_name, requested_ip, requested_preset, status,
 			approved_user_id, approved_role, approved_scopes_json, approved_expires_in_days,
 			auth_code_hash, auth_code_expires_at, expires_at, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		req.ID, req.UserCode, req.DeviceCodeHash, req.CodeChallenge, req.LoopbackURI,
+		req.FlowKind, req.OAuthClientID, req.OAuthState, req.OAuthResource,
 		req.ClientName, req.RequestedIP, req.RequestedPreset, string(req.Status),
 		req.ApprovedUserID, req.ApprovedRole, marshalStringSlice(req.ApprovedScopes), req.ApprovedExpiresDays,
 		req.AuthCodeHash, formatOptionalTime(req.AuthCodeExpiresAt),

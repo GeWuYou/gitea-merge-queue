@@ -76,6 +76,7 @@ func main() {
 	settingsDefaults.WebAuthnEnabled = cfg.WebAuthnEnabled
 	settingsDefaults.LogLevel = cfg.LogLevel
 	settingsDefaults.UpdateCheckEnabled = cfg.UpdateCheckEnabled
+	settingsDefaults.UpdateCleanupOldArtifacts = cfg.UpdateCleanupEnabled
 	if cfg.UpdateChannel == "beta" {
 		settingsDefaults.UpdateChannel = "prerelease"
 	} else {

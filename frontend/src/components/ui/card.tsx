@@ -50,7 +50,7 @@ export function DomainCard({
 }: DomainCardProps) {
   return (
     <Card className={cn('overflow-hidden', className)}>
-      <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3 px-4 pt-4 pb-3 sm:px-5 sm:pt-5 sm:pb-4">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-2.5 sm:gap-3 px-4 pt-4 pb-3 sm:px-5 sm:pt-5 sm:pb-4">
         <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
           {Icon && (
             <span
@@ -69,7 +69,7 @@ export function DomainCard({
             )}
           </div>
         </div>
-        {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full sm:shrink-0">{actions}</div>}
       </div>
       <div className={cn('px-4 pb-4 sm:px-5 sm:pb-5', contentClassName)}>{children}</div>
     </Card>

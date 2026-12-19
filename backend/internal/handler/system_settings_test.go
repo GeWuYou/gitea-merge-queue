@@ -130,7 +130,7 @@ func TestSystemSettingsEndpointsRBACCASSecretRedactionAndActions(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode GET settings: %v", err)
 	}
-	if got.Version != 1 || got.NotifyWebhookSecretConfigured || got.WebhookURL != "https://mr.example.invalid/webhook" {
+	if got.Version != 1 || got.NotifyWebhookSecretConfigured || got.WebhookURL != "https://mr.example.invalid/webhook" || !got.Settings.UpdateCleanupOldArtifacts {
 		t.Fatalf("unexpected GET settings response: %+v", got)
 	}
 
@@ -179,8 +179,31 @@ func TestSystemSettingsEndpointsRBACCASSecretRedactionAndActions(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if updated.Version != 2 || !updated.NotifyWebhookSecretConfigured {
-		t.Fatalf("expected version 2 & secret configured, got %+v", updated)
+	if updated.Version != 2 || !updated.NotifyWebhookSecretConfigured || !updated.Settings.UpdateCleanupOldArtifacts {
+		t.Fatalf("expected version 2, secret configured, and default cleanup=true preserved, got %+v", updated)
+	}
+
+	// Explicit PUT with update_cleanup_old_artifacts=false persists and appears in audit log.
+	cleanupFalse := false
+	updBody2 := updBody
+	updBody2.ExpectedVersion = 2
+	updBody2.Settings.NotifyWebhookSecret = nil
+	updBody2.Settings.UpdateCleanupOldArtifacts = &cleanupFalse
+	rawPut2, _ := json.Marshal(updBody2)
+	putReq2 := httptest.NewRequest(http.MethodPut, "/api/v1/system/settings", bytes.NewReader(rawPut2))
+	putReq2.Header.Set("Authorization", "Bearer admin-token-val")
+	putReq2.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, putReq2)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second admin PUT expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var updated2 generated.SystemSettingsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated2); err != nil {
+		t.Fatal(err)
+	}
+	if updated2.Version != 3 || updated2.Settings.UpdateCleanupOldArtifacts {
+		t.Fatalf("expected version 3 with update_cleanup_old_artifacts=false, got %+v", updated2)
 	}
 
 	// Re-GET must also never contain the secret.
@@ -200,13 +223,18 @@ func TestSystemSettingsEndpointsRBACCASSecretRedactionAndActions(t *testing.T) {
 		t.Fatalf("stale PUT expected 409, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Audit event recorded without secret.
+	// Audit events recorded without secret and include cleanup state.
 	events, _, err := st.ListEvents(ctx, store.EventFilter{Kind: "system_settings_updated", Limit: 5})
-	if err != nil || len(events) != 1 {
-		t.Fatalf("expected 1 system_settings_updated audit event, got %d err=%v", len(events), err)
+	if err != nil || len(events) != 2 {
+		t.Fatalf("expected 2 system_settings_updated audit events, got %d err=%v", len(events), err)
 	}
-	if strings.Contains(events[0].Message, secretVal) {
-		t.Fatal("audit event message leaked notify_webhook_secret")
+	for _, ev := range events {
+		if strings.Contains(ev.Message, secretVal) {
+			t.Fatal("audit event message leaked notify_webhook_secret")
+		}
+	}
+	if !strings.Contains(events[0].Message, "cleanup=false") {
+		t.Fatalf("expected latest audit event to log cleanup=false, got %q", events[0].Message)
 	}
 
 	// SendTestNotification succeeds and includes HMAC signature.

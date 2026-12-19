@@ -47,6 +47,7 @@ export type CLIAuthMode = components['schemas']['CLIAuthMode']
 export type CLIAuthRequestView = components['schemas']['CLIAuthRequestView']
 export type CLIAuthApproveRequest = components['schemas']['CLIAuthApproveRequest']
 export type CLIAuthApproveResponse = components['schemas']['CLIAuthApproveResponse']
+export type CLIAuthDenyResponse = components['schemas']['CLIAuthDenyResponse']
 export type PasskeyChallengeResponse = components['schemas']['PasskeyChallengeResponse']
 export type PasskeyView = components['schemas']['PasskeyView']
 export type PasskeyListResponse = components['schemas']['PasskeyListResponse']
@@ -57,6 +58,7 @@ export type CreateAPITokenResponse = components['schemas']['CreateAPITokenRespon
 export type ActionResult = components['schemas']['ActionResult']
 export type UpdateInfoResponse = components['schemas']['UpdateInfoResponse']
 export type UpdateOperationStatus = components['schemas']['UpdateOperationStatus']
+export type UpdateCleanupSummary = components['schemas']['UpdateCleanupSummary']
 export type UpdateOperationState = components['schemas']['UpdateOperationState']
 export type ApplyUpdateRequest = components['schemas']['ApplyUpdateRequest']
 export type SystemLogLevel = components['schemas']['SystemLogLevel']
@@ -407,7 +409,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   denyCLIAuthRequest: (id: string) =>
-    request<ActionResult>(`/api/v1/auth/cli/requests/${encodeURIComponent(id)}/deny`, {
+    request<CLIAuthDenyResponse>(`/api/v1/auth/cli/requests/${encodeURIComponent(id)}/deny`, {
       method: 'POST',
     }),
   beginPasskeyLogin: () =>
@@ -606,16 +608,7 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
-  probeForgeConnection: () =>
-    request<ForgeProbeResponse>('/api/v1/system/settings/probe-forge', {
-      method: 'POST',
-    }),
-  createSystemBackup: () =>
-    request<SystemBackupResponse>('/api/v1/system/settings/backup', {
-      method: 'POST',
-    }),
-  sendTestNotification: () =>
-    request<NotifyTestResponse>('/api/v1/system/settings/notify/test', {
-      method: 'POST',
-    }),
+  probeForgeConnection: () => request<ForgeProbeResponse>('/api/v1/system/settings/probe-forge', { method: 'POST' }),
+  createSystemBackup: () => request<SystemBackupResponse>('/api/v1/system/settings/backup', { method: 'POST' }),
+  sendTestNotification: () => request<NotifyTestResponse>('/api/v1/system/settings/notify/test', { method: 'POST' }),
 }

@@ -39,11 +39,12 @@ type SystemSettings struct {
 	AuditRetentionDays   int    `json:"audit_retention_days"`
 
 	// Updates & Notifications
-	UpdateCheckEnabled  bool     `json:"update_check_enabled"`
-	UpdateChannel       string   `json:"update_channel"`
-	NotifyWebhookURL    string   `json:"notify_webhook_url"`
-	NotifyWebhookSecret string   `json:"notify_webhook_secret,omitempty"`
-	NotifyEvents        []string `json:"notify_events"`
+	UpdateCheckEnabled        bool     `json:"update_check_enabled"`
+	UpdateChannel             string   `json:"update_channel"`
+	UpdateCleanupOldArtifacts bool     `json:"update_cleanup_old_artifacts"`
+	NotifyWebhookURL          string   `json:"notify_webhook_url"`
+	NotifyWebhookSecret       string   `json:"notify_webhook_secret,omitempty"`
+	NotifyEvents              []string `json:"notify_events"`
 }
 
 // SystemSettingsRecord wraps SystemSettings with its CAS version and last update timestamp.
@@ -64,9 +65,10 @@ func DefaultSystemSettings() SystemSettings {
 		LogLevel:               "info",
 		WebhookRetentionDays:   30,
 		AuditRetentionDays:     90,
-		UpdateCheckEnabled:     true,
-		UpdateChannel:          "stable",
-		NotifyWebhookURL:       "",
+		UpdateCheckEnabled:        true,
+		UpdateChannel:             "stable",
+		UpdateCleanupOldArtifacts: true,
+		NotifyWebhookURL:          "",
 		NotifyWebhookSecret:    "",
 		NotifyEvents: []string{
 			NotifyEventPREjected,

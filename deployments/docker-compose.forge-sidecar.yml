@@ -20,7 +20,8 @@ services:
       retries: 3
 
   # Optional minimal-privilege self-update sidecar. Enable with:
-  #   docker compose --profile self-update up -d
+  #   docker compose --profile self-update pull && docker compose --profile self-update up -d
+  # Pulling the profile also updates the mergerail-updater sidecar image itself.
   # Requires MERGERAIL_UPDATE_EXECUTOR_URL=http://mergerail-updater:8091/apply
   # and a shared random MERGERAIL_UPDATE_EXECUTOR_TOKEN in .env.
   mergerail-updater:
@@ -34,6 +35,7 @@ services:
       MERGERAIL_UPDATER_ALLOWED_IMAGE: ghcr.io/gewuyou/mergerail
       MERGERAIL_UPDATER_HEALTH_URL: http://mergerail:8090/api/v1/health
       MERGERAIL_UPDATER_STATE_DIR: /data/update
+      MERGERAIL_UPDATER_CLEANUP_DEFAULT: ${MERGERAIL_UPDATER_CLEANUP_DEFAULT:-true}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./data:/data

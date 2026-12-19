@@ -44,6 +44,7 @@ type Config struct {
 	WebEnabled             bool
 	MetricsEnabled         bool
 	UpdateCheckEnabled     bool
+	UpdateCleanupEnabled   bool
 	UpdateRepo             string
 	UpdateChannel          string
 	UpdateGitHubToken      string
@@ -99,6 +100,7 @@ func Load() (Config, error) {
 		WebEnabled:             envBoolOrDefault("MERGERAIL_WEB_ENABLED", true),
 		MetricsEnabled:         envBoolOrDefault("MERGERAIL_METRICS_ENABLED", true),
 		UpdateCheckEnabled:     envBoolOrDefault("MERGERAIL_UPDATE_CHECK_ENABLED", true),
+		UpdateCleanupEnabled:   envBoolOrDefault("MERGERAIL_UPDATE_CLEANUP_ENABLED", true),
 		UpdateRepo:             envOrDefault("MERGERAIL_UPDATE_REPO", "GeWuYou/mergerail"),
 		UpdateChannel:          strings.ToLower(envOrDefault("MERGERAIL_UPDATE_CHANNEL", "stable")),
 		UpdateGitHubToken:      strings.TrimSpace(os.Getenv("MERGERAIL_UPDATE_GITHUB_TOKEN")),

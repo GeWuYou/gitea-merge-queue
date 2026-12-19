@@ -72,8 +72,11 @@ func (s *Server) ListAuthSessions(ctx context.Context, _ generated.ListAuthSessi
 	out := make([]generated.AuthSessionView, 0, len(sessions))
 	for _, sess := range sessions {
 		kind := generated.AuthSessionViewSessionKind("web")
-		if sess.SessionKind == "cli" {
+		switch sess.SessionKind {
+		case "cli":
 			kind = generated.AuthSessionViewSessionKind("cli")
+		case "mcp":
+			kind = generated.AuthSessionViewSessionKind("mcp")
 		}
 		var roleCap *generated.UserRole
 		if sess.RoleCap != "" {

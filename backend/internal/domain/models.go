@@ -308,6 +308,16 @@ const (
 	CLIAuthStatusExpired  CLIAuthRequestStatus = "expired"
 )
 
+// OAuthClient represents a dynamically registered OAuth 2.1 public client for remote MCP access.
+type OAuthClient struct {
+	ClientID                string    `json:"client_id"`
+	ClientName              string    `json:"client_name"`
+	RedirectURIs            []string  `json:"redirect_uris"`
+	TokenEndpointAuthMethod string    `json:"token_endpoint_auth_method"`
+	CreatedAt               time.Time `json:"created_at"`
+	LastUsedAt              time.Time `json:"last_used_at"`
+}
+
 // CLIAuthRequest tracks a pending or resolved CLI/MCP browser OAuth2/device authorization request.
 type CLIAuthRequest struct {
 	ID                  string               `json:"id"`
@@ -315,6 +325,10 @@ type CLIAuthRequest struct {
 	DeviceCodeHash      string               `json:"-"`
 	CodeChallenge       string               `json:"-"`
 	LoopbackURI         string               `json:"loopback_uri,omitempty"`
+	FlowKind            string               `json:"flow_kind,omitempty"`
+	OAuthClientID       string               `json:"oauth_client_id,omitempty"`
+	OAuthState          string               `json:"oauth_state,omitempty"`
+	OAuthResource       string               `json:"oauth_resource,omitempty"`
 	ClientName          string               `json:"client_name"`
 	RequestedIP         string               `json:"requested_ip"`
 	RequestedPreset     string               `json:"requested_preset,omitempty"`
@@ -329,8 +343,11 @@ type CLIAuthRequest struct {
 	CreatedAt           time.Time            `json:"created_at"`
 }
 
-// Mode returns "loopback" when a validated loopback callback URI is bound, otherwise "device".
+// Mode returns "oauth_redirect" for standard MCP OAuth 2.1 flows, "loopback" when a validated loopback callback URI is bound, otherwise "device".
 func (r CLIAuthRequest) Mode() string {
+	if strings.EqualFold(strings.TrimSpace(r.FlowKind), "mcp_oauth") {
+		return "oauth_redirect"
+	}
 	if strings.TrimSpace(r.LoopbackURI) != "" {
 		return "loopback"
 	}

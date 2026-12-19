@@ -55,6 +55,11 @@ type CLIAuthApproveResult struct {
 	CallbackURL string
 }
 
+// CLIAuthDenyResult is returned when a signed-in human denies a CLI/MCP authorization request.
+type CLIAuthDenyResult struct {
+	CallbackURL string
+}
+
 // CLIAuthPollResult represents a single device-mode poll outcome.
 type CLIAuthPollResult struct {
 	Status          string // "approved" | "authorization_pending" | "slow_down" | "access_denied" | "expired_token"
@@ -292,7 +297,7 @@ func (s *Service) GetCLIAuthRequest(ctx context.Context, id string) (*domain.CLI
 }
 
 func requireInteractiveConsentActor(actor Actor) error {
-	if actor.AuthMethod == "api_token" || actor.SessionKind == "cli" {
+	if actor.AuthMethod == "api_token" || actor.SessionKind == "cli" || actor.SessionKind == "mcp" {
 		return fmt.Errorf("%w: CLI authorization requests may only be approved or denied from an interactive browser session", domain.ErrForbidden)
 	}
 	return nil
@@ -374,7 +379,7 @@ func (s *Service) ApproveCLIAuthRequest(
 
 	var authCode, authCodeHash string
 	authCodeExpiresAt := now.Add(CLIAuthCodeTTL)
-	if existing.Mode() == "loopback" {
+	if existing.Mode() == "loopback" || existing.Mode() == "oauth_redirect" {
 		authCode, err = randomTokenString(32)
 		if err != nil {
 			return CLIAuthApproveResult{}, err
@@ -392,11 +397,17 @@ func (s *Service) ApproveCLIAuthRequest(
 
 	mode := updated.Mode()
 	var callbackURL string
-	if mode == "loopback" {
+	switch mode {
+	case "loopback":
 		q := url.Values{}
 		q.Set("code", authCode)
 		q.Set("state", updated.ID)
 		callbackURL = updated.LoopbackURI + "?" + q.Encode()
+	case "oauth_redirect":
+		callbackURL = appendOAuthCallbackParams(updated.LoopbackURI, map[string]string{
+			"code":  authCode,
+			"state": updated.OAuthState,
+		})
 	}
 
 	scopeSummary := "all role capabilities"
@@ -418,21 +429,27 @@ func (s *Service) ApproveCLIAuthRequest(
 
 // DenyCLIAuthRequest rejects a pending CLI authorization request.
 func (s *Service) DenyCLIAuthRequest(ctx context.Context, id string, actor Actor) error {
+	_, err := s.DenyCLIAuthRequestWithResult(ctx, id, actor)
+	return err
+}
+
+// DenyCLIAuthRequestWithResult rejects a pending CLI/MCP authorization request and returns any OAuth error callback URL.
+func (s *Service) DenyCLIAuthRequestWithResult(ctx context.Context, id string, actor Actor) (CLIAuthDenyResult, error) {
 	if err := requireInteractiveConsentActor(actor); err != nil {
-		return err
+		return CLIAuthDenyResult{}, err
 	}
 	existing, err := s.store.GetCLIAuthRequestByID(ctx, strings.TrimSpace(id))
 	if err != nil {
-		return err
+		return CLIAuthDenyResult{}, err
 	}
 	if existing == nil {
-		return fmt.Errorf("%w: cli auth request", domain.ErrNotFound)
+		return CLIAuthDenyResult{}, fmt.Errorf("%w: cli auth request", domain.ErrNotFound)
 	}
 	if existing.Status == domain.CLIAuthStatusPending && s.now().After(existing.ExpiresAt) {
-		return fmt.Errorf("%w: authorization request expired", domain.ErrVersionConflict)
+		return CLIAuthDenyResult{}, fmt.Errorf("%w: authorization request expired", domain.ErrVersionConflict)
 	}
 	if err := s.store.DenyCLIAuthRequest(ctx, existing.ID); err != nil {
-		return err
+		return CLIAuthDenyResult{}, err
 	}
 	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: "_system",
@@ -440,7 +457,14 @@ func (s *Service) DenyCLIAuthRequest(ctx context.Context, id string, actor Actor
 		Actor:        actor.Username,
 		Message:      fmt.Sprintf("Denied CLI authorization request %s for %q", shortID(existing.ID), existing.ClientName),
 	})
-	return nil
+	var res CLIAuthDenyResult
+	if existing.Mode() == "oauth_redirect" && strings.TrimSpace(existing.LoopbackURI) != "" {
+		res.CallbackURL = appendOAuthCallbackParams(existing.LoopbackURI, map[string]string{
+			"error": "access_denied",
+			"state": existing.OAuthState,
+		})
+	}
+	return res, nil
 }
 
 // ExchangeCLIAuthCode exchanges a one-time loopback authorization code and PKCE verifier for a CLI dual-token session.

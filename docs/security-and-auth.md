@@ -34,6 +34,7 @@ Whenever `MERGERAIL_ADMIN_TOKEN` or Gitea OAuth2 (`MERGERAIL_FORGE_OAUTH_CLIENT_
 | **Break-Glass `MERGERAIL_ADMIN_TOKEN`** | `MERGERAIL_ADMIN_TOKEN` | Emergency administrator sign-in (issues a normal dual-token session under the `admin-token` break-glass account) and backward-compatible static `Authorization: Bearer <MERGERAIL_ADMIN_TOKEN>` header for legacy automation. |
 | **Revocable Service API Tokens (`mrk_...`)** | Minted via `/access` or `POST /api/v1/auth/tokens` | Recommended for Prometheus scrapes, CI hooks, and headless automation scripts. Supports optional expiry and narrow capability scopes (e.g. `role: viewer`, `scopes: ["metrics.read"]`). Plaintext is displayed once; only SHA-256 hash and prefix are stored. |
 | **CLI & MCP Browser Authorization (Loopback PKCE / Device)** | `mergerail auth login --url <url> [--device] [--preset analyst\|operator\|tuner]` | Recommended for interactive CLI and AI-agent stdio MCP sessions (`mergerail mcp`). Issues scope-capped rotating dual-token sessions (`session_kind = "cli"`) authorized by a signed-in human in the browser without copying static tokens. |
+| **Remote Streamable HTTP MCP (`/mcp`) + OAuth 2.1** | `https://<your-mq-domain>/mcp` (automatic OAuth 2.1 discovery or `Authorization: Bearer mrk_...`) | Recommended for remote MCP hosts (Cursor, Claude Desktop/Code, VS Code, Windsurf, Antigravity) without installing a local CLI binary. Supports RFC 9728/8414 discovery, RFC 7591 public PKCE registration, browser consent, and RFC 8707 audience-bound JWTs (`session_kind = "mcp"`). |
 
 ### CLI & MCP Browser Authorization Flow
 
@@ -49,6 +50,26 @@ Whenever `MERGERAIL_ADMIN_TOKEN` or Gitea OAuth2 (`MERGERAIL_FORGE_OAUTH_CLIENT_
    - **Strict Web-vs-CLI Isolation**: `/api/v1/auth/cli/refresh` rejects web cookie refresh tokens and `/api/v1/auth/refresh` rejects CLI refresh tokens without consuming them.
    - **Immediate Revocation**: Every Access JWT carrying a `sid` claim is checked against active session family state in SQLite, so revoking a session family in `/access` or via `mergerail auth logout` invalidates active Access JWTs immediately.
    - `railclient` serializes proactive (`< 60s` remaining) and reactive (`401`) refreshes using a cross-process lock file (`<config-dir>/config.lock`) + atomic `0600` temp-file rename (`config.json`), reloading disk state under the lock so concurrent `mergerail` CLI and `mergerail mcp` processes reuse freshly rotated tokens instead of triggering replay revocation.
+
+### Remote Streamable HTTP `/mcp` & OAuth 2.1 Discovery
+
+Remote MCP clients connect directly to `POST /mcp` without a local CLI binary:
+
+1. **OAuth 2.1 Discovery & Dynamic Client Registration (Public PKCE Only)**:
+   - Unauthenticated requests to `/mcp` (`POST`, `GET`, `DELETE`) return `401 Unauthorized` with `WWW-Authenticate: Bearer resource_metadata="<publicBase>/.well-known/oauth-protected-resource/mcp"` and `Cache-Control: no-store`.
+   - Metadata endpoints: `GET /.well-known/oauth-protected-resource` (and `/mcp`), `GET /.well-known/oauth-authorization-server`.
+   - `POST /oauth/register` (RFC 7591, rate-limited `15/min`) registers public PKCE clients (`token_endpoint_auth_method: "none"`, `client_id` prefix `mr_mcp_`) with 1–8 validated `redirect_uris` (RFC 8252 loopback HTTP `127.0.0.1`/`localhost`/`[::1]`, `https://`, or allowlisted IDE schemes `cursor`, `vscode`, `vscode-insiders`, `windsurf`, `antigravity`, `claude`; rejects `javascript:`, `data:`, `file:`, fragments, userinfo, and non-loopback `http://`).
+   - `GET /oauth/authorize` verifies `client_id` and exact `redirect_uri` match before ever redirecting (unverified pairs render a direct `400` error page), validates `response_type=code`, `code_challenge_method=S256`, and RFC 8707 `resource`, then redirects the user to `/cli/authorize/{id}` for human role/scope consent.
+   - `POST /oauth/token` (rate-limited `45/min`) supports `authorization_code` (one-time code + PKCE S256 + `client_id`/`redirect_uri`/`resource` binding) and `refresh_token` (atomic rotation with replay family revocation, strictly isolated to `session_kind = "mcp"`).
+2. **RFC 8707 Audience & Session Isolation**:
+   - MCP OAuth 2.1 Access JWTs carry `aud = "<publicBase>/mcp"` and `session_kind = "mcp"`.
+   - `/api/v1/*` rejects any JWT with a non-empty `aud` claim or `session_kind = "mcp"`.
+   - `/mcp` requires either an active `session_kind = "mcp"` JWT matching the canonical `/mcp` resource URI, a revocable `mrk_...` Service API Token, or `MERGERAIL_ADMIN_TOKEN` — enforcing the exact same R1 capability RBAC via the in-process handler backend.
+3. **Streamable HTTP Transport Hardening**:
+   - Non-empty `Origin` headers are validated against `CheckTrustedOrigin` (`403 Forbidden` on untrusted origins; `OPTIONS /mcp` emits CORS headers only for trusted origins).
+   - `MCP-Protocol-Version` headers are validated against supported revisions (`2025-06-18`, `2025-03-26`, `2024-11-05`; unsupported versions return `400`).
+   - `Mcp-Session-Id` is allocated on `initialize`, bounded (idle TTL 2h, max 1024 entries), bound to `(user_id, session_family_id)`, validated on subsequent requests (`404` on unknown/mismatched owner), and explicitly removable via `DELETE /mcp` (`204 No Content`).
+   - `POST /mcp` enforces a 2 MiB body cap, returns `202 Accepted` for JSON-RPC notifications, and responds with `application/json` (or `text/event-stream` when `Accept` requests SSE exclusively); `GET /mcp` returns `405 Method Not Allowed` after auth.
 
 ### Gitea OAuth2 Setup
 

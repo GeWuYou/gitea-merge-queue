@@ -33,6 +33,7 @@ function makeSettingsResponse(overrides?: Partial<SystemSettingsResponse>): Syst
       webhook_retention_days: 30,
       audit_retention_days: 90,
       update_check_enabled: true,
+      update_cleanup_old_artifacts: true,
       update_channel: 'stable',
       notify_webhook_url: 'https://hooks.example.invalid/events',
       notify_events: ['pr_ejected', 'batch_fallback'],
@@ -111,6 +112,7 @@ describe('SettingsPage admin workspace', () => {
           webhook_retention_days: body.settings.webhook_retention_days,
           audit_retention_days: body.settings.audit_retention_days,
           update_check_enabled: body.settings.update_check_enabled,
+          update_cleanup_old_artifacts: body.settings.update_cleanup_old_artifacts ?? true,
           update_channel: body.settings.update_channel,
           notify_webhook_url: body.settings.notify_webhook_url,
           notify_events: body.settings.notify_events,
@@ -207,6 +209,10 @@ describe('SettingsPage admin workspace', () => {
       expect(screen.getByTestId('loc')).toHaveTextContent('/settings?section=updates')
     })
     expect(screen.getByTestId('notify-secret-status')).toHaveTextContent('Configured')
+    const cleanupSwitch = screen.getByRole('switch', { name: 'Clean Up Old Containers & Images After Update' })
+    expect(cleanupSwitch).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(cleanupSwitch)
+    expect(cleanupSwitch).toHaveAttribute('aria-checked', 'false')
 
     fireEvent.click(screen.getByRole('button', { name: 'Send Test Notification' }))
     const notifyBox = await screen.findByTestId('notify-test-result')
@@ -219,6 +225,9 @@ describe('SettingsPage admin workspace', () => {
         expect.objectContaining({
           expected_version: 5,
           clear_notify_webhook_secret: true,
+          settings: expect.objectContaining({
+            update_cleanup_old_artifacts: false,
+          }),
         }),
       )
       expect(screen.getByTestId('notify-secret-status')).toHaveTextContent('Not set')

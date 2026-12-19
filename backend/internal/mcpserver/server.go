@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,16 +13,61 @@ import (
 	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
-const protocolVersion = "2024-11-05"
+const (
+	protocolVersion       = "2024-11-05"
+	LatestProtocolVersion = "2025-06-18"
+)
 
-// Server implements a zero-dependency JSON-RPC 2.0 stdio MCP server backed by railclient.Client.
+// IsSupportedProtocolVersion reports whether v is a supported MCP protocol revision.
+func IsSupportedProtocolVersion(v string) bool {
+	switch strings.TrimSpace(v) {
+	case "2025-06-18", "2025-03-26", "2024-11-05":
+		return true
+	default:
+		return false
+	}
+}
+
+// Backend defines the operations an MCP Server invokes against MergeRail (remote HTTP railclient or in-process handler).
+type Backend interface {
+	DiagnosticBrief(ctx context.Context, window, repo string) (generated.DiagnosticBriefResponse, error)
+	Overview(ctx context.Context) (generated.OverviewResponse, error)
+	Analytics(ctx context.Context, window, repo string) (generated.AnalyticsResponse, error)
+	GetRepoQueue(ctx context.Context, owner, repo string) (generated.RepoQueueView, error)
+	ListQueues(ctx context.Context) (generated.QueueListResponse, error)
+	QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID int64) (generated.QueueItemDiagnostics, error)
+	ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error)
+	ListEvents(ctx context.Context, repo, kind string, pr, limit, offset int) (generated.AuditEventListResponse, error)
+	ListRepos(ctx context.Context) (generated.RepoDiagnosticsListResponse, error)
+	ListAvailableRepos(ctx context.Context, query string) (generated.AvailableReposResponse, error)
+	LinkRepo(ctx context.Context, owner, repo string, req generated.LinkRepoRequest) (generated.LinkRepoResponse, error)
+	UnlinkRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	GetGlobalPolicy(ctx context.Context) (generated.GlobalPolicy, error)
+	ListRepoOverrides(ctx context.Context) (generated.RepoOverrideListResponse, error)
+	PatchRepoOverride(ctx context.Context, owner, repo string, patch railclient.RepoOverridePatch) (generated.RepoOverride, error)
+	DeleteRepoOverride(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	PatchGlobalPolicy(ctx context.Context, patch railclient.PolicyPatch) (generated.GlobalPolicy, error)
+	ReconcileRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	PauseRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	ResumeRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	AbortRepoBatch(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	RetryPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
+	PromotePR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
+	EjectPR(ctx context.Context, owner, repo string, pr int, reason string) (generated.ActionResult, error)
+	SyncRepoLabels(ctx context.Context, owner, repo string) (generated.SyncLabelsResponse, error)
+	EnableRepoBatchPrerequisites(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+}
+
+var _ Backend = (*railclient.Client)(nil)
+
+// Server implements a zero-dependency JSON-RPC 2.0 MCP server backed by a Backend.
 type Server struct {
-	client  *railclient.Client
+	client  Backend
 	version string
 }
 
 // New constructs a new MCP server.
-func New(client *railclient.Client, version string) *Server {
+func New(client Backend, version string) *Server {
 	if strings.TrimSpace(version) == "" {
 		version = "dev"
 	}
@@ -68,12 +114,38 @@ type toolContent struct {
 	Text string `json:"text"`
 }
 
+// HandleMessage parses and dispatches a single JSON-RPC 2.0 message, shared by stdio and Streamable HTTP transports.
+func (s *Server) HandleMessage(ctx context.Context, raw []byte) (respJSON []byte, isNotification bool, method string, negotiatedVersion string, parseErr bool) {
+	var req rpcRequest
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &req); err != nil {
+		b, _ := marshalNoEscape(rpcResponse{
+			JSONRPC: "2.0",
+			Error:   &rpcError{Code: -32700, Message: "parse error: " + err.Error()},
+		})
+		return b, false, "", "", true
+	}
+	resp, negotiated := s.handleRequest(ctx, req)
+	if resp == nil {
+		return nil, true, req.Method, negotiated, false
+	}
+	b, _ := marshalNoEscape(resp)
+	return b, false, req.Method, negotiated, false
+}
+
+func marshalNoEscape(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
 // Serve runs the newline-delimited JSON-RPC loop until EOF or context cancellation.
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
 
 	for scanner.Scan() {
 		if ctx.Err() != nil {
@@ -83,36 +155,46 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		if line == "" {
 			continue
 		}
-		var req rpcRequest
-		if err := json.Unmarshal([]byte(line), &req); err != nil {
-			_ = enc.Encode(rpcResponse{
-				JSONRPC: "2.0",
-				Error:   &rpcError{Code: -32700, Message: "parse error: " + err.Error()},
-			})
+		respJSON, isNotification, _, _, _ := s.HandleMessage(ctx, []byte(line))
+		if isNotification || len(respJSON) == 0 {
 			continue
 		}
-		resp := s.handleRequest(ctx, req)
-		if resp == nil {
-			continue
-		}
-		if err := enc.Encode(resp); err != nil {
+		if _, err := w.Write(append(respJSON, '\n')); err != nil {
 			return err
 		}
 	}
 	return scanner.Err()
 }
 
-func (s *Server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse {
+func negotiateProtocolVersion(rawParams json.RawMessage) string {
+	var params struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	if len(rawParams) > 0 {
+		_ = json.Unmarshal(rawParams, &params)
+	}
+	requested := strings.TrimSpace(params.ProtocolVersion)
+	if requested == "" {
+		return protocolVersion
+	}
+	if IsSupportedProtocolVersion(requested) {
+		return requested
+	}
+	return LatestProtocolVersion
+}
+
+func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (*rpcResponse, string) {
 	// Notifications have no id and expect no reply.
 	isNotification := len(req.ID) == 0 || string(req.ID) == "null"
 
 	switch req.Method {
 	case "initialize":
+		negotiated := negotiateProtocolVersion(req.Params)
 		return &rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"protocolVersion": protocolVersion,
+				"protocolVersion": negotiated,
 				"capabilities": map[string]any{
 					"tools": map[string]any{},
 				},
@@ -121,20 +203,20 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse
 					"version": s.version,
 				},
 			},
-		}
+		}, negotiated
 	case "notifications/initialized", "notifications/cancelled":
-		return nil
+		return nil, ""
 	case "ping":
 		if isNotification {
-			return nil
+			return nil, ""
 		}
-		return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
+		return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}, ""
 	case "tools/list":
 		return &rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result:  map[string]any{"tools": toolDefinitions()},
-		}
+		}, ""
 	case "tools/call":
 		var params toolCallParams
 		if err := json.Unmarshal(req.Params, &params); err != nil {
@@ -142,23 +224,23 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse
 				JSONRPC: "2.0",
 				ID:      req.ID,
 				Error:   &rpcError{Code: -32602, Message: "invalid tools/call params: " + err.Error()},
-			}
+			}, ""
 		}
 		res := s.callTool(ctx, params.Name, params.Arguments)
 		return &rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result:  res,
-		}
+		}, ""
 	default:
 		if isNotification {
-			return nil
+			return nil, ""
 		}
 		return &rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Error:   &rpcError{Code: -32601, Message: "method not found: " + req.Method},
-		}
+		}, ""
 	}
 }
 
