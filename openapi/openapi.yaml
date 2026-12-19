@@ -2512,10 +2512,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RepoDiagnostic'
+        repo_webhook_evidence:
+          description: Last accepted delivery recorded for the requested repository. Omitted for unfiltered requests or when no retained evidence is available.
+          $ref: '#/components/schemas/RepoWebhookEvidence'
         recommendations:
           type: array
           items:
             $ref: '#/components/schemas/DiagnosticRecommendation'
+    RepoWebhookEvidence:
+      type: object
+      description: Historical webhook acceptance observed by MergeRail. Check Forge delivery history for the current hook configuration and test delivery.
+      required: [repo_full_name, event, received_at, stale]
+      properties:
+        repo_full_name:
+          type: string
+        event:
+          type: string
+          description: Recorded event type, falling back to the event name when no distinct type was supplied.
+        received_at:
+          type: string
+          format: date-time
+        stale:
+          type: boolean
+          description: Whether the receipt is older than 24 hours at the time of the brief.
     SyncLabelsResponse:
       type: object
       required: [created, existing]

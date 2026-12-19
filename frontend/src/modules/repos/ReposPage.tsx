@@ -69,10 +69,12 @@ export function ReposPage() {
   const [syncLabels, setSyncLabels] = useState(false)
   const [enableBatch, setEnableBatch] = useState(false)
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, dataUpdatedAt, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['repos'],
     queryFn: api.listRepos,
-    refetchInterval: 30000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
   })
 
   const { data: availData, isLoading: availLoading } = useQuery({
@@ -92,8 +94,9 @@ export function ReposPage() {
       const [owner, repo] = fullName.split('/')
       return api.syncRepoLabels(owner, repo)
     },
-    onSuccess: (res) => {
+    onSuccess: (res, fullName) => {
       showToast('success', `${t.repos.synced}: +${res.created.length} / =${res.existing.length}`)
+      refreshRepoData(fullName)
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -103,9 +106,9 @@ export function ReposPage() {
       const [owner, repo] = fullName.split('/')
       return api.enableRepoBatchPrerequisites(owner, repo)
     },
-    onSuccess: () => {
+    onSuccess: (_, fullName) => {
       showToast('success', t.repos.batchPrereqEnabled)
-      void qc.invalidateQueries({ queryKey: ['repos'] })
+      refreshRepoData(fullName)
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -119,7 +122,7 @@ export function ReposPage() {
       setLinkOpen(false)
       setSelectedRepo('')
       setRecentlyLinked(res.repo_full_name)
-      void qc.invalidateQueries({ queryKey: ['repos'] })
+      refreshRepoData(res.repo_full_name)
       void qc.invalidateQueries({ queryKey: ['repos-available'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
       void qc.invalidateQueries({ queryKey: ['overview'] })
@@ -138,7 +141,7 @@ export function ReposPage() {
       showToast('success', t.repos.unlinkSuccess)
       setUnlinkTarget(null)
       if (recentlyLinked?.toLowerCase() === fullName.toLowerCase()) setRecentlyLinked(null)
-      void qc.invalidateQueries({ queryKey: ['repos'] })
+      refreshRepoData(fullName)
       void qc.invalidateQueries({ queryKey: ['repos-available'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
       void qc.invalidateQueries({ queryKey: ['overview'] })
@@ -182,6 +185,11 @@ export function ReposPage() {
   function openOnboarding(fullName: string, trigger: HTMLButtonElement) {
     onboardingTrigger.current = trigger
     setOnboardingTarget(fullName)
+  }
+
+  function refreshRepoData(fullName: string) {
+    void qc.invalidateQueries({ queryKey: ['repos'] })
+    void qc.invalidateQueries({ queryKey: ['repo-onboarding', fullName.toLowerCase()] })
   }
 
   function handleLinkSubmit() {
@@ -234,7 +242,7 @@ export function ReposPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void qc.invalidateQueries({ queryKey: ['repos'] })}
+              onClick={() => void refetch()}
               disabled={isFetching}
             >
               <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
@@ -243,6 +251,20 @@ export function ReposPage() {
           </div>
         }
       />
+
+      {dataUpdatedAt > 0 && (
+        <p className="text-xs text-[var(--app-fg-muted)]">
+          {t.repos.snapshotLoaded}{' '}
+          <time dateTime={new Date(dataUpdatedAt).toISOString()}>
+            {new Date(dataUpdatedAt).toLocaleString(locale)}
+          </time>
+        </p>
+      )}
+      {isError && (
+        <p className="text-sm text-[var(--app-warning)]" role="alert">
+          {data ? t.repos.snapshotRefreshFailed : t.repos.snapshotLoadFailed}
+        </p>
+      )}
 
       {recentlyLinked && (
         <Card className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3.5">
@@ -261,7 +283,7 @@ export function ReposPage() {
         <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryTotal}</div>
-            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-fg)]">{repos.length}</div>
+            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-fg)]">{data ? repos.length : '—'}</div>
           </div>
           <span className="hidden sm:flex h-9 w-9 shrink-0 rounded-xl bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] items-center justify-center">
             <FolderGit2 className="h-4.5 w-4.5" />
@@ -270,7 +292,7 @@ export function ReposPage() {
         <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryManaged}</div>
-            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-info)]">{managedCount}</div>
+            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-info)]">{data ? managedCount : '—'}</div>
           </div>
           <span className="hidden sm:flex h-9 w-9 shrink-0 rounded-xl bg-[var(--app-info-soft)] text-[var(--app-info)] border border-[var(--app-info-border)] items-center justify-center">
             <CheckCircle2 className="h-4.5 w-4.5" />
@@ -279,7 +301,7 @@ export function ReposPage() {
         <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryHealthy}</div>
-            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-success)]">{healthyCount}</div>
+            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-success)]">{data ? healthyCount : '—'}</div>
           </div>
           <span className="hidden sm:flex h-9 w-9 shrink-0 rounded-xl bg-[var(--app-success-soft)] text-[var(--app-success)] border border-[var(--app-success-border)] items-center justify-center">
             <ShieldCheck className="h-4.5 w-4.5" />
@@ -299,9 +321,11 @@ export function ReposPage() {
               className="pl-9"
             />
           </div>
-          <Badge variant="neutral" className="shrink-0">
-            {filtered.length} / {repos.length}
-          </Badge>
+          {data && (
+            <Badge variant="neutral" className="shrink-0">
+              {filtered.length} / {repos.length}
+            </Badge>
+          )}
         </div>
 
         {isLoading ? (
@@ -310,7 +334,7 @@ export function ReposPage() {
             <Skeleton className="h-12 w-full" />
             <Skeleton className="h-12 w-full" />
           </div>
-        ) : filtered.length === 0 ? (
+        ) : isError && !data ? null : filtered.length === 0 ? (
           <div className="p-5 sm:p-6">
             <EmptyState icon={FolderGit2} title={t.repos.empty} />
           </div>

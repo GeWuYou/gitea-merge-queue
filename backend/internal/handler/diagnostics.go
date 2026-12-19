@@ -37,12 +37,17 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 		return nil, err
 	}
 	var diags []scheduler.RepoDiagnostic
+	var acceptedWebhook *domain.WebhookDelivery
 	if repoFilter == "" {
 		// Keep local queue and analytics data available if the Forge is unreachable.
 		diags, _ = s.engine.RepoDiagnostics(ctx)
 	} else if owner, repo, ok := strings.Cut(repoFilter, "/"); ok && owner != "" && repo != "" && !strings.Contains(repo, "/") {
 		if diagnostic, err := s.engine.InspectRepoDiagnostic(ctx, owner, repo); err == nil {
 			diags = []scheduler.RepoDiagnostic{diagnostic}
+		}
+		acceptedWebhook, err = s.store.LatestAcceptedWebhookDelivery(ctx, repoFilter)
+		if err != nil {
+			return nil, fmt.Errorf("read repository webhook evidence: %w", err)
 		}
 	}
 	repoDTOs := make([]generated.RepoDiagnostic, 0, len(diags))
@@ -84,21 +89,36 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 	}
 
 	recs := buildDiagnosticRecommendations(gp, analyticsResp, diags)
+	now := time.Now().UTC()
+	var webhookEvidence *generated.RepoWebhookEvidence
+	if acceptedWebhook != nil && !acceptedWebhook.CreatedAt.IsZero() && !acceptedWebhook.CreatedAt.After(now) {
+		event := acceptedWebhook.EventType
+		if event == "" {
+			event = acceptedWebhook.Event
+		}
+		webhookEvidence = &generated.RepoWebhookEvidence{
+			RepoFullName: acceptedWebhook.RepoFullName,
+			Event:        event,
+			ReceivedAt:   acceptedWebhook.CreatedAt,
+			Stale:        acceptedWebhook.CreatedAt.Before(now.Add(-24 * time.Hour)),
+		}
+	}
 
 	return generated.GetDiagnosticBrief200JSONResponse{
-		GeneratedAt:      time.Now().UTC(),
-		Version:          s.version,
-		BotLogin:         botLogin,
-		ForgeType:        s.forgeType,
-		ForgeURL:         s.rewritePublicURL(s.forgeURL),
-		Window:           analyticsResp.Window,
-		GlobalPolicy:     toGlobalPolicyDTO(gp),
-		Pools:            poolViews,
-		LiveQueues:       queues,
-		Repos:            repoDTOs,
-		AnalyticsSummary: analyticsResp.Summary,
-		EjectionReasons:  analyticsResp.EjectionReasons,
-		Recommendations:  recs,
+		GeneratedAt:         now,
+		Version:             s.version,
+		BotLogin:            botLogin,
+		ForgeType:           s.forgeType,
+		ForgeURL:            s.rewritePublicURL(s.forgeURL),
+		Window:              analyticsResp.Window,
+		GlobalPolicy:        toGlobalPolicyDTO(gp),
+		Pools:               poolViews,
+		LiveQueues:          queues,
+		Repos:               repoDTOs,
+		RepoWebhookEvidence: webhookEvidence,
+		AnalyticsSummary:    analyticsResp.Summary,
+		EjectionReasons:     analyticsResp.EjectionReasons,
+		Recommendations:     recs,
 	}, nil
 }
 

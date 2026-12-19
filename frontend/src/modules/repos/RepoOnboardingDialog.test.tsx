@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, type AuditEvent, type DiagnosticBriefResponse, type RepoDiagnostic } from '@/api/client'
@@ -32,6 +32,7 @@ const repo: RepoDiagnostic = {
   block_on_outdated_branch: true,
   block_admin_merge_override: true,
   status_check_contexts: ['CI / verify'],
+  html_url: 'https://forge.example/example/sample',
 }
 
 function brief(enqueuedAt = '2026-12-19T09:00:00Z'): DiagnosticBriefResponse {
@@ -93,6 +94,7 @@ describe('repository setup check', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
   it('shows PR and commit evidence without confirming webhook delivery', async () => {
@@ -127,6 +129,35 @@ describe('repository setup check', () => {
     expect(screen.queryByText('Checks observed')).not.toBeInTheDocument()
   })
 
+  it.each([
+    { repoName: fullName, stale: false, label: 'Acceptance recorded' },
+    { repoName: fullName, stale: true, label: 'Past receipt' },
+    { repoName: 'example/other', stale: false, label: 'To verify' },
+  ])('renders the webhook receipt as $label and keeps the Forge verification step', async ({ repoName, stale, label }) => {
+    vi.spyOn(api, 'getDiagnosticBrief').mockResolvedValue({
+      ...brief(),
+      repo_webhook_evidence: {
+        repo_full_name: repoName,
+        event: 'pull_request',
+        received_at: '2026-12-19T09:05:00Z',
+        stale,
+      },
+    })
+    vi.spyOn(api, 'listEvents').mockResolvedValue({ events: [], total: 0 })
+    renderWithProviders(<RepoOnboardingDialog initialRepo={fullName} onClose={vi.fn()} onRestoreFocus={vi.fn()} />)
+
+    const webhook = within((await screen.findByRole('heading', { name: 'Webhook delivery' })).closest('li')!)
+    expect(webhook.getByText(label)).toBeVisible()
+    expect(webhook.getByText(/verify the current hook/)).toBeVisible()
+    expect(webhook.getByRole('link', { name: 'Open repository in Forge' })).toHaveAttribute('href', repo.html_url)
+    if (repoName === fullName) {
+      expect(webhook.getByText('pull_request')).toBeVisible()
+      expect(webhook.getByText(new Date('2026-12-19T09:05:00Z').toLocaleString('en'))).toBeVisible()
+    } else {
+      expect(webhook.queryByText('pull_request')).not.toBeInTheDocument()
+    }
+  })
+
   it('keeps manual checks bound to one repository and skips audit requests without permission', async () => {
     vi.mocked(api.getAuthStatus).mockResolvedValue({
       auth_required: true,
@@ -154,7 +185,7 @@ describe('repository setup check', () => {
   })
 
   it('starts new links in dry-run and offers a setup check for the linked repository', async () => {
-    vi.spyOn(api, 'listRepos').mockResolvedValue({ repos: [] })
+    const scan = vi.spyOn(api, 'listRepos').mockResolvedValue({ repos: [] })
     vi.spyOn(api, 'listAvailableRepos').mockResolvedValue({ bot_login: 'queue-bot', oauth_token_available: true, repos: [] })
     vi.spyOn(api, 'listPools').mockResolvedValue({ pools: [] })
     vi.spyOn(api, 'getDiagnosticBrief').mockResolvedValue(brief())
@@ -177,9 +208,33 @@ describe('repository setup check', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Link Repository' }))
 
     await waitFor(() => expect(link).toHaveBeenCalledWith('example', 'sample', expect.objectContaining({ dry_run: true })))
+    await waitFor(() => expect(scan).toHaveBeenCalledTimes(2))
     const nextStep = await screen.findByRole('button', { name: 'Check linked repository' })
     expect(screen.queryByRole('dialog', { name: 'Repository setup check' })).not.toBeInTheDocument()
     fireEvent.click(nextStep)
     expect(await screen.findByRole('dialog', { name: 'Repository setup check' })).toBeVisible()
+  })
+
+  it('does not repeat the full repository scan during a minute at rest', async () => {
+    vi.useFakeTimers()
+    const scan = vi.spyOn(api, 'listRepos').mockResolvedValue({ repos: [repo] })
+    renderWithProviders(<ReposPage />)
+    for (const interval of [1, 30_000, 30_000]) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(interval) })
+    }
+
+    expect(scan).toHaveBeenCalledTimes(1)
+    const timestamp = screen.getByText('Snapshot loaded').querySelector('time')?.dateTime
+    expect(timestamp).toBeTruthy()
+    scan.mockRejectedValueOnce(new Error('Forge fixture unavailable'))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(scan).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert')).toHaveTextContent('Showing the last loaded repository snapshot.')
+    expect(screen.getByText('Snapshot loaded').querySelector('time')?.dateTime).toBe(timestamp)
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(scan).toHaveBeenCalledTimes(3)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
