@@ -238,14 +238,7 @@ export function AccessControlPage() {
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mergerail.example.com'
   const browserCliLoginCmd = `mergerail auth login --url "${origin}"`
-  const zeroSecretMcpSnippet = JSON.stringify(
-    {
-      command: 'mergerail',
-      args: ['mcp'],
-    },
-    null,
-    2,
-  )
+  const zeroSecretMcpSnippet = '{\n  "command": "mergerail",\n  "args": ["mcp"]\n}'
   const cliSnippet = createdPlain
     ? `mergerail auth login --url "${origin}" --token "${createdPlain}"\nmergerail diagnose`
     : ''
@@ -655,67 +648,117 @@ export function AccessControlPage() {
 
         <TabsContent value="tokens" className="space-y-5">
           {/* Recommended Browser OAuth2 CLI / MCP Banner */}
-          <div
-            data-testid="cli-browser-oauth-banner"
-            className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] p-4 sm:p-5 space-y-4"
-          >
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="primary">
-                  <Terminal className="h-3 w-3" />
-                  <span>{t.access.cliAuthBannerBadge}</span>
-                </Badge>
-                <h2 className="text-sm font-semibold text-[var(--app-fg)]">{t.access.cliAuthBannerTitle}</h2>
-              </div>
-              <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.access.cliAuthBannerDesc}</p>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[var(--app-fg)]">{t.access.cliAuthBannerCmdLabel}</span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleCopyText('browser-cli-cmd', browserCliLoginCmd)}
-                  >
-                    {copiedKey === 'browser-cli-cmd' ? (
-                      <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    <span>{copiedKey === 'browser-cli-cmd' ? t.status.copied : t.access.cliAuthBannerCopyCmd}</span>
-                  </Button>
+          <section data-testid="cli-browser-oauth-banner" className="app-surface-card relative overflow-hidden">
+            <div
+              className="h-0.5 w-full bg-linear-to-r from-[var(--app-primary)] via-[var(--app-accent-secondary)] to-transparent opacity-80"
+              aria-hidden="true"
+            />
+            <div className="p-4 sm:p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <span
+                  className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]"
+                  aria-hidden="true"
+                >
+                  <Terminal className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[15px] sm:text-base font-semibold tracking-tight text-[var(--app-fg)] leading-snug">
+                      {t.access.cliAuthBannerTitle}
+                    </h2>
+                    <Badge variant="primary" dot>
+                      {t.access.cliAuthBannerBadge}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.access.cliAuthBannerDesc}</p>
                 </div>
-                <pre className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2.5 text-xs font-mono text-[var(--app-fg)] overflow-x-auto select-all">
-                  {browserCliLoginCmd}
-                </pre>
               </div>
 
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[var(--app-fg)]">{t.access.cliAuthBannerMcpLabel}</span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleCopyText('browser-mcp-json', zeroSecretMcpSnippet)}
-                  >
-                    {copiedKey === 'browser-mcp-json' ? (
-                      <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    <span>{copiedKey === 'browser-mcp-json' ? t.status.copied : t.access.cliAuthBannerCopyMcp}</span>
-                  </Button>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
+                <div
+                  data-testid="cli-oauth-step-cmd"
+                  className="flex flex-col rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 overflow-hidden min-w-0"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-[var(--app-border)]/70 bg-[var(--app-surface-muted)]/55">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] text-[11px] font-semibold text-[var(--app-primary-text)] tabular-nums"
+                        aria-hidden="true"
+                      >
+                        1
+                      </span>
+                      <span className="text-xs font-medium text-[var(--app-fg)] truncate">
+                        {t.access.cliAuthBannerCmdLabel}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs shrink-0"
+                      onClick={() => void handleCopyText('browser-cli-cmd', browserCliLoginCmd)}
+                    >
+                      {copiedKey === 'browser-cli-cmd' ? (
+                        <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedKey === 'browser-cli-cmd' ? t.status.copied : t.access.cliAuthBannerCopyCmd}</span>
+                    </Button>
+                  </div>
+                  <div className="flex-1 flex items-center bg-[var(--app-bg)] px-3.5 py-3 min-w-0">
+                    <pre className="m-0 w-full text-xs font-mono text-[var(--app-fg)] overflow-x-auto select-all leading-5">
+                      {browserCliLoginCmd}
+                    </pre>
+                  </div>
+                  <div className="px-3.5 py-2 border-t border-[var(--app-border)]/60 text-[11px] text-[var(--app-fg-muted)] leading-snug">
+                    {t.access.cliAuthBannerCmdHint}
+                  </div>
                 </div>
-                <pre className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2.5 text-xs font-mono text-[var(--app-fg)] overflow-x-auto select-all">
-                  {zeroSecretMcpSnippet}
-                </pre>
+
+                <div
+                  data-testid="cli-oauth-step-mcp"
+                  className="flex flex-col rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 overflow-hidden min-w-0"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-[var(--app-border)]/70 bg-[var(--app-surface-muted)]/55">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] text-[11px] font-semibold text-[var(--app-primary-text)] tabular-nums"
+                        aria-hidden="true"
+                      >
+                        2
+                      </span>
+                      <span className="text-xs font-medium text-[var(--app-fg)] truncate">
+                        {t.access.cliAuthBannerMcpLabel}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs shrink-0"
+                      onClick={() => void handleCopyText('browser-mcp-json', zeroSecretMcpSnippet)}
+                    >
+                      {copiedKey === 'browser-mcp-json' ? (
+                        <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedKey === 'browser-mcp-json' ? t.status.copied : t.access.cliAuthBannerCopyMcp}</span>
+                    </Button>
+                  </div>
+                  <div className="flex-1 flex items-center bg-[var(--app-bg)] px-3.5 py-3 min-w-0">
+                    <pre className="m-0 w-full text-xs font-mono text-[var(--app-fg)] overflow-x-auto select-all leading-5">
+                      {zeroSecretMcpSnippet}
+                    </pre>
+                  </div>
+                  <div className="px-3.5 py-2 border-t border-[var(--app-border)]/60 text-[11px] text-[var(--app-fg-muted)] leading-snug">
+                    {t.access.cliAuthBannerMcpHint}
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          </section>
 
           <DomainCard title={t.access.createToken} icon={KeyRound}>
             {/* AI Agent Quick Presets */}

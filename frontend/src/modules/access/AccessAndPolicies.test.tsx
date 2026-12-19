@@ -179,10 +179,25 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     fireEvent.click(tokensTab)
 
     const banner = await screen.findByTestId('cli-browser-oauth-banner')
+    expect(banner.className).toContain('app-surface-card')
+    expect(banner.className).not.toContain('bg-[var(--app-primary-soft)]')
     expect(banner).toHaveTextContent('mergerail auth login --url')
     expect(banner).toHaveTextContent('"command": "mergerail"')
     expect(banner).toHaveTextContent('"mcp"')
+    expect(banner).toHaveTextContent('Requires CLI v0.10.0+')
+    expect(banner).toHaveTextContent('no static secrets')
     expect(banner).not.toHaveTextContent('MERGERAIL_TOKEN')
+
+    const cmdStep = screen.getByTestId('cli-oauth-step-cmd')
+    const mcpStep = screen.getByTestId('cli-oauth-step-mcp')
+    expect(cmdStep.className).toContain('flex-col')
+    expect(mcpStep.className).toContain('flex-col')
+    expect(cmdStep.parentElement?.className).toContain('items-stretch')
+    const mcpPre = mcpStep.querySelector('pre')
+    expect(mcpPre).not.toBeNull()
+    const mcpText = mcpPre?.textContent ?? ''
+    expect(mcpText.split('\n').length).toBeLessThanOrEqual(4)
+    expect(JSON.parse(mcpText)).toEqual({ command: 'mergerail', args: ['mcp'] })
   })
 
   it('syncs PoliciesPage tabs, shows global dirty-state badge, and populates repo override editor on Edit', async () => {

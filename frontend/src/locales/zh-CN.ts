@@ -118,6 +118,8 @@ export const zhCN = {
     cliAuthBannerMcpLabel: '零密钥 MCP 配置 (JSON)',
     cliAuthBannerCopyCmd: '复制登录命令',
     cliAuthBannerCopyMcp: '复制 MCP JSON',
+    cliAuthBannerCmdHint: '需要 CLI v0.10.0+；无头或 SSH 环境可追加 --device 参数。',
+    cliAuthBannerMcpHint: '自动复用本地 OAuth2 会话，无需在配置中填写静态密钥。',
     sourceAdminToken: '管理员令牌',
     sourceGiteaOAuth: 'Gitea OAuth2',
     sourceForgejoOAuth: 'Forgejo OAuth2',
