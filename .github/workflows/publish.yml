@@ -156,7 +156,7 @@ jobs:
 
       - name: Build and push main multi-arch image (native cross-compile)
         id: build_server
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile
@@ -172,7 +172,7 @@ jobs:
 
       - name: Build and push updater sidecar multi-arch image
         id: build_updater
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile.updater
