@@ -8,7 +8,7 @@ import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { AppAppliedFilters, type AppliedFilterChip } from './AppAppliedFilters'
 
-export interface QuickFilterOption {
+interface QuickFilterOption {
   id: string
   label: string
 }

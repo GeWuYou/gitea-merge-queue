@@ -14,7 +14,7 @@ export interface DataTableColumn<T> {
   render: (row: T) => ReactNode
 }
 
-export interface TableColumnSettingItem {
+interface TableColumnSettingItem {
   key: string
   label: string
   visible: boolean

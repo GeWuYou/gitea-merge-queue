@@ -8,7 +8,7 @@ import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import type { DataTableColumn, TableColumnSettingsController } from './useTableColumnSettings'
 
-export interface AppDataTablePagination {
+interface AppDataTablePagination {
   mode: 'client' | 'server'
   page: number
   pageSize: number
