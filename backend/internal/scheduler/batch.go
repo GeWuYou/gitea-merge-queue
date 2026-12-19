@@ -693,8 +693,8 @@ func (e *Engine) fallbackBatch(
 				modeDesc = fmt.Sprintf("smaller bisect sub-batches (size=%d)", len(batch.MemberPRs)/2)
 			}
 			comment := fmt.Sprintf("⚠️ **Merge Queue Batch #%d Failed** (%s)\n\n- **Reason**: %s", batch.ID, formatPRList(batch.MemberPRs), reason)
-			if ciURL != "" {
-				comment += fmt.Sprintf("\n- **Checks**: %s", ciURL)
+			if publicCIURL := e.publicForgeURL(ciURL); publicCIURL != "" {
+				comment += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
 			}
 			comment += fmt.Sprintf("\n\nAutomatically falling back to **%s** to isolate the failing PR.", modeDesc)
 			_ = e.forge.CreateIssueComment(ctx, owner, repo, prNum, comment)
@@ -735,7 +735,7 @@ func (e *Engine) tryStartBatch(
 	fullName := owner + "/" + repo
 
 	// Respect runner pool capacity.
-	if pool != nil && pool.Enabled && CountPoolActive(allOpen, pool) >= pool.MaxActive {
+	if pool != nil && pool.Enabled && CountPoolActive(allOpen, pool, e.policy.ResolvePool) >= pool.MaxActive {
 		return false
 	}
 

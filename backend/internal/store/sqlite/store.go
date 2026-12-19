@@ -701,7 +701,7 @@ func (s *Store) CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCou
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT repo_full_name, kind, COUNT(1)
 		FROM audit_events
-		WHERE kind IN ('merged', 'merged_externally', 'ejected', 'branch_updated', 'superseded_main_ci_cancelled', 'queued_pr_ci_cancelled', 'batch_merged')
+		WHERE kind IN ('merged', 'merged_externally', 'ejected', 'branch_updated', 'superseded_main_ci_cancelled', 'queued_pr_ci_cancelled', 'candidate_ci_cancelled', 'batch_merged')
 		GROUP BY repo_full_name, kind
 		ORDER BY repo_full_name ASC, kind ASC`)
 	if err != nil {

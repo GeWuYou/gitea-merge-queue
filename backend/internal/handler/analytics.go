@@ -96,7 +96,7 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 			summary.EnqueuedTotal++
 		case "branch_updated":
 			summary.BranchUpdates++
-		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled":
+		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled", "candidate_ci_cancelled":
 			summary.CancelledMainCi++
 		}
 	}
@@ -196,7 +196,7 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 		}
 	}
 	for _, ev := range events {
-		if ev.RepoFullName == "" {
+		if ev.RepoFullName == "" || strings.EqualFold(ev.RepoFullName, "_system") {
 			continue
 		}
 		agg := ensureRepo(ev.RepoFullName)
@@ -209,7 +209,7 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 			agg.ejected++
 		case "branch_updated":
 			agg.branchUpdates++
-		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled":
+		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled", "candidate_ci_cancelled":
 			agg.cancelledMainCI++
 		}
 	}
@@ -457,7 +457,7 @@ func buildAnalyticsTrends(
 			points[idx].Ejected++
 		case "branch_updated":
 			points[idx].BranchUpdates++
-		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled":
+		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled", "candidate_ci_cancelled":
 			points[idx].CancelledMainCi++
 		case "enqueued":
 			points[idx].Enqueued++

@@ -130,7 +130,13 @@ func (e *Engine) handleVerifiedHead(
 	}
 	if firstParent {
 		item.CIStartedAt = e.now()
-		if e.retriggerPreemptedCI(ctx, owner, repo, item.PRNumber, pr.HeadSHA) {
+		switch e.retriggerPreemptedCI(ctx, owner, repo, item.PRNumber, pr.HeadSHA) {
+		case preemptedStopping:
+			item.UpdatedAt = e.now()
+			_ = e.store.UpdateQueueItem(ctx, item)
+			e.scheduleDelayedWake(owner, repo, 5*time.Second)
+			return
+		case preemptedRetriggered:
 			e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date_ci_retriggered", "Restarted previously preempted CI of the verified PR head")
 			e.scheduleDelayedWake(owner, repo, 5*time.Second)
 			return

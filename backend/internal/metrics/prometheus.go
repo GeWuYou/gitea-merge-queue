@@ -113,13 +113,13 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 			fmt.Fprintf(&b, "# TYPE mergerail_pool_active gauge\n")
 			for i := range pools {
 				p := pools[i]
-				fmt.Fprintf(&b, "mergerail_pool_active{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolActive(openItems, &p))
+				fmt.Fprintf(&b, "mergerail_pool_active{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolActive(openItems, &p, pm.ResolvePool))
 			}
 			fmt.Fprintf(&b, "# HELP mergerail_pool_queued Current queued items per runner pool.\n")
 			fmt.Fprintf(&b, "# TYPE mergerail_pool_queued gauge\n")
 			for i := range pools {
 				p := pools[i]
-				fmt.Fprintf(&b, "mergerail_pool_queued{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolQueued(openItems, &p))
+				fmt.Fprintf(&b, "mergerail_pool_queued{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolQueued(openItems, &p, pm.ResolvePool))
 			}
 		}
 
@@ -127,7 +127,7 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 		fmt.Fprintf(&b, "# TYPE mergerail_events_total counter\n")
 		knownKinds := []string{
 			"enqueued", "branch_updated", "merged", "merged_externally", "ejected", "removed",
-			"superseded_main_ci_cancelled", "queued_pr_ci_cancelled",
+			"superseded_main_ci_cancelled", "queued_pr_ci_cancelled", "candidate_ci_cancelled",
 			"batch_created", "batch_conflict_ejected", "batch_merged", "batch_fallback", "batch_aborted",
 		}
 		seenKinds := make(map[string]bool, len(knownKinds))

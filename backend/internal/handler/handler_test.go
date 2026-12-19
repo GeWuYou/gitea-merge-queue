@@ -817,3 +817,157 @@ func TestPasskeyEndpointsAndAuthGuards(t *testing.T) {
 		t.Fatalf("interactive admin register/begin expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestQueuesRewritePublicURLsAndAnalyticsFiltersSystemAndCountsPools(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "urls_pools_analytics.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	fc := &linkTestForge{
+		botRepos: map[string]forge.Repository{
+			"gewuyou/CoreGrid": {
+				FullName:                  "gewuyou/CoreGrid",
+				DefaultBranch:             "main",
+				DefaultMergeStyle:         "merge",
+				HTMLURL:                   "http://gitea:3000/gewuyou/CoreGrid",
+				AllowFastForwardOnlyMerge: true,
+				AllowManualMerge:          true,
+				AutodetectManualMerge:     true,
+			},
+		},
+		bps: map[string][]forge.BranchProtection{
+			"gewuyou/CoreGrid": {{RuleName: "main", EnableStatusCheck: true, BlockOnOutdatedBranch: true}},
+		},
+	}
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pm.UpsertPool(ctx, domain.RunnerPool{
+		Name:         "gewuyou-ci",
+		MaxActive:    2,
+		Enabled:      true,
+		RepoPatterns: []string{"gewuyou/CoreGrid"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := st.UpsertQueueItem(ctx, domain.QueueItem{
+		RepoFullName:   "gewuyou/CoreGrid",
+		PRNumber:       420,
+		BaseBranch:     "main",
+		HeadBranch:     "fix/x",
+		HeadSHA:        "abc1234",
+		Title:          "Active PR",
+		HTMLURL:        "http://gitea:3000/gewuyou/CoreGrid/pulls/420",
+		LastCIURL:      "/gewuyou/CoreGrid/actions/runs/2613/jobs/26333",
+		State:          domain.StateWaitingCI,
+		EnqueuedAt:     now.Add(-time.Minute),
+		StateEnteredAt: now.Add(-time.Minute),
+		UpdatedAt:      now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpsertQueueItem(ctx, domain.QueueItem{
+		RepoFullName:   "gewuyou/CoreGrid",
+		PRNumber:       418,
+		BaseBranch:     "main",
+		HeadBranch:     "feat/y",
+		HeadSHA:        "def5678",
+		Title:          "Merged PR",
+		HTMLURL:        "http://gitea:3000/gewuyou/CoreGrid/pulls/418",
+		LastCIURL:      "/gewuyou/CoreGrid/actions/runs/2611/jobs/26331",
+		State:          domain.StateMerged,
+		MergedByQueue:  true,
+		EnqueuedAt:     now.Add(-10 * time.Minute),
+		StateEnteredAt: now.Add(-2 * time.Minute),
+		CompletedAt:    now.Add(-2 * time.Minute),
+		UpdatedAt:      now.Add(-2 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.AppendEvent(ctx, domain.AuditEvent{RepoFullName: "_system", Kind: "auth_login", Message: "admin login", CreatedAt: now})
+	_ = st.AppendEvent(ctx, domain.AuditEvent{RepoFullName: "gewuyou/CoreGrid", PRNumber: 413, Kind: "candidate_ci_cancelled", Message: "cancelled candidate", CreatedAt: now})
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(st, fc, pm, nil, logger).WithForgeURLs("http://gitea:3000", "https://gitea.girigirilove.com")
+	authSvc, err := auth.NewService(ctx, st, auth.Options{
+		AdminToken:     "admin-secret",
+		ForgeType:      "gitea",
+		ForgeURL:       "http://gitea:3000",
+		ForgePublicURL: "https://gitea.girigirilove.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := handler.NewServer("v0.8.1-test", "http://gitea:3000", "admin-secret", st, pm, eng, nil).WithAuthService(authSvc)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
+
+	// 1. Live queues rewrite both internal http://gitea:3000 and relative /gewuyou/... paths.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/queues", nil)
+	req.Header.Set("Authorization", "Bearer admin-secret")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /queues expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var queuesResp generated.ListQueues200JSONResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &queuesResp)
+	if len(queuesResp.Queues) != 1 || queuesResp.Queues[0].ActiveHead == nil {
+		t.Fatalf("unexpected queues response: %+v", queuesResp)
+	}
+	head := queuesResp.Queues[0].ActiveHead
+	if head.HTMLURL == nil || *head.HTMLURL != "https://gitea.girigirilove.com/gewuyou/CoreGrid/pulls/420" {
+		t.Fatalf("expected rewritten public PR URL, got %v", head.HTMLURL)
+	}
+	if head.LastCiURL == nil || *head.LastCiURL != "https://gitea.girigirilove.com/gewuyou/CoreGrid/actions/runs/2613/jobs/26333" {
+		t.Fatalf("expected rewritten public CI URL, got %v", head.LastCiURL)
+	}
+
+	// 2. History items also rewrite internal & relative URLs.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/queues/history", nil)
+	req.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	var histResp generated.QueueHistoryResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &histResp)
+	if len(histResp.Items) != 1 ||
+		histResp.Items[0].HTMLURL == nil || *histResp.Items[0].HTMLURL != "https://gitea.girigirilove.com/gewuyou/CoreGrid/pulls/418" ||
+		histResp.Items[0].LastCiURL == nil || *histResp.Items[0].LastCiURL != "https://gitea.girigirilove.com/gewuyou/CoreGrid/actions/runs/2611/jobs/26331" {
+		t.Fatalf("unexpected history URLs: %+v", histResp.Items)
+	}
+
+	// 3. Overview pool counts do not double-count gewuyou/CoreGrid into default pool.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/overview", nil)
+	req.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	var ov generated.OverviewResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &ov)
+	poolActive := make(map[string]int)
+	for _, p := range ov.Pools {
+		poolActive[p.Name] = p.ActiveCount
+	}
+	if poolActive["gewuyou-ci"] != 1 || poolActive["default"] != 0 {
+		t.Fatalf("expected gewuyou-ci=1 and default=0, got %+v", poolActive)
+	}
+
+	// 4. Analytics filters out _system and counts candidate_ci_cancelled.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/analytics?window=7d", nil)
+	req.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	var an generated.AnalyticsResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &an)
+	for _, rp := range an.Repos {
+		if rp.RepoFullName == "_system" {
+			t.Fatalf("_system must not appear in analytics.repos: %+v", an.Repos)
+		}
+	}
+	if an.Summary.CancelledMainCi != 1 {
+		t.Fatalf("expected candidate_ci_cancelled counted in cancelled_main_ci=1, got %d", an.Summary.CancelledMainCi)
+	}
+}
