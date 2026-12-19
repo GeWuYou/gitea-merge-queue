@@ -285,3 +285,28 @@ func (m *Manager) Effective(ctx context.Context, owner, repo, defaultBranch stri
 	}
 	return eff
 }
+
+// EffectiveLocal computes the effective policy using only local in-memory state and any cached repo TOML.
+// It never performs synchronous Gitea HTTP requests, making it safe for high-frequency analytics and metrics endpoints.
+func (m *Manager) EffectiveLocal(owner, repo, defaultBranch string) domain.EffectivePolicy {
+	fullName := owner + "/" + repo
+	m.mu.RLock()
+	gp := m.global
+	dbOv, hasDBOv := m.overrides[strings.ToLower(fullName)]
+	m.mu.RUnlock()
+
+	eff := domain.EffectivePolicy{GlobalPolicy: gp}
+	if pool := m.ResolvePool(fullName); pool != nil {
+		eff.PoolName = pool.Name
+	}
+	if defaultBranch == "" {
+		defaultBranch = "main"
+	}
+	if tomlOv := m.repoCache.Peek(owner, repo, defaultBranch); tomlOv != nil {
+		eff = eff.ApplyOverride(tomlOv)
+	}
+	if hasDBOv {
+		eff = eff.ApplyOverride(&dbOv)
+	}
+	return eff
+}

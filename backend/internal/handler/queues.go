@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store"
 )
 
 func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestObject) (generated.ListQueuesResponseObject, error) {
@@ -92,6 +94,112 @@ func (s *Server) PromoteQueueItem(ctx context.Context, request generated.Promote
 	return generated.PromoteQueueItem200JSONResponse{Ok: true, Message: "pull request promoted"}, nil
 }
 
+func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQueueHistoryRequestObject) (generated.ListQueueHistoryResponseObject, error) {
+	filter := store.HistoryFilter{Limit: 30}
+	if request.Params.Repo != nil {
+		filter.RepoFullName = *request.Params.Repo
+	}
+	if request.Params.State != nil {
+		filter.State = string(*request.Params.State)
+	}
+	if request.Params.Limit != nil {
+		filter.Limit = *request.Params.Limit
+	}
+	if request.Params.Offset != nil {
+		filter.Offset = *request.Params.Offset
+	}
+	items, total, err := s.store.ListTerminalQueueItems(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]generated.QueueHistoryItem, 0, len(items))
+	for _, it := range items {
+		completedAt := it.CompletedAt
+		if completedAt.IsZero() {
+			completedAt = it.UpdatedAt
+		}
+		var ejectCat *generated.EjectCategory
+		if it.State == domain.StateEjected {
+			cat := it.EjectCategory
+			if cat == "" {
+				cat = domain.ClassifyEjectReason(it.LastError)
+			}
+			c := generated.EjectCategory(cat)
+			ejectCat = &c
+		}
+		out = append(out, generated.QueueHistoryItem{
+			ID:                int(it.ID),
+			RepoFullName:      it.RepoFullName,
+			PrNumber:          it.PRNumber,
+			BaseBranch:        it.BaseBranch,
+			HeadBranch:        it.HeadBranch,
+			HeadSha:           it.HeadSHA,
+			Title:             it.Title,
+			Author:            strPtrOrNil(it.Author),
+			HTMLURL:           strPtrOrNil(it.HTMLURL),
+			State:             generated.QueueState(it.State),
+			BranchUpdateCount: it.BranchUpdateCount,
+			MergedByQueue:     it.MergedByQueue,
+			EjectCategory:     ejectCat,
+			LastError:         strPtrOrNil(it.LastError),
+			LastCiSummary:     strPtrOrNil(it.LastCISummary),
+			LastCiURL:         strPtrOrNil(it.LastCIURL),
+			EnqueuedAt:        it.EnqueuedAt,
+			PromotedAt:        timePtrOrNil(it.PromotedAt),
+			CiStartedAt:       timePtrOrNil(it.CIStartedAt),
+			CompletedAt:       completedAt,
+			LeadTimeSec:       it.LeadTimeSec(),
+			WaitTimeSec:       it.WaitTimeSec(),
+			CiTimeSec:         it.CITimeSec(),
+		})
+	}
+	return generated.ListQueueHistory200JSONResponse{
+		Items: out,
+		Total: total,
+	}, nil
+}
+
+func (s *Server) ReconcileAllRepos(_ context.Context, _ generated.ReconcileAllReposRequestObject) (generated.ReconcileAllReposResponseObject, error) {
+	s.engine.NotifyAllKnown()
+	return generated.ReconcileAllRepos202JSONResponse{
+		Ok:      true,
+		Message: "reconciliation scheduled across all managed repositories",
+	}, nil
+}
+
+func (s *Server) RetryQueueItem(ctx context.Context, request generated.RetryQueueItemRequestObject) (generated.RetryQueueItemResponseObject, error) {
+	err := s.engine.ManualRetry(ctx, request.Owner, request.Repo, request.Pr)
+	if err != nil {
+		reqID := diagnostics.RequestID(ctx)
+		switch {
+		case isErr(err, domain.ErrAlreadyQueued):
+			return generated.RetryQueueItem409JSONResponse{
+				Code:      "already_queued",
+				Message:   err.Error(),
+				RequestID: strPtrOrNil(reqID),
+			}, nil
+		case isErr(err, domain.ErrPRNotOpen):
+			return generated.RetryQueueItem409JSONResponse{
+				Code:      "pr_not_open",
+				Message:   err.Error(),
+				RequestID: strPtrOrNil(reqID),
+			}, nil
+		case isErr(err, domain.ErrNotFound):
+			return generated.RetryQueueItem404JSONResponse{
+				Code:      "not_found",
+				Message:   err.Error(),
+				RequestID: strPtrOrNil(reqID),
+			}, nil
+		default:
+			return nil, err
+		}
+	}
+	return generated.RetryQueueItem200JSONResponse{
+		Ok:      true,
+		Message: "pull request retried and scheduled for reconciliation",
+	}, nil
+}
+
 func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items []domain.QueueItem) generated.RepoQueueView {
 	owner, repo := fullName, ""
 	if parts := strings.SplitN(fullName, "/", 2); len(parts) == 2 {
@@ -101,7 +209,7 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 	outItems := make([]generated.QueueItem, 0, len(items))
 	var activeHead *generated.QueueItem
 	for _, it := range items {
-		dto := toQueueItemDTO(it)
+		dto := toQueueItemDTO(it, eff.CITimeoutMin)
 		if it.State.IsActive() && activeHead == nil {
 			cp := dto
 			activeHead = &cp
@@ -120,12 +228,17 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 	}
 }
 
-func toQueueItemDTO(it domain.QueueItem) generated.QueueItem {
+func toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated.QueueItem {
 	deps := append([]int(nil), it.DependsOn...)
 	if deps == nil {
 		deps = []int{}
 	}
 	entered := it.StateEnteredAt
+	var ejectCat *generated.EjectCategory
+	if it.EjectCategory != "" {
+		c := generated.EjectCategory(it.EjectCategory)
+		ejectCat = &c
+	}
 	return generated.QueueItem{
 		ID:                 int(it.ID),
 		RepoFullName:       it.RepoFullName,
@@ -143,10 +256,15 @@ func toQueueItemDTO(it domain.QueueItem) generated.QueueItem {
 		DependsOn:          &deps,
 		AuthorPushCount:    intPtr(it.AuthorPushCount),
 		ConflictCheckCount: intPtr(it.ConflictCheckCount),
+		BranchUpdateCount:  intPtr(it.BranchUpdateCount),
+		EjectCategory:      ejectCat,
+		CiTimeoutMin:       intPtr(ciTimeoutMin),
 		LastError:          strPtrOrNil(it.LastError),
 		LastCiSummary:      strPtrOrNil(it.LastCISummary),
 		LastCiURL:          strPtrOrNil(it.LastCIURL),
 		EnqueuedAt:         it.EnqueuedAt,
+		PromotedAt:         timePtrOrNil(it.PromotedAt),
+		CiStartedAt:        timePtrOrNil(it.CIStartedAt),
 		StateEnteredAt:     &entered,
 		UpdatedAt:          it.UpdatedAt,
 	}

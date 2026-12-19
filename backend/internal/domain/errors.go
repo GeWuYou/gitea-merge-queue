@@ -11,5 +11,7 @@ var (
 	ErrProtectionBlocked = errors.New("branch protection blocked merge")
 	ErrHeadDrift         = errors.New("pull request head sha drifted")
 	ErrActiveHeadExists  = errors.New("active head already exists for repository branch")
+	ErrAlreadyQueued     = errors.New("pull request is already in the merge queue")
+	ErrPRNotOpen         = errors.New("pull request is not open")
 	ErrUnauthorized      = errors.New("unauthorized")
 )

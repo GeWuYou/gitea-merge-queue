@@ -4,6 +4,7 @@ import { api } from '@/api/client'
 import { AppShell } from '@/components/layout/AppShell'
 import { AuthGate } from '@/components/layout/AuthGate'
 import { DashboardPage } from '@/modules/dashboard/DashboardPage'
+import { QueuesPage } from '@/modules/queues/QueuesPage'
 import { PoliciesPage } from '@/modules/policies/PoliciesPage'
 import { ReposPage } from '@/modules/repos/ReposPage'
 import { AuditLogPage } from '@/modules/events/AuditLogPage'
@@ -45,6 +46,7 @@ function AppContent() {
       <Routes>
         <Route element={<AppShell authRequired={Boolean(auth?.auth_required)} />}>
           <Route path="/" element={<DashboardPage />} />
+          <Route path="/queues" element={<QueuesPage />} />
           <Route path="/policies" element={<PoliciesPage />} />
           <Route path="/repos" element={<ReposPage />} />
           <Route path="/events" element={<AuditLogPage />} />

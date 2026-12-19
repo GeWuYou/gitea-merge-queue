@@ -14,10 +14,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Options configures router middleware and optional embedded SPA hosting.
+// Options configures router middleware, metrics endpoint, and optional embedded SPA hosting.
 type Options struct {
-	WebEnabled bool
-	WebHandler http.Handler
+	WebEnabled     bool
+	WebHandler     http.Handler
+	MetricsEnabled bool
+	MetricsHandler gin.HandlerFunc
 }
 
 // New builds the Gin HTTP engine following Aruhaia's explicit middleware & strict-handler chain.
@@ -40,6 +42,17 @@ func New(
 		engine.POST("/webhook", webhookHandler.Handle)
 	}
 
+	// Optional Prometheus / OpenMetrics text endpoint (protected by admin token when auth is enabled).
+	if opts.MetricsEnabled && opts.MetricsHandler != nil {
+		engine.GET("/metrics", func(c *gin.Context) {
+			if !apiServer.RequestAuthenticated(c) {
+				errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "admin authentication required")
+				return
+			}
+			opts.MetricsHandler(c)
+		})
+	}
+
 	// Admin auth middleware protects /api/v1/* except health/ready/auth endpoints.
 	engine.Use(adminAuthMiddleware(apiServer, errorWriter))
 
@@ -58,6 +71,10 @@ func New(
 					errorWriter.WriteError(c, http.StatusNotFound, "not_found", err.Error())
 				case errors.Is(err, domain.ErrVersionConflict):
 					errorWriter.WriteError(c, http.StatusConflict, "version_conflict", err.Error())
+				case errors.Is(err, domain.ErrAlreadyQueued):
+					errorWriter.WriteError(c, http.StatusConflict, "already_queued", err.Error())
+				case errors.Is(err, domain.ErrPRNotOpen):
+					errorWriter.WriteError(c, http.StatusConflict, "pr_not_open", err.Error())
 				case errors.Is(err, domain.ErrUnauthorized):
 					errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", err.Error())
 				default:
@@ -73,7 +90,7 @@ func New(
 
 	engine.NoRoute(func(c *gin.Context) {
 		p := c.Request.URL.Path
-		if strings.HasPrefix(p, "/api/") || p == "/webhook" {
+		if strings.HasPrefix(p, "/api/") || p == "/webhook" || p == "/metrics" {
 			errorWriter.WriteError(c, http.StatusNotFound, "not_found", "route not found")
 			return
 		}

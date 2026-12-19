@@ -3,7 +3,17 @@ import type { components } from './generated/schema'
 export type HealthResponse = components['schemas']['HealthResponse']
 export type ReadyResponse = components['schemas']['ReadyResponse']
 export type OverviewResponse = components['schemas']['OverviewResponse']
+export type AnalyticsResponse = components['schemas']['AnalyticsResponse']
+export type AnalyticsSummary = components['schemas']['AnalyticsSummary']
+export type AnalyticsTrendPoint = components['schemas']['AnalyticsTrendPoint']
+export type RepoAnalytics = components['schemas']['RepoAnalytics']
+export type EjectionReasonStat = components['schemas']['EjectionReasonStat']
+export type EjectCategory = components['schemas']['EjectCategory']
+export type WebhookTelemetry = components['schemas']['WebhookTelemetry']
+export type EngineRuntimeStats = components['schemas']['EngineRuntimeStats']
 export type QueueListResponse = components['schemas']['QueueListResponse']
+export type QueueHistoryResponse = components['schemas']['QueueHistoryResponse']
+export type QueueHistoryItem = components['schemas']['QueueHistoryItem']
 export type RepoQueueView = components['schemas']['RepoQueueView']
 export type QueueItem = components['schemas']['QueueItem']
 export type QueueState = components['schemas']['QueueState']
@@ -63,7 +73,28 @@ export const api = {
   logout: () => request<ActionResult>('/api/v1/auth/logout', { method: 'POST' }),
 
   getOverview: () => request<OverviewResponse>('/api/v1/overview'),
+  getAnalytics: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string; tzOffsetMin?: number }) => {
+    const qs = new URLSearchParams()
+    if (params?.window) qs.set('window', params.window)
+    if (params?.repo) qs.set('repo', params.repo)
+    if (params?.tzOffsetMin !== undefined) qs.set('tz_offset_min', String(params.tzOffsetMin))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<AnalyticsResponse>(`/api/v1/analytics${suffix}`)
+  },
   listQueues: () => request<QueueListResponse>('/api/v1/queues'),
+  listQueueHistory: (params?: { repo?: string; state?: string; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams()
+    if (params?.repo) qs.set('repo', params.repo)
+    if (params?.state) qs.set('state', params.state)
+    if (params?.limit) qs.set('limit', String(params.limit))
+    if (params?.offset) qs.set('offset', String(params.offset))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<QueueHistoryResponse>(`/api/v1/queues/history${suffix}`)
+  },
+  reconcileAll: () =>
+    request<ActionResult>('/api/v1/queues/reconcile-all', {
+      method: 'POST',
+    }),
   reconcileRepo: (owner: string, repo: string) =>
     request<ActionResult>(`/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/reconcile`, {
       method: 'POST',
@@ -84,6 +115,11 @@ export const api = {
   promoteItem: (owner: string, repo: string, pr: number) =>
     request<ActionResult>(
       `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/promote`,
+      { method: 'POST' },
+    ),
+  retryItem: (owner: string, repo: string, pr: number) =>
+    request<ActionResult>(
+      `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/retry`,
       { method: 'POST' },
     ),
 
@@ -122,9 +158,10 @@ export const api = {
       { method: 'POST' },
     ),
 
-  listEvents: (params?: { repo?: string; kind?: string; limit?: number; offset?: number }) => {
+  listEvents: (params?: { repo?: string; pr?: number; kind?: string; limit?: number; offset?: number }) => {
     const qs = new URLSearchParams()
     if (params?.repo) qs.set('repo', params.repo)
+    if (params?.pr) qs.set('pr', String(params.pr))
     if (params?.kind) qs.set('kind', params.kind)
     if (params?.limit) qs.set('limit', String(params.limit))
     if (params?.offset) qs.set('offset', String(params.offset))

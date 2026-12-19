@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,9 +10,19 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
 	"github.com/gin-gonic/gin"
 )
+
+type spyRecorder struct {
+	deliveries []domain.WebhookDelivery
+}
+
+func (s *spyRecorder) AppendWebhookDelivery(_ context.Context, d domain.WebhookDelivery) error {
+	s.deliveries = append(s.deliveries, d)
+	return nil
+}
 
 type spyNotifier struct {
 	notified []string
@@ -32,7 +43,8 @@ func sign(secret string, body []byte) string {
 func TestWebhookSignatureAndSelfLoopFilter(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	spy := &spyNotifier{bot: "merge-queue-bot"}
-	h := NewHandler("top-secret", spy, httpresponse.NewWriter(nil), nil)
+	recSpy := &spyRecorder{}
+	h := NewHandler("top-secret", spy, httpresponse.NewWriter(nil), nil).WithRecorder(recSpy)
 
 	r := gin.New()
 	r.POST("/webhook", h.Handle)
@@ -70,5 +82,11 @@ func TestWebhookSignatureAndSelfLoopFilter(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || len(spy.notified) != 1 {
 		t.Fatalf("expected bot label event ignored, got code=%d notified=%v", rec.Code, spy.notified)
+	}
+	if len(recSpy.deliveries) != 3 ||
+		recSpy.deliveries[0].Outcome != "invalid_signature" ||
+		recSpy.deliveries[1].Outcome != "accepted" ||
+		recSpy.deliveries[2].Outcome != "ignored" {
+		t.Fatalf("unexpected recorded webhook deliveries: %+v", recSpy.deliveries)
 	}
 }

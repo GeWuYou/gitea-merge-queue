@@ -200,6 +200,9 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 			break
 		}
 		head := *decision.Promote
+		if head.PromotedAt.IsZero() {
+			head.PromotedAt = e.now()
+		}
 		e.transition(ctx, &head, domain.StateCheckingHead, "promoted_to_head", "Promoted to active queue head")
 		e.advanceActiveHead(ctx, owner, repo, repoInfo, eff, head)
 		// Stop looping if the newly promoted head is still active (e.g., waiting for CI).
@@ -286,6 +289,7 @@ func (e *Engine) stepCheckingHead(
 			return
 		}
 		item.ConflictCheckCount = 0
+		item.CIStartedAt = e.now()
 		e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date", "PR is already up to date with "+pr.BaseBranch+"; evaluating CI")
 		e.stepWaitingCI(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
 		return
@@ -316,6 +320,7 @@ func (e *Engine) stepUpdating(
 			Message:      fmt.Sprintf("[dry-run] Would call POST /pulls/%d/update?style=%s", item.PRNumber, eff.UpdateStyle),
 		})
 		item.BaseSHA = baseBranch.CommitID
+		item.CIStartedAt = e.now()
 		e.transition(ctx, &item, domain.StateWaitingCI, "dry_run_waiting_ci", "[dry-run] Monitoring existing CI without mutating branch")
 		return
 	}
@@ -326,7 +331,7 @@ func (e *Engine) stepUpdating(
 			e.handleConflict(ctx, owner, repo, eff, item, pr, baseBranch, err.Error())
 			return
 		}
-		e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("Failed to update branch with `%s`: %v", pr.BaseBranch, err), "")
+		e.eject(ctx, owner, repo, eff, item, domain.EjectUpdateFailed, fmt.Sprintf("Failed to update branch with `%s`: %v", pr.BaseBranch, err), "")
 		return
 	}
 
@@ -337,6 +342,8 @@ func (e *Engine) stepUpdating(
 		item.BotUpdatedSHA = updatedPR.HeadSHA
 	}
 	item.BaseSHA = baseBranch.CommitID
+	item.BranchUpdateCount++
+	item.CIStartedAt = e.now()
 	e.transition(ctx, &item, domain.StateWaitingCI, "branch_updated", fmt.Sprintf("Updated PR branch with %s (%s); waiting for CI", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
 }
 
@@ -364,7 +371,7 @@ func (e *Engine) handleConflict(
 			return
 		}
 	}
-	e.eject(ctx, owner, repo, eff, item,
+	e.eject(ctx, owner, repo, eff, item, domain.EjectConflict,
 		fmt.Sprintf("Merge conflict against `%s`: %s. Please resolve conflicts locally (`git merge origin/%s`).", pr.BaseBranch, reason, pr.BaseBranch),
 		"")
 }
@@ -378,7 +385,7 @@ func (e *Engine) stepAutoResolve(
 	baseBranch forge.Branch,
 ) {
 	if e.resolver == nil {
-		e.eject(ctx, owner, repo, eff, item, "Conflict resolver unavailable", "")
+		e.eject(ctx, owner, repo, eff, item, domain.EjectConflict, "Conflict resolver unavailable", "")
 		return
 	}
 	res, err := e.resolver.Resolve(ctx, resolver.Request{
@@ -390,7 +397,7 @@ func (e *Engine) stepAutoResolve(
 		HeadSHA:      pr.HeadSHA,
 	})
 	if err != nil || !res.Resolved {
-		e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("Automated conflict resolution could not resolve conflict: %s", res.Summary), "")
+		e.eject(ctx, owner, repo, eff, item, domain.EjectConflict, fmt.Sprintf("Automated conflict resolution could not resolve conflict: %s", res.Summary), "")
 		return
 	}
 	if res.NewHead != "" {
@@ -398,6 +405,7 @@ func (e *Engine) stepAutoResolve(
 		item.BotUpdatedSHA = res.NewHead
 	}
 	item.BaseSHA = baseBranch.CommitID
+	item.CIStartedAt = e.now()
 	e.transition(ctx, &item, domain.StateWaitingCI, "conflict_resolved", "Automated conflict resolution pushed "+shortSHA(item.HeadSHA)+"; waiting for CI")
 }
 
@@ -416,7 +424,7 @@ func (e *Engine) stepWaitingCI(
 	if pr.HeadSHA != item.HeadSHA && !strings.EqualFold(pr.HeadSHA, item.BotUpdatedSHA) {
 		switch eff.OnActivePush {
 		case "eject":
-			e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("New commit `%s` pushed while PR was active in merge queue.", shortSHA(pr.HeadSHA)), "")
+			e.eject(ctx, owner, repo, eff, item, domain.EjectActivePush, fmt.Sprintf("New commit `%s` pushed while PR was active in merge queue.", shortSHA(pr.HeadSHA)), "")
 			return
 		case "requeue_tail":
 			item.HeadSHA = pr.HeadSHA
@@ -432,6 +440,7 @@ func (e *Engine) stepWaitingCI(
 					fmt.Sprintf("Author pushed %d times while active (limit %d); moved to queue tail", item.AuthorPushCount, eff.MaxActivePushRetries))
 				return
 			}
+			item.CIStartedAt = now
 			item.StateEnteredAt = now
 			item.UpdatedAt = now
 			_ = e.store.UpdateQueueItem(ctx, item)
@@ -457,7 +466,7 @@ func (e *Engine) stepWaitingCI(
 
 	// Watchdog timeout check.
 	if now.Sub(item.StateEnteredAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
-		e.eject(ctx, owner, repo, eff, item,
+		e.eject(ctx, owner, repo, eff, item, domain.EjectCITimeout,
 			fmt.Sprintf("CI checks timed out after %d minutes for commit `%s`.", eff.CITimeoutMin, shortSHA(item.HeadSHA)),
 			item.LastCIURL)
 		return
@@ -479,10 +488,10 @@ func (e *Engine) stepWaitingCI(
 	case ChecksPending:
 		return
 	case ChecksFailed:
-		e.eject(ctx, owner, repo, eff, item, eval.Summary, eval.URL)
+		e.eject(ctx, owner, repo, eff, item, domain.EjectCIFailed, eval.Summary, eval.URL)
 		return
 	case ChecksMissing:
-		e.eject(ctx, owner, repo, eff, item, eval.Summary, eval.URL)
+		e.eject(ctx, owner, repo, eff, item, domain.EjectCIMissing, eval.Summary, eval.URL)
 		return
 	case ChecksPassed:
 		e.transition(ctx, &item, domain.StateMerging, "ci_passed", eval.Summary)
@@ -508,6 +517,7 @@ func (e *Engine) stepMerging(
 	}
 	if !strings.EqualFold(pr.HeadSHA, item.HeadSHA) {
 		item.HeadSHA = pr.HeadSHA
+		item.CIStartedAt = e.now()
 		e.transition(ctx, &item, domain.StateWaitingCI, "head_drifted_before_merge",
 			"PR head SHA changed before merge; returning to CI verification")
 		return
@@ -556,6 +566,7 @@ func (e *Engine) stepMerging(
 			if fErr == nil && freshPR.HeadSHA != "" {
 				item.HeadSHA = freshPR.HeadSHA
 			}
+			item.CIStartedAt = e.now()
 			e.transition(ctx, &item, domain.StateWaitingCI, "merge_head_drift", "Optimistic head_commit_id check rejected stale merge; re-verifying new commit")
 			return
 		}
@@ -563,10 +574,11 @@ func (e *Engine) stepMerging(
 			e.handleConflict(ctx, owner, repo, eff, item, pr, baseBranch, err.Error())
 			return
 		}
-		e.eject(ctx, owner, repo, eff, item, fmt.Sprintf("Merge rejected by Gitea: %v", err), item.LastCIURL)
+		e.eject(ctx, owner, repo, eff, item, domain.EjectMergeRejected, fmt.Sprintf("Merge rejected by Gitea: %v", err), item.LastCIURL)
 		return
 	}
 
+	item.MergedByQueue = true
 	e.transition(ctx, &item, domain.StateMerged, "merged", fmt.Sprintf("Merged PR #%d via %s (merge_sha=%s)", item.PRNumber, mergeMethod, shortSHA(mergeSHA)))
 
 	// Check if more PRs remain queued for this repo; if so, optionally cancel intermediate main CI!
@@ -584,8 +596,12 @@ func (e *Engine) stepMerging(
 	}
 }
 
-func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, reason, ciURL string) {
+func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, category domain.EjectCategory, reason, ciURL string) {
 	item.LastError = reason
+	if category == "" {
+		category = domain.ClassifyEjectReason(reason)
+	}
+	item.EjectCategory = category
 	if !eff.DryRun {
 		e.updateLabelsOnEject(ctx, owner, repo, eff, item.PRNumber)
 		comment := fmt.Sprintf("🚫 **Merge Queue Ejected** (`#%d` @ `%s`)\n\n- **Reason**: %s", item.PRNumber, shortSHA(item.HeadSHA), reason)
@@ -737,6 +753,9 @@ func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next do
 	item.State = next
 	item.StateEnteredAt = now
 	item.UpdatedAt = now
+	if next.IsTerminal() {
+		item.CompletedAt = now
+	}
 	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
 		e.logger.Error("update queue item transition failed", "repo", item.RepoFullName, "pr", item.PRNumber, "next", next, "error", err)
 		return

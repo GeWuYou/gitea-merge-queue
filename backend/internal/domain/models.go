@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // QueueState represents a PR's lifecycle stage inside the merge queue.
 type QueueState string
@@ -43,31 +46,139 @@ func (s QueueState) IsTerminal() bool {
 	return !s.IsOpen()
 }
 
+// EjectCategory classifies why a PR was ejected from the merge queue.
+type EjectCategory string
+
+const (
+	EjectCIFailed      EjectCategory = "ci_failed"
+	EjectConflict      EjectCategory = "conflict"
+	EjectCITimeout     EjectCategory = "ci_timeout"
+	EjectCIMissing     EjectCategory = "ci_missing"
+	EjectActivePush    EjectCategory = "active_push"
+	EjectManual        EjectCategory = "manual"
+	EjectUpdateFailed  EjectCategory = "update_failed"
+	EjectMergeRejected EjectCategory = "merge_rejected"
+	EjectOther         EjectCategory = "other"
+)
+
+// ClassifyEjectReason infers a structured EjectCategory from a free-text ejection reason.
+func ClassifyEjectReason(reason string) EjectCategory {
+	r := strings.ToLower(strings.TrimSpace(reason))
+	if r == "" {
+		return EjectOther
+	}
+	switch {
+	case strings.Contains(r, "manually ejected"):
+		return EjectManual
+	case strings.Contains(r, "conflict") || strings.Contains(r, "unmergeable"):
+		return EjectConflict
+	case strings.Contains(r, "timed out"):
+		return EjectCITimeout
+	case strings.Contains(r, "did not appear") || strings.Contains(r, "no ci checks"):
+		return EjectCIMissing
+	case strings.Contains(r, "new commit") && strings.Contains(r, "active"):
+		return EjectActivePush
+	case strings.Contains(r, "failed to update branch"):
+		return EjectUpdateFailed
+	case strings.Contains(r, "merge rejected"):
+		return EjectMergeRejected
+	case strings.Contains(r, "failed") || strings.Contains(r, "concluded with") || strings.Contains(r, "check"):
+		return EjectCIFailed
+	default:
+		return EjectOther
+	}
+}
+
 // QueueItem represents a single PR tracked by the merge queue.
 type QueueItem struct {
-	ID                 int64      `json:"id"`
-	RepoFullName       string     `json:"repo_full_name"`
-	PRNumber           int        `json:"pr_number"`
-	BaseBranch         string     `json:"base_branch"`
-	HeadBranch         string     `json:"head_branch"`
-	HeadSHA            string     `json:"head_sha"`
-	BaseSHA            string     `json:"base_sha"`
-	BotUpdatedSHA      string     `json:"-"`
-	Title              string     `json:"title"`
-	Author             string     `json:"author"`
-	HTMLURL            string     `json:"html_url"`
-	State              QueueState `json:"state"`
-	PriorityWeight     int        `json:"priority_weight"`
-	PriorityLabel      string     `json:"priority_label"`
-	DependsOn          []int      `json:"depends_on"`
-	AuthorPushCount    int        `json:"author_push_count"`
-	ConflictCheckCount int        `json:"conflict_check_count"`
-	LastError          string     `json:"last_error"`
-	LastCISummary      string     `json:"last_ci_summary"`
-	LastCIURL          string     `json:"last_ci_url"`
-	EnqueuedAt         time.Time  `json:"enqueued_at"`
-	StateEnteredAt     time.Time  `json:"state_entered_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	ID                 int64         `json:"id"`
+	RepoFullName       string        `json:"repo_full_name"`
+	PRNumber           int           `json:"pr_number"`
+	BaseBranch         string        `json:"base_branch"`
+	HeadBranch         string        `json:"head_branch"`
+	HeadSHA            string        `json:"head_sha"`
+	BaseSHA            string        `json:"base_sha"`
+	BotUpdatedSHA      string        `json:"-"`
+	Title              string        `json:"title"`
+	Author             string        `json:"author"`
+	HTMLURL            string        `json:"html_url"`
+	State              QueueState    `json:"state"`
+	PriorityWeight     int           `json:"priority_weight"`
+	PriorityLabel      string        `json:"priority_label"`
+	DependsOn          []int         `json:"depends_on"`
+	AuthorPushCount    int           `json:"author_push_count"`
+	ConflictCheckCount int           `json:"conflict_check_count"`
+	BranchUpdateCount  int           `json:"branch_update_count"`
+	EjectCategory      EjectCategory `json:"eject_category,omitempty"`
+	MergedByQueue      bool          `json:"merged_by_queue"`
+	LastError          string        `json:"last_error"`
+	LastCISummary      string        `json:"last_ci_summary"`
+	LastCIURL          string        `json:"last_ci_url"`
+	EnqueuedAt         time.Time     `json:"enqueued_at"`
+	PromotedAt         time.Time     `json:"promoted_at,omitempty"`
+	CIStartedAt        time.Time     `json:"ci_started_at,omitempty"`
+	CompletedAt        time.Time     `json:"completed_at,omitempty"`
+	StateEnteredAt     time.Time     `json:"state_entered_at"`
+	UpdatedAt          time.Time     `json:"updated_at"`
+}
+
+// LeadTimeSec returns total elapsed seconds from enqueue to completion when available.
+func (it QueueItem) LeadTimeSec() *int {
+	if it.CompletedAt.IsZero() || it.EnqueuedAt.IsZero() || it.CompletedAt.Before(it.EnqueuedAt) {
+		return nil
+	}
+	v := int(it.CompletedAt.Sub(it.EnqueuedAt).Seconds())
+	return &v
+}
+
+// WaitTimeSec returns elapsed seconds spent waiting in queue before becoming active head.
+func (it QueueItem) WaitTimeSec() *int {
+	if it.PromotedAt.IsZero() || it.EnqueuedAt.IsZero() || it.PromotedAt.Before(it.EnqueuedAt) {
+		return nil
+	}
+	v := int(it.PromotedAt.Sub(it.EnqueuedAt).Seconds())
+	return &v
+}
+
+// CITimeSec returns elapsed seconds spent in CI verification through completion.
+func (it QueueItem) CITimeSec() *int {
+	if it.CompletedAt.IsZero() || it.CIStartedAt.IsZero() || it.CompletedAt.Before(it.CIStartedAt) {
+		return nil
+	}
+	v := int(it.CompletedAt.Sub(it.CIStartedAt).Seconds())
+	return &v
+}
+
+// WebhookDelivery records a single received Gitea webhook delivery outcome.
+type WebhookDelivery struct {
+	ID           int64     `json:"id"`
+	Event        string    `json:"event"`
+	EventType    string    `json:"event_type"`
+	Action       string    `json:"action"`
+	RepoFullName string    `json:"repo_full_name"`
+	Outcome      string    `json:"outcome"`
+	Message      string    `json:"message"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// WebhookStats aggregates webhook delivery health over a rolling window.
+type WebhookStats struct {
+	Received       int
+	Accepted       int
+	Ignored        int
+	InvalidSig     int
+	Failed         int
+	LastReceivedAt *time.Time
+	LastEvent      string
+	LastRepo       string
+	LastOutcome    string
+}
+
+// RepoKindCount stores an event count grouped by (repo_full_name, kind).
+type RepoKindCount struct {
+	RepoFullName string
+	Kind         string
+	Count        int
 }
 
 // AuditEvent captures an immutable state transition or operational event.

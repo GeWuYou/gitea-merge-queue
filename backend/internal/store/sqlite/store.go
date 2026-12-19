@@ -354,13 +354,16 @@ func (s *Store) DeleteRepoOverride(ctx context.Context, repoFullName string) err
 }
 
 const openStatesSQL = `('QUEUED', 'WAITING_DEP', 'CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')`
+const terminalStatesSQL = `('MERGED', 'EJECTED', 'REMOVED')`
+const queueItemSelectCols = `id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
+       title, author, html_url, state, priority_weight, priority_label, depends_on_json,
+       author_push_count, conflict_check_count, branch_update_count, eject_category, merged_by_queue,
+       last_error, last_ci_summary, last_ci_url,
+       enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at`
 
 func (s *Store) ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
-		       title, author, html_url, state, priority_weight, priority_label, depends_on_json,
-		       author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
-		       enqueued_at, state_entered_at, updated_at
+		SELECT `+queueItemSelectCols+`
 		FROM queue_items
 		WHERE state IN `+openStatesSQL+`
 		ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`)
@@ -373,10 +376,7 @@ func (s *Store) ListOpenQueueItems(ctx context.Context) ([]domain.QueueItem, err
 
 func (s *Store) ListOpenQueueItemsByRepo(ctx context.Context, repoFullName string) ([]domain.QueueItem, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
-		       title, author, html_url, state, priority_weight, priority_label, depends_on_json,
-		       author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
-		       enqueued_at, state_entered_at, updated_at
+		SELECT `+queueItemSelectCols+`
 		FROM queue_items
 		WHERE lower(repo_full_name) = lower(?) AND state IN `+openStatesSQL+`
 		ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`, repoFullName)
@@ -389,10 +389,7 @@ func (s *Store) ListOpenQueueItemsByRepo(ctx context.Context, repoFullName strin
 
 func (s *Store) GetOpenQueueItem(ctx context.Context, repoFullName string, prNumber int) (*domain.QueueItem, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
-		       title, author, html_url, state, priority_weight, priority_label, depends_on_json,
-		       author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
-		       enqueued_at, state_entered_at, updated_at
+		SELECT `+queueItemSelectCols+`
 		FROM queue_items
 		WHERE lower(repo_full_name) = lower(?) AND pr_number = ? AND state IN `+openStatesSQL+`
 		LIMIT 1`, repoFullName, prNumber)
@@ -416,6 +413,15 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 	if existing != nil {
 		item.ID = existing.ID
 		item.EnqueuedAt = existing.EnqueuedAt
+		if item.PromotedAt.IsZero() {
+			item.PromotedAt = existing.PromotedAt
+		}
+		if item.CIStartedAt.IsZero() {
+			item.CIStartedAt = existing.CIStartedAt
+		}
+		if item.CompletedAt.IsZero() {
+			item.CompletedAt = existing.CompletedAt
+		}
 		item.UpdatedAt = now
 		if err := s.UpdateQueueItem(ctx, item); err != nil {
 			return domain.QueueItem{}, err
@@ -434,13 +440,15 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 		INSERT INTO queue_items (
 			repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
 			title, author, html_url, state, priority_weight, priority_label, depends_on_json,
-			author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
-			enqueued_at, state_entered_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			author_push_count, conflict_check_count, branch_update_count, eject_category, merged_by_queue,
+			last_error, last_ci_summary, last_ci_url,
+			enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		item.RepoFullName, item.PRNumber, item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel, depsJSON,
-		item.AuthorPushCount, item.ConflictCheckCount, item.LastError, item.LastCISummary, item.LastCIURL,
-		formatTime(item.EnqueuedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt))
+		item.AuthorPushCount, item.ConflictCheckCount, item.BranchUpdateCount, string(item.EjectCategory), boolToInt(item.MergedByQueue),
+		item.LastError, item.LastCISummary, item.LastCIURL,
+		formatTime(item.EnqueuedAt), formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt))
 	if err != nil {
 		if strings.Contains(err.Error(), "idx_queue_items_single_active_head") ||
 			strings.Contains(err.Error(), "queue_items.repo_full_name, queue_items.base_branch") {
@@ -466,19 +474,84 @@ func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) erro
 			base_branch = ?, head_branch = ?, head_sha = ?, base_sha = ?, bot_updated_sha = ?,
 			title = ?, author = ?, html_url = ?, state = ?, priority_weight = ?, priority_label = ?,
 			depends_on_json = ?, author_push_count = ?, conflict_check_count = ?,
+			branch_update_count = ?, eject_category = ?, merged_by_queue = ?,
 			last_error = ?, last_ci_summary = ?, last_ci_url = ?,
+			promoted_at = ?, ci_started_at = ?, completed_at = ?,
 			state_entered_at = ?, updated_at = ?
 		WHERE id = ?`,
 		item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel,
 		depsJSON, item.AuthorPushCount, item.ConflictCheckCount,
+		item.BranchUpdateCount, string(item.EjectCategory), boolToInt(item.MergedByQueue),
 		item.LastError, item.LastCISummary, item.LastCIURL,
+		formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt),
 		formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), item.ID)
 	if err != nil && (strings.Contains(err.Error(), "idx_queue_items_single_active_head") ||
 		strings.Contains(err.Error(), "queue_items.repo_full_name, queue_items.base_branch")) {
 		return domain.ErrActiveHeadExists
 	}
 	return err
+}
+
+func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.HistoryFilter) ([]domain.QueueItem, int, error) {
+	conds := []string{"state IN " + terminalStatesSQL}
+	var args []any
+	if strings.TrimSpace(filter.RepoFullName) != "" {
+		conds = append(conds, "lower(repo_full_name) = lower(?)")
+		args = append(args, strings.TrimSpace(filter.RepoFullName))
+	}
+	if strings.TrimSpace(filter.State) != "" {
+		conds = append(conds, "state = ?")
+		args = append(args, strings.TrimSpace(filter.State))
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM queue_items `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit := filter.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	queryArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+queueItemSelectCols+`
+		FROM queue_items `+where+`
+		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) DESC, id DESC
+		LIMIT ? OFFSET ?`, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	items, err := scanQueueItems(rows)
+	return items, total, err
+}
+
+func (s *Store) ListCompletedItemsSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueItem, error) {
+	conds := []string{"state IN " + terminalStatesSQL}
+	var args []any
+	if since != nil {
+		conds = append(conds, "COALESCE(NULLIF(completed_at, ''), updated_at) >= ?")
+		args = append(args, formatTime(since.UTC()))
+	}
+	if strings.TrimSpace(repoFullName) != "" {
+		conds = append(conds, "lower(repo_full_name) = lower(?)")
+		args = append(args, strings.TrimSpace(repoFullName))
+	}
+	where := "WHERE " + strings.Join(conds, " AND ")
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+queueItemSelectCols+`
+		FROM queue_items `+where+`
+		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) ASC, id ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanQueueItems(rows)
 }
 
 func (s *Store) CountEventsSince(ctx context.Context, kind string, since time.Time) (int, error) {
@@ -557,6 +630,185 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 	return events, total, rows.Err()
 }
 
+func (s *Store) ListAnalyticsEvents(ctx context.Context, since *time.Time, repoFullName string) ([]domain.AuditEvent, error) {
+	var conds []string
+	var args []any
+	if since != nil {
+		conds = append(conds, "created_at >= ?")
+		args = append(args, formatTime(since.UTC()))
+	}
+	if strings.TrimSpace(repoFullName) != "" {
+		conds = append(conds, "lower(repo_full_name) = lower(?)")
+		args = append(args, strings.TrimSpace(repoFullName))
+	}
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, repo_full_name, pr_number, kind, message, created_at
+		FROM audit_events `+where+`
+		ORDER BY created_at ASC, id ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.AuditEvent, 0)
+	for rows.Next() {
+		var ev domain.AuditEvent
+		var createdAt string
+		if err := rows.Scan(&ev.ID, &ev.RepoFullName, &ev.PRNumber, &ev.Kind, &ev.Message, &createdAt); err != nil {
+			return nil, err
+		}
+		ev.CreatedAt = parseTime(createdAt)
+		out = append(out, ev)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) FirstEventTime(ctx context.Context) (*time.Time, error) {
+	var raw sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT MIN(created_at) FROM audit_events`).Scan(&raw)
+	if err != nil || !raw.Valid || raw.String == "" {
+		return nil, err
+	}
+	t := parseTime(raw.String)
+	if t.IsZero() {
+		return nil, nil
+	}
+	return &t, nil
+}
+
+func (s *Store) CountAllEventsByKind(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, COUNT(1) FROM audit_events GROUP BY kind`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[string]int)
+	for rows.Next() {
+		var kind string
+		var cnt int
+		if err := rows.Scan(&kind, &cnt); err != nil {
+			return nil, err
+		}
+		out[kind] = cnt
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCount, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT repo_full_name, kind, COUNT(1)
+		FROM audit_events
+		WHERE kind IN ('merged', 'merged_externally', 'ejected', 'branch_updated', 'superseded_main_ci_cancelled')
+		GROUP BY repo_full_name, kind
+		ORDER BY repo_full_name ASC, kind ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.RepoKindCount, 0)
+	for rows.Next() {
+		var rc domain.RepoKindCount
+		if err := rows.Scan(&rc.RepoFullName, &rc.Kind, &rc.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, rc)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error {
+	if d.CreatedAt.IsZero() {
+		d.CreatedAt = time.Now().UTC()
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO webhook_deliveries (event, event_type, action, repo_full_name, outcome, message, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		d.Event, d.EventType, d.Action, d.RepoFullName, d.Outcome, d.Message, formatTime(d.CreatedAt))
+	return err
+}
+
+func (s *Store) GetWebhookStats(ctx context.Context, since time.Time) (domain.WebhookStats, error) {
+	var st domain.WebhookStats
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT outcome, COUNT(1)
+		FROM webhook_deliveries
+		WHERE created_at >= ?
+		GROUP BY outcome`, formatTime(since.UTC()))
+	if err != nil {
+		return st, err
+	}
+	for rows.Next() {
+		var outcome string
+		var cnt int
+		if err := rows.Scan(&outcome, &cnt); err != nil {
+			_ = rows.Close()
+			return st, err
+		}
+		st.Received += cnt
+		switch outcome {
+		case "accepted":
+			st.Accepted += cnt
+		case "ignored":
+			st.Ignored += cnt
+		case "invalid_signature":
+			st.InvalidSig += cnt
+		default:
+			st.Failed += cnt
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return st, err
+	}
+	_ = rows.Close()
+
+	var lastEvent, lastRepo, lastOutcome, lastAt string
+	err = s.db.QueryRowContext(ctx, `
+		SELECT event, repo_full_name, outcome, created_at
+		FROM webhook_deliveries
+		ORDER BY id DESC
+		LIMIT 1`).Scan(&lastEvent, &lastRepo, &lastOutcome, &lastAt)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return st, err
+	}
+	if err == nil && lastAt != "" {
+		t := parseTime(lastAt)
+		if !t.IsZero() {
+			st.LastReceivedAt = &t
+		}
+		st.LastEvent = lastEvent
+		st.LastRepo = lastRepo
+		st.LastOutcome = lastOutcome
+	}
+	return st, nil
+}
+
+func (s *Store) CountWebhookDeliveriesByOutcome(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT outcome, COUNT(1) FROM webhook_deliveries GROUP BY outcome`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[string]int)
+	for rows.Next() {
+		var outcome string
+		var cnt int
+		if err := rows.Scan(&outcome, &cnt); err != nil {
+			return nil, err
+		}
+		out[outcome] = cnt
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) PruneWebhookDeliveries(ctx context.Context, before time.Time) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE created_at < ?`, formatTime(before.UTC()))
+	return err
+}
+
 func (s *Store) UpsertKnownRepo(ctx context.Context, repo domain.KnownRepo) error {
 	now := time.Now().UTC()
 	if repo.LastSeenAt.IsZero() {
@@ -597,26 +849,54 @@ func scanQueueItems(rows *sql.Rows) ([]domain.QueueItem, error) {
 	items := make([]domain.QueueItem, 0)
 	for rows.Next() {
 		var it domain.QueueItem
-		var stateStr, depsRaw, enqAt, stateAt, updAt string
+		var stateStr, depsRaw, ejectCat, enqAt, promAt, ciAt, compAt, stateAt, updAt string
+		var mergedByQueueInt int
 		if err := rows.Scan(
 			&it.ID, &it.RepoFullName, &it.PRNumber, &it.BaseBranch, &it.HeadBranch, &it.HeadSHA, &it.BaseSHA, &it.BotUpdatedSHA,
 			&it.Title, &it.Author, &it.HTMLURL, &stateStr, &it.PriorityWeight, &it.PriorityLabel, &depsRaw,
-			&it.AuthorPushCount, &it.ConflictCheckCount, &it.LastError, &it.LastCISummary, &it.LastCIURL,
-			&enqAt, &stateAt, &updAt,
+			&it.AuthorPushCount, &it.ConflictCheckCount, &it.BranchUpdateCount, &ejectCat, &mergedByQueueInt,
+			&it.LastError, &it.LastCISummary, &it.LastCIURL,
+			&enqAt, &promAt, &ciAt, &compAt, &stateAt, &updAt,
 		); err != nil {
 			return nil, err
 		}
 		it.State = domain.QueueState(stateStr)
+		it.EjectCategory = domain.EjectCategory(ejectCat)
+		it.MergedByQueue = mergedByQueueInt != 0
 		_ = json.Unmarshal([]byte(depsRaw), &it.DependsOn)
 		if it.DependsOn == nil {
 			it.DependsOn = []int{}
 		}
 		it.EnqueuedAt = parseTime(enqAt)
+		it.PromotedAt = parseOptionalTime(promAt)
+		it.CIStartedAt = parseOptionalTime(ciAt)
+		it.CompletedAt = parseOptionalTime(compAt)
 		it.StateEnteredAt = parseTime(stateAt)
 		it.UpdatedAt = parseTime(updAt)
 		items = append(items, it)
 	}
 	return items, rows.Err()
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func formatOptionalTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return formatTime(t)
+}
+
+func parseOptionalTime(s string) time.Time {
+	if strings.TrimSpace(s) == "" {
+		return time.Time{}
+	}
+	return parseTime(s)
 }
 
 func marshalInts(v []int) string {

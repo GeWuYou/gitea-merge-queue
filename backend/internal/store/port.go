@@ -16,6 +16,14 @@ type EventFilter struct {
 	Offset       int
 }
 
+// HistoryFilter filters paginated completed queue item history queries.
+type HistoryFilter struct {
+	RepoFullName string
+	State        string
+	Limit        int
+	Offset       int
+}
+
 // Store defines the persistence port (default: pure-Go SQLite WAL; pluggable for Postgres).
 type Store interface {
 	Ping(ctx context.Context) error
@@ -43,11 +51,23 @@ type Store interface {
 	GetOpenQueueItem(ctx context.Context, repoFullName string, prNumber int) (*domain.QueueItem, error)
 	UpsertQueueItem(ctx context.Context, item domain.QueueItem) (domain.QueueItem, error)
 	UpdateQueueItem(ctx context.Context, item domain.QueueItem) error
+	ListTerminalQueueItems(ctx context.Context, filter HistoryFilter) ([]domain.QueueItem, int, error)
+	ListCompletedItemsSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueItem, error)
 	CountEventsSince(ctx context.Context, kind string, since time.Time) (int, error)
 
-	// Audit events
+	// Audit events & analytics projections
 	AppendEvent(ctx context.Context, ev domain.AuditEvent) error
 	ListEvents(ctx context.Context, filter EventFilter) ([]domain.AuditEvent, int, error)
+	ListAnalyticsEvents(ctx context.Context, since *time.Time, repoFullName string) ([]domain.AuditEvent, error)
+	FirstEventTime(ctx context.Context) (*time.Time, error)
+	CountAllEventsByKind(ctx context.Context) (map[string]int, error)
+	CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCount, error)
+
+	// Webhook telemetry
+	AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error
+	GetWebhookStats(ctx context.Context, since time.Time) (domain.WebhookStats, error)
+	CountWebhookDeliveriesByOutcome(ctx context.Context) (map[string]int, error)
+	PruneWebhookDeliveries(ctx context.Context, before time.Time) error
 
 	// Known repositories cache
 	UpsertKnownRepo(ctx context.Context, repo domain.KnownRepo) error

@@ -67,6 +67,17 @@ func (c *repoConfigCache) Fetch(ctx context.Context, client forge.Client, owner,
 	return &parsed
 }
 
+// Peek returns a cached repo override if present without making any network requests.
+func (c *repoConfigCache) Peek(owner, repo, ref string) *domain.RepoOverride {
+	key := strings.ToLower(owner + "/" + repo + "@" + ref)
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if ent, ok := c.entries[key]; ok {
+		return ent.override
+	}
+	return nil
+}
+
 func (c *repoConfigCache) store(key string, override *domain.RepoOverride, exp time.Time) {
 	c.mu.Lock()
 	c.entries[key] = cachedRepoConfig{override: override, expiresAt: exp}

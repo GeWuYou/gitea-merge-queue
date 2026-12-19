@@ -12,15 +12,15 @@ const STEPS: { key: QueueState; label: string }[] = [
 export function StateStepper({ state }: { state: QueueState }) {
   const activeIdx = STEPS.findIndex((s) => s.key === state)
   return (
-    <div className="flex flex-wrap items-center gap-1.5" aria-label={`Pipeline state: ${state}`}>
+    <div className="flex flex-wrap items-center gap-1 sm:gap-1.5" aria-label={`Pipeline state: ${state}`}>
       {STEPS.map((step, idx) => {
         const done = activeIdx > idx
         const current = activeIdx === idx
         return (
-          <div key={step.key} className="flex items-center gap-1.5">
+          <div key={step.key} className="flex items-center gap-1 sm:gap-1.5">
             <div
               className={cn(
-                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors',
+                'inline-flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-medium border transition-colors whitespace-nowrap',
                 current &&
                   'border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]',
                 done &&
@@ -40,7 +40,7 @@ export function StateStepper({ state }: { state: QueueState }) {
               <span>{step.label}</span>
             </div>
             {idx < STEPS.length - 1 && (
-              <span className="h-px w-3 bg-[var(--app-border-strong)]" aria-hidden="true" />
+              <span className="hidden sm:inline-block h-px w-3 bg-[var(--app-border-strong)]" aria-hidden="true" />
             )}
           </div>
         )

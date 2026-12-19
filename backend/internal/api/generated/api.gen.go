@@ -17,6 +17,66 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for AnalyticsResponseBucketUnit.
+const (
+	Day  AnalyticsResponseBucketUnit = "day"
+	Hour AnalyticsResponseBucketUnit = "hour"
+	Week AnalyticsResponseBucketUnit = "week"
+)
+
+// Valid indicates whether the value is a known member of the AnalyticsResponseBucketUnit enum.
+func (e AnalyticsResponseBucketUnit) Valid() bool {
+	switch e {
+	case Day:
+		return true
+	case Hour:
+		return true
+	case Week:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EjectCategory.
+const (
+	ActivePush    EjectCategory = "active_push"
+	CiFailed      EjectCategory = "ci_failed"
+	CiMissing     EjectCategory = "ci_missing"
+	CiTimeout     EjectCategory = "ci_timeout"
+	Conflict      EjectCategory = "conflict"
+	Manual        EjectCategory = "manual"
+	MergeRejected EjectCategory = "merge_rejected"
+	Other         EjectCategory = "other"
+	UpdateFailed  EjectCategory = "update_failed"
+)
+
+// Valid indicates whether the value is a known member of the EjectCategory enum.
+func (e EjectCategory) Valid() bool {
+	switch e {
+	case ActivePush:
+		return true
+	case CiFailed:
+		return true
+	case CiMissing:
+		return true
+	case CiTimeout:
+		return true
+	case Conflict:
+		return true
+	case Manual:
+		return true
+	case MergeRejected:
+		return true
+	case Other:
+		return true
+	case UpdateFailed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EnrollmentMode.
 const (
 	AutoReady EnrollmentMode = "auto_ready"
@@ -148,40 +208,40 @@ func (e GlobalPolicyUpdateStyle) Valid() bool {
 
 // Defines values for QueueState.
 const (
-	AUTORESOLVE  QueueState = "AUTO_RESOLVE"
-	CHECKINGHEAD QueueState = "CHECKING_HEAD"
-	EJECTED      QueueState = "EJECTED"
-	MERGED       QueueState = "MERGED"
-	MERGING      QueueState = "MERGING"
-	QUEUED       QueueState = "QUEUED"
-	REMOVED      QueueState = "REMOVED"
-	UPDATING     QueueState = "UPDATING"
-	WAITINGCI    QueueState = "WAITING_CI"
-	WAITINGDEP   QueueState = "WAITING_DEP"
+	QueueStateAUTORESOLVE  QueueState = "AUTO_RESOLVE"
+	QueueStateCHECKINGHEAD QueueState = "CHECKING_HEAD"
+	QueueStateEJECTED      QueueState = "EJECTED"
+	QueueStateMERGED       QueueState = "MERGED"
+	QueueStateMERGING      QueueState = "MERGING"
+	QueueStateQUEUED       QueueState = "QUEUED"
+	QueueStateREMOVED      QueueState = "REMOVED"
+	QueueStateUPDATING     QueueState = "UPDATING"
+	QueueStateWAITINGCI    QueueState = "WAITING_CI"
+	QueueStateWAITINGDEP   QueueState = "WAITING_DEP"
 )
 
 // Valid indicates whether the value is a known member of the QueueState enum.
 func (e QueueState) Valid() bool {
 	switch e {
-	case AUTORESOLVE:
+	case QueueStateAUTORESOLVE:
 		return true
-	case CHECKINGHEAD:
+	case QueueStateCHECKINGHEAD:
 		return true
-	case EJECTED:
+	case QueueStateEJECTED:
 		return true
-	case MERGED:
+	case QueueStateMERGED:
 		return true
-	case MERGING:
+	case QueueStateMERGING:
 		return true
-	case QUEUED:
+	case QueueStateQUEUED:
 		return true
-	case REMOVED:
+	case QueueStateREMOVED:
 		return true
-	case UPDATING:
+	case QueueStateUPDATING:
 		return true
-	case WAITINGCI:
+	case QueueStateWAITINGCI:
 		return true
-	case WAITINGDEP:
+	case QueueStateWAITINGDEP:
 		return true
 	default:
 		return false
@@ -263,10 +323,104 @@ func (e UpdateOperationState) Valid() bool {
 	}
 }
 
+// Defines values for GetAnalyticsParamsWindow.
+const (
+	All  GetAnalyticsParamsWindow = "all"
+	N24H GetAnalyticsParamsWindow = "24h"
+	N30D GetAnalyticsParamsWindow = "30d"
+	N7D  GetAnalyticsParamsWindow = "7d"
+)
+
+// Valid indicates whether the value is a known member of the GetAnalyticsParamsWindow enum.
+func (e GetAnalyticsParamsWindow) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case N24H:
+		return true
+	case N30D:
+		return true
+	case N7D:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListQueueHistoryParamsState.
+const (
+	ListQueueHistoryParamsStateEJECTED ListQueueHistoryParamsState = "EJECTED"
+	ListQueueHistoryParamsStateMERGED  ListQueueHistoryParamsState = "MERGED"
+	ListQueueHistoryParamsStateREMOVED ListQueueHistoryParamsState = "REMOVED"
+)
+
+// Valid indicates whether the value is a known member of the ListQueueHistoryParamsState enum.
+func (e ListQueueHistoryParamsState) Valid() bool {
+	switch e {
+	case ListQueueHistoryParamsStateEJECTED:
+		return true
+	case ListQueueHistoryParamsStateMERGED:
+		return true
+	case ListQueueHistoryParamsStateREMOVED:
+		return true
+	default:
+		return false
+	}
+}
+
 // ActionResult defines model for ActionResult.
 type ActionResult struct {
 	Message string `json:"message"`
 	Ok      bool   `json:"ok"`
+}
+
+// AnalyticsResponse defines model for AnalyticsResponse.
+type AnalyticsResponse struct {
+	BucketUnit      AnalyticsResponseBucketUnit `json:"bucket_unit"`
+	DataSince       *time.Time                  `json:"data_since,omitempty"`
+	EjectionReasons []EjectionReasonStat        `json:"ejection_reasons"`
+	GeneratedAt     time.Time                   `json:"generated_at"`
+	Repo            *string                     `json:"repo,omitempty"`
+	Repos           []RepoAnalytics             `json:"repos"`
+	Runtime         EngineRuntimeStats          `json:"runtime"`
+	Summary         AnalyticsSummary            `json:"summary"`
+	Trends          []AnalyticsTrendPoint       `json:"trends"`
+	Webhook         WebhookTelemetry            `json:"webhook"`
+	Window          string                      `json:"window"`
+}
+
+// AnalyticsResponseBucketUnit defines model for AnalyticsResponse.BucketUnit.
+type AnalyticsResponseBucketUnit string
+
+// AnalyticsSummary defines model for AnalyticsSummary.
+type AnalyticsSummary struct {
+	AutomatedActions int      `json:"automated_actions"`
+	AutomationRate   *float32 `json:"automation_rate,omitempty"`
+	AvgCiTimeSec     *int     `json:"avg_ci_time_sec,omitempty"`
+	AvgLeadTimeSec   *int     `json:"avg_lead_time_sec,omitempty"`
+	AvgWaitTimeSec   *int     `json:"avg_wait_time_sec,omitempty"`
+	BranchUpdates    int      `json:"branch_updates"`
+	CancelledMainCi  int      `json:"cancelled_main_ci"`
+	EjectedTotal     int      `json:"ejected_total"`
+	EnqueuedTotal    int      `json:"enqueued_total"`
+	LeadTimeSamples  int      `json:"lead_time_samples"`
+	MergeSuccessRate *float32 `json:"merge_success_rate,omitempty"`
+	MergedByQueue    int      `json:"merged_by_queue"`
+	MergedExternally int      `json:"merged_externally"`
+	P50LeadTimeSec   *int     `json:"p50_lead_time_sec,omitempty"`
+	RemovedTotal     int      `json:"removed_total"`
+}
+
+// AnalyticsTrendPoint defines model for AnalyticsTrendPoint.
+type AnalyticsTrendPoint struct {
+	BranchUpdates    int       `json:"branch_updates"`
+	BucketStart      time.Time `json:"bucket_start"`
+	CancelledMainCi  int       `json:"cancelled_main_ci"`
+	Ejected          int       `json:"ejected"`
+	Enqueued         int       `json:"enqueued"`
+	Label            string    `json:"label"`
+	Merged           int       `json:"merged"`
+	MergedExternally int       `json:"merged_externally"`
 }
 
 // ApplyUpdateRequest defines model for ApplyUpdateRequest.
@@ -301,9 +455,29 @@ type AuthStatusResponse struct {
 	Authenticated bool `json:"authenticated"`
 }
 
+// EjectCategory defines model for EjectCategory.
+type EjectCategory string
+
 // EjectRequest defines model for EjectRequest.
 type EjectRequest struct {
 	Reason *string `json:"reason,omitempty"`
+}
+
+// EjectionReasonStat defines model for EjectionReasonStat.
+type EjectionReasonStat struct {
+	Category   EjectCategory `json:"category"`
+	Count      int           `json:"count"`
+	Percentage float32       `json:"percentage"`
+}
+
+// EngineRuntimeStats defines model for EngineRuntimeStats.
+type EngineRuntimeStats struct {
+	LastReconcileAt  *time.Time `json:"last_reconcile_at,omitempty"`
+	ManagedRepos     int        `json:"managed_repos"`
+	PausedRepos      int        `json:"paused_repos"`
+	StartedAt        time.Time  `json:"started_at"`
+	UnprotectedRepos int        `json:"unprotected_repos"`
+	UptimeSec        int        `json:"uptime_sec"`
 }
 
 // EnrollmentMode defines model for EnrollmentMode.
@@ -377,16 +551,19 @@ type LoginRequest struct {
 
 // OverviewResponse defines model for OverviewResponse.
 type OverviewResponse struct {
-	ActiveHeads   int          `json:"active_heads"`
-	BotLogin      string       `json:"bot_login"`
-	Ejected24H    int          `json:"ejected_24h"`
-	GiteaURL      string       `json:"gitea_url"`
-	GlobalDryRun  bool         `json:"global_dry_run"`
-	GlobalEnabled bool         `json:"global_enabled"`
-	Merged24H     int          `json:"merged_24h"`
-	Pools         []PoolStatus `json:"pools"`
-	TotalQueued   int          `json:"total_queued"`
-	Version       string       `json:"version"`
+	ActiveHeads        int          `json:"active_heads"`
+	BotLogin           string       `json:"bot_login"`
+	Ejected24H         int          `json:"ejected_24h"`
+	GiteaURL           string       `json:"gitea_url"`
+	GlobalDryRun       bool         `json:"global_dry_run"`
+	GlobalEnabled      bool         `json:"global_enabled"`
+	ManagedRepos       *int         `json:"managed_repos,omitempty"`
+	Merged24H          int          `json:"merged_24h"`
+	Pools              []PoolStatus `json:"pools"`
+	TotalQueued        int          `json:"total_queued"`
+	UptimeSec          *int         `json:"uptime_sec,omitempty"`
+	Version            string       `json:"version"`
+	WebhookReceived24H *int         `json:"webhook_received_24h,omitempty"`
 }
 
 // PoolStatus defines model for PoolStatus.
@@ -399,30 +576,68 @@ type PoolStatus struct {
 	RepoPatterns []string `json:"repo_patterns"`
 }
 
+// QueueHistoryItem defines model for QueueHistoryItem.
+type QueueHistoryItem struct {
+	Author            *string        `json:"author,omitempty"`
+	BaseBranch        string         `json:"base_branch"`
+	BranchUpdateCount int            `json:"branch_update_count"`
+	CiStartedAt       *time.Time     `json:"ci_started_at,omitempty"`
+	CiTimeSec         *int           `json:"ci_time_sec,omitempty"`
+	CompletedAt       time.Time      `json:"completed_at"`
+	EjectCategory     *EjectCategory `json:"eject_category,omitempty"`
+	EnqueuedAt        time.Time      `json:"enqueued_at"`
+	HeadBranch        string         `json:"head_branch"`
+	HeadSha           string         `json:"head_sha"`
+	HTMLURL           *string        `json:"html_url,omitempty"`
+	ID                int            `json:"id"`
+	LastCiSummary     *string        `json:"last_ci_summary,omitempty"`
+	LastCiURL         *string        `json:"last_ci_url,omitempty"`
+	LastError         *string        `json:"last_error,omitempty"`
+	LeadTimeSec       *int           `json:"lead_time_sec,omitempty"`
+	MergedByQueue     bool           `json:"merged_by_queue"`
+	PrNumber          int            `json:"pr_number"`
+	PromotedAt        *time.Time     `json:"promoted_at,omitempty"`
+	RepoFullName      string         `json:"repo_full_name"`
+	State             QueueState     `json:"state"`
+	Title             string         `json:"title"`
+	WaitTimeSec       *int           `json:"wait_time_sec,omitempty"`
+}
+
+// QueueHistoryResponse defines model for QueueHistoryResponse.
+type QueueHistoryResponse struct {
+	Items []QueueHistoryItem `json:"items"`
+	Total int                `json:"total"`
+}
+
 // QueueItem defines model for QueueItem.
 type QueueItem struct {
-	Author             *string    `json:"author,omitempty"`
-	AuthorPushCount    *int       `json:"author_push_count,omitempty"`
-	BaseBranch         string     `json:"base_branch"`
-	BaseSha            *string    `json:"base_sha,omitempty"`
-	ConflictCheckCount *int       `json:"conflict_check_count,omitempty"`
-	DependsOn          *[]int     `json:"depends_on,omitempty"`
-	EnqueuedAt         time.Time  `json:"enqueued_at"`
-	HeadBranch         string     `json:"head_branch"`
-	HeadSha            string     `json:"head_sha"`
-	HTMLURL            *string    `json:"html_url,omitempty"`
-	ID                 int        `json:"id"`
-	LastCiSummary      *string    `json:"last_ci_summary,omitempty"`
-	LastCiURL          *string    `json:"last_ci_url,omitempty"`
-	LastError          *string    `json:"last_error,omitempty"`
-	PrNumber           int        `json:"pr_number"`
-	PriorityLabel      *string    `json:"priority_label,omitempty"`
-	PriorityWeight     int        `json:"priority_weight"`
-	RepoFullName       string     `json:"repo_full_name"`
-	State              QueueState `json:"state"`
-	StateEnteredAt     *time.Time `json:"state_entered_at,omitempty"`
-	Title              string     `json:"title"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	Author             *string        `json:"author,omitempty"`
+	AuthorPushCount    *int           `json:"author_push_count,omitempty"`
+	BaseBranch         string         `json:"base_branch"`
+	BaseSha            *string        `json:"base_sha,omitempty"`
+	BranchUpdateCount  *int           `json:"branch_update_count,omitempty"`
+	CiStartedAt        *time.Time     `json:"ci_started_at,omitempty"`
+	CiTimeoutMin       *int           `json:"ci_timeout_min,omitempty"`
+	ConflictCheckCount *int           `json:"conflict_check_count,omitempty"`
+	DependsOn          *[]int         `json:"depends_on,omitempty"`
+	EjectCategory      *EjectCategory `json:"eject_category,omitempty"`
+	EnqueuedAt         time.Time      `json:"enqueued_at"`
+	HeadBranch         string         `json:"head_branch"`
+	HeadSha            string         `json:"head_sha"`
+	HTMLURL            *string        `json:"html_url,omitempty"`
+	ID                 int            `json:"id"`
+	LastCiSummary      *string        `json:"last_ci_summary,omitempty"`
+	LastCiURL          *string        `json:"last_ci_url,omitempty"`
+	LastError          *string        `json:"last_error,omitempty"`
+	PrNumber           int            `json:"pr_number"`
+	PriorityLabel      *string        `json:"priority_label,omitempty"`
+	PriorityWeight     int            `json:"priority_weight"`
+	PromotedAt         *time.Time     `json:"promoted_at,omitempty"`
+	RepoFullName       string         `json:"repo_full_name"`
+	State              QueueState     `json:"state"`
+	StateEnteredAt     *time.Time     `json:"state_entered_at,omitempty"`
+	Title              string         `json:"title"`
+	UpdatedAt          time.Time      `json:"updated_at"`
 }
 
 // QueueListResponse defines model for QueueListResponse.
@@ -441,21 +656,40 @@ type ReadyResponse struct {
 	Status   string `json:"status"`
 }
 
+// RepoAnalytics defines model for RepoAnalytics.
+type RepoAnalytics struct {
+	ActiveCount      int            `json:"active_count"`
+	AvgLeadTimeSec   *int           `json:"avg_lead_time_sec,omitempty"`
+	BranchUpdates    int            `json:"branch_updates"`
+	CancelledMainCi  int            `json:"cancelled_main_ci"`
+	DryRun           bool           `json:"dry_run"`
+	Ejected          int            `json:"ejected"`
+	EnrollmentMode   EnrollmentMode `json:"enrollment_mode"`
+	MergedByQueue    int            `json:"merged_by_queue"`
+	MergedExternally int            `json:"merged_externally"`
+	Paused           bool           `json:"paused"`
+	PoolName         string         `json:"pool_name"`
+	QueuedCount      int            `json:"queued_count"`
+	RepoFullName     string         `json:"repo_full_name"`
+	SuccessRate      *float32       `json:"success_rate,omitempty"`
+}
+
 // RepoDiagnostic defines model for RepoDiagnostic.
 type RepoDiagnostic struct {
-	BlockAdminMergeOverride bool     `json:"block_admin_merge_override"`
-	BlockOnOutdatedBranch   bool     `json:"block_on_outdated_branch"`
-	DefaultBranch           string   `json:"default_branch"`
-	DefaultMergeStyle       string   `json:"default_merge_style"`
-	DryRun                  bool     `json:"dry_run"`
-	FullName                string   `json:"full_name"`
-	HasBranchProtection     bool     `json:"has_branch_protection"`
-	HTMLURL                 *string  `json:"html_url,omitempty"`
-	Managed                 bool     `json:"managed"`
-	Paused                  bool     `json:"paused"`
-	PoolName                string   `json:"pool_name"`
-	StatusCheckContexts     []string `json:"status_check_contexts"`
-	StatusCheckEnabled      bool     `json:"status_check_enabled"`
+	BlockAdminMergeOverride bool            `json:"block_admin_merge_override"`
+	BlockOnOutdatedBranch   bool            `json:"block_on_outdated_branch"`
+	DefaultBranch           string          `json:"default_branch"`
+	DefaultMergeStyle       string          `json:"default_merge_style"`
+	DryRun                  bool            `json:"dry_run"`
+	EnrollmentMode          *EnrollmentMode `json:"enrollment_mode,omitempty"`
+	FullName                string          `json:"full_name"`
+	HasBranchProtection     bool            `json:"has_branch_protection"`
+	HTMLURL                 *string         `json:"html_url,omitempty"`
+	Managed                 bool            `json:"managed"`
+	Paused                  bool            `json:"paused"`
+	PoolName                string          `json:"pool_name"`
+	StatusCheckContexts     []string        `json:"status_check_contexts"`
+	StatusCheckEnabled      bool            `json:"status_check_enabled"`
 }
 
 // RepoDiagnosticsListResponse defines model for RepoDiagnosticsListResponse.
@@ -564,6 +798,19 @@ type UpdateOperationStatus struct {
 	UpdatedAt     time.Time            `json:"updated_at"`
 }
 
+// WebhookTelemetry defines model for WebhookTelemetry.
+type WebhookTelemetry struct {
+	Accepted24H    int        `json:"accepted_24h"`
+	Failed24H      int        `json:"failed_24h"`
+	Ignored24H     int        `json:"ignored_24h"`
+	InvalidSig24H  int        `json:"invalid_sig_24h"`
+	LastEvent      *string    `json:"last_event,omitempty"`
+	LastOutcome    *string    `json:"last_outcome,omitempty"`
+	LastReceivedAt *time.Time `json:"last_received_at,omitempty"`
+	LastRepo       *string    `json:"last_repo,omitempty"`
+	Received24H    int        `json:"received_24h"`
+}
+
 // OwnerParam defines model for OwnerParam.
 type OwnerParam = string
 
@@ -573,6 +820,16 @@ type PRParam = int
 // RepoParam defines model for RepoParam.
 type RepoParam = string
 
+// GetAnalyticsParams defines parameters for GetAnalytics.
+type GetAnalyticsParams struct {
+	Window      *GetAnalyticsParamsWindow `form:"window,omitempty" json:"window,omitempty"`
+	Repo        *string                   `form:"repo,omitempty" json:"repo,omitempty"`
+	TzOffsetMin *int                      `form:"tz_offset_min,omitempty" json:"tz_offset_min,omitempty"`
+}
+
+// GetAnalyticsParamsWindow defines parameters for GetAnalytics.
+type GetAnalyticsParamsWindow string
+
 // ListEventsParams defines parameters for ListEvents.
 type ListEventsParams struct {
 	Repo   *string `form:"repo,omitempty" json:"repo,omitempty"`
@@ -581,6 +838,17 @@ type ListEventsParams struct {
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
 }
+
+// ListQueueHistoryParams defines parameters for ListQueueHistory.
+type ListQueueHistoryParams struct {
+	Repo   *string                      `form:"repo,omitempty" json:"repo,omitempty"`
+	State  *ListQueueHistoryParamsState `form:"state,omitempty" json:"state,omitempty"`
+	Limit  *int                         `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int                         `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListQueueHistoryParamsState defines parameters for ListQueueHistory.
+type ListQueueHistoryParamsState string
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -602,6 +870,9 @@ type ApplySystemUpdateJSONRequestBody = ApplyUpdateRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
+	// (GET /api/v1/analytics)
+	GetAnalytics(c *gin.Context, params GetAnalyticsParams)
 	// Login Authenticate with admin token and set HttpOnly session cookie
 	// (POST /api/v1/auth/login)
 	Login(c *gin.Context)
@@ -647,6 +918,12 @@ type ServerInterface interface {
 	// ListQueues List active and queued items grouped by repository
 	// (GET /api/v1/queues)
 	ListQueues(c *gin.Context)
+	// ListQueueHistory List paginated completed (merged, ejected, removed) queue items
+	// (GET /api/v1/queues/history)
+	ListQueueHistory(c *gin.Context, params ListQueueHistoryParams)
+	// ReconcileAllRepos Trigger immediate discovery and queue reconciliation across all managed repositories
+	// (POST /api/v1/queues/reconcile-all)
+	ReconcileAllRepos(c *gin.Context)
 	// GetRepoQueue Get queue snapshot for a single repository
 	// (GET /api/v1/queues/{owner}/{repo})
 	GetRepoQueue(c *gin.Context, owner OwnerParam, repo RepoParam)
@@ -656,6 +933,9 @@ type ServerInterface interface {
 	// PromoteQueueItem Promote a queued PR to top priority weight
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/promote)
 	PromoteQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
+	// RetryQueueItem Clear failed label, re-enroll an open PR into the queue, and trigger reconciliation
+	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/retry)
+	RetryQueueItem(c *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam)
 	// PauseRepo Pause merge queue processing for a repository
 	// (POST /api/v1/queues/{owner}/{repo}/pause)
 	PauseRepo(c *gin.Context, owner OwnerParam, repo RepoParam)
@@ -696,6 +976,49 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(c *gin.Context)
+
+// GetAnalytics operation middleware
+func (siw *ServerInterfaceWrapper) GetAnalytics(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAnalyticsParams
+
+	// ------------- Optional query parameter "window" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "window", c.Request.URL.Query(), &params.Window, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter window: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "repo" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "repo", c.Request.URL.Query(), &params.Repo, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "tz_offset_min" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "tz_offset_min", c.Request.URL.Query(), &params.TzOffsetMin, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter tz_offset_min: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetAnalytics(c, params)
+}
 
 // Login operation middleware
 func (siw *ServerInterfaceWrapper) Login(c *gin.Context) {
@@ -1004,6 +1327,70 @@ func (siw *ServerInterfaceWrapper) ListQueues(c *gin.Context) {
 	siw.Handler.ListQueues(c)
 }
 
+// ListQueueHistory operation middleware
+func (siw *ServerInterfaceWrapper) ListQueueHistory(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListQueueHistoryParams
+
+	// ------------- Optional query parameter "repo" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "repo", c.Request.URL.Query(), &params.Repo, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", c.Request.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter state: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", c.Request.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter offset: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListQueueHistory(c, params)
+}
+
+// ReconcileAllRepos operation middleware
+func (siw *ServerInterfaceWrapper) ReconcileAllRepos(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ReconcileAllRepos(c)
+}
+
 // GetRepoQueue operation middleware
 func (siw *ServerInterfaceWrapper) GetRepoQueue(c *gin.Context) {
 
@@ -1122,6 +1509,49 @@ func (siw *ServerInterfaceWrapper) PromoteQueueItem(c *gin.Context) {
 	}
 
 	siw.Handler.PromoteQueueItem(c, owner, repo, pr)
+}
+
+// RetryQueueItem operation middleware
+func (siw *ServerInterfaceWrapper) RetryQueueItem(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr PRParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", c.Param("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pr: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RetryQueueItem(c, owner, repo, pr)
 }
 
 // PauseRepo operation middleware
@@ -1371,13 +1801,17 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/auth/logout", wrapper.Logout)
 	router.GET(options.BaseURL+"/api/v1/auth/me", wrapper.GetAuthStatus)
 	router.GET(options.BaseURL+"/api/v1/overview", wrapper.GetOverview)
+	router.GET(options.BaseURL+"/api/v1/analytics", wrapper.GetAnalytics)
 	router.GET(options.BaseURL+"/api/v1/queues", wrapper.ListQueues)
+	router.GET(options.BaseURL+"/api/v1/queues/history", wrapper.ListQueueHistory)
+	router.POST(options.BaseURL+"/api/v1/queues/reconcile-all", wrapper.ReconcileAllRepos)
 	router.GET(options.BaseURL+"/api/v1/queues/:owner/:repo", wrapper.GetRepoQueue)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/reconcile", wrapper.ReconcileRepo)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/pause", wrapper.PauseRepo)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/resume", wrapper.ResumeRepo)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/eject", wrapper.EjectQueueItem)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/promote", wrapper.PromoteQueueItem)
+	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/items/:pr/retry", wrapper.RetryQueueItem)
 	router.GET(options.BaseURL+"/api/v1/policies/global", wrapper.GetGlobalPolicy)
 	router.PUT(options.BaseURL+"/api/v1/policies/global", wrapper.UpdateGlobalPolicy)
 	router.GET(options.BaseURL+"/api/v1/policies/pools", wrapper.ListRunnerPools)
@@ -1393,6 +1827,28 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/system/update/check", wrapper.CheckSystemUpdate)
 	router.POST(options.BaseURL+"/api/v1/system/update/apply", wrapper.ApplySystemUpdate)
 	router.GET(options.BaseURL+"/api/v1/system/update/status", wrapper.GetSystemUpdateStatus)
+}
+
+type GetAnalyticsRequestObject struct {
+	Params GetAnalyticsParams
+}
+
+type GetAnalyticsResponseObject interface {
+	VisitGetAnalyticsResponse(w http.ResponseWriter) error
+}
+
+type GetAnalytics200JSONResponse AnalyticsResponse
+
+func (response GetAnalytics200JSONResponse) VisitGetAnalyticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type LoginRequestObject struct {
@@ -1763,6 +2219,49 @@ func (response ListQueues200JSONResponse) VisitListQueuesResponse(w http.Respons
 	return err
 }
 
+type ListQueueHistoryRequestObject struct {
+	Params ListQueueHistoryParams
+}
+
+type ListQueueHistoryResponseObject interface {
+	VisitListQueueHistoryResponse(w http.ResponseWriter) error
+}
+
+type ListQueueHistory200JSONResponse QueueHistoryResponse
+
+func (response ListQueueHistory200JSONResponse) VisitListQueueHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReconcileAllReposRequestObject struct {
+}
+
+type ReconcileAllReposResponseObject interface {
+	VisitReconcileAllReposResponse(w http.ResponseWriter) error
+}
+
+type ReconcileAllRepos202JSONResponse ActionResult
+
+func (response ReconcileAllRepos202JSONResponse) VisitReconcileAllReposResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetRepoQueueRequestObject struct {
 	Owner OwnerParam `json:"owner"`
 	Repo  RepoParam  `json:"repo"`
@@ -1831,6 +2330,72 @@ func (response PromoteQueueItem200JSONResponse) VisitPromoteQueueItemResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryQueueItemRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+	Pr    PRParam    `json:"pr"`
+}
+
+type RetryQueueItemResponseObject interface {
+	VisitRetryQueueItemResponse(w http.ResponseWriter) error
+}
+
+type RetryQueueItem200JSONResponse ActionResult
+
+func (response RetryQueueItem200JSONResponse) VisitRetryQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryQueueItem400JSONResponse ErrorResponse
+
+func (response RetryQueueItem400JSONResponse) VisitRetryQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryQueueItem404JSONResponse ErrorResponse
+
+func (response RetryQueueItem404JSONResponse) VisitRetryQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryQueueItem409JSONResponse ErrorResponse
+
+func (response RetryQueueItem409JSONResponse) VisitRetryQueueItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2112,6 +2677,9 @@ func (response GetSystemUpdateStatus200JSONResponse) VisitGetSystemUpdateStatusR
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
+	// (GET /api/v1/analytics)
+	GetAnalytics(ctx context.Context, request GetAnalyticsRequestObject) (GetAnalyticsResponseObject, error)
 	// Login Authenticate with admin token and set HttpOnly session cookie
 	// (POST /api/v1/auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
@@ -2157,6 +2725,12 @@ type StrictServerInterface interface {
 	// ListQueues List active and queued items grouped by repository
 	// (GET /api/v1/queues)
 	ListQueues(ctx context.Context, request ListQueuesRequestObject) (ListQueuesResponseObject, error)
+	// ListQueueHistory List paginated completed (merged, ejected, removed) queue items
+	// (GET /api/v1/queues/history)
+	ListQueueHistory(ctx context.Context, request ListQueueHistoryRequestObject) (ListQueueHistoryResponseObject, error)
+	// ReconcileAllRepos Trigger immediate discovery and queue reconciliation across all managed repositories
+	// (POST /api/v1/queues/reconcile-all)
+	ReconcileAllRepos(ctx context.Context, request ReconcileAllReposRequestObject) (ReconcileAllReposResponseObject, error)
 	// GetRepoQueue Get queue snapshot for a single repository
 	// (GET /api/v1/queues/{owner}/{repo})
 	GetRepoQueue(ctx context.Context, request GetRepoQueueRequestObject) (GetRepoQueueResponseObject, error)
@@ -2166,6 +2740,9 @@ type StrictServerInterface interface {
 	// PromoteQueueItem Promote a queued PR to top priority weight
 	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/promote)
 	PromoteQueueItem(ctx context.Context, request PromoteQueueItemRequestObject) (PromoteQueueItemResponseObject, error)
+	// RetryQueueItem Clear failed label, re-enroll an open PR into the queue, and trigger reconciliation
+	// (POST /api/v1/queues/{owner}/{repo}/items/{pr}/retry)
+	RetryQueueItem(ctx context.Context, request RetryQueueItemRequestObject) (RetryQueueItemResponseObject, error)
 	// PauseRepo Pause merge queue processing for a repository
 	// (POST /api/v1/queues/{owner}/{repo}/pause)
 	PauseRepo(ctx context.Context, request PauseRepoRequestObject) (PauseRepoResponseObject, error)
@@ -2253,6 +2830,32 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictGinServerOptions
+}
+
+// GetAnalytics operation middleware
+func (sh *strictHandler) GetAnalytics(ctx *gin.Context, params GetAnalyticsParams) {
+	var request GetAnalyticsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAnalytics(ctx, request.(GetAnalyticsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAnalytics")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetAnalyticsResponseObject); ok {
+		if err := validResponse.VisitGetAnalyticsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // Login operation middleware
@@ -2655,6 +3258,56 @@ func (sh *strictHandler) ListQueues(ctx *gin.Context) {
 	}
 }
 
+// ListQueueHistory operation middleware
+func (sh *strictHandler) ListQueueHistory(ctx *gin.Context, params ListQueueHistoryParams) {
+	var request ListQueueHistoryRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListQueueHistory(ctx, request.(ListQueueHistoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListQueueHistory")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListQueueHistoryResponseObject); ok {
+		if err := validResponse.VisitListQueueHistoryResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReconcileAllRepos operation middleware
+func (sh *strictHandler) ReconcileAllRepos(ctx *gin.Context) {
+	var request ReconcileAllReposRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ReconcileAllRepos(ctx, request.(ReconcileAllReposRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReconcileAllRepos")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ReconcileAllReposResponseObject); ok {
+		if err := validResponse.VisitReconcileAllReposResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetRepoQueue operation middleware
 func (sh *strictHandler) GetRepoQueue(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
 	var request GetRepoQueueRequestObject
@@ -2741,6 +3394,34 @@ func (sh *strictHandler) PromoteQueueItem(ctx *gin.Context, owner OwnerParam, re
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(PromoteQueueItemResponseObject); ok {
 		if err := validResponse.VisitPromoteQueueItemResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RetryQueueItem operation middleware
+func (sh *strictHandler) RetryQueueItem(ctx *gin.Context, owner OwnerParam, repo RepoParam, pr PRParam) {
+	var request RetryQueueItemRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+	request.Pr = pr
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.RetryQueueItem(ctx, request.(RetryQueueItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RetryQueueItem")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RetryQueueItemResponseObject); ok {
+		if err := validResponse.VisitRetryQueueItemResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

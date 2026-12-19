@@ -18,6 +18,15 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 	since := time.Now().UTC().Add(-24 * time.Hour)
 	merged24h, _ := s.store.CountEventsSince(ctx, "merged", since)
 	ejected24h, _ := s.store.CountEventsSince(ctx, "ejected", since)
+	whStats, _ := s.store.GetWebhookStats(ctx, since)
+	knownRepos, _ := s.store.ListKnownRepos(ctx)
+	managedRepos := 0
+	for _, kr := range knownRepos {
+		if gp.IsRepoAllowed(kr.FullName) {
+			managedRepos++
+		}
+	}
+	rt := s.engine.RuntimeSnapshot()
 
 	activeHeads := 0
 	totalQueued := 0
@@ -58,8 +67,11 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 		GlobalDryRun:  gp.DryRun,
 		ActiveHeads:   activeHeads,
 		TotalQueued:   totalQueued,
-		Merged24H:     merged24h,
-		Ejected24H:    ejected24h,
-		Pools:         poolViews,
+		Merged24H:          merged24h,
+		Ejected24H:         ejected24h,
+		UptimeSec:          intPtr(rt.UptimeSec),
+		ManagedRepos:       intPtr(managedRepos),
+		WebhookReceived24H: intPtr(whStats.Received),
+		Pools:              poolViews,
 	}, nil
 }

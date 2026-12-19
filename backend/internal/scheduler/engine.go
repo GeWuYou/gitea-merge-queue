@@ -24,12 +24,21 @@ type RepoDiagnostic struct {
 	Paused                  bool     `json:"paused"`
 	DryRun                  bool     `json:"dry_run"`
 	PoolName                string   `json:"pool_name"`
+	EnrollmentMode          string   `json:"enrollment_mode"`
 	HasBranchProtection     bool     `json:"has_branch_protection"`
 	StatusCheckEnabled      bool     `json:"status_check_enabled"`
 	BlockOnOutdatedBranch   bool     `json:"block_on_outdated_branch"`
 	BlockAdminMergeOverride bool     `json:"block_admin_merge_override"`
 	StatusCheckContexts     []string `json:"status_check_contexts"`
 	HTMLURL                 string   `json:"html_url"`
+}
+
+// RuntimeSnapshot captures lightweight in-memory engine health and uptime telemetry.
+type RuntimeSnapshot struct {
+	StartedAt        time.Time
+	UptimeSec        int
+	LastReconcileAt  *time.Time
+	UnprotectedRepos int
 }
 
 // Engine coordinates webhook wakeups, background reconciliation, per-repo locks, and pool scheduling.
@@ -41,8 +50,14 @@ type Engine struct {
 	strategy SchedulingStrategy
 	logger   *slog.Logger
 
-	baseCtx context.Context
-	now     func() time.Time
+	baseCtx   context.Context
+	now       func() time.Time
+	startedAt time.Time
+
+	statsMu          sync.RWMutex
+	lastReconcileAt  time.Time
+	unprotectedRepos int
+	lastPruneAt      time.Time
 
 	repoLocksMu sync.Mutex
 	repoLocks   map[string]*sync.Mutex
@@ -72,6 +87,7 @@ func NewEngine(
 	if logger == nil {
 		logger = slog.Default()
 	}
+	nowFn := func() time.Time { return time.Now().UTC() }
 	e := &Engine{
 		store:     st,
 		forge:     fc,
@@ -80,7 +96,8 @@ func NewEngine(
 		strategy:  SerialPoolStrategy{},
 		logger:    logger,
 		baseCtx:   context.Background(),
-		now:       func() time.Time { return time.Now().UTC() },
+		now:       nowFn,
+		startedAt: nowFn(),
 		repoLocks: make(map[string]*sync.Mutex),
 		wakeCh:    make(chan string, 256),
 		queued:    make(map[string]struct{}),
@@ -89,6 +106,31 @@ func NewEngine(
 		e.NotifyAllKnown()
 	})
 	return e
+}
+
+// RuntimeSnapshot returns current uptime, last reconciliation time, and cached protection count.
+func (e *Engine) RuntimeSnapshot() RuntimeSnapshot {
+	now := e.now()
+	uptime := int(now.Sub(e.startedAt).Seconds())
+	if uptime < 0 {
+		uptime = 0
+	}
+	e.statsMu.RLock()
+	lastRec := e.lastReconcileAt
+	unprotected := e.unprotectedRepos
+	e.statsMu.RUnlock()
+
+	var lastPtr *time.Time
+	if !lastRec.IsZero() {
+		cp := lastRec
+		lastPtr = &cp
+	}
+	return RuntimeSnapshot{
+		StartedAt:        e.startedAt,
+		UptimeSec:        uptime,
+		LastReconcileAt:  lastPtr,
+		UnprotectedRepos: unprotected,
+	}
 }
 
 // BotUser returns the discovered authenticated Gitea bot account.
@@ -176,6 +218,19 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 			if now.Sub(lastIdle) >= time.Duration(gp.ReconcileIdleSec)*time.Second {
 				lastIdle = now
 				go e.DiscoverAndNotify(ctx)
+				e.statsMu.Lock()
+				shouldPrune := now.Sub(e.lastPruneAt) >= 6*time.Hour
+				if shouldPrune {
+					e.lastPruneAt = now
+				}
+				e.statsMu.Unlock()
+				if shouldPrune {
+					go func(cutoff time.Time) {
+						pruneCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+						defer cancel()
+						_ = e.store.PruneWebhookDeliveries(pruneCtx, cutoff)
+					}(now.Add(-30 * 24 * time.Hour))
+				}
 			}
 		}
 	}
@@ -194,6 +249,7 @@ func (e *Engine) DiscoverAndNotify(ctx context.Context) {
 		return
 	}
 	gp := e.policy.Global()
+	unprotected := 0
 	for _, r := range repos {
 		_ = e.store.UpsertKnownRepo(runCtx, domain.KnownRepo{
 			FullName:          r.FullName,
@@ -204,10 +260,29 @@ func (e *Engine) DiscoverAndNotify(ctx context.Context) {
 		})
 		if gp.IsRepoAllowed(r.FullName) {
 			if owner, repo, ok := splitRepoFullName(r.FullName); ok {
+				if bps, bpErr := e.forge.ListBranchProtections(runCtx, owner, repo); bpErr == nil {
+					hasProt := false
+					for _, bp := range bps {
+						pattern := bp.RuleName
+						if pattern == "" {
+							pattern = bp.BranchName
+						}
+						if matchBranchRule(pattern, r.DefaultBranch) {
+							hasProt = true
+							break
+						}
+					}
+					if !hasProt {
+						unprotected++
+					}
+				}
 				e.NotifyRepo(owner, repo)
 			}
 		}
 	}
+	e.statsMu.Lock()
+	e.unprotectedRepos = unprotected
+	e.statsMu.Unlock()
 }
 
 // NotifyRepo queues a debounced asynchronous reconciliation for owner/repo.
@@ -284,7 +359,13 @@ func (e *Engine) ReconcileRepo(ctx context.Context, owner, repo string) error {
 	mu := e.repoMutex(owner + "/" + repo)
 	mu.Lock()
 	defer mu.Unlock()
-	return e.reconcileRepoLocked(ctx, owner, repo)
+	err := e.reconcileRepoLocked(ctx, owner, repo)
+	if err == nil {
+		e.statsMu.Lock()
+		e.lastReconcileAt = e.now()
+		e.statsMu.Unlock()
+	}
+	return err
 }
 
 func (e *Engine) repoMutex(fullName string) *sync.Mutex {
@@ -317,7 +398,69 @@ func (e *Engine) ManualEject(ctx context.Context, owner, repo string, prNumber i
 		reason = "Manually ejected via merge queue console"
 	}
 	eff := e.policy.Effective(ctx, owner, repo, item.BaseBranch)
-	e.eject(ctx, owner, repo, eff, *item, reason, item.LastCIURL)
+	e.eject(ctx, owner, repo, eff, *item, domain.EjectManual, reason, item.LastCIURL)
+	return nil
+}
+
+// ManualRetry clears the failed label, re-enrolls an open PR (adding the queue label in label mode),
+// and triggers an immediate reconciliation.
+func (e *Engine) ManualRetry(ctx context.Context, owner, repo string, prNumber int) error {
+	fullName := owner + "/" + repo
+	mu := e.repoMutex(fullName)
+	mu.Lock()
+	defer mu.Unlock()
+
+	if existing, err := e.store.GetOpenQueueItem(ctx, fullName, prNumber); err != nil {
+		return err
+	} else if existing != nil {
+		return domain.ErrAlreadyQueued
+	}
+
+	pr, err := e.forge.GetPull(ctx, owner, repo, prNumber)
+	if err != nil {
+		return err
+	}
+	if pr.Merged || pr.State != "open" {
+		return domain.ErrPRNotOpen
+	}
+
+	eff := e.policy.Effective(ctx, owner, repo, pr.BaseBranch)
+	if !eff.DryRun {
+		if eff.Labels.Failed != "" && pr.HasLabel(eff.Labels.Failed) {
+			e.removeLabelByName(ctx, owner, repo, prNumber, eff.Labels.Failed)
+		}
+		if eff.EffectiveEnrollmentMode() == "label" && eff.Labels.Queue != "" && !pr.HasLabel(eff.Labels.Queue) {
+			labels, lErr := e.forge.ListLabels(ctx, owner, repo)
+			if lErr == nil {
+				var queueID int64
+				for _, l := range labels {
+					if strings.EqualFold(l.Name, eff.Labels.Queue) {
+						queueID = l.ID
+						break
+					}
+				}
+				if queueID == 0 {
+					if created, cErr := e.forge.CreateLabel(ctx, owner, repo, eff.Labels.Queue, "#1d76db", "Enroll pull request into automated merge queue"); cErr == nil {
+						queueID = created.ID
+					}
+				}
+				if queueID > 0 {
+					if aErr := e.forge.AddIssueLabels(ctx, owner, repo, prNumber, []int64{queueID}); aErr != nil {
+						return fmt.Errorf("add queue label on retry: %w", aErr)
+					}
+				}
+			}
+		}
+	}
+
+	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: fullName,
+		PRNumber:     prNumber,
+		Kind:         "manual_retry",
+		HeadSHA:      pr.HeadSHA,
+		Message:      fmt.Sprintf("Manually retried PR #%d via console", prNumber),
+	})
+	e.NotifyRepo(owner, repo)
 	return nil
 }
 
@@ -400,6 +543,7 @@ func (e *Engine) RepoDiagnostics(ctx context.Context) ([]RepoDiagnostic, error) 
 	}
 	gp := e.policy.Global()
 	out := make([]RepoDiagnostic, 0, len(repos))
+	unprotected := 0
 	for _, r := range repos {
 		_ = e.store.UpsertKnownRepo(ctx, domain.KnownRepo{
 			FullName:          r.FullName,
@@ -421,6 +565,7 @@ func (e *Engine) RepoDiagnostics(ctx context.Context) ([]RepoDiagnostic, error) 
 			Paused:              eff.Paused,
 			DryRun:              eff.DryRun,
 			PoolName:            eff.PoolName,
+			EnrollmentMode:      eff.EffectiveEnrollmentMode(),
 			StatusCheckContexts: []string{},
 			HTMLURL:             r.HTMLURL,
 		}
@@ -445,7 +590,13 @@ func (e *Engine) RepoDiagnostics(ctx context.Context) ([]RepoDiagnostic, error) 
 				}
 			}
 		}
+		if diag.Managed && !diag.HasBranchProtection {
+			unprotected++
+		}
 		out = append(out, diag)
 	}
+	e.statsMu.Lock()
+	e.unprotectedRepos = unprotected
+	e.statsMu.Unlock()
 	return out, nil
 }

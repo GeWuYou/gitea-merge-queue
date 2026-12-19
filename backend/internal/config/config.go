@@ -24,6 +24,7 @@ type Config struct {
 	BootstrapConfig     string
 	LogLevel            string
 	WebEnabled          bool
+	MetricsEnabled      bool
 	UpdateCheckEnabled  bool
 	UpdateRepo          string
 	UpdateChannel       string
@@ -53,6 +54,7 @@ func Load() (Config, error) {
 		BootstrapConfig:     strings.TrimSpace(os.Getenv("MQ_BOOTSTRAP_CONFIG")),
 		LogLevel:            envOrDefault("MQ_LOG_LEVEL", "info"),
 		WebEnabled:          envBoolOrDefault("MQ_WEB_ENABLED", true),
+		MetricsEnabled:      envBoolOrDefault("MQ_METRICS_ENABLED", true),
 		UpdateCheckEnabled:  envBoolOrDefault("MQ_UPDATE_CHECK_ENABLED", true),
 		UpdateRepo:          envOrDefault("MQ_UPDATE_REPO", "GeWuYou/gitea-merge-queue"),
 		UpdateChannel:       strings.ToLower(envOrDefault("MQ_UPDATE_CHANNEL", "stable")),

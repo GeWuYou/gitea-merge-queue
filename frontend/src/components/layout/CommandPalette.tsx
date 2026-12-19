@@ -1,16 +1,20 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import {
-  Activity,
   ArrowUpCircle,
   FolderGit2,
+  GitMerge,
   Languages,
+  LayoutDashboard,
   Moon,
+  RefreshCw,
   ScrollText,
   Search,
   Sliders,
   Sun,
 } from 'lucide-react'
+import { api } from '@/api/client'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, Input } from '@/components/ui/controls'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -24,9 +28,11 @@ export function CommandPalette() {
     toggleTheme,
     toggleLocale,
     setUpdateModalOpen,
+    showToast,
   } = useUIStore()
   const t = getMessages(locale)
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const [query, setQuery] = useState('')
 
   const commands = useMemo(
@@ -35,8 +41,15 @@ export function CommandPalette() {
         id: 'nav-dashboard',
         group: t.command.groupNav,
         label: t.nav.dashboard,
-        icon: Activity,
+        icon: LayoutDashboard,
         run: () => navigate('/'),
+      },
+      {
+        id: 'nav-queues',
+        group: t.command.groupNav,
+        label: t.nav.queues,
+        icon: GitMerge,
+        run: () => navigate('/queues'),
       },
       {
         id: 'nav-repos',
@@ -60,6 +73,23 @@ export function CommandPalette() {
         run: () => navigate('/events'),
       },
       {
+        id: 'act-reconcile-all',
+        group: t.command.groupActions,
+        label: t.command.reconcileAll,
+        icon: RefreshCw,
+        run: () => {
+          void api
+            .reconcileAll()
+            .then(() => {
+              showToast('success', t.dashboard.reconcileAllDone)
+              void qc.invalidateQueries({ queryKey: ['overview'] })
+              void qc.invalidateQueries({ queryKey: ['queues'] })
+              void qc.invalidateQueries({ queryKey: ['analytics'] })
+            })
+            .catch((e: Error) => showToast('error', e.message))
+        },
+      },
+      {
         id: 'act-update',
         group: t.command.groupActions,
         label: t.command.openUpdate,
@@ -81,7 +111,7 @@ export function CommandPalette() {
         run: () => toggleLocale(),
       },
     ],
-    [t, theme, navigate, setUpdateModalOpen, toggleTheme, toggleLocale],
+    [t, theme, navigate, qc, showToast, setUpdateModalOpen, toggleTheme, toggleLocale],
   )
 
   const filtered = useMemo(() => {

@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
 	"github.com/GeWuYou/gitea-merge-queue/internal/diagnostics"
@@ -123,6 +124,14 @@ func strPtrOrNil(v string) *string {
 
 func intPtr(v int) *int {
 	return &v
+}
+
+func timePtrOrNil(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	cp := t
+	return &cp
 }
 
 func isErr(err, target error) bool {

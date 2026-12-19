@@ -17,6 +17,11 @@ func (s *Server) ListRepos(ctx context.Context, _ generated.ListReposRequestObje
 		if ctxs == nil {
 			ctxs = []string{}
 		}
+		var enrollMode *generated.EnrollmentMode
+		if d.EnrollmentMode != "" {
+			em := generated.EnrollmentMode(d.EnrollmentMode)
+			enrollMode = &em
+		}
 		out = append(out, generated.RepoDiagnostic{
 			FullName:                d.FullName,
 			DefaultBranch:           d.DefaultBranch,
@@ -25,6 +30,7 @@ func (s *Server) ListRepos(ctx context.Context, _ generated.ListReposRequestObje
 			Paused:                  d.Paused,
 			DryRun:                  d.DryRun,
 			PoolName:                d.PoolName,
+			EnrollmentMode:          enrollMode,
 			HasBranchProtection:     d.HasBranchProtection,
 			StatusCheckEnabled:      d.StatusCheckEnabled,
 			BlockOnOutdatedBranch:   d.BlockOnOutdatedBranch,

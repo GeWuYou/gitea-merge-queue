@@ -16,6 +16,7 @@ import (
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
 	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store"
 	"github.com/GeWuYou/gitea-merge-queue/internal/store/sqlite"
 )
 
@@ -710,5 +711,79 @@ func TestScenario11_AutoReadyEnrollmentAndGuards(t *testing.T) {
 	}
 	if !ff.pulls["acme/core-engine#6"].Merged {
 		t.Fatal("expected PR #6 auto-re-enrolled and merged after new commit push")
+	}
+}
+
+func TestScenario12_TelemetryTimingEjectCategoriesAndManualRetry(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.EnrollmentMode = "label"
+	gp.CancelSupersededMainCI = false
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	eng.now = func() time.Time { return now }
+
+	ff.addRepo("gewuyou/CoreGrid", "main-1")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{
+		Number: 20, Title: "feat: behind base", HeadSHA: "h20", MergeBase: "main-0", Mergeable: true, Labels: q,
+	})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{
+		Number: 21, Title: "fix: flaky", HeadSHA: "h21", MergeBase: "main-1", Mergeable: true, Labels: q,
+	})
+
+	ctx := context.Background()
+	// Reconcile 1: PR #20 promotes, updates branch (+1), enters WAITING_CI; PR #21 stays QUEUED.
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	// Advance clock by 3 minutes and pass PR #20 CI.
+	now = now.Add(3 * time.Minute)
+	updated20 := ff.pulls["gewuyou/CoreGrid#20"].HeadSHA
+	ff.setStatus("gewuyou/CoreGrid", updated20, "CI", "success")
+	// PR #21 will fail CI once promoted and updated.
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile 2: %v", err)
+	}
+	// Fail PR #21 CI after 2 minutes.
+	now = now.Add(2 * time.Minute)
+	updated21 := ff.pulls["gewuyou/CoreGrid#21"].HeadSHA
+	ff.setStatus("gewuyou/CoreGrid", updated21, "CI", "failure")
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile 3: %v", err)
+	}
+
+	hist, total, err := st.ListTerminalQueueItems(ctx, store.HistoryFilter{Limit: 10})
+	if err != nil || total != 2 {
+		t.Fatalf("expected 2 terminal items, got total=%d err=%v", total, err)
+	}
+	var mItem, eItem *domain.QueueItem
+	for i := range hist {
+		switch hist[i].PRNumber {
+		case 20:
+			mItem = &hist[i]
+		case 21:
+			eItem = &hist[i]
+		}
+	}
+	if mItem == nil || !mItem.MergedByQueue || mItem.BranchUpdateCount != 1 || mItem.LeadTimeSec() == nil || *mItem.LeadTimeSec() != 180 {
+		t.Fatalf("unexpected merged item telemetry: %+v", mItem)
+	}
+	if eItem == nil || eItem.EjectCategory != domain.EjectCIFailed || eItem.WaitTimeSec() == nil || *eItem.WaitTimeSec() != 180 {
+		t.Fatalf("unexpected ejected item telemetry: %+v", eItem)
+	}
+
+	// Retry merged PR #20 -> ErrPRNotOpen.
+	if err := eng.ManualRetry(ctx, "gewuyou", "CoreGrid", 20); err != domain.ErrPRNotOpen {
+		t.Fatalf("expected ErrPRNotOpen retrying merged PR, got %v", err)
+	}
+	// Retry ejected open PR #21 -> clears failed label, re-adds queue label!
+	if err := eng.ManualRetry(ctx, "gewuyou", "CoreGrid", 21); err != nil {
+		t.Fatalf("manual retry #21 failed: %v", err)
+	}
+	pr21 := ff.pulls["gewuyou/CoreGrid#21"]
+	if pr21.HasLabel("merge-queue:failed") || !pr21.HasLabel("merge-queue") {
+		t.Fatalf("expected failed label removed and merge-queue re-added on retry, labels=%+v", pr21.Labels)
 	}
 }

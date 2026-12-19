@@ -428,11 +428,11 @@ export function UpdateDialog() {
             <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/50 p-3.5 space-y-2">
               <div className="text-xs font-semibold text-[var(--app-fg)]">{t.update.manualTitle}</div>
               <p className="text-xs text-[var(--app-fg-muted)]">{t.update.manualDesc}</p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-mono text-[var(--app-fg)] overflow-x-auto">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <code className="w-full sm:flex-1 min-w-0 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-mono text-[var(--app-fg)] overflow-x-auto">
                   {manualCommand}
                 </code>
-                <Button size="sm" variant="outline" onClick={handleCopy}>
+                <Button size="sm" variant="outline" className="w-full sm:w-auto shrink-0" onClick={handleCopy}>
                   {copied ? <Check className="h-3.5 w-3.5 text-[var(--app-success)]" /> : <Copy className="h-3.5 w-3.5" />}
                   <span>{copied ? t.status.copied : t.status.copy}</span>
                 </Button>

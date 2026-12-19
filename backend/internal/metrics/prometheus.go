@@ -1,0 +1,237 @@
+package metrics
+
+import (
+	"fmt"
+	"net/http"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
+	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store"
+	"github.com/gin-gonic/gin"
+)
+
+// NewHandler serves a zero-dependency Prometheus / OpenMetrics 0.0.4 text endpoint backed by SQLite and engine state.
+func NewHandler(version string, st store.Store, pm *policy.Manager, eng *scheduler.Engine) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx := c.Request.Context()
+		gp := pm.Global()
+		pools := pm.Pools()
+		openItems, err := st.ListOpenQueueItems(ctx)
+		if err != nil {
+			c.String(http.StatusInternalServerError, "# error collecting queue items\n")
+			return
+		}
+		knownRepos, _ := st.ListKnownRepos(ctx)
+		eventsByKind, _ := st.CountAllEventsByKind(ctx)
+		repoKindCounts, _ := st.CountRepoEventsByKind(ctx)
+		whByOutcome, _ := st.CountWebhookDeliveriesByOutcome(ctx)
+		since30d := time.Now().UTC().Add(-30 * 24 * time.Hour)
+		completed30d, _ := st.ListCompletedItemsSince(ctx, &since30d, "")
+		allCompleted, _ := st.ListCompletedItemsSince(ctx, nil, "")
+
+		activeHeads := 0
+		queuedItems := 0
+		for _, it := range openItems {
+			if it.State.IsActive() {
+				activeHeads++
+			} else {
+				queuedItems++
+			}
+		}
+
+		managedRepos := 0
+		pausedRepos := 0
+		for _, kr := range knownRepos {
+			if !gp.IsRepoAllowed(kr.FullName) {
+				continue
+			}
+			managedRepos++
+			owner, repo, ok := splitRepo(kr.FullName)
+			if ok && pm.EffectiveLocal(owner, repo, kr.DefaultBranch).Paused {
+				pausedRepos++
+			}
+		}
+
+		botLogin := ""
+		if u, ok := eng.BotUser(); ok {
+			botLogin = u.Login
+		}
+		rt := eng.RuntimeSnapshot()
+
+		var b strings.Builder
+		b.Grow(4096)
+
+		fmt.Fprintf(&b, "# HELP mergequeue_info Build and bot metadata for gitea-merge-queue.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_info gauge\n")
+		fmt.Fprintf(&b, "mergequeue_info{version=\"%s\",bot_login=\"%s\"} 1\n", escapeLabel(version), escapeLabel(botLogin))
+
+		fmt.Fprintf(&b, "# HELP mergequeue_uptime_seconds Process uptime in seconds.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_uptime_seconds gauge\n")
+		fmt.Fprintf(&b, "mergequeue_uptime_seconds %d\n", rt.UptimeSec)
+
+		fmt.Fprintf(&b, "# HELP mergequeue_engine_enabled Whether global merge queue scheduling is enabled (1=yes, 0=no).\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_engine_enabled gauge\n")
+		fmt.Fprintf(&b, "mergequeue_engine_enabled %d\n", boolInt(gp.Enabled))
+
+		fmt.Fprintf(&b, "# HELP mergequeue_engine_dry_run Whether global dry-run mode is enabled (1=yes, 0=no).\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_engine_dry_run gauge\n")
+		fmt.Fprintf(&b, "mergequeue_engine_dry_run %d\n", boolInt(gp.DryRun))
+
+		fmt.Fprintf(&b, "# HELP mergequeue_active_heads Current active head PR count across all repositories.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_active_heads gauge\n")
+		fmt.Fprintf(&b, "mergequeue_active_heads %d\n", activeHeads)
+
+		fmt.Fprintf(&b, "# HELP mergequeue_queued_items Current waiting PR count across all repositories.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_queued_items gauge\n")
+		fmt.Fprintf(&b, "mergequeue_queued_items %d\n", queuedItems)
+
+		fmt.Fprintf(&b, "# HELP mergequeue_managed_repos Discovered repositories matched by allowlist/denylist.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_managed_repos gauge\n")
+		fmt.Fprintf(&b, "mergequeue_managed_repos %d\n", managedRepos)
+
+		fmt.Fprintf(&b, "# HELP mergequeue_paused_repos Managed repositories currently paused.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_paused_repos gauge\n")
+		fmt.Fprintf(&b, "mergequeue_paused_repos %d\n", pausedRepos)
+
+		fmt.Fprintf(&b, "# HELP mergequeue_unprotected_repos Managed repositories missing default branch protection.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_unprotected_repos gauge\n")
+		fmt.Fprintf(&b, "mergequeue_unprotected_repos %d\n", rt.UnprotectedRepos)
+
+		if len(pools) > 0 {
+			fmt.Fprintf(&b, "# HELP mergequeue_pool_max_active Configured max active heads per runner pool.\n")
+			fmt.Fprintf(&b, "# TYPE mergequeue_pool_max_active gauge\n")
+			for i := range pools {
+				p := pools[i]
+				fmt.Fprintf(&b, "mergequeue_pool_max_active{pool=\"%s\"} %d\n", escapeLabel(p.Name), p.MaxActive)
+			}
+			fmt.Fprintf(&b, "# HELP mergequeue_pool_active Current active heads per runner pool.\n")
+			fmt.Fprintf(&b, "# TYPE mergequeue_pool_active gauge\n")
+			for i := range pools {
+				p := pools[i]
+				fmt.Fprintf(&b, "mergequeue_pool_active{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolActive(openItems, &p))
+			}
+			fmt.Fprintf(&b, "# HELP mergequeue_pool_queued Current queued items per runner pool.\n")
+			fmt.Fprintf(&b, "# TYPE mergequeue_pool_queued gauge\n")
+			for i := range pools {
+				p := pools[i]
+				fmt.Fprintf(&b, "mergequeue_pool_queued{pool=\"%s\"} %d\n", escapeLabel(p.Name), scheduler.CountPoolQueued(openItems, &p))
+			}
+		}
+
+		fmt.Fprintf(&b, "# HELP mergequeue_events_total Cumulative merge queue audit events by kind.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_events_total counter\n")
+		knownKinds := []string{"enqueued", "branch_updated", "merged", "merged_externally", "ejected", "removed", "superseded_main_ci_cancelled"}
+		seenKinds := make(map[string]bool, len(knownKinds))
+		for _, k := range knownKinds {
+			seenKinds[k] = true
+			fmt.Fprintf(&b, "mergequeue_events_total{kind=\"%s\"} %d\n", escapeLabel(k), eventsByKind[k])
+		}
+		extraKinds := make([]string, 0)
+		for k := range eventsByKind {
+			if !seenKinds[k] {
+				extraKinds = append(extraKinds, k)
+			}
+		}
+		sort.Strings(extraKinds)
+		for _, k := range extraKinds {
+			fmt.Fprintf(&b, "mergequeue_events_total{kind=\"%s\"} %d\n", escapeLabel(k), eventsByKind[k])
+		}
+
+		if len(repoKindCounts) > 0 {
+			fmt.Fprintf(&b, "# HELP mergequeue_repo_events_total Cumulative key merge queue events per repository.\n")
+			fmt.Fprintf(&b, "# TYPE mergequeue_repo_events_total counter\n")
+			for _, rc := range repoKindCounts {
+				fmt.Fprintf(&b, "mergequeue_repo_events_total{repo=\"%s\",kind=\"%s\"} %d\n",
+					escapeLabel(rc.RepoFullName), escapeLabel(rc.Kind), rc.Count)
+			}
+		}
+
+		ejectByCat := make(map[domain.EjectCategory]int)
+		for _, it := range allCompleted {
+			if it.State != domain.StateEjected {
+				continue
+			}
+			cat := it.EjectCategory
+			if cat == "" {
+				cat = domain.ClassifyEjectReason(it.LastError)
+			}
+			ejectByCat[cat]++
+		}
+		fmt.Fprintf(&b, "# HELP mergequeue_ejected_by_category_total Cumulative ejected PR count by root-cause category.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_ejected_by_category_total counter\n")
+		allCats := []domain.EjectCategory{
+			domain.EjectCIFailed, domain.EjectConflict, domain.EjectCITimeout,
+			domain.EjectCIMissing, domain.EjectActivePush, domain.EjectManual,
+			domain.EjectUpdateFailed, domain.EjectMergeRejected, domain.EjectOther,
+		}
+		for _, cat := range allCats {
+			fmt.Fprintf(&b, "mergequeue_ejected_by_category_total{category=\"%s\"} %d\n", escapeLabel(string(cat)), ejectByCat[cat])
+		}
+
+		fmt.Fprintf(&b, "# HELP mergequeue_webhook_deliveries_total Recorded webhook deliveries by outcome (last 30d retention).\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_webhook_deliveries_total counter\n")
+		for _, out := range []string{"accepted", "ignored", "invalid_signature", "bad_request"} {
+			fmt.Fprintf(&b, "mergequeue_webhook_deliveries_total{outcome=\"%s\"} %d\n", out, whByOutcome[out])
+		}
+
+		leadSamples := make([]int, 0)
+		leadSum := 0
+		for _, it := range completed30d {
+			if it.State == domain.StateMerged && it.MergedByQueue {
+				if sec := it.LeadTimeSec(); sec != nil {
+					leadSamples = append(leadSamples, *sec)
+					leadSum += *sec
+				}
+			}
+		}
+		if len(leadSamples) > 0 {
+			sort.Ints(leadSamples)
+			avg := float64(leadSum) / float64(len(leadSamples))
+			p50 := leadSamples[(len(leadSamples)-1)/2]
+			fmt.Fprintf(&b, "# HELP mergequeue_lead_time_seconds_avg Average end-to-end merge lead time in seconds (30d).\n")
+			fmt.Fprintf(&b, "# TYPE mergequeue_lead_time_seconds_avg gauge\n")
+			fmt.Fprintf(&b, "mergequeue_lead_time_seconds_avg %.1f\n", avg)
+			fmt.Fprintf(&b, "# HELP mergequeue_lead_time_seconds_p50 Median (P50) end-to-end merge lead time in seconds (30d).\n")
+			fmt.Fprintf(&b, "# TYPE mergequeue_lead_time_seconds_p50 gauge\n")
+			fmt.Fprintf(&b, "mergequeue_lead_time_seconds_p50 %d\n", p50)
+		}
+
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		fmt.Fprintf(&b, "# HELP mergequeue_go_goroutines Current number of Go goroutines.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_go_goroutines gauge\n")
+		fmt.Fprintf(&b, "mergequeue_go_goroutines %d\n", runtime.NumGoroutine())
+		fmt.Fprintf(&b, "# HELP mergequeue_go_mem_alloc_bytes Bytes of allocated Go heap objects.\n")
+		fmt.Fprintf(&b, "# TYPE mergequeue_go_mem_alloc_bytes gauge\n")
+		fmt.Fprintf(&b, "mergequeue_go_mem_alloc_bytes %d\n", mem.Alloc)
+
+		c.Data(http.StatusOK, "text/plain; version=0.0.4; charset=utf-8", []byte(b.String()))
+	}
+}
+
+func escapeLabel(v string) string {
+	v = strings.ReplaceAll(v, `\`, `\\`)
+	v = strings.ReplaceAll(v, `"`, `\"`)
+	v = strings.ReplaceAll(v, "\n", `\n`)
+	return v
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func splitRepo(full string) (string, string, bool) {
+	parts := strings.SplitN(strings.TrimSpace(full), "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
+}

@@ -2,12 +2,14 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store"
 )
 
 func TestStoreSingleActiveHeadConstraintAndPolicyCAS(t *testing.T) {
@@ -106,5 +108,92 @@ func TestStoreSingleActiveHeadConstraintAndPolicyCAS(t *testing.T) {
 	restoredPolicy, err := backedUp.GetGlobalPolicy(ctx)
 	if err != nil || restoredPolicy.Version != 2 || restoredPolicy.DryRun {
 		t.Fatalf("expected restored policy v2 DryRun=false, got %+v err=%v", restoredPolicy, err)
+	}
+}
+
+func TestMigration002LegacyBackfillAndWebhookTelemetry(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "legacy.db")
+
+	// Simulate an existing pre-002 database by applying only 001_init.sql and inserting legacy rows.
+	raw001, err := migrationsFS.ReadFile("migrations/001_init.sql")
+	if err != nil {
+		t.Fatalf("read 001_init.sql: %v", err)
+	}
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw sqlite: %v", err)
+	}
+	if _, err := rawDB.ExecContext(ctx, string(raw001)); err != nil {
+		t.Fatalf("exec 001: %v", err)
+	}
+	now := time.Now().UTC()
+	ts := formatTime(now.Add(-2 * time.Hour))
+	if _, err := rawDB.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES ('001_init.sql', ?)`, ts); err != nil {
+		t.Fatalf("record 001: %v", err)
+	}
+	if _, err := rawDB.ExecContext(ctx, `
+		INSERT INTO queue_items (
+			repo_full_name, pr_number, base_branch, head_branch, head_sha, title, state,
+			enqueued_at, state_entered_at, updated_at
+		) VALUES ('gewuyou/CoreGrid', 374, 'main', 'feat/old', 'sha374', 'Legacy merged PR', 'MERGED', ?, ?, ?)`,
+		formatTime(now.Add(-3*time.Hour)), ts, ts); err != nil {
+		t.Fatalf("insert legacy queue_item: %v", err)
+	}
+	if _, err := rawDB.ExecContext(ctx, `
+		INSERT INTO audit_events (repo_full_name, pr_number, kind, message, created_at)
+		VALUES ('gewuyou/CoreGrid', 374, 'merged', 'Merged PR #374', ?)`, ts); err != nil {
+		t.Fatalf("insert legacy merged event: %v", err)
+	}
+	_ = rawDB.Close()
+
+	// Reopen via Store.Open() which must run 002_metrics_and_telemetry.sql and backfill legacy rows.
+	st, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open migrated store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	hist, total, err := st.ListTerminalQueueItems(ctx, store.HistoryFilter{Limit: 10})
+	if err != nil || total != 1 || len(hist) != 1 {
+		t.Fatalf("expected 1 backfilled history item, got total=%d len=%d err=%v", total, len(hist), err)
+	}
+	if !hist[0].MergedByQueue || hist[0].CompletedAt.IsZero() {
+		t.Fatalf("expected legacy PR #374 backfilled with MergedByQueue=true and CompletedAt set, got %+v", hist[0])
+	}
+
+	// Verify webhook telemetry append, stats windowing, and pruning.
+	oldTime := now.Add(-40 * 24 * time.Hour)
+	recentTime := now.Add(-10 * time.Minute)
+	if err := st.AppendWebhookDelivery(ctx, domain.WebhookDelivery{
+		Event: "push", RepoFullName: "gewuyou/CoreGrid", Outcome: "accepted", Message: "old", CreatedAt: oldTime,
+	}); err != nil {
+		t.Fatalf("append old webhook: %v", err)
+	}
+	if err := st.AppendWebhookDelivery(ctx, domain.WebhookDelivery{
+		Event: "pull_request", Action: "opened", RepoFullName: "gewuyou/CoreGrid", Outcome: "accepted", Message: "ok", CreatedAt: recentTime,
+	}); err != nil {
+		t.Fatalf("append recent webhook: %v", err)
+	}
+	if err := st.AppendWebhookDelivery(ctx, domain.WebhookDelivery{
+		Event: "pull_request", Outcome: "invalid_signature", Message: "bad sig", CreatedAt: recentTime.Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("append invalid_sig webhook: %v", err)
+	}
+
+	ws, err := st.GetWebhookStats(ctx, now.Add(-24*time.Hour))
+	if err != nil {
+		t.Fatalf("get webhook stats: %v", err)
+	}
+	if ws.Received != 2 || ws.Accepted != 1 || ws.InvalidSig != 1 || ws.LastOutcome != "invalid_signature" {
+		t.Fatalf("unexpected webhook stats: %+v", ws)
+	}
+
+	if err := st.PruneWebhookDeliveries(ctx, now.Add(-30*24*time.Hour)); err != nil {
+		t.Fatalf("prune webhook deliveries: %v", err)
+	}
+	counts, err := st.CountWebhookDeliveriesByOutcome(ctx)
+	if err != nil || counts["accepted"] != 1 || counts["invalid_signature"] != 1 {
+		t.Fatalf("expected pruned counts accepted=1 invalid_signature=1, got %+v err=%v", counts, err)
 	}
 }

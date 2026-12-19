@@ -1,12 +1,15 @@
 package webhook
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
 	"github.com/gin-gonic/gin"
 )
@@ -15,6 +18,11 @@ import (
 type Notifier interface {
 	NotifyRepo(owner, repo string)
 	BotLogin() string
+}
+
+// DeliveryRecorder persists webhook delivery telemetry for dashboard pulse and Prometheus metrics.
+type DeliveryRecorder interface {
+	AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error
 }
 
 type giteaWebhookPayload struct {
@@ -37,6 +45,7 @@ type giteaWebhookPayload struct {
 type Handler struct {
 	secret   string
 	notifier Notifier
+	recorder DeliveryRecorder
 	writer   *httpresponse.Writer
 	logger   *slog.Logger
 }
@@ -54,10 +63,41 @@ func NewHandler(secret string, notifier Notifier, writer *httpresponse.Writer, l
 	}
 }
 
+// WithRecorder attaches an optional DeliveryRecorder for webhook pulse telemetry.
+func (h *Handler) WithRecorder(r DeliveryRecorder) *Handler {
+	h.recorder = r
+	return h
+}
+
+func (h *Handler) record(event, eventType, action, repo, outcome, msg string) {
+	if h.recorder == nil {
+		return
+	}
+	if event == "" {
+		event = "unknown"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := h.recorder.AppendWebhookDelivery(ctx, domain.WebhookDelivery{
+		Event:        event,
+		EventType:    eventType,
+		Action:       action,
+		RepoFullName: repo,
+		Outcome:      outcome,
+		Message:      msg,
+		CreatedAt:    time.Now().UTC(),
+	}); err != nil {
+		h.logger.Debug("record webhook delivery failed", "outcome", outcome, "error", err)
+	}
+}
+
 // Handle processes POST /webhook without blocking Gitea delivery.
 func (h *Handler) Handle(c *gin.Context) {
+	event := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Gitea-Event")))
+	eventType := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Gitea-Event-Type")))
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 2<<20))
 	if err != nil {
+		h.record(event, eventType, "", "", "bad_request", "unable to read webhook body")
 		h.writer.WriteError(c, http.StatusBadRequest, "bad_request", "unable to read webhook body")
 		return
 	}
@@ -66,21 +106,31 @@ func (h *Handler) Handle(c *gin.Context) {
 		sig = c.GetHeader("X-Hub-Signature-256")
 	}
 	if !VerifySignature(h.secret, body, sig) {
+		h.record(event, eventType, "", "", "invalid_signature", "webhook signature verification failed")
 		h.writer.WriteError(c, http.StatusUnauthorized, "invalid_signature", "webhook signature verification failed")
 		return
 	}
 
-	event := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Gitea-Event")))
-	eventType := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Gitea-Event-Type")))
 	if event == "ping" || len(body) == 0 {
+		h.record(event, eventType, "", "", "ignored", "pong")
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "pong"})
 		return
 	}
 
 	var payload giteaWebhookPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
+		h.record(event, eventType, "", "", "bad_request", "invalid json payload")
 		h.writer.WriteError(c, http.StatusBadRequest, "invalid_payload", "invalid json payload")
 		return
+	}
+
+	repoName := ""
+	owner, repo := "", ""
+	if payload.Repository != nil {
+		owner, repo = extractOwnerRepo(payload.Repository.FullName, payload.Repository.Name, payload.Repository.Owner)
+		if owner != "" && repo != "" {
+			repoName = owner + "/" + repo
+		}
 	}
 
 	// Ignore comment or label events authored by the bot itself to prevent self-loops.
@@ -94,22 +144,23 @@ func (h *Handler) Handle(c *gin.Context) {
 	botLogin := h.notifier.BotLogin()
 	if botLogin != "" && strings.EqualFold(sender, botLogin) {
 		if event == "issue_comment" || eventType == "pull_request_label" || payload.Action == "label_updated" || payload.Action == "label_cleared" {
+			h.record(event, eventType, payload.Action, repoName, "ignored", "ignored bot self-event")
 			c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored bot self-event"})
 			return
 		}
 	}
 
-	if payload.Repository != nil {
-		owner, repo := extractOwnerRepo(payload.Repository.FullName, payload.Repository.Name, payload.Repository.Owner)
-		if owner != "" && repo != "" {
-			h.logger.Info("webhook accepted",
-				"event", event,
-				"event_type", eventType,
-				"action", payload.Action,
-				"repo", owner+"/"+repo,
-			)
-			h.notifier.NotifyRepo(owner, repo)
-		}
+	if owner != "" && repo != "" {
+		h.logger.Info("webhook accepted",
+			"event", event,
+			"event_type", eventType,
+			"action", payload.Action,
+			"repo", repoName,
+		)
+		h.notifier.NotifyRepo(owner, repo)
+		h.record(event, eventType, payload.Action, repoName, "accepted", "reconciliation queued")
+	} else {
+		h.record(event, eventType, payload.Action, "", "ignored", "no repository in payload")
 	}
 
 	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})

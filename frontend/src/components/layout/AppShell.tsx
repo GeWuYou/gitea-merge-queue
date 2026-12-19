@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity,
   ArrowUpCircle,
   Check,
   ChevronRight,
   FolderGit2,
+  GitMerge,
   Languages,
+  LayoutDashboard,
   LogOut,
   Menu,
   Moon,
@@ -100,24 +101,27 @@ export function AppShell({ authRequired }: AppShellProps) {
     await qc.invalidateQueries({ queryKey: ['auth'] })
   }
 
+  const liveQueueCount = (overview?.active_heads ?? 0) + (overview?.total_queued ?? 0)
+
   const navGroups = useMemo(
     () => [
       {
         title: t.nav.groupOps,
         items: [
-          { to: '/', label: t.nav.dashboard, icon: Activity, end: true },
-          { to: '/repos', label: t.nav.repos, icon: FolderGit2, end: false },
+          { to: '/', label: t.nav.dashboard, icon: LayoutDashboard, end: true, badge: 0 },
+          { to: '/queues', label: t.nav.queues, icon: GitMerge, end: false, badge: liveQueueCount },
         ],
       },
       {
         title: t.nav.groupGov,
         items: [
-          { to: '/policies', label: t.nav.policies, icon: Sliders, end: false },
-          { to: '/events', label: t.nav.events, icon: ScrollText, end: false },
+          { to: '/repos', label: t.nav.repos, icon: FolderGit2, end: false, badge: 0 },
+          { to: '/policies', label: t.nav.policies, icon: Sliders, end: false, badge: 0 },
+          { to: '/events', label: t.nav.events, icon: ScrollText, end: false, badge: 0 },
         ],
       },
     ],
-    [t],
+    [t, liveQueueCount],
   )
 
   const currentPageLabel = useMemo(() => {
@@ -160,14 +164,22 @@ export function AppShell({ authRequired }: AppShellProps) {
                     onClick={onNavigate}
                     data-active={isActive ? 'true' : 'false'}
                     className={cn(
-                      'app-rail-indicator flex items-center rounded-xl text-sm font-medium transition-colors',
+                      'app-rail-indicator relative flex items-center rounded-xl text-sm font-medium transition-colors',
                       collapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3.5 h-10',
                       !isActive &&
                         'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
                     )}
                   >
                     <Icon className="h-[18px] w-[18px] shrink-0" />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
+                    {!collapsed && <span className="truncate flex-1">{item.label}</span>}
+                    {item.badge > 0 &&
+                      (collapsed ? (
+                        <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--app-primary)]" />
+                      ) : (
+                        <span className="inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] text-[11px] font-semibold tabular-nums">
+                          {item.badge}
+                        </span>
+                      ))}
                   </NavLink>
                 </Tooltip>
               )
@@ -184,7 +196,7 @@ export function AppShell({ authRequired }: AppShellProps) {
         {/* Desktop Collapsible Sidebar */}
         <aside
           className={cn(
-            'hidden md:flex flex-col shrink-0 border-r border-[var(--app-border)] bg-[var(--app-surface)] transition-[width] duration-200 ease-out z-20',
+            'hidden lg:flex flex-col shrink-0 border-r border-[var(--app-border)] bg-[var(--app-surface)] transition-[width] duration-200 ease-out z-20',
             sidebarCollapsed ? 'w-[72px]' : 'w-[248px]',
           )}
         >
@@ -248,43 +260,7 @@ export function AppShell({ authRequired }: AppShellProps) {
           </div>
 
           {/* Grouped Navigation */}
-          <nav className="flex-1 overflow-y-auto app-scroll px-2.5 py-3 space-y-5" aria-label="Main navigation">
-            {navGroups.map((group, gIdx) => (
-              <div key={group.title} className="space-y-1">
-                {!sidebarCollapsed ? (
-                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]">
-                    {group.title}
-                  </div>
-                ) : (
-                  gIdx > 0 && <div className="mx-3 my-2 h-px bg-[var(--app-border)]" />
-                )}
-                {group.items.map((item) => {
-                  const Icon = item.icon
-                  const isActive = item.end
-                    ? location.pathname === item.to
-                    : location.pathname.startsWith(item.to)
-                  return (
-                    <Tooltip key={item.to} content={item.label} disabled={!sidebarCollapsed}>
-                      <NavLink
-                        to={item.to}
-                        end={item.end}
-                        data-active={isActive ? 'true' : 'false'}
-                        className={cn(
-                          'app-rail-indicator flex items-center rounded-xl text-sm font-medium transition-colors',
-                          sidebarCollapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3.5 h-10',
-                          !isActive &&
-                            'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
-                        )}
-                      >
-                        <Icon className="h-[18px] w-[18px] shrink-0" />
-                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                      </NavLink>
-                    </Tooltip>
-                  )
-                })}
-              </div>
-            ))}
-          </nav>
+          {renderNavItems(sidebarCollapsed)}
 
           {/* Sidebar Footer: Bot & Live Mode Card */}
           <div className="p-3 border-t border-[var(--app-border)] shrink-0">
@@ -339,13 +315,13 @@ export function AppShell({ authRequired }: AppShellProps) {
         {/* Main Column */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {/* Sticky Frosted Header */}
-          <header className="h-16 shrink-0 border-b border-[var(--app-border)] app-glass-header px-4 md:px-6 flex items-center justify-between gap-3 z-10">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {/* Mobile Drawer Trigger */}
+          <header className="h-14 sm:h-16 shrink-0 border-b border-[var(--app-border)] app-glass-header px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 z-10">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+              {/* Mobile & Tablet Drawer Trigger */}
               <Button
                 variant="ghost"
                 size="icon"
-                className="md:hidden"
+                className="lg:hidden"
                 aria-label={t.nav.openMenu}
                 onClick={() => setMobileMenuOpen(true)}
               >
@@ -357,7 +333,7 @@ export function AppShell({ authRequired }: AppShellProps) {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="hidden md:inline-flex"
+                  className="hidden lg:inline-flex"
                   aria-label={sidebarCollapsed ? t.nav.expand : t.nav.collapse}
                   onClick={toggleSidebar}
                 >
@@ -394,11 +370,11 @@ export function AppShell({ authRequired }: AppShellProps) {
                 </kbd>
               </Button>
 
-              {/* Mobile Version / Update shortcut */}
+              {/* Mobile & Tablet Version / Update shortcut */}
               <Button
                 variant={hasUpdate ? 'secondary' : 'ghost'}
                 size="icon"
-                className="md:hidden relative"
+                className="lg:hidden relative"
                 onClick={() => setUpdateModalOpen(true)}
                 aria-label={t.update.title}
               >
@@ -498,8 +474,8 @@ export function AppShell({ authRequired }: AppShellProps) {
           </header>
 
           {/* Bounded Main Scroll Area */}
-          <main className="flex-1 min-h-0 overflow-y-auto app-scroll">
-            <div className="max-w-[92rem] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden app-scroll">
+            <div className="max-w-[92rem] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
               <Outlet />
             </div>
           </main>
@@ -507,14 +483,50 @@ export function AppShell({ authRequired }: AppShellProps) {
 
         {/* Mobile Navigation Drawer */}
         <Dialog open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <DialogContent className="w-[min(86vw,20rem)] left-0 top-0 bottom-0 translate-x-0 translate-y-0 max-h-none rounded-none rounded-r-2xl p-4 flex flex-col">
+          <DialogContent className="w-[min(86vw,20rem)] left-0 top-0 bottom-0 translate-x-0 translate-y-0 max-h-none rounded-none rounded-r-2xl p-4 flex flex-col gap-2">
             <DialogHeader className="pb-3 border-b border-[var(--app-border)]">
               <DialogTitle className="flex items-center gap-2.5 text-base">
                 <img src="/logo.png" alt={t.brand} className="h-8 w-8 rounded-lg shadow-2xs object-cover" />
-                <span>{t.brand}</span>
+                <span className="truncate">{t.brand}</span>
               </DialogTitle>
             </DialogHeader>
             {renderNavItems(false, () => setMobileMenuOpen(false))}
+            <div className="pt-3 mt-auto border-t border-[var(--app-border)] shrink-0">
+              <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3 space-y-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="h-7 w-7 shrink-0 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center">
+                    {botInitial}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
+                    <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">
+                      {overview?.bot_login || '—'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-[var(--app-border)]/70">
+                  {overview?.global_dry_run ? (
+                    <Badge variant="warning" dot>
+                      {t.status.dryRun}
+                    </Badge>
+                  ) : (
+                    <Badge variant="success" dot pulse>
+                      {t.status.live}
+                    </Badge>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false)
+                      setUpdateModalOpen(true)
+                    }}
+                    className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
+                  >
+                    {displayVersion}
+                  </button>
+                </div>
+              </div>
+            </div>
           </DialogContent>
         </Dialog>
 
@@ -527,7 +539,7 @@ export function AppShell({ authRequired }: AppShellProps) {
             role="status"
             onClick={clearToast}
             className={cn(
-              'fixed bottom-5 right-5 z-50 rounded-xl border px-4 py-3 text-sm font-medium shadow-[var(--app-shadow-floating)] cursor-pointer flex items-center gap-2.5 bg-[var(--app-surface-raised)]',
+              'fixed bottom-4 left-3 right-3 sm:left-auto sm:bottom-5 sm:right-5 z-50 rounded-xl border px-4 py-3 text-sm font-medium shadow-[var(--app-shadow-floating)] cursor-pointer flex items-center gap-2.5 bg-[var(--app-surface-raised)]',
               toast.kind === 'success' && 'border-[var(--app-success-border)] text-[var(--app-success)]',
               toast.kind === 'error' && 'border-[var(--app-danger-border)] text-[var(--app-danger)]',
               toast.kind === 'info' && 'border-[var(--app-primary-border)] text-[var(--app-primary-text)]',

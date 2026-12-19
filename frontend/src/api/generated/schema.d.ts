@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse */
+        get: operations["getAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/queues": {
         parameters: {
             query?: never;
@@ -117,6 +134,40 @@ export interface paths {
         get: operations["listQueues"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queues/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List paginated completed (merged, ejected, removed) queue items */
+        get: operations["listQueueHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queues/reconcile-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger immediate discovery and queue reconciliation across all managed repositories */
+        post: operations["reconcileAllRepos"];
         delete?: never;
         options?: never;
         head?: never;
@@ -219,6 +270,23 @@ export interface paths {
         put?: never;
         /** Promote a queued PR to top priority weight */
         post: operations["promoteQueueItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queues/{owner}/{repo}/items/{pr}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear failed label, re-enroll an open PR into the queue, and trigger reconciliation */
+        post: operations["retryQueueItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -467,6 +535,8 @@ export interface components {
         };
         /** @enum {string} */
         QueueState: "QUEUED" | "WAITING_DEP" | "CHECKING_HEAD" | "UPDATING" | "AUTO_RESOLVE" | "WAITING_CI" | "MERGING" | "MERGED" | "EJECTED" | "REMOVED";
+        /** @enum {string} */
+        EjectCategory: "ci_failed" | "conflict" | "ci_timeout" | "ci_missing" | "active_push" | "manual" | "update_failed" | "merge_rejected" | "other";
         QueueItem: {
             id: number;
             repo_full_name: string;
@@ -484,15 +554,55 @@ export interface components {
             depends_on?: number[];
             author_push_count?: number;
             conflict_check_count?: number;
+            branch_update_count?: number;
+            eject_category?: components["schemas"]["EjectCategory"];
+            ci_timeout_min?: number;
             last_error?: string;
             last_ci_summary?: string;
             last_ci_url?: string;
             /** Format: date-time */
             enqueued_at: string;
             /** Format: date-time */
+            promoted_at?: string;
+            /** Format: date-time */
+            ci_started_at?: string;
+            /** Format: date-time */
             state_entered_at?: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        QueueHistoryItem: {
+            id: number;
+            repo_full_name: string;
+            pr_number: number;
+            base_branch: string;
+            head_branch: string;
+            head_sha: string;
+            title: string;
+            author?: string;
+            html_url?: string;
+            state: components["schemas"]["QueueState"];
+            branch_update_count: number;
+            merged_by_queue: boolean;
+            eject_category?: components["schemas"]["EjectCategory"];
+            last_error?: string;
+            last_ci_summary?: string;
+            last_ci_url?: string;
+            /** Format: date-time */
+            enqueued_at: string;
+            /** Format: date-time */
+            promoted_at?: string;
+            /** Format: date-time */
+            ci_started_at?: string;
+            /** Format: date-time */
+            completed_at: string;
+            lead_time_sec?: number | null;
+            wait_time_sec?: number | null;
+            ci_time_sec?: number | null;
+        };
+        QueueHistoryResponse: {
+            items: components["schemas"]["QueueHistoryItem"][];
+            total: number;
         };
         /** @enum {string} */
         EnrollmentMode: "label" | "auto_ready";
@@ -526,7 +636,97 @@ export interface components {
             total_queued: number;
             merged_24h: number;
             ejected_24h: number;
+            uptime_sec?: number;
+            managed_repos?: number;
+            webhook_received_24h?: number;
             pools: components["schemas"]["PoolStatus"][];
+        };
+        AnalyticsSummary: {
+            merged_by_queue: number;
+            merged_externally: number;
+            ejected_total: number;
+            removed_total: number;
+            enqueued_total: number;
+            branch_updates: number;
+            cancelled_main_ci: number;
+            automated_actions: number;
+            lead_time_samples: number;
+            merge_success_rate?: number | null;
+            automation_rate?: number | null;
+            avg_lead_time_sec?: number | null;
+            p50_lead_time_sec?: number | null;
+            avg_wait_time_sec?: number | null;
+            avg_ci_time_sec?: number | null;
+        };
+        AnalyticsTrendPoint: {
+            /** Format: date-time */
+            bucket_start: string;
+            label: string;
+            merged: number;
+            merged_externally: number;
+            ejected: number;
+            branch_updates: number;
+            cancelled_main_ci: number;
+            enqueued: number;
+        };
+        RepoAnalytics: {
+            repo_full_name: string;
+            pool_name: string;
+            enrollment_mode: components["schemas"]["EnrollmentMode"];
+            paused: boolean;
+            dry_run: boolean;
+            active_count: number;
+            queued_count: number;
+            merged_by_queue: number;
+            merged_externally: number;
+            ejected: number;
+            branch_updates: number;
+            cancelled_main_ci: number;
+            success_rate?: number | null;
+            avg_lead_time_sec?: number | null;
+        };
+        EjectionReasonStat: {
+            category: components["schemas"]["EjectCategory"];
+            count: number;
+            percentage: number;
+        };
+        WebhookTelemetry: {
+            received_24h: number;
+            accepted_24h: number;
+            ignored_24h: number;
+            invalid_sig_24h: number;
+            failed_24h: number;
+            /** Format: date-time */
+            last_received_at?: string;
+            last_event?: string;
+            last_repo?: string;
+            last_outcome?: string;
+        };
+        EngineRuntimeStats: {
+            /** Format: date-time */
+            started_at: string;
+            uptime_sec: number;
+            managed_repos: number;
+            paused_repos: number;
+            unprotected_repos: number;
+            /** Format: date-time */
+            last_reconcile_at?: string;
+        };
+        AnalyticsResponse: {
+            window: string;
+            repo?: string;
+            /** @enum {string} */
+            bucket_unit: "hour" | "day" | "week";
+            /** Format: date-time */
+            generated_at: string;
+            /** Format: date-time */
+            data_since?: string;
+            summary: components["schemas"]["AnalyticsSummary"];
+            trends: components["schemas"]["AnalyticsTrendPoint"][];
+            repos: components["schemas"]["RepoAnalytics"][];
+            ejection_reasons: components["schemas"]["EjectionReasonStat"][];
+            webhook: components["schemas"]["WebhookTelemetry"];
+            runtime: components["schemas"]["EngineRuntimeStats"];
         };
         LabelConfig: {
             queue: string;
@@ -603,6 +803,7 @@ export interface components {
             paused: boolean;
             dry_run: boolean;
             pool_name: string;
+            enrollment_mode?: components["schemas"]["EnrollmentMode"];
             has_branch_protection: boolean;
             status_check_enabled: boolean;
             block_on_outdated_branch: boolean;
@@ -836,6 +1037,30 @@ export interface operations {
             };
         };
     };
+    getAnalytics: {
+        parameters: {
+            query?: {
+                window?: "24h" | "7d" | "30d" | "all";
+                repo?: string;
+                tz_offset_min?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Analytics snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsResponse"];
+                };
+            };
+        };
+    };
     listQueues: {
         parameters: {
             query?: never;
@@ -852,6 +1077,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueueListResponse"];
+                };
+            };
+        };
+    };
+    listQueueHistory: {
+        parameters: {
+            query?: {
+                repo?: string;
+                state?: "MERGED" | "EJECTED" | "REMOVED";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated queue history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueHistoryResponse"];
+                };
+            };
+        };
+    };
+    reconcileAllRepos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reconciliation scheduled across managed repositories */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
                 };
             };
         };
@@ -996,6 +1266,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    retryQueueItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+                pr: components["parameters"]["PRParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PR retried and scheduled for reconciliation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Invalid retry request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PR not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description PR is already queued or not open */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

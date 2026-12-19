@@ -164,7 +164,7 @@ export function PoliciesPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <PageHeader title={t.policies.title} description={t.policies.subtitle} />
 
       <Tabs defaultValue="global" className="space-y-5">
@@ -187,23 +187,23 @@ export function PoliciesPage() {
           {form && (
             <form onSubmit={handleSaveGlobal} className="space-y-6">
               <DomainCard title={t.policies.sectionSwitches} icon={Sliders}>
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                  <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4">
-                    <div className="space-y-1">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4 min-w-0">
+                  <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
+                    <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.enabled}</div>
                       <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.enabledHint}</p>
                     </div>
                     <Switch checked={form.enabled} onCheckedChange={(v) => setForm({ ...form, enabled: v })} />
                   </div>
-                  <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4">
-                    <div className="space-y-1">
+                  <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
+                    <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.dryRun}</div>
                       <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.dryRunHint}</p>
                     </div>
                     <Switch checked={form.dry_run} onCheckedChange={(v) => setForm({ ...form, dry_run: v })} />
                   </div>
-                  <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4">
-                    <div className="space-y-1">
+                  <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
+                    <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.cancelMainCI}</div>
                       <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.cancelMainCIHint}</p>
                     </div>
@@ -215,9 +215,9 @@ export function PoliciesPage() {
                 </div>
               </DomainCard>
 
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 min-w-0">
                 <DomainCard title={t.policies.sectionMerge}>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
                     <div className="space-y-1.5 sm:col-span-2">
                       <Label>{t.policies.enrollmentMode}</Label>
                       <AppSelect
@@ -309,7 +309,7 @@ export function PoliciesPage() {
                 </DomainCard>
 
                 <DomainCard title={t.policies.sectionTimeouts}>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
                     <div className="space-y-1.5">
                       <Label>{t.policies.ciTimeout}</Label>
                       <Input
@@ -355,7 +355,7 @@ export function PoliciesPage() {
               </div>
 
               <DomainCard title={t.policies.sectionScope}>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
                   <div className="space-y-1.5">
                     <Label>{t.policies.holdLabels}</Label>
                     <Input
@@ -394,12 +394,12 @@ export function PoliciesPage() {
 
         <TabsContent value="pools" className="space-y-5">
           <DomainCard title={t.policies.poolsTab} icon={Cpu}>
-            <form onSubmit={handleSavePool} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-              <div className="space-y-1.5 md:col-span-3">
+            <form onSubmit={handleSavePool} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end min-w-0">
+              <div className="space-y-1.5 min-w-0 md:col-span-3">
                 <Label>{t.policies.poolName}</Label>
                 <Input value={poolName} onChange={(e) => setPoolName(e.target.value)} placeholder="shared-ci" required />
               </div>
-              <div className="space-y-1.5 md:col-span-2">
+              <div className="space-y-1.5 min-w-0 md:col-span-2">
                 <Label>{t.policies.maxActive}</Label>
                 <Input
                   type="number"
@@ -409,7 +409,7 @@ export function PoliciesPage() {
                   onChange={(e) => setPoolMax(Number(e.target.value))}
                 />
               </div>
-              <div className="space-y-1.5 md:col-span-4">
+              <div className="space-y-1.5 min-w-0 md:col-span-4">
                 <Label>{t.policies.repoPatterns}</Label>
                 <Input
                   value={poolPatterns}
@@ -417,9 +417,9 @@ export function PoliciesPage() {
                   placeholder="acme/core-engine, acme/web-app"
                 />
               </div>
-              <div className="flex items-center gap-3 md:col-span-3">
+              <div className="flex flex-wrap items-center gap-3 md:col-span-3">
                 <Switch checked={poolEnabled} onCheckedChange={setPoolEnabled} />
-                <Button type="submit" className="flex-1" disabled={savePoolMut.isPending}>
+                <Button type="submit" className="flex-1 min-w-[7rem]" disabled={savePoolMut.isPending}>
                   <Plus className="h-4 w-4" />
                   <span>{t.policies.addPool}</span>
                 </Button>
@@ -427,14 +427,14 @@ export function PoliciesPage() {
             </form>
           </DomainCard>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
             {(poolsData?.pools ?? []).map((p) => (
               <DomainCard
                 key={p.name}
                 title={p.name}
                 icon={Cpu}
                 actions={
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       size="sm"
                       variant="outline"
@@ -467,7 +467,7 @@ export function PoliciesPage() {
                     {(p.repo_patterns.length ? p.repo_patterns : ['*']).map((pat) => (
                       <span
                         key={pat}
-                        className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1 font-mono text-xs text-[var(--app-fg-muted)]"
+                        className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1 font-mono text-xs text-[var(--app-fg-muted)] break-all"
                       >
                         {pat}
                       </span>
@@ -481,8 +481,8 @@ export function PoliciesPage() {
 
         <TabsContent value="repos" className="space-y-5">
           <DomainCard title={t.policies.reposTab} icon={FolderCog}>
-            <form onSubmit={handleSaveOverride} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end">
-              <div className="space-y-1.5 sm:col-span-2">
+            <form onSubmit={handleSaveOverride} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end min-w-0">
+              <div className="space-y-1.5 min-w-0 sm:col-span-2">
                 <Label>{t.policies.repoName}</Label>
                 <Input value={ovRepo} onChange={(e) => setOvRepo(e.target.value)} placeholder="acme/core-engine" required />
               </div>
@@ -535,7 +535,7 @@ export function PoliciesPage() {
                   ]}
                 />
               </div>
-              <div className="flex items-center justify-between gap-3 sm:col-span-2 lg:col-span-6 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-6 pt-1">
                 <label className="inline-flex items-center gap-2.5 text-sm text-[var(--app-fg-muted)] cursor-pointer">
                   <Switch checked={ovPaused} onCheckedChange={setOvPaused} />
                   <span>{t.status.paused}</span>
@@ -557,10 +557,10 @@ export function PoliciesPage() {
                 return (
                   <div
                     key={ov.repo_full_name}
-                    className="app-surface-card px-5 py-4 flex flex-wrap items-center justify-between gap-3"
+                    className="app-surface-card px-4 sm:px-5 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3"
                   >
-                    <div className="flex items-center flex-wrap gap-2">
-                      <span className="font-mono text-sm font-semibold text-[var(--app-fg)]">
+                    <div className="flex min-w-0 items-center flex-wrap gap-2">
+                      <span className="font-mono text-sm font-semibold text-[var(--app-fg)] break-all">
                         {ov.repo_full_name}
                       </span>
                       {ov.paused && <Badge variant="warning" dot>paused</Badge>}

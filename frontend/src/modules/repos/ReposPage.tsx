@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckCircle2,
   ExternalLink,
   FolderGit2,
+  History,
   RefreshCw,
+  ScrollText,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -76,41 +79,41 @@ export function ReposPage() {
         }
       />
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-[var(--app-fg-muted)]">{t.repos.summaryTotal}</div>
-            <div className="text-2xl font-bold tabular-nums mt-1 text-[var(--app-fg)]">{repos.length}</div>
+      {/* Summary Cards (compact 3-col row on mobile) */}
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryTotal}</div>
+            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-fg)]">{repos.length}</div>
           </div>
-          <span className="h-9 w-9 rounded-xl bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] flex items-center justify-center">
+          <span className="hidden sm:flex h-9 w-9 shrink-0 rounded-xl bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] items-center justify-center">
             <FolderGit2 className="h-4.5 w-4.5" />
           </span>
         </Card>
-        <Card className="p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-[var(--app-fg-muted)]">{t.repos.summaryManaged}</div>
-            <div className="text-2xl font-bold tabular-nums mt-1 text-[var(--app-info)]">{managedCount}</div>
+        <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryManaged}</div>
+            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-info)]">{managedCount}</div>
           </div>
-          <span className="h-9 w-9 rounded-xl bg-[var(--app-info-soft)] text-[var(--app-info)] border border-[var(--app-info-border)] flex items-center justify-center">
+          <span className="hidden sm:flex h-9 w-9 shrink-0 rounded-xl bg-[var(--app-info-soft)] text-[var(--app-info)] border border-[var(--app-info-border)] items-center justify-center">
             <CheckCircle2 className="h-4.5 w-4.5" />
           </span>
         </Card>
-        <Card className="p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-[var(--app-fg-muted)]">{t.repos.summaryHealthy}</div>
-            <div className="text-2xl font-bold tabular-nums mt-1 text-[var(--app-success)]">{healthyCount}</div>
+        <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryHealthy}</div>
+            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-success)]">{healthyCount}</div>
           </div>
-          <span className="h-9 w-9 rounded-xl bg-[var(--app-success-soft)] text-[var(--app-success)] border border-[var(--app-success-border)] flex items-center justify-center">
+          <span className="hidden sm:flex h-9 w-9 shrink-0 rounded-xl bg-[var(--app-success-soft)] text-[var(--app-success)] border border-[var(--app-success-border)] items-center justify-center">
             <ShieldCheck className="h-4.5 w-4.5" />
           </span>
         </Card>
       </div>
 
-      {/* Filter Toolbar + Table */}
+      {/* Filter Toolbar + Mobile Cards / Desktop Table */}
       <Card className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[var(--app-border)] flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--app-border)] flex items-center justify-between gap-2.5">
+          <div className="relative flex-1 sm:flex-none sm:w-80 min-w-0">
             <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
             <Input
               value={query}
@@ -119,24 +122,113 @@ export function ReposPage() {
               className="pl-9"
             />
           </div>
-          <Badge variant="neutral">
+          <Badge variant="neutral" className="shrink-0">
             {filtered.length} / {repos.length}
           </Badge>
         </div>
 
-        <div className="overflow-x-auto">
-          {isLoading ? (
-            <div className="p-5 space-y-3">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
+        {isLoading ? (
+          <div className="p-4 sm:p-5 space-y-3">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="p-5 sm:p-6">
+            <EmptyState icon={FolderGit2} title={t.repos.empty} />
+          </div>
+        ) : (
+          <>
+            {/* Mobile & Tablet Compact Repo Cards (< lg) */}
+            <div className="lg:hidden p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="repos-mobile-cards">
+              {filtered.map((r) => (
+                <article
+                  key={r.full_name}
+                  className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3"
+                >
+                  <div className="space-y-1.5">
+                    <a
+                      href={r.html_url || '#'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 break-all"
+                    >
+                      <span>{r.full_name}</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+                    </a>
+                    <div className="flex items-center flex-wrap gap-1.5 text-xs text-[var(--app-fg-muted)]">
+                      <span className="font-mono">
+                        {r.default_branch} · {r.default_merge_style || 'merge'}
+                      </span>
+                      <Badge variant="neutral" className="font-mono text-[10px] px-1.5 py-0">
+                        {r.pool_name || '—'}
+                      </Badge>
+                      {!r.managed && <Badge variant="neutral">{t.repos.unmanaged}</Badge>}
+                      {r.managed && r.enrollment_mode && (
+                        <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
+                          {r.enrollment_mode === 'auto_ready'
+                            ? t.dashboard.enrollmentAutoReady
+                            : t.dashboard.enrollmentLabel}
+                        </Badge>
+                      )}
+                      {r.managed && r.dry_run && <Badge variant="warning">dry-run</Badge>}
+                    </div>
+                  </div>
+
+                  <div>
+                    {r.has_branch_protection ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={r.status_check_enabled ? 'success' : 'warning'}>
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          {t.repos.statusCheck}
+                        </Badge>
+                        <Badge variant={r.block_on_outdated_branch ? 'success' : 'warning'}>
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          {t.repos.outdatedBlock}
+                        </Badge>
+                        <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>
+                          {t.repos.adminBlock}
+                        </Badge>
+                      </div>
+                    ) : (
+                      <Badge variant="danger">
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                        {t.repos.noProtection}
+                      </Badge>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[var(--app-border)]/70">
+                    <Button size="sm" variant="ghost" className="w-full" asChild>
+                      <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
+                        <History className="h-3.5 w-3.5" />
+                        <span>{t.repos.viewHistory}</span>
+                      </Link>
+                    </Button>
+                    <Button size="sm" variant="ghost" className="w-full" asChild>
+                      <Link to={`/events?repo=${encodeURIComponent(r.full_name)}`}>
+                        <ScrollText className="h-3.5 w-3.5" />
+                        <span>{t.repos.viewEvents}</span>
+                      </Link>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="w-full"
+                      onClick={() => syncMut.mutate(r.full_name)}
+                      disabled={syncMut.isPending}
+                    >
+                      <Tag className="h-3.5 w-3.5" />
+                      <span>{t.repos.syncLabels}</span>
+                    </Button>
+                  </div>
+                </article>
+              ))}
             </div>
-          ) : filtered.length === 0 ? (
-            <div className="p-6">
-              <EmptyState icon={FolderGit2} title={t.repos.empty} />
-            </div>
-          ) : (
-            <table className="w-full text-left text-sm">
+
+            {/* Desktop Table (>= lg) */}
+            <div className="hidden lg:block overflow-x-auto">
+              <table className="w-full text-left text-sm">
               <thead className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-xs text-[var(--app-fg-muted)]">
                 <tr>
                   <th className="px-5 py-3 font-semibold">{t.repos.repo}</th>
@@ -161,6 +253,13 @@ export function ReposPage() {
                           <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)]" />
                         </a>
                         {!r.managed && <Badge variant="neutral">{t.repos.unmanaged}</Badge>}
+                        {r.managed && r.enrollment_mode && (
+                          <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
+                            {r.enrollment_mode === 'auto_ready'
+                              ? t.dashboard.enrollmentAutoReady
+                              : t.dashboard.enrollmentLabel}
+                          </Badge>
+                        )}
                         {r.managed && r.dry_run && <Badge variant="warning">dry-run</Badge>}
                       </div>
                     </td>
@@ -194,23 +293,38 @@ export function ReposPage() {
                         </Badge>
                       )}
                     </td>
-                    <td className="px-5 py-4 text-right">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => syncMut.mutate(r.full_name)}
-                        disabled={syncMut.isPending}
-                      >
-                        <Tag className="h-3.5 w-3.5" />
-                        <span>{t.repos.syncLabels}</span>
-                      </Button>
+                    <td className="px-5 py-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
+                            <History className="h-3.5 w-3.5" />
+                            <span>{t.repos.viewHistory}</span>
+                          </Link>
+                        </Button>
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link to={`/events?repo=${encodeURIComponent(r.full_name)}`}>
+                            <ScrollText className="h-3.5 w-3.5" />
+                            <span>{t.repos.viewEvents}</span>
+                          </Link>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => syncMut.mutate(r.full_name)}
+                          disabled={syncMut.isPending}
+                        >
+                          <Tag className="h-3.5 w-3.5" />
+                          <span>{t.repos.syncLabels}</span>
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
-          )}
-        </div>
+              </table>
+            </div>
+          </>
+        )}
       </Card>
     </div>
   )

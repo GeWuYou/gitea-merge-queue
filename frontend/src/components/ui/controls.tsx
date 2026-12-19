@@ -75,7 +75,7 @@ export function AppSelect({
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
         className={cn(
-          'flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-1.5 text-sm text-[var(--app-fg)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50 cursor-pointer',
+          'flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-1.5 text-left text-sm text-[var(--app-fg)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50 cursor-pointer [&>span]:truncate [&>span]:text-left [&>span]:min-w-0',
           className,
         )}
       >
@@ -140,7 +140,7 @@ export function TabsList({ className, ...props }: React.ComponentPropsWithoutRef
   return (
     <TabsPrimitive.List
       className={cn(
-        'inline-flex items-center gap-1 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-1',
+        'flex flex-wrap sm:flex-nowrap w-full sm:inline-flex sm:w-auto items-center gap-1 max-w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-1',
         className,
       )}
       {...props}
@@ -152,7 +152,7 @@ export function TabsTrigger({ className, ...props }: React.ComponentPropsWithout
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium text-[var(--app-fg-muted)] transition-all cursor-pointer hover:text-[var(--app-fg)] data-[state=active]:bg-[var(--app-surface)] data-[state=active]:text-[var(--app-primary-text)] data-[state=active]:shadow-xs',
+        'flex-1 sm:flex-none min-w-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-medium text-[var(--app-fg-muted)] transition-all cursor-pointer hover:text-[var(--app-fg)] data-[state=active]:bg-[var(--app-surface)] data-[state=active]:text-[var(--app-primary-text)] data-[state=active]:shadow-xs',
         className,
       )}
       {...props}
@@ -178,7 +178,7 @@ export function DialogContent({
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--app-scrim)] backdrop-blur-xs" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[min(92vw,34rem)] max-h-[88dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface-raised)] p-6 text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] focus:outline-none',
+          'fixed left-1/2 top-1/2 z-50 w-[min(92vw,34rem)] max-h-[88dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface-raised)] p-4 sm:p-6 text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] focus:outline-none',
           className,
         )}
         {...props}
@@ -340,12 +340,18 @@ export function PageHeader({
   actions?: React.ReactNode
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4 pb-1">
+    <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] items-end gap-3 sm:gap-4 pb-1 min-w-0">
       <div className="min-w-0 space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--app-fg)] leading-tight">{title}</h1>
-        {description && <p className="text-sm text-[var(--app-fg-muted)] max-w-3xl">{description}</p>}
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--app-fg)] leading-tight break-words">
+          {title}
+        </h1>
+        {description && (
+          <p className="text-xs sm:text-sm text-[var(--app-fg-muted)] max-w-3xl leading-relaxed">{description}</p>
+        )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>}
+      {actions && (
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full sm:justify-end">{actions}</div>
+      )}
     </div>
   )
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/GeWuYou/gitea-merge-queue/internal/config"
 	"github.com/GeWuYou/gitea-merge-queue/internal/handler"
 	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
+	"github.com/GeWuYou/gitea-merge-queue/internal/metrics"
 	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
 	"github.com/GeWuYou/gitea-merge-queue/internal/router"
 	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
@@ -43,14 +44,17 @@ func assembleHTTP(
 		Logger:        logger,
 	})
 	apiSrv := handler.NewServer(version, cfg.GiteaURL, cfg.AdminToken, st, pm, eng, upd)
-	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger)
+	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).WithRecorder(st)
 	var webHandler http.Handler
 	if cfg.WebEnabled {
 		webHandler = webui.NewHandler()
 	}
+	var metricsHandler = metrics.NewHandler(version, st, pm, eng)
 	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{
-		WebEnabled: cfg.WebEnabled,
-		WebHandler: webHandler,
+		WebEnabled:     cfg.WebEnabled,
+		WebHandler:     webHandler,
+		MetricsEnabled: cfg.MetricsEnabled,
+		MetricsHandler: metricsHandler,
 	})
 	return &http.Server{
 		Addr:              cfg.HTTPAddr,

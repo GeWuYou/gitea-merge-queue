@@ -111,6 +111,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OverviewResponse'
+  /api/v1/analytics:
+    get:
+      tags: [overview]
+      operationId: getAnalytics
+      summary: Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: window
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [24h, 7d, 30d, all]
+            default: 7d
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: tz_offset_min
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: -720
+            maximum: 840
+            default: 0
+      responses:
+        '200':
+          description: Analytics snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsResponse'
   /api/v1/queues:
     get:
       tags: [queues]
@@ -125,6 +160,59 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/QueueListResponse'
+  /api/v1/queues/history:
+    get:
+      tags: [queues]
+      operationId: listQueueHistory
+      summary: List paginated completed (merged, ejected, removed) queue items
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MERGED, EJECTED, REMOVED]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 30
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Paginated queue history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueueHistoryResponse'
+  /api/v1/queues/reconcile-all:
+    post:
+      tags: [queues]
+      operationId: reconcileAllRepos
+      summary: Trigger immediate discovery and queue reconciliation across all managed repositories
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: Reconciliation scheduled across managed repositories
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
   /api/v1/queues/{owner}/{repo}:
     get:
       tags: [queues]
@@ -235,6 +323,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResult'
+  /api/v1/queues/{owner}/{repo}/items/{pr}/retry:
+    post:
+      tags: [queues]
+      operationId: retryQueueItem
+      summary: Clear failed label, re-enroll an open PR into the queue, and trigger reconciliation
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - $ref: '#/components/parameters/PRParam'
+      responses:
+        '200':
+          description: PR retried and scheduled for reconciliation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '400':
+          description: Invalid retry request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: PR not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: PR is already queued or not open
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/policies/global:
     get:
       tags: [policies]
@@ -641,6 +765,18 @@ components:
         - MERGED
         - EJECTED
         - REMOVED
+    EjectCategory:
+      type: string
+      enum:
+        - ci_failed
+        - conflict
+        - ci_timeout
+        - ci_missing
+        - active_push
+        - manual
+        - update_failed
+        - merge_rejected
+        - other
     QueueItem:
       type: object
       required:
@@ -690,6 +826,12 @@ components:
           type: integer
         conflict_check_count:
           type: integer
+        branch_update_count:
+          type: integer
+        eject_category:
+          $ref: '#/components/schemas/EjectCategory'
+        ci_timeout_min:
+          type: integer
         last_error:
           type: string
         last_ci_summary:
@@ -699,12 +841,97 @@ components:
         enqueued_at:
           type: string
           format: date-time
+        promoted_at:
+          type: string
+          format: date-time
+        ci_started_at:
+          type: string
+          format: date-time
         state_entered_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
+    QueueHistoryItem:
+      type: object
+      required:
+        - id
+        - repo_full_name
+        - pr_number
+        - base_branch
+        - head_branch
+        - head_sha
+        - title
+        - state
+        - branch_update_count
+        - merged_by_queue
+        - enqueued_at
+        - completed_at
+      properties:
+        id:
+          type: integer
+        repo_full_name:
+          type: string
+        pr_number:
+          type: integer
+        base_branch:
+          type: string
+        head_branch:
+          type: string
+        head_sha:
+          type: string
+        title:
+          type: string
+        author:
+          type: string
+        html_url:
+          type: string
+        state:
+          $ref: '#/components/schemas/QueueState'
+        branch_update_count:
+          type: integer
+        merged_by_queue:
+          type: boolean
+        eject_category:
+          $ref: '#/components/schemas/EjectCategory'
+        last_error:
+          type: string
+        last_ci_summary:
+          type: string
+        last_ci_url:
+          type: string
+        enqueued_at:
+          type: string
+          format: date-time
+        promoted_at:
+          type: string
+          format: date-time
+        ci_started_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        lead_time_sec:
+          type: integer
+          nullable: true
+        wait_time_sec:
+          type: integer
+          nullable: true
+        ci_time_sec:
+          type: integer
+          nullable: true
+    QueueHistoryResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueueHistoryItem'
+        total:
+          type: integer
     EnrollmentMode:
       type: string
       enum:
@@ -788,10 +1015,245 @@ components:
           type: integer
         ejected_24h:
           type: integer
+        uptime_sec:
+          type: integer
+        managed_repos:
+          type: integer
+        webhook_received_24h:
+          type: integer
         pools:
           type: array
           items:
             $ref: '#/components/schemas/PoolStatus'
+    AnalyticsSummary:
+      type: object
+      required:
+        - merged_by_queue
+        - merged_externally
+        - ejected_total
+        - removed_total
+        - enqueued_total
+        - branch_updates
+        - cancelled_main_ci
+        - automated_actions
+        - lead_time_samples
+      properties:
+        merged_by_queue:
+          type: integer
+        merged_externally:
+          type: integer
+        ejected_total:
+          type: integer
+        removed_total:
+          type: integer
+        enqueued_total:
+          type: integer
+        branch_updates:
+          type: integer
+        cancelled_main_ci:
+          type: integer
+        automated_actions:
+          type: integer
+        lead_time_samples:
+          type: integer
+        merge_success_rate:
+          type: number
+          nullable: true
+        automation_rate:
+          type: number
+          nullable: true
+        avg_lead_time_sec:
+          type: integer
+          nullable: true
+        p50_lead_time_sec:
+          type: integer
+          nullable: true
+        avg_wait_time_sec:
+          type: integer
+          nullable: true
+        avg_ci_time_sec:
+          type: integer
+          nullable: true
+    AnalyticsTrendPoint:
+      type: object
+      required:
+        - bucket_start
+        - label
+        - merged
+        - merged_externally
+        - ejected
+        - branch_updates
+        - cancelled_main_ci
+        - enqueued
+      properties:
+        bucket_start:
+          type: string
+          format: date-time
+        label:
+          type: string
+        merged:
+          type: integer
+        merged_externally:
+          type: integer
+        ejected:
+          type: integer
+        branch_updates:
+          type: integer
+        cancelled_main_ci:
+          type: integer
+        enqueued:
+          type: integer
+    RepoAnalytics:
+      type: object
+      required:
+        - repo_full_name
+        - pool_name
+        - enrollment_mode
+        - paused
+        - dry_run
+        - active_count
+        - queued_count
+        - merged_by_queue
+        - merged_externally
+        - ejected
+        - branch_updates
+        - cancelled_main_ci
+      properties:
+        repo_full_name:
+          type: string
+        pool_name:
+          type: string
+        enrollment_mode:
+          $ref: '#/components/schemas/EnrollmentMode'
+        paused:
+          type: boolean
+        dry_run:
+          type: boolean
+        active_count:
+          type: integer
+        queued_count:
+          type: integer
+        merged_by_queue:
+          type: integer
+        merged_externally:
+          type: integer
+        ejected:
+          type: integer
+        branch_updates:
+          type: integer
+        cancelled_main_ci:
+          type: integer
+        success_rate:
+          type: number
+          nullable: true
+        avg_lead_time_sec:
+          type: integer
+          nullable: true
+    EjectionReasonStat:
+      type: object
+      required: [category, count, percentage]
+      properties:
+        category:
+          $ref: '#/components/schemas/EjectCategory'
+        count:
+          type: integer
+        percentage:
+          type: number
+    WebhookTelemetry:
+      type: object
+      required:
+        - received_24h
+        - accepted_24h
+        - ignored_24h
+        - invalid_sig_24h
+        - failed_24h
+      properties:
+        received_24h:
+          type: integer
+        accepted_24h:
+          type: integer
+        ignored_24h:
+          type: integer
+        invalid_sig_24h:
+          type: integer
+        failed_24h:
+          type: integer
+        last_received_at:
+          type: string
+          format: date-time
+        last_event:
+          type: string
+        last_repo:
+          type: string
+        last_outcome:
+          type: string
+    EngineRuntimeStats:
+      type: object
+      required:
+        - started_at
+        - uptime_sec
+        - managed_repos
+        - paused_repos
+        - unprotected_repos
+      properties:
+        started_at:
+          type: string
+          format: date-time
+        uptime_sec:
+          type: integer
+        managed_repos:
+          type: integer
+        paused_repos:
+          type: integer
+        unprotected_repos:
+          type: integer
+        last_reconcile_at:
+          type: string
+          format: date-time
+    AnalyticsResponse:
+      type: object
+      required:
+        - window
+        - bucket_unit
+        - generated_at
+        - summary
+        - trends
+        - repos
+        - ejection_reasons
+        - webhook
+        - runtime
+      properties:
+        window:
+          type: string
+        repo:
+          type: string
+        bucket_unit:
+          type: string
+          enum: [hour, day, week]
+        generated_at:
+          type: string
+          format: date-time
+        data_since:
+          type: string
+          format: date-time
+        summary:
+          $ref: '#/components/schemas/AnalyticsSummary'
+        trends:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsTrendPoint'
+        repos:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepoAnalytics'
+        ejection_reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/EjectionReasonStat'
+        webhook:
+          $ref: '#/components/schemas/WebhookTelemetry'
+        runtime:
+          $ref: '#/components/schemas/EngineRuntimeStats'
     LabelConfig:
       type: object
       required: [queue, failed]
@@ -992,6 +1454,8 @@ components:
           type: boolean
         pool_name:
           type: string
+        enrollment_mode:
+          $ref: '#/components/schemas/EnrollmentMode'
         has_branch_protection:
           type: boolean
         status_check_enabled:

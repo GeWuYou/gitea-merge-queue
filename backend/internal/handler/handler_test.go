@@ -9,12 +9,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
 	"github.com/GeWuYou/gitea-merge-queue/internal/handler"
 	"github.com/GeWuYou/gitea-merge-queue/internal/httpresponse"
+	"github.com/GeWuYou/gitea-merge-queue/internal/metrics"
 	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
 	"github.com/GeWuYou/gitea-merge-queue/internal/router"
 	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
@@ -35,6 +39,14 @@ func (stubForge) ListAccessibleRepos(context.Context) ([]forge.Repository, error
 func (stubForge) GetFileContent(context.Context, string, string, string, string) ([]byte, bool, error) {
 	return nil, false, nil
 }
+func (stubForge) GetPull(_ context.Context, _, _ string, n int) (forge.PullRequest, error) {
+	return forge.PullRequest{Number: n, State: "open", BaseBranch: "main", HeadSHA: "abc1234"}, nil
+}
+func (stubForge) ListLabels(context.Context, string, string) ([]forge.Label, error) {
+	return []forge.Label{{ID: 1, Name: "merge-queue"}, {ID: 2, Name: "merge-queue:failed"}}, nil
+}
+func (stubForge) AddIssueLabels(context.Context, string, string, int, []int64) error { return nil }
+func (stubForge) RemoveIssueLabel(context.Context, string, string, int, int64) error { return nil }
 
 func TestHandlerAuthAndPolicyHotReload(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -110,5 +122,181 @@ func TestHandlerAuthAndPolicyHotReload(t *testing.T) {
 	r.ServeHTTP(rec, updReq)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("system update with auth expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAnalyticsHistoryReconcileRetryAndPrometheusMetrics(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "analytics.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	fc := stubForge{}
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatalf("new policy manager: %v", err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(st, fc, pm, nil, logger)
+	_, _ = eng.ProbeForge(ctx)
+
+	srv := handler.NewServer("v0.4.0", "http://gitea:3000", "admin-secret", st, pm, eng, nil)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{
+		WebEnabled:     false,
+		MetricsEnabled: true,
+		MetricsHandler: metrics.NewHandler("v0.4.0", st, pm, eng),
+	})
+
+	// 1. Empty DB analytics must return zero-division-safe nil rates and durations.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/analytics?window=7d&tz_offset_min=480", nil)
+	req.Header.Set("Authorization", "Bearer admin-secret")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("empty analytics expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var emptyResp generated.AnalyticsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &emptyResp); err != nil {
+		t.Fatalf("decode empty analytics: %v", err)
+	}
+	if emptyResp.Summary.MergeSuccessRate != nil || emptyResp.Summary.AvgLeadTimeSec != nil || len(emptyResp.Trends) != 7 {
+		t.Fatalf("unexpected empty analytics response: summary=%+v trends=%d", emptyResp.Summary, len(emptyResp.Trends))
+	}
+
+	// 2. Seed realistic events, completed queue items, and webhook telemetry.
+	now := time.Now().UTC()
+	_ = st.UpsertKnownRepo(ctx, domain.KnownRepo{FullName: "gewuyou/CoreGrid", DefaultBranch: "main", DefaultMergeStyle: "merge", LastSeenAt: now})
+	for _, spec := range []struct {
+		pr       int
+		state    domain.QueueState
+		leadMin  int
+		waitMin  int
+		ciMin    int
+		updates  int
+		mergedMQ bool
+		cat      domain.EjectCategory
+		errMsg   string
+	}{
+		{101, domain.StateMerged, 6, 1, 5, 1, true, "", ""},
+		{102, domain.StateMerged, 10, 2, 8, 2, true, "", ""},
+		{103, domain.StateEjected, 4, 1, 3, 1, false, domain.EjectConflict, "Merge conflict against main"},
+	} {
+		enq := now.Add(-time.Duration(spec.leadMin+30) * time.Minute)
+		comp := enq.Add(time.Duration(spec.leadMin) * time.Minute)
+		prom := enq.Add(time.Duration(spec.waitMin) * time.Minute)
+		ciAt := comp.Add(-time.Duration(spec.ciMin) * time.Minute)
+		_, _ = st.UpsertQueueItem(ctx, domain.QueueItem{
+			RepoFullName: "gewuyou/CoreGrid", PRNumber: spec.pr, BaseBranch: "main", HeadBranch: "feat/x",
+			HeadSHA: "abc1234", Title: "Sample PR", State: spec.state, BranchUpdateCount: spec.updates,
+			MergedByQueue: spec.mergedMQ, EjectCategory: spec.cat, LastError: spec.errMsg,
+			EnqueuedAt: enq, PromotedAt: prom, CIStartedAt: ciAt, CompletedAt: comp, StateEnteredAt: comp, UpdatedAt: comp,
+		})
+	}
+	for _, ev := range []domain.AuditEvent{
+		{RepoFullName: "gewuyou/CoreGrid", PRNumber: 101, Kind: "branch_updated", Message: "Updated branch", CreatedAt: now.Add(-20 * time.Minute)},
+		{RepoFullName: "gewuyou/CoreGrid", PRNumber: 101, Kind: "merged", Message: "Merged #101", CreatedAt: now.Add(-18 * time.Minute)},
+		{RepoFullName: "gewuyou/CoreGrid", PRNumber: 101, Kind: "superseded_main_ci_cancelled", Message: "Cancelled main CI", CreatedAt: now.Add(-17 * time.Minute)},
+		{RepoFullName: "gewuyou/CoreGrid", PRNumber: 102, Kind: "merged", Message: "Merged #102", CreatedAt: now.Add(-12 * time.Minute)},
+		{RepoFullName: "gewuyou/CoreGrid", PRNumber: 103, Kind: "ejected", Message: "Merge conflict", CreatedAt: now.Add(-5 * time.Minute)},
+	} {
+		_ = st.AppendEvent(ctx, ev)
+	}
+	_ = st.AppendWebhookDelivery(ctx, domain.WebhookDelivery{
+		Event: "pull_request", RepoFullName: "gewuyou/CoreGrid", Outcome: "accepted", Message: "ok", CreatedAt: now.Add(-2 * time.Minute),
+	})
+
+	// 3. Query populated analytics.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/analytics?window=24h", nil)
+	req.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("populated analytics expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var popResp generated.AnalyticsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &popResp); err != nil {
+		t.Fatalf("decode populated analytics: %v", err)
+	}
+	if popResp.Summary.MergedByQueue != 2 || popResp.Summary.EjectedTotal != 1 || popResp.Summary.BranchUpdates != 1 || popResp.Summary.CancelledMainCi != 1 {
+		t.Fatalf("unexpected analytics summary: %+v", popResp.Summary)
+	}
+	if popResp.Summary.AutomatedActions != 5 || popResp.Summary.AvgLeadTimeSec == nil || *popResp.Summary.AvgLeadTimeSec != 480 {
+		t.Fatalf("unexpected automated_actions or lead time: %+v", popResp.Summary)
+	}
+	if len(popResp.Trends) != 24 || len(popResp.EjectionReasons) != 1 || popResp.EjectionReasons[0].Category != generated.Conflict {
+		t.Fatalf("unexpected trends/ejections: trends=%d reasons=%+v", len(popResp.Trends), popResp.EjectionReasons)
+	}
+	if popResp.Webhook.Received24H != 1 || popResp.Webhook.Accepted24H != 1 {
+		t.Fatalf("unexpected webhook telemetry: %+v", popResp.Webhook)
+	}
+
+	// 4. Queue history endpoint with state filter.
+	hReq := httptest.NewRequest(http.MethodGet, "/api/v1/queues/history?state=EJECTED&limit=10", nil)
+	hReq.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, hReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("queue history expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var histResp generated.QueueHistoryResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &histResp); err != nil {
+		t.Fatalf("decode queue history: %v", err)
+	}
+	if histResp.Total != 1 || len(histResp.Items) != 1 || histResp.Items[0].PrNumber != 103 {
+		t.Fatalf("unexpected queue history: %+v", histResp)
+	}
+
+	// 5. Reconcile-all and retry endpoints.
+	recAllReq := httptest.NewRequest(http.MethodPost, "/api/v1/queues/reconcile-all", nil)
+	recAllReq.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, recAllReq)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("reconcile-all expected 202, got %d", rec.Code)
+	}
+
+	retryReq := httptest.NewRequest(http.MethodPost, "/api/v1/queues/gewuyou/CoreGrid/items/103/retry", nil)
+	retryReq.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, retryReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("retry expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 6. Prometheus /metrics auth guard and OpenMetrics payload.
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("/metrics without token expected 401, got %d", rec.Code)
+	}
+	mReq := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	mReq.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, mReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/metrics with token expected 200, got %d", rec.Code)
+	}
+	metricsBody := rec.Body.String()
+	for _, needle := range []string{
+		`mergequeue_info{version="v0.4.0",bot_login="merge-queue-bot"} 1`,
+		`mergequeue_events_total{kind="merged"} 2`,
+		`mergequeue_ejected_by_category_total{category="conflict"} 1`,
+		`mergequeue_webhook_deliveries_total{outcome="accepted"} 1`,
+		`mergequeue_lead_time_seconds_avg`,
+	} {
+		if !strings.Contains(metricsBody, needle) {
+			t.Fatalf("expected /metrics to contain %q, got:\n%s", needle, metricsBody)
+		}
+	}
+
+	// 7. Disabled /metrics must return 404 JSON.
+	rDisabled := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false, MetricsEnabled: false})
+	rec = httptest.NewRecorder()
+	rDisabled.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("disabled /metrics expected 404, got %d", rec.Code)
 	}
 }
