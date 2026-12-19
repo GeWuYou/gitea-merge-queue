@@ -411,6 +411,11 @@ export const zhCN = {
   queues: {
     title: '实时队列与历史',
     subtitle: '管理各仓库实时合并流水线，追溯历史已合入与被拦截的 PR，并支持一键重试入队。',
+    realtimeConnected: '实时推送',
+    realtimeReconnecting: '重连中',
+    realtimePolling: '轮询模式',
+    realtimeTooltipConnected: '已连接 SSE 实时失效流，后端状态变更将毫秒级推送，兜底轮询已降至 60 秒。',
+    realtimeTooltipPolling: '当前使用周期性轮询同步队列状态，SSE 恢复后将自动切回实时推送。',
     tabLive: '活跃与排队',
     tabHistory: '完成历史',
     searchRepo: '搜索仓库名或算力池...',

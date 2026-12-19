@@ -15,6 +15,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/metrics"
 	"github.com/GeWuYou/mergerail/internal/notify"
 	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/realtime"
 	"github.com/GeWuYou/mergerail/internal/router"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/settings"
@@ -31,6 +32,7 @@ func assembleHTTP(
 	eng *scheduler.Engine,
 	settingsMgr *settings.Manager,
 	notifier *notify.WebhookNotifier,
+	rtBroker *realtime.Broker,
 	errWriter *httpresponse.Writer,
 	logger *slog.Logger,
 ) *http.Server {
@@ -101,6 +103,7 @@ func assembleHTTP(
 		WithAuthService(authSvc).
 		WithSettingsManager(settingsMgr).
 		WithNotifier(notifier).
+		WithRealtimeBroker(rtBroker).
 		WithRuntimeInfo(handler.RuntimeInfo{
 			PublicURL:        cfg.PublicURL,
 			ForgeURL:         cfg.ForgeURL,

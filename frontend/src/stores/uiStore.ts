@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { RealtimeConnectionStatus } from '@/api/eventStream'
 import { renderBrandMarkSvgString } from '@/components/branding/brandMarkGeometry'
 import type { Locale } from '@/locales'
 
@@ -14,6 +15,7 @@ interface UIState {
   sidebarCollapsed: boolean
   updateModalOpen: boolean
   commandOpen: boolean
+  realtimeStatus: RealtimeConnectionStatus
   toast: { id: number; kind: 'success' | 'error' | 'info'; text: string } | null
   setTheme: (theme: Theme) => void
   toggleTheme: () => void
@@ -24,6 +26,7 @@ interface UIState {
   toggleSidebar: () => void
   setUpdateModalOpen: (open: boolean) => void
   setCommandOpen: (open: boolean) => void
+  setRealtimeStatus: (status: RealtimeConnectionStatus) => void
   showToast: (kind: 'success' | 'error' | 'info', text: string) => void
   clearToast: () => void
 }
@@ -130,6 +133,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   sidebarCollapsed: initialSidebarCollapsed(),
   updateModalOpen: false,
   commandOpen: false,
+  realtimeStatus: 'idle',
   toast: null,
   setTheme: (theme) => {
     applyAppearance(theme, get().accent)
@@ -163,6 +167,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
   setUpdateModalOpen: (open) => set({ updateModalOpen: open }),
   setCommandOpen: (open) => set({ commandOpen: open }),
+  setRealtimeStatus: (realtimeStatus) => set({ realtimeStatus }),
   showToast: (kind, text) => {
     const id = Date.now()
     set({ toast: { id, kind, text } })

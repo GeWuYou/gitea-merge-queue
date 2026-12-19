@@ -5,6 +5,7 @@ import { api, type QueueItemDiagnostics } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Skeleton } from '@/components/ui/controls'
 import { formatDateTime } from '@/lib/utils'
+import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import type { Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -112,11 +113,12 @@ export function QueueDiagnosticButton({ repo, pr, attemptId, compact }: Diagnost
 function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { locale: Locale }) {
   const t = messages[locale]
   const [owner, name] = repo.split('/')
+  const diagPollMs = useAdaptiveRefetchInterval(5000)
   const { data, error, refetch } = useQuery({
     queryKey: ['queue-item-diagnostics', repo, pr, attemptId],
     queryFn: ({ signal }) => api.getQueueItemDiagnostics(owner, name, pr, attemptId, signal),
     gcTime: 0,
-    refetchInterval: attemptId === undefined ? 5000 : false,
+    refetchInterval: attemptId === undefined ? diagPollMs : false,
   })
   if (error) {
     return (

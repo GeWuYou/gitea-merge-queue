@@ -95,6 +95,7 @@ Every `/api/v1/*` handler and `/metrics` calls `auth.Authorize(actor, capability
 - **Last-Admin Protection**: Demoting or disabling the last active `admin` user returns `409 Conflict` (`last_admin`).
 - **No Privilege Escalation on API Tokens**: A user can never mint an API token with a higher role than their own, and runtime token permissions are computed as `min(token.role, owner.role) ∩ token.scopes`.
 - **Audit Trail Attribution**: All mutating operations and auth events persist `audit_events.actor`.
+- **Authenticated, Capability-Filtered SSE (`GET /api/v1/stream`)**: Protected by `adminAuthMiddleware` using `Authorization: Bearer <token>` only (query-string tokens such as `?token=` are never accepted). On connect, `HandleStream` computes the actor's authorized topic set via `auth.Authorize` (`overview`/`analytics` ← `dashboard.read`, `queues` ← `queues.read`, `events` ← `events.read`, `repos` ← `repos.read`, `policies` ← `policies.read`, `settings` ← `users.manage`), returning `403 Forbidden` if the caller holds no streamable read capability and filtering every emitted `invalidate` frame to that caller's authorized topics only.
 
 ---
 
@@ -129,6 +130,21 @@ server {
     # Block public access to internal webhook and Prometheus metrics endpoints
     location = /webhook { return 404; }
     location = /metrics { return 404; }
+
+    # Disable buffering and extend read timeout for authenticated SSE stream
+    location = /api/v1/stream {
+        proxy_pass http://127.0.0.1:8090;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        chunked_transfer_encoding on;
+        proxy_read_timeout 3600s;
+    }
 
     location / {
         proxy_pass http://127.0.0.1:8090;

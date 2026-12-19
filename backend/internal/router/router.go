@@ -69,6 +69,9 @@ func New(
 	// Auth middleware protects /api/v1/* except health/ready/auth lifecycle endpoints.
 	engine.Use(adminAuthMiddleware(apiServer, errorWriter))
 
+	// Authenticated Server-Sent Events invalidation stream (outside oapi-codegen JSON wrappers).
+	engine.GET("/api/v1/stream", apiServer.HandleStream(errorWriter))
+
 	strict := generated.NewStrictHandlerWithOptions(
 		apiServer,
 		nil,

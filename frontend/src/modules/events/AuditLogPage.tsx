@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AppSelect, EmptyState, Input, PageHeader } from '@/components/ui/controls'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
+import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -56,6 +57,7 @@ export function AuditLogPage() {
     [setSearchParams],
   )
 
+  const eventsPollMs = useAdaptiveRefetchInterval(8000)
   const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['events', repoFilter, kindFilter, validPR ?? 0, page, pageSize],
     queryFn: () =>
@@ -66,7 +68,7 @@ export function AuditLogPage() {
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
-    refetchInterval: 8000,
+    refetchInterval: eventsPollMs,
   })
 
   const events = data?.events ?? []
