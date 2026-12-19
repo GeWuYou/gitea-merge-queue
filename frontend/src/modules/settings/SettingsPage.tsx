@@ -323,10 +323,10 @@ export function SettingsPage() {
         <div className="py-12 text-center text-sm text-[var(--app-fg-muted)]">{t.settings.loading}</div>
       ) : (
         <div className="flex flex-col lg:flex-row gap-6 min-w-0 items-start">
-          {/* Responsive Section Navigation (horizontal wrap pills on mobile/tablet, sticky left rail on desktop) */}
+          {/* Responsive Section Navigation (horizontal scroll chips on mobile/tablet, sticky left rail on desktop) */}
           <nav
             aria-label={t.settings.navLabel}
-            className="w-full lg:w-60 shrink-0 lg:sticky lg:top-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-2 flex flex-wrap lg:flex-col gap-1"
+            className="w-full lg:w-60 shrink-0 lg:sticky lg:top-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-2 flex flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:overflow-visible lg:flex-col gap-1.5 lg:gap-1"
           >
             {navItems.map((item) => {
               const Icon = item.icon
@@ -339,14 +339,14 @@ export function SettingsPage() {
                   aria-current={active ? 'page' : undefined}
                   onClick={() => handleSectionChange(item.id)}
                   className={cn(
-                    'flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left min-w-0 flex-1 sm:flex-none lg:w-full',
+                    'flex items-center gap-2 lg:gap-2.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left shrink-0 whitespace-nowrap lg:shrink lg:min-w-0 lg:w-full',
                     active
                       ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]'
                       : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] border border-transparent',
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  <span className="whitespace-nowrap lg:truncate">{item.label}</span>
                 </button>
               )
             })}

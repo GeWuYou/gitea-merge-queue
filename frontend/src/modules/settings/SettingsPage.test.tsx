@@ -148,6 +148,16 @@ describe('SettingsPage admin workspace', () => {
     expect(await screen.findByTestId('settings-version-badge')).toHaveTextContent('v4')
     expect(screen.getByDisplayValue('https://mr.example.invalid/webhook')).toBeInTheDocument()
 
+    const nav = screen.getByRole('navigation')
+    expect(nav.className).toContain('overflow-x-auto')
+    expect(nav.className).toContain('flex-nowrap')
+    const sectionBtns = nav.querySelectorAll('button[data-section]')
+    expect(sectionBtns).toHaveLength(4)
+    for (const btn of sectionBtns) {
+      expect(btn.className).toContain('shrink-0')
+      expect(btn.className).toContain('whitespace-nowrap')
+    }
+
     // Probe Forge action
     fireEvent.click(screen.getByRole('button', { name: 'Probe Forge' }))
     const probeBox = await screen.findByTestId('forge-probe-result')

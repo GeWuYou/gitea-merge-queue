@@ -182,11 +182,11 @@
 
 :root[data-theme='dark'][data-accent='sakura'],
 :root.dark[data-accent='sakura'] {
-  --app-primary: #f46b90;
-  --app-primary-hover: #f785a4;
-  --app-primary-text: #f785a4;
+  --app-primary: #f67da0;
+  --app-primary-hover: #fa96b3;
+  --app-primary-text: #f99bb6;
   --app-accent-secondary: #7aa8ff;
-  --app-on-primary: #ffffff;
+  --app-on-primary: #210711;
 }
 
 :root[data-theme='dark'][data-accent='astral'],
