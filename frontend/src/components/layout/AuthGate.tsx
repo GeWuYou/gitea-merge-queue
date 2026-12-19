@@ -1,14 +1,17 @@
-import { useState } from 'react'
-import { ChevronDown, ChevronUp, Fingerprint, GitBranch, Lock, Moon, Sun } from 'lucide-react'
+import { lazy, Suspense, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp, Fingerprint, GitBranch, Lock } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Input, Label, TooltipProvider } from '@/components/ui/controls'
+import { AppearanceMenu } from './AppearanceMenu'
 import { LocaleMenu } from './LocaleMenu'
 import { formatWebAuthnError, getPasskeyAssertion, isPasskeySupported } from '@/lib/webauthn'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+
+const AuthParticleStage = lazy(() => import('./AuthParticleStage'))
 
 interface AuthGateProps {
   oauthForgeEnabled?: boolean
@@ -44,8 +47,10 @@ export function AuthGate({
   onAuthenticated,
   onOAuthRedirect,
 }: AuthGateProps) {
-  const { locale, theme, toggleTheme } = useUIStore()
+  const { locale } = useUIStore()
   const t = getMessages(locale)
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const [pulseNonce, setPulseNonce] = useState(0)
   const forgeDisplayName = forgeType === 'forgejo' ? 'Forgejo' : 'Gitea'
   const showPasskeyButton = passkeyEnabled && passkeyAvailable && isPasskeySupported()
   const hasPrimaryAuth = showPasskeyButton || oauthForgeEnabled
@@ -60,8 +65,11 @@ export function AuthGate({
   const [passkeyLoading, setPasskeyLoading] = useState(false)
   const [showTokenForm, setShowTokenForm] = useState(!hasPrimaryAuth)
 
+  const triggerStagePulse = () => setPulseNonce((n) => n + 1)
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    triggerStagePulse()
     setError('')
     setLoading(true)
     try {
@@ -75,6 +83,7 @@ export function AuthGate({
   }
 
   async function handlePasskeyLogin() {
+    triggerStagePulse()
     setError('')
     setPasskeyLoading(true)
     try {
@@ -90,6 +99,7 @@ export function AuthGate({
   }
 
   function handleForgeOAuth() {
+    triggerStagePulse()
     const startUrl =
       typeof window === 'undefined'
         ? '/api/v1/auth/oauth/forge/start'
@@ -103,109 +113,121 @@ export function AuthGate({
 
   return (
     <TooltipProvider>
-      <div className="min-h-dvh flex flex-col items-center justify-center p-5 app-canvas-bg relative">
-        <div className="absolute top-5 right-5 flex items-center gap-1.5">
+      <div className="min-h-dvh flex flex-col items-center justify-center p-5 app-canvas-bg relative overflow-hidden">
+        <Suspense fallback={null}>
+          <AuthParticleStage cardRef={cardRef} pulseNonce={pulseNonce} />
+        </Suspense>
+
+        <div className="fixed top-5 right-5 z-20 flex items-center gap-1.5 rounded-xl border border-[var(--app-border)] bg-[var(--app-header-bg)] p-1 backdrop-blur-md shadow-[var(--app-shadow-card)]">
+          <AppearanceMenu />
           <LocaleMenu />
-          <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={t.appearance.toggleTheme}>
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </Button>
         </div>
 
-        <Card className="w-full max-w-md overflow-hidden">
+        <div
+          ref={cardRef}
+          className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl app-auth-glass-card"
+        >
+          <div className="h-[2px] w-full app-auth-accent-bar" aria-hidden="true" />
           <div
-            className="px-6 pt-6 pb-5 border-b border-[var(--app-border)]"
+            className="px-6 pt-6 pb-5 border-b border-[var(--app-border)]/80"
             style={{ backgroundImage: 'var(--app-hero-wash)' }}
           >
             <div className="flex items-center gap-3.5">
               <BrandMark className="h-11 w-11 shrink-0 rounded-xl shadow-xs" />
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight text-[var(--app-fg)]">{t.brand}</h1>
-              <p className="text-xs text-[var(--app-fg-muted)] mt-0.5">{t.auth.title}</p>
+              <div className="min-w-0">
+                <h1 className="text-lg font-semibold tracking-tight text-[var(--app-fg)] leading-tight">
+                  {t.brand}
+                </h1>
+                <p className="text-xs text-[var(--app-fg-muted)] mt-0.5">{t.auth.title}</p>
+              </div>
             </div>
           </div>
-        </div>
-        <CardContent className="p-6 space-y-5">
-          <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">{t.auth.desc}</p>
+          <CardContent className="p-6 space-y-5">
+            <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">{t.auth.desc}</p>
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-3 py-2 text-xs text-[var(--app-danger)]"
-            >
-              {error}
-            </div>
-          )}
-
-          {hasPrimaryAuth && (
-            <div className="space-y-3">
-              {showPasskeyButton && (
-                <Button
-                  type="button"
-                  size="lg"
-                  className="w-full"
-                  onClick={() => void handlePasskeyLogin()}
-                  disabled={passkeyLoading}
-                >
-                  <Fingerprint className="h-4 w-4" />
-                  <span>{passkeyLoading ? t.auth.passkeySigningIn : t.auth.signInPasskey}</span>
-                </Button>
-              )}
-              {oauthForgeEnabled && (
-                <Button
-                  type="button"
-                  size="lg"
-                  variant={showPasskeyButton ? 'outline' : 'default'}
-                  className="w-full"
-                  onClick={handleForgeOAuth}
-                >
-                  <GitBranch className="h-4 w-4" />
-                  <span>{t.auth.signInForge.replace('{forge}', forgeDisplayName)}</span>
-                </Button>
-              )}
-              {adminTokenEnabled && (
-                <button
-                  type="button"
-                  onClick={() => setShowTokenForm((v) => !v)}
-                  className="w-full flex items-center justify-center gap-1.5 text-xs text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] py-1 cursor-pointer transition-colors"
-                >
-                  <span>{t.auth.tokenToggle}</span>
-                  {showTokenForm ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                </button>
-              )}
-            </div>
-          )}
-
-          {adminTokenEnabled && showTokenForm && (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="admin-token-input">MERGERAIL_ADMIN_TOKEN</Label>
-                <div className="relative">
-                  <Lock className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
-                  <Input
-                    id="admin-token-input"
-                    type="password"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    placeholder={t.auth.placeholder}
-                    className="pl-9"
-                    autoFocus={!hasPrimaryAuth}
-                    required
-                  />
-                </div>
-              </div>
-              <Button
-                type="submit"
-                size="lg"
-                variant={hasPrimaryAuth ? 'outline' : 'default'}
-                className="w-full"
-                disabled={loading || !token.trim()}
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-3 py-2 text-xs text-[var(--app-danger)]"
               >
-                {t.auth.submit}
-              </Button>
-            </form>
-          )}
-        </CardContent>
-        </Card>
+                {error}
+              </div>
+            )}
+
+            {hasPrimaryAuth && (
+              <div className="space-y-3">
+                {showPasskeyButton && (
+                  <Button
+                    type="button"
+                    size="lg"
+                    className="w-full"
+                    onClick={() => void handlePasskeyLogin()}
+                    disabled={passkeyLoading}
+                  >
+                    <Fingerprint className="h-4 w-4" />
+                    <span>{passkeyLoading ? t.auth.passkeySigningIn : t.auth.signInPasskey}</span>
+                  </Button>
+                )}
+                {oauthForgeEnabled && (
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant={showPasskeyButton ? 'outline' : 'default'}
+                    className="w-full"
+                    onClick={handleForgeOAuth}
+                  >
+                    <GitBranch className="h-4 w-4" />
+                    <span>{t.auth.signInForge.replace('{forge}', forgeDisplayName)}</span>
+                  </Button>
+                )}
+                {adminTokenEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerStagePulse()
+                      setShowTokenForm((v) => !v)
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 text-xs text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] py-1 cursor-pointer transition-colors"
+                  >
+                    <span>{t.auth.tokenToggle}</span>
+                    {showTokenForm ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {adminTokenEnabled && showTokenForm && (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="admin-token-input">MERGERAIL_ADMIN_TOKEN</Label>
+                  <div className="relative">
+                    <Lock className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
+                    <Input
+                      id="admin-token-input"
+                      type="password"
+                      value={token}
+                      onFocus={triggerStagePulse}
+                      onChange={(e) => setToken(e.target.value)}
+                      placeholder={t.auth.placeholder}
+                      className="pl-9"
+                      autoFocus={!hasPrimaryAuth}
+                      required
+                    />
+                  </div>
+                </div>
+                <Button
+                  type="submit"
+                  size="lg"
+                  variant={hasPrimaryAuth ? 'outline' : 'default'}
+                  className="w-full"
+                  disabled={loading || !token.trim()}
+                >
+                  {t.auth.submit}
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </div>
       </div>
     </TooltipProvider>
   )

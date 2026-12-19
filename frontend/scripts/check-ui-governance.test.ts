@@ -72,12 +72,7 @@ describe('check-ui-governance', () => {
 
     const goodTable = `
       export function GoodTable() {
-        return (
-          <div>
-            <div data-testid="demo-mobile-cards" />
-            <table><tbody><tr><td>x</td></tr></tbody></table>
-          </div>
-        )
+        return <AppDataTable mobileCardsTestId="demo-mobile-cards" columns={[]} rows={[]} />
       }
     `
     expect(checkSourceFile('src/modules/demo/GoodTable.tsx', goodTable)).toEqual([])

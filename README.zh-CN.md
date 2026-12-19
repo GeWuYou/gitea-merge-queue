@@ -1,5 +1,9 @@
 <div align="center">
-  <img src="docs/assets/logo.png" alt="MergeRail Logo" width="112" height="112" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg" />
+    <img src="docs/assets/logo.png" alt="MergeRail Logo" width="112" height="112" />
+  </picture>
   <h1>MergeRail</h1>
   <p>
     <strong>轻量、自托管、AI-Native 的多 Forge（Gitea &amp; Forgejo）投机批处理合并队列引擎 — 专为个人专属 Runner 与多 AI Agent 并行开发打造。</strong>

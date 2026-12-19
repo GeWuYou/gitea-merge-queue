@@ -91,13 +91,9 @@ jobs:
         run: |
           bun run generate:api
           git diff --exit-code -- frontend/src/api/generated/schema.d.ts
-      - name: Governance, typecheck, test, and build
+      - name: Governance, lint, typecheck, test, build, and bundle budget
         working-directory: frontend
-        run: |
-          bun run governance:check
-          bun run typecheck
-          bun run test
-          bun run build
+        run: bun run check:all
 
   docker:
     name: Docker multi-stage build verification (server + updater)

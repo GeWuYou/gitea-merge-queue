@@ -1,7 +1,7 @@
 import type { EjectCategory } from '@/api/client'
 import type { Locale } from '@/locales'
 
-export type EventTone = 'success' | 'danger' | 'warning' | 'info' | 'neutral'
+type EventTone = 'success' | 'danger' | 'warning' | 'info' | 'neutral'
 
 export interface EventDisplayMeta {
   label: string
@@ -13,7 +13,7 @@ const DOT_BY_TONE: Record<EventTone, string> = {
   success: 'bg-[var(--app-success)]',
   danger: 'bg-[var(--app-danger)]',
   warning: 'bg-[var(--app-warning)]',
-  info: 'bg-[var(--app-primary)]',
+  info: 'bg-[var(--app-info)]',
   neutral: 'bg-[var(--app-fg-faint)]',
 }
 
@@ -113,21 +113,31 @@ export function getEventMeta(kind: string, locale: Locale): EventDisplayMeta {
   }
 }
 
+type ChartColorKey =
+  | 'chartEjected'
+  | 'chartSavedCI'
+  | 'chartTimeout'
+  | 'chartMissing'
+  | 'chartPush'
+  | 'chartUpdates'
+  | 'chartRejected'
+  | 'chartNeutral'
+
 export interface EjectCategoryMeta {
   label: string
-  colorKey: 'danger' | 'warning' | 'primary' | 'info' | 'secondary' | 'fgMuted'
+  colorKey: ChartColorKey
 }
 
-const EJECT_CATEGORY_MAP: Record<EjectCategory, { zh: string; en: string; colorKey: EjectCategoryMeta['colorKey'] }> = {
-  ci_failed: { zh: 'CI 检查失败', en: 'CI Check Failed', colorKey: 'danger' },
-  conflict: { zh: '代码合并冲突', en: 'Merge Conflict', colorKey: 'warning' },
-  ci_timeout: { zh: 'CI 看门狗超时', en: 'CI Watchdog Timeout', colorKey: 'secondary' },
-  ci_missing: { zh: 'CI 未触发', en: 'CI Never Appeared', colorKey: 'info' },
-  active_push: { zh: '活跃期推送踢出', en: 'Pushed While Active', colorKey: 'primary' },
-  manual: { zh: '人工手动踢出', en: 'Manually Ejected', colorKey: 'fgMuted' },
-  update_failed: { zh: '更新分支失败', en: 'Branch Update Failed', colorKey: 'warning' },
-  merge_rejected: { zh: 'Forge 拒绝合并', en: 'Merge Rejected', colorKey: 'danger' },
-  other: { zh: '其他原因', en: 'Other', colorKey: 'fgMuted' },
+const EJECT_CATEGORY_MAP: Record<EjectCategory, { zh: string; en: string; colorKey: ChartColorKey }> = {
+  ci_failed: { zh: 'CI 检查失败', en: 'CI Check Failed', colorKey: 'chartEjected' },
+  conflict: { zh: '代码合并冲突', en: 'Merge Conflict', colorKey: 'chartSavedCI' },
+  ci_timeout: { zh: 'CI 看门狗超时', en: 'CI Watchdog Timeout', colorKey: 'chartTimeout' },
+  ci_missing: { zh: 'CI 未触发', en: 'CI Never Appeared', colorKey: 'chartMissing' },
+  active_push: { zh: '活跃期推送踢出', en: 'Pushed While Active', colorKey: 'chartPush' },
+  manual: { zh: '人工手动踢出', en: 'Manually Ejected', colorKey: 'chartNeutral' },
+  update_failed: { zh: '更新分支失败', en: 'Branch Update Failed', colorKey: 'chartUpdates' },
+  merge_rejected: { zh: 'Forge 拒绝合并', en: 'Merge Rejected', colorKey: 'chartRejected' },
+  other: { zh: '其他原因', en: 'Other', colorKey: 'chartNeutral' },
 }
 
 export function getEjectCategoryMeta(category: EjectCategory | undefined, locale: Locale): EjectCategoryMeta {

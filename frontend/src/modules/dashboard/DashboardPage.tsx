@@ -125,7 +125,7 @@ export function DashboardPage() {
     onError: (e: Error) => showToast('error', e.message),
   })
 
-  const queues = queuesData?.queues ?? []
+  const queues = useMemo(() => queuesData?.queues ?? [], [queuesData?.queues])
   const filteredQueues = useMemo(() => {
     if (!selectedRepo) return queues
     return queues.filter((q) => q.repo_full_name.toLowerCase() === selectedRepo.toLowerCase())

@@ -17,6 +17,7 @@ import {
 import { api, type UpdateOperationState } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { AppCheckbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -421,11 +422,10 @@ export function UpdateDialog() {
                 </div>
               </div>
               <label className="flex items-center gap-2 text-xs font-medium text-[var(--app-fg)] cursor-pointer select-none">
-                <input
-                  type="checkbox"
+                <AppCheckbox
                   checked={forceWhenBusy}
-                  onChange={(e) => setForceWhenBusy(e.target.checked)}
-                  className="rounded border-[var(--app-border-control)] accent-[var(--app-primary)]"
+                  onCheckedChange={setForceWhenBusy}
+                  ariaLabel={t.update.forceCheckbox}
                 />
                 <span>{t.update.forceCheckbox}</span>
               </label>

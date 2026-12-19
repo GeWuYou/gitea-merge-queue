@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AuthGate, buildForgeOAuthStartURL } from './AuthGate'
 import { useUIStore } from '@/stores/uiStore'
 
-describe('AuthGate Forge OAuth2 return_to preservation', () => {
+describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
   const originalPath = window.location.pathname + window.location.search
 
   beforeEach(() => {
     useUIStore.getState().setLocale('en')
+    useUIStore.getState().setTheme('light')
+    useUIStore.getState().setAccent('cobalt')
   })
 
   afterEach(() => {
@@ -68,5 +70,21 @@ describe('AuthGate Forge OAuth2 return_to preservation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Sign in with Forgejo/i }))
     expect(redirectSpy).toHaveBeenCalledWith('/api/v1/auth/oauth/forge/start')
+  })
+
+  it('renders AppearanceMenu and gracefully falls back when WebGL is unavailable in happy-dom', async () => {
+    render(
+      <AuthGate
+        oauthForgeEnabled
+        forgeType="gitea"
+        adminTokenEnabled
+        onAuthenticated={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: /Appearance & Theme/i })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-stage-fallback')).toBeInTheDocument()
+    })
   })
 })

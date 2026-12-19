@@ -1,23 +1,25 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  ExternalLink,
-  History,
-  RotateCcw,
-  Search,
-} from 'lucide-react'
+import { ExternalLink, History, RotateCcw } from 'lucide-react'
 import { api, type QueueHistoryItem } from '@/api/client'
-import { AppPagination } from '@/components/ui/AppPagination'
+import {
+  AppDataTable,
+  AppListFilterToolbar,
+  AppListPanel,
+  AppTableColumnSettings,
+  useTableColumnSettings,
+  type AppliedFilterChip,
+  type DataTableColumn,
+} from '@/components/data'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { QueueDiagnosticButton } from './QueueDiagnosticButton'
-import { AppSelect, ConfirmDialog, EmptyState, Input, Skeleton } from '@/components/ui/controls'
+import { AppSelect, ConfirmDialog, EmptyState } from '@/components/ui/controls'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 
 interface QueueHistoryTableProps {
   initialRepo?: string
@@ -42,7 +44,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
   const [pageSize, setPageSize] = useState(20)
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['queue-history', repoFilter, stateFilter, page, pageSize],
     queryFn: () =>
       api.listQueueHistory({
@@ -76,278 +78,327 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
   const items = data?.items ?? []
   const total = data?.total ?? 0
 
+  const stateOptions = useMemo(
+    () => [
+      { value: '', label: t.queues.historyAllStates },
+      { value: 'MERGED', label: t.queues.historyStateMerged },
+      { value: 'EJECTED', label: t.queues.historyStateEjected },
+      { value: 'REMOVED', label: t.queues.historyStateRemoved },
+    ],
+    [t.queues],
+  )
+
+  const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
+    const chips: AppliedFilterChip[] = []
+    if (repoFilter.trim()) {
+      chips.push({
+        key: 'repo',
+        label: t.events.repo,
+        value: repoFilter.trim(),
+        onRemove: () => {
+          setRepoFilter('')
+          setPage(1)
+        },
+      })
+    }
+    if (stateFilter) {
+      const opt = stateOptions.find((o) => o.value === stateFilter)
+      chips.push({
+        key: 'state',
+        label: t.queues.historyColResult,
+        value: opt?.label ?? stateFilter,
+        onRemove: () => {
+          setStateFilter('')
+          setPage(1)
+        },
+      })
+    }
+    return chips
+  }, [repoFilter, stateFilter, stateOptions, t.events.repo, t.queues.historyColResult])
+
+  const columns = useMemo<DataTableColumn<QueueHistoryItem>[]>(
+    () => [
+      {
+        key: 'pr',
+        label: t.queues.historyColPR,
+        pinned: true,
+        cellClassName: 'max-w-[340px]',
+        render: (item) => (
+          <>
+            <div className="flex items-center gap-2 min-w-0">
+              <Badge variant="neutral">#{item.pr_number}</Badge>
+              <a
+                href={item.html_url || '#'}
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline truncate"
+              >
+                {item.title}
+              </a>
+            </div>
+            <div className="mt-1 flex items-center flex-wrap gap-2 text-[11px] text-[var(--app-fg-faint)] font-mono">
+              <span>{item.repo_full_name}</span>
+              <span>· {shortSha(item.head_sha)}</span>
+              {item.author && <span>· @{item.author}</span>}
+            </div>
+          </>
+        ),
+      },
+      {
+        key: 'result',
+        label: t.queues.historyColResult,
+        cellClassName: 'max-w-[260px]',
+        render: (item) => {
+          const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
+          return (
+            <>
+              <div className="flex items-center flex-wrap gap-1.5">
+                {item.state === 'MERGED' ? (
+                  <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
+                    {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
+                  </Badge>
+                ) : item.state === 'EJECTED' ? (
+                  <>
+                    <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
+                    {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
+                  </>
+                ) : (
+                  <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
+                )}
+              </div>
+              {item.last_error && (
+                <p className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words">
+                  {item.last_error}
+                </p>
+              )}
+            </>
+          )
+        },
+      },
+      {
+        key: 'commit_author',
+        label: t.queues.historyColCommitAuthor,
+        defaultHidden: true,
+        cellClassName: 'whitespace-nowrap font-mono text-xs text-[var(--app-fg-muted)]',
+        render: (item) => `${shortSha(item.head_sha)}${item.author ? ` · @${item.author}` : ''}`,
+      },
+      {
+        key: 'duration',
+        label: t.queues.historyColDuration,
+        cellClassName: 'whitespace-nowrap',
+        render: (item) => (
+          <>
+            <div className="text-xs font-semibold tabular-nums text-[var(--app-fg)]">
+              {formatDuration(item.lead_time_sec)}
+            </div>
+            {(item.wait_time_sec != null || item.ci_time_sec != null) && (
+              <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums mt-0.5">
+                {t.queues.stageWaitShort} {formatDuration(item.wait_time_sec)} · {t.queues.stageCIShort}{' '}
+                {formatDuration(item.ci_time_sec)}
+              </div>
+            )}
+          </>
+        ),
+      },
+      {
+        key: 'updates',
+        label: t.queues.historyColUpdates,
+        align: 'right',
+        cellClassName: 'whitespace-nowrap text-xs tabular-nums text-[var(--app-fg-muted)]',
+        render: (item) => item.branch_update_count,
+      },
+      {
+        key: 'completed',
+        label: t.queues.historyColCompleted,
+        cellClassName: 'whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums',
+        render: (item) => (
+          <time dateTime={item.completed_at} title={formatDateTime(item.completed_at, locale)}>
+            {formatRelativeTime(item.completed_at, locale)}
+          </time>
+        ),
+      },
+      {
+        key: 'actions',
+        label: t.queues.historyColActions,
+        pinned: true,
+        align: 'right',
+        cellClassName: 'whitespace-nowrap',
+        render: (item) => (
+          <div className="inline-flex items-center gap-1.5">
+            <QueueDiagnosticButton repo={item.repo_full_name} pr={item.pr_number} attemptId={item.id} />
+            {item.last_ci_url && (
+              <Button variant="ghost" size="sm" asChild>
+                <a href={item.last_ci_url} target="_blank" rel="noreferrer">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>{t.dashboard.viewCI}</span>
+                </a>
+              </Button>
+            )}
+            {canOperate && item.state === 'EJECTED' && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setRetryTarget(item)}
+                disabled={retryMut.isPending}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>{t.queues.retry}</span>
+              </Button>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [canOperate, locale, retryMut.isPending, t.dashboard.viewCI, t.queues],
+  )
+
+  const columnSettings = useTableColumnSettings('queue-history', columns)
+
   return (
-    <Card className="overflow-hidden">
-      <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--app-border)] flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
-        <div className="relative w-full sm:flex-1 sm:max-w-sm">
-          <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
-          <Input
-            value={repoFilter}
-            onChange={(e) => {
-              setRepoFilter(e.target.value)
-              setPage(1)
-            }}
-            placeholder={t.events.filterRepo}
-            className="pl-9"
-          />
-        </div>
-        <AppSelect
-          value={stateFilter}
-          onValueChange={(v) => {
-            setStateFilter(v)
+    <AppListPanel
+      toolbar={
+        <AppListFilterToolbar
+          searchValue={repoFilter}
+          onSearchChange={(val) => {
+            setRepoFilter(val)
             setPage(1)
           }}
-          className="w-full sm:w-48"
-          ariaLabel={t.queues.historyAllStates}
-          options={[
-            { value: '', label: t.queues.historyAllStates },
-            { value: 'MERGED', label: t.queues.historyStateMerged },
-            { value: 'EJECTED', label: t.queues.historyStateEjected },
-            { value: 'REMOVED', label: t.queues.historyStateRemoved },
-          ]}
+          searchPlaceholder={t.events.filterRepo}
+          filters={
+            <AppSelect
+              value={stateFilter}
+              onValueChange={(v) => {
+                setStateFilter(v)
+                setPage(1)
+              }}
+              className="w-full sm:w-48"
+              ariaLabel={t.queues.historyAllStates}
+              options={stateOptions}
+            />
+          }
+          trailing={<AppTableColumnSettings controller={columnSettings} />}
+          appliedFilters={appliedFilters}
+          onResetAll={() => {
+            setRepoFilter('')
+            setStateFilter('')
+            setPage(1)
+          }}
         />
-      </div>
+      }
+    >
+      <AppDataTable
+        columns={columns}
+        columnSettings={columnSettings}
+        rows={items}
+        rowKey={(item) => item.id}
+        loading={isLoading}
+        error={isError ? t.dataTable.errorTitle : undefined}
+        onRetry={() => void refetch()}
+        empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
+        mobileCardsTestId="queue-history-mobile-cards"
+        renderMobileCard={(item) => {
+          const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
+          return (
+            <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
+              <div className="space-y-1">
+                <div className="flex items-start gap-2 min-w-0">
+                  <Badge variant="neutral" className="shrink-0 mt-0.5">
+                    #{item.pr_number}
+                  </Badge>
+                  <a
+                    href={item.html_url || '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 min-w-0"
+                  >
+                    {item.title}
+                  </a>
+                </div>
+                <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-fg-faint)] font-mono">
+                  <span className="break-all">{item.repo_full_name}</span>
+                  <span>· {shortSha(item.head_sha)}</span>
+                  {item.author && <span>· @{item.author}</span>}
+                </div>
+              </div>
 
-      {isLoading ? (
-        <div className="p-4 sm:p-5 space-y-3">
-          <Skeleton className="h-11 w-full" />
-          <Skeleton className="h-11 w-full" />
-          <Skeleton className="h-11 w-full" />
-        </div>
-      ) : items.length === 0 ? (
-        <div className="p-5 sm:p-6">
-          <EmptyState icon={History} title={t.queues.historyEmpty} />
-        </div>
-      ) : (
-        <>
-          {/* Mobile & Tablet Compact Cards (< lg, Aruhaia AppDataTable pattern) */}
-          <div className="lg:hidden p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="queue-history-mobile-cards">
-            {items.map((item) => {
-              const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
-              return (
-                <article
-                  key={item.id}
-                  className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-start gap-2 min-w-0">
-                      <Badge variant="neutral" className="shrink-0 mt-0.5">
-                        #{item.pr_number}
-                      </Badge>
-                      <a
-                        href={item.html_url || '#'}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 min-w-0"
-                      >
-                        {item.title}
-                      </a>
-                    </div>
-                    <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-fg-faint)] font-mono">
-                      <span className="break-all">{item.repo_full_name}</span>
-                      <span>· {shortSha(item.head_sha)}</span>
-                      {item.author && <span>· @{item.author}</span>}
-                    </div>
+              <div className="flex items-center flex-wrap gap-1.5">
+                {item.state === 'MERGED' ? (
+                  <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
+                    {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
+                  </Badge>
+                ) : item.state === 'EJECTED' ? (
+                  <>
+                    <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
+                    {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
+                  </>
+                ) : (
+                  <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
+                )}
+              </div>
+
+              {item.last_error && (
+                <p className="text-xs text-[var(--app-fg-muted)] line-clamp-2 break-words leading-relaxed">
+                  {item.last_error}
+                </p>
+              )}
+
+              <div className="grid grid-cols-3 gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-2 text-xs">
+                <div>
+                  <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColDuration}</div>
+                  <div className="font-semibold tabular-nums text-[var(--app-fg)]">
+                    {formatDuration(item.lead_time_sec)}
                   </div>
-
-                  <div className="flex items-center flex-wrap gap-1.5">
-                    {item.state === 'MERGED' ? (
-                      <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
-                        {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
-                      </Badge>
-                    ) : item.state === 'EJECTED' ? (
-                      <>
-                        <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
-                        {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
-                      </>
-                    ) : (
-                      <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
-                    )}
+                </div>
+                <div>
+                  <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColUpdates}</div>
+                  <div className="font-semibold tabular-nums text-[var(--app-fg)]">
+                    {item.branch_update_count}
                   </div>
-
-                  {item.last_error && (
-                    <p className="text-xs text-[var(--app-fg-muted)] line-clamp-2 break-words leading-relaxed">
-                      {item.last_error}
-                    </p>
-                  )}
-
-                  <div className="grid grid-cols-3 gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-2 text-xs">
-                    <div>
-                      <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColDuration}</div>
-                      <div className="font-semibold tabular-nums text-[var(--app-fg)]">
-                        {formatDuration(item.lead_time_sec)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColUpdates}</div>
-                      <div className="font-semibold tabular-nums text-[var(--app-fg)]">
-                        {item.branch_update_count}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColCompleted}</div>
-                      <div className="tabular-nums text-[var(--app-fg-muted)] truncate">
-                        {formatRelativeTime(item.completed_at, locale)}
-                      </div>
-                    </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColCompleted}</div>
+                  <div className="tabular-nums text-[var(--app-fg-muted)] truncate">
+                    {formatRelativeTime(item.completed_at, locale)}
                   </div>
+                </div>
+              </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <QueueDiagnosticButton repo={item.repo_full_name} pr={item.pr_number} attemptId={item.id} />
-                      {item.last_ci_url && (
-                        <Button variant="outline" size="sm" className="flex-1" asChild>
-                          <a href={item.last_ci_url} target="_blank" rel="noreferrer">
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            <span>{t.dashboard.viewCI}</span>
-                          </a>
-                        </Button>
-                      )}
-                      {canOperate && item.state === 'EJECTED' && (
-                        <Button
-                          variant="default"
-                          size="sm"
-                          className="flex-1"
-                          onClick={() => setRetryTarget(item)}
-                          disabled={retryMut.isPending}
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          <span>{t.queues.retry}</span>
-                        </Button>
-                      )}
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-
-          {/* Desktop Table (>= lg) */}
-          <div className="hidden lg:block overflow-x-auto">
-            <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-xs text-[var(--app-fg-muted)]">
-              <tr>
-                <th className="px-5 py-3 font-semibold">{t.queues.historyColPR}</th>
-                <th className="px-4 py-3 font-semibold">{t.queues.historyColResult}</th>
-                <th className="px-4 py-3 font-semibold">{t.queues.historyColDuration}</th>
-                <th className="px-4 py-3 font-semibold text-right">{t.queues.historyColUpdates}</th>
-                <th className="px-4 py-3 font-semibold">{t.queues.historyColCompleted}</th>
-                <th className="px-5 py-3 font-semibold text-right">{t.queues.historyColActions}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--app-border)]">
-              {items.map((item) => {
-                const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
-                return (
-                  <tr key={item.id} className="hover:bg-[var(--app-surface-hover)] transition-colors">
-                    <td className="px-5 py-3.5 max-w-[340px]">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Badge variant="neutral">#{item.pr_number}</Badge>
-                        <a
-                          href={item.html_url || '#'}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-medium text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline truncate"
-                          title={item.title}
-                        >
-                          {item.title}
-                        </a>
-                      </div>
-                      <div className="mt-1 flex items-center flex-wrap gap-2 text-[11px] text-[var(--app-fg-faint)] font-mono">
-                        <span>{item.repo_full_name}</span>
-                        <span>· {shortSha(item.head_sha)}</span>
-                        {item.author && <span>· @{item.author}</span>}
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3.5 max-w-[260px]">
-                      <div className="flex items-center flex-wrap gap-1.5">
-                        {item.state === 'MERGED' ? (
-                          <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
-                            {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
-                          </Badge>
-                        ) : item.state === 'EJECTED' ? (
-                          <>
-                            <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
-                            {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
-                          </>
-                        ) : (
-                          <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
-                        )}
-                      </div>
-                      {item.last_error && (
-                        <p
-                          className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words"
-                          title={item.last_error}
-                        >
-                          {item.last_error}
-                        </p>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <div className="text-xs font-semibold tabular-nums text-[var(--app-fg)]">
-                        {formatDuration(item.lead_time_sec)}
-                      </div>
-                      {(item.wait_time_sec != null || item.ci_time_sec != null) && (
-                        <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums mt-0.5">
-                          {t.queues.stageWaitShort} {formatDuration(item.wait_time_sec)} · {t.queues.stageCIShort}{' '}
-                          {formatDuration(item.ci_time_sec)}
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-right whitespace-nowrap text-xs tabular-nums text-[var(--app-fg-muted)]">
-                      {item.branch_update_count}
-                    </td>
-
-                    <td
-                      className="px-4 py-3.5 whitespace-nowrap text-xs text-[var(--app-fg-muted)] tabular-nums"
-                      title={formatDateTime(item.completed_at, locale)}
-                    >
-                      {formatRelativeTime(item.completed_at, locale)}
-                    </td>
-
-                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <QueueDiagnosticButton repo={item.repo_full_name} pr={item.pr_number} attemptId={item.id} />
-                        {item.last_ci_url && (
-                          <Button variant="ghost" size="sm" asChild>
-                            <a href={item.last_ci_url} target="_blank" rel="noreferrer">
-                              <ExternalLink className="h-3.5 w-3.5" />
-                              <span>{t.dashboard.viewCI}</span>
-                            </a>
-                          </Button>
-                        )}
-                        {canOperate && item.state === 'EJECTED' && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setRetryTarget(item)}
-                            disabled={retryMut.isPending}
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            <span>{t.queues.retry}</span>
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          </div>
-        </>
-      )}
-
-      {/* Shared Pagination Bar */}
-      <AppPagination
-        page={page}
-        pageSize={pageSize}
-        total={total}
-        onPageChange={setPage}
-        onPageSizeChange={(nextSize) => {
-          setPageSize(nextSize)
-          setPage(1)
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <QueueDiagnosticButton repo={item.repo_full_name} pr={item.pr_number} attemptId={item.id} />
+                {item.last_ci_url && (
+                  <Button variant="outline" size="sm" className="flex-1" asChild>
+                    <a href={item.last_ci_url} target="_blank" rel="noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>{t.dashboard.viewCI}</span>
+                    </a>
+                  </Button>
+                )}
+                {canOperate && item.state === 'EJECTED' && (
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="flex-1"
+                    onClick={() => setRetryTarget(item)}
+                    disabled={retryMut.isPending}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{t.queues.retry}</span>
+                  </Button>
+                )}
+              </div>
+            </article>
+          )
+        }}
+        pagination={{
+          mode: 'server',
+          page,
+          pageSize,
+          total,
+          onPageChange: setPage,
+          onPageSizeChange: (nextSize) => {
+            setPageSize(nextSize)
+            setPage(1)
+          },
         }}
       />
 
@@ -367,6 +418,6 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
           if (retryTarget) retryMut.mutate(retryTarget)
         }}
       />
-    </Card>
+    </AppListPanel>
   )
 }

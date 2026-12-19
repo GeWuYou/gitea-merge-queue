@@ -68,12 +68,9 @@ test-backend:
     cd backend && go vet ./...
     cd backend && go test -race -count=1 ./...
 
-# Run frontend governance check, typecheck, unit tests, and production build.
+# Run full frontend governance, lint, typecheck, unit tests, build, and bundle budget checks.
 check-frontend:
-    cd frontend && bun run governance:check
-    cd frontend && bun run typecheck
-    cd frontend && bun run test
-    cd frontend && bun run build
+    cd frontend && bun run check:all
 
 # Full local validation gate (backend + frontend + binary build).
 check: test-backend check-frontend build build-cli

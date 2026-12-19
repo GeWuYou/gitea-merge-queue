@@ -42,6 +42,24 @@ body {
   backdrop-filter: blur(16px) saturate(125%);
 }
 
+/* Frosted glass login card floating over the Three.js particle field */
+.app-auth-glass-card {
+  background: var(--app-auth-card-bg);
+  border: 1px solid var(--app-auth-card-border);
+  box-shadow: var(--app-auth-card-shadow);
+  backdrop-filter: blur(22px) saturate(145%);
+}
+
+.app-auth-accent-bar {
+  background: linear-gradient(90deg, var(--app-primary), var(--app-accent-secondary));
+}
+
+.app-auth-fallback-halo {
+  background-image:
+    radial-gradient(circle 340px at 50% 50%, color-mix(in srgb, var(--app-primary) 16%, transparent), transparent 72%),
+    radial-gradient(circle 480px at 52% 48%, color-mix(in srgb, var(--app-accent-secondary) 11%, transparent), transparent 76%);
+}
+
 /* Elevated surface card */
 .app-surface-card {
   background-color: var(--app-surface);

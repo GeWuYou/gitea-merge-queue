@@ -56,8 +56,9 @@ export function PlatformImpactCard({
       value: formatNumber(summary?.branch_updates ?? 0, locale),
       sub: t.dashboard.kpiBranchUpdatesSub,
       icon: GitBranch,
-      iconClass: 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border-[var(--app-primary-border)]',
-      valueClass: 'text-[var(--app-primary-text)]',
+      iconClass:
+        'bg-[var(--app-chart-updates-soft)] text-[var(--app-chart-updates)] border-[var(--app-chart-updates-border)]',
+      valueClass: 'text-[var(--app-chart-updates)]',
     },
     {
       key: 'ejected',
