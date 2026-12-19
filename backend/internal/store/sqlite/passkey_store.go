@@ -1,0 +1,207 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/mergerail/internal/domain"
+)
+
+func (s *Store) TouchUserLastLogin(ctx context.Context, userID int64, at time.Time) error {
+	ts := formatTime(at.UTC())
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?`, ts, ts, userID)
+	return err
+}
+
+func (s *Store) CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) (domain.PasskeyCredential, error) {
+	if pk.CreatedAt.IsZero() {
+		pk.CreatedAt = time.Now().UTC()
+	}
+	transports := pk.Transports
+	if transports == nil {
+		transports = []string{}
+	}
+	transportsJSON, _ := json.Marshal(transports)
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO user_passkeys (
+			user_id, name, credential_id, public_key, attestation_type, aaguid,
+			sign_count, transports_json, backup_eligible, backup_state, clone_warning,
+			credential_json, last_used_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
+		pk.UserID, pk.Name, pk.CredentialID, pk.PublicKey, pk.AttestationType, pk.AAGUID,
+		pk.SignCount, string(transportsJSON), boolToInt(pk.BackupEligible), boolToInt(pk.BackupState), boolToInt(pk.CloneWarning),
+		pk.CredentialJSON, formatTime(pk.CreatedAt))
+	if err != nil {
+		return domain.PasskeyCredential{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return domain.PasskeyCredential{}, err
+	}
+	pk.ID = id
+	pk.Transports = transports
+	if pk.Username == "" {
+		if u, uErr := s.GetUserByID(ctx, pk.UserID); uErr == nil && u != nil {
+			pk.Username = u.Username
+		}
+	}
+	return pk, nil
+}
+
+func (s *Store) GetPasskeyByCredentialID(ctx context.Context, credentialID string) (*domain.PasskeyCredential, error) {
+	var pk domain.PasskeyCredential
+	var transportsRaw, lastUsed, createdAt string
+	var beInt, bsInt, cwInt int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
+		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning,
+		       p.credential_json, p.last_used_at, p.created_at
+		FROM user_passkeys p
+		JOIN users u ON u.id = p.user_id
+		WHERE p.credential_id = ? LIMIT 1`, credentialID).Scan(
+		&pk.ID, &pk.UserID, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
+		&pk.SignCount, &transportsRaw, &beInt, &bsInt, &cwInt, &pk.CredentialJSON, &lastUsed, &createdAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	hydratePasskey(&pk, transportsRaw, beInt, bsInt, cwInt, lastUsed, createdAt)
+	return &pk, nil
+}
+
+func (s *Store) ListPasskeys(ctx context.Context, userID int64) ([]domain.PasskeyCredential, error) {
+	query := `
+		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
+		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning,
+		       p.credential_json, p.last_used_at, p.created_at
+		FROM user_passkeys p
+		JOIN users u ON u.id = p.user_id`
+	var args []any
+	if userID > 0 {
+		query += ` WHERE p.user_id = ?`
+		args = append(args, userID)
+	}
+	query += ` ORDER BY p.id DESC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]domain.PasskeyCredential, 0)
+	for rows.Next() {
+		var pk domain.PasskeyCredential
+		var transportsRaw, lastUsed, createdAt string
+		var beInt, bsInt, cwInt int
+		if err := rows.Scan(
+			&pk.ID, &pk.UserID, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
+			&pk.SignCount, &transportsRaw, &beInt, &bsInt, &cwInt, &pk.CredentialJSON, &lastUsed, &createdAt,
+		); err != nil {
+			return nil, err
+		}
+		hydratePasskey(&pk, transportsRaw, beInt, bsInt, cwInt, lastUsed, createdAt)
+		out = append(out, pk)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CountPasskeys(ctx context.Context) (int, error) {
+	var cnt int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM user_passkeys p
+		JOIN users u ON u.id = p.user_id
+		WHERE u.disabled = 0`).Scan(&cnt)
+	return cnt, err
+}
+
+func (s *Store) UpdatePasskeyUsage(
+	ctx context.Context,
+	id int64,
+	signCount uint32,
+	backupEligible, backupState, cloneWarning bool,
+	credentialJSON string,
+	usedAt time.Time,
+) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE user_passkeys
+		SET sign_count = ?, backup_eligible = ?, backup_state = ?, clone_warning = ?, credential_json = ?, last_used_at = ?
+		WHERE id = ?`,
+		signCount, boolToInt(backupEligible), boolToInt(backupState), boolToInt(cloneWarning),
+		credentialJSON, formatTime(usedAt.UTC()), id)
+	return err
+}
+
+func (s *Store) RenamePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool, name string) (domain.PasskeyCredential, error) {
+	name = strings.TrimSpace(name)
+	var res sql.Result
+	var err error
+	if allowAny {
+		res, err = s.db.ExecContext(ctx, `UPDATE user_passkeys SET name = ? WHERE id = ?`, name, id)
+	} else {
+		res, err = s.db.ExecContext(ctx, `UPDATE user_passkeys SET name = ? WHERE id = ? AND user_id = ?`, name, id, ownerUserID)
+	}
+	if err != nil {
+		return domain.PasskeyCredential{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.PasskeyCredential{}, fmt.Errorf("%w: passkey %d", domain.ErrNotFound, id)
+	}
+	var pk domain.PasskeyCredential
+	var transportsRaw, lastUsed, createdAt string
+	var beInt, bsInt, cwInt int
+	err = s.db.QueryRowContext(ctx, `
+		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
+		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning,
+		       p.credential_json, p.last_used_at, p.created_at
+		FROM user_passkeys p
+		JOIN users u ON u.id = p.user_id
+		WHERE p.id = ? LIMIT 1`, id).Scan(
+		&pk.ID, &pk.UserID, &pk.Username, &pk.Name, &pk.CredentialID, &pk.PublicKey, &pk.AttestationType, &pk.AAGUID,
+		&pk.SignCount, &transportsRaw, &beInt, &bsInt, &cwInt, &pk.CredentialJSON, &lastUsed, &createdAt)
+	if err != nil {
+		return domain.PasskeyCredential{}, err
+	}
+	hydratePasskey(&pk, transportsRaw, beInt, bsInt, cwInt, lastUsed, createdAt)
+	return pk, nil
+}
+
+func (s *Store) DeletePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error {
+	var res sql.Result
+	var err error
+	if allowAny {
+		res, err = s.db.ExecContext(ctx, `DELETE FROM user_passkeys WHERE id = ?`, id)
+	} else {
+		res, err = s.db.ExecContext(ctx, `DELETE FROM user_passkeys WHERE id = ? AND user_id = ?`, id, ownerUserID)
+	}
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("%w: passkey %d", domain.ErrNotFound, id)
+	}
+	return nil
+}
+
+func hydratePasskey(pk *domain.PasskeyCredential, transportsRaw string, beInt, bsInt, cwInt int, lastUsed, createdAt string) {
+	_ = json.Unmarshal([]byte(transportsRaw), &pk.Transports)
+	if pk.Transports == nil {
+		pk.Transports = []string{}
+	}
+	pk.BackupEligible = beInt != 0
+	pk.BackupState = bsInt != 0
+	pk.CloneWarning = cwInt != 0
+	pk.CreatedAt = parseTime(createdAt)
+	if t := parseOptionalTime(lastUsed); !t.IsZero() {
+		pk.LastUsedAt = &t
+	}
+}

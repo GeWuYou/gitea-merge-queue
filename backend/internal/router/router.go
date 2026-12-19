@@ -132,7 +132,8 @@ func adminAuthMiddleware(apiServer *handler.Server, errorWriter *httpresponse.Wr
 		switch p {
 		case "/api/v1/health", "/api/v1/ready",
 			"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/me",
-			"/api/v1/auth/oauth/forge/start", "/api/v1/auth/oauth/forge/callback":
+			"/api/v1/auth/oauth/forge/start", "/api/v1/auth/oauth/forge/callback",
+			"/api/v1/auth/passkeys/login/begin", "/api/v1/auth/passkeys/login/finish":
 			c.Next()
 			return
 		}

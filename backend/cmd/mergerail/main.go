@@ -100,6 +100,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runEvents(ctx, opts, subArgs, stdout, stderr)
 	case "tokens":
 		return runTokens(ctx, opts, subArgs, stdout, stderr)
+	case "passkeys":
+		return runPasskeys(ctx, opts, subArgs, stdout, stderr)
 	default:
 		return fmt.Errorf("unknown command %q (run `mergerail help`)", cmd)
 	}
@@ -687,8 +689,199 @@ func runPolicy(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		outf(stdout, "Saved global policy v%d (enabled=%v, dry_run=%v, batch=%v, cancel_queued_pr_ci=%v)\n",
 			saved.Version, saved.Enabled, saved.DryRun, boolVal(saved.BatchEnabled), boolVal(saved.CancelQueuedPrCi))
 		return nil
+	case "repo":
+		return runPolicyRepo(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown policy subcommand %q", args[0])
+		return fmt.Errorf("unknown policy subcommand %q (expected: get|set|repo)", args[0])
+	}
+}
+
+func runPolicyRepo(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	switch args[0] {
+	case "list":
+		fs := flag.NewFlagSet("policy repo list", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		res, err := cli.ListRepoOverrides(ctx)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, res)
+		}
+		if len(res.Overrides) == 0 {
+			outln(stdout, "No repository policy overrides configured.")
+			return nil
+		}
+		for _, ov := range res.Overrides {
+			outf(stdout, "%-30s paused=%-5v mode=%-10s merge=%-6s del_branch=%-12s ci_timeout=%dm batch=%v(max=%d)\n",
+				ov.RepoFullName, ov.Paused, strVal(ov.EnrollmentMode), strVal(ov.MergeMethod),
+				strVal(ov.DeleteBranchAfterMerge), intVal(ov.CiTimeoutMin), boolVal(ov.BatchEnabled), intVal(ov.BatchMaxSize))
+		}
+		return nil
+	case "get":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: mergerail policy repo get <owner/repo> [--json]")
+		}
+		owner, repo, err := parseRepoArg(args[1])
+		if err != nil {
+			return err
+		}
+		fs := flag.NewFlagSet("policy repo get", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		res, err := cli.ListRepoOverrides(ctx)
+		if err != nil {
+			return err
+		}
+		target := owner + "/" + repo
+		for _, ov := range res.Overrides {
+			if strings.EqualFold(ov.RepoFullName, target) {
+				if *asJSON {
+					return writeJSON(stdout, ov)
+				}
+				outf(stdout, "Repo Override %s:\n", ov.RepoFullName)
+				outf(stdout, "  paused=%v dry_run=%v enrollment=%s merge_method=%s update_style=%s delete_branch=%s\n",
+					ov.Paused, boolVal(ov.DryRun), strVal(ov.EnrollmentMode), strVal(ov.MergeMethod),
+					strVal(ov.UpdateStyle), strVal(ov.DeleteBranchAfterMerge))
+				outf(stdout, "  ci_timeout_min=%d cancel_main_ci=%v cancel_queued_pr_ci=%v batch=%v max=%d min_wait=%d fallback=%s style=%s\n",
+					intVal(ov.CiTimeoutMin), boolVal(ov.CancelSupersededMainCi), boolVal(ov.CancelQueuedPrCi),
+					boolVal(ov.BatchEnabled), intVal(ov.BatchMaxSize), intVal(ov.BatchMinWaitSec),
+					strVal(ov.BatchFallbackStrategy), strVal(ov.BatchCommitStyle))
+				return nil
+			}
+		}
+		return fmt.Errorf("no repository override found for %s", target)
+	case "set":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: mergerail policy repo set <owner/repo> [flags]")
+		}
+		owner, repo, err := parseRepoArg(args[1])
+		if err != nil {
+			return err
+		}
+		fs := flag.NewFlagSet("policy repo set", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		paused := fs.String("paused", "", "true|false")
+		dryRun := fs.String("dry-run", "", "true|false")
+		enrollment := fs.String("enrollment-mode", "", "label|auto_ready")
+		mergeMethod := fs.String("merge-method", "", "auto|merge|squash|rebase|rebase-merge|fast-forward-only")
+		updateStyle := fs.String("update-style", "", "merge|rebase")
+		deleteBranch := fs.String("delete-branch", "", "repo_default|true|false")
+		requiredChecks := fs.String("required-checks-mode", "", "branch_protection|explicit|any_success")
+		explicitChecks := fs.String("explicit-checks", "", "Comma-separated required check contexts")
+		onActivePush := fs.String("on-active-push", "", "reverify|requeue_tail|eject")
+		ciTimeout := fs.Int("ci-timeout-min", 0, "CI watchdog timeout in minutes (1..360)")
+		cancelMain := fs.String("cancel-superseded-main-ci", "", "true|false")
+		cancelQueued := fs.String("cancel-queued-pr-ci", "", "true|false")
+		mainWorkflows := fs.String("superseded-main-workflows", "", "Comma-separated workflow filenames")
+		batchEnabled := fs.String("batch-enabled", "", "true|false")
+		batchMax := fs.Int("batch-max-size", 0, "2..10")
+		batchWait := fs.Int("batch-min-wait", -1, "0..300")
+		batchFallback := fs.String("batch-fallback", "", "bisect|serial")
+		batchStyle := fs.String("batch-commit-style", "", "merge|squash")
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		var patch railclient.RepoOverridePatch
+		if err := parseOptionalBool(*paused, &patch.Paused); err != nil {
+			return fmt.Errorf("--paused: %w", err)
+		}
+		if err := parseOptionalBool(*dryRun, &patch.DryRun); err != nil {
+			return fmt.Errorf("--dry-run: %w", err)
+		}
+		if err := parseOptionalBool(*cancelMain, &patch.CancelSupersededMainCI); err != nil {
+			return fmt.Errorf("--cancel-superseded-main-ci: %w", err)
+		}
+		if err := parseOptionalBool(*cancelQueued, &patch.CancelQueuedPRCI); err != nil {
+			return fmt.Errorf("--cancel-queued-pr-ci: %w", err)
+		}
+		if err := parseOptionalBool(*batchEnabled, &patch.BatchEnabled); err != nil {
+			return fmt.Errorf("--batch-enabled: %w", err)
+		}
+		if *enrollment != "" {
+			patch.EnrollmentMode = enrollment
+		}
+		if *mergeMethod != "" {
+			patch.MergeMethod = mergeMethod
+		}
+		if *updateStyle != "" {
+			patch.UpdateStyle = updateStyle
+		}
+		if *deleteBranch != "" {
+			patch.DeleteBranchAfterMerge = deleteBranch
+		}
+		if *requiredChecks != "" {
+			patch.RequiredChecksMode = requiredChecks
+		}
+		if *explicitChecks != "" {
+			list := splitCSV(*explicitChecks)
+			patch.ExplicitRequiredChecks = &list
+		}
+		if *onActivePush != "" {
+			patch.OnActivePush = onActivePush
+		}
+		if *ciTimeout > 0 {
+			patch.CITimeoutMin = ciTimeout
+		}
+		if *mainWorkflows != "" {
+			list := splitCSV(*mainWorkflows)
+			patch.SupersededMainWorkflows = &list
+		}
+		if *batchMax > 0 {
+			patch.BatchMaxSize = batchMax
+		}
+		if *batchWait >= 0 {
+			patch.BatchMinWaitSec = batchWait
+		}
+		if *batchFallback != "" {
+			patch.BatchFallbackStrategy = batchFallback
+		}
+		if *batchStyle != "" {
+			patch.BatchCommitStyle = batchStyle
+		}
+		saved, err := cli.PatchRepoOverride(ctx, owner, repo, patch)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, saved)
+		}
+		outf(stdout, "Saved repo override for %s (mode=%s, merge=%s, delete_branch=%s, ci_timeout=%dm, batch=%v)\n",
+			saved.RepoFullName, strVal(saved.EnrollmentMode), strVal(saved.MergeMethod),
+			strVal(saved.DeleteBranchAfterMerge), intVal(saved.CiTimeoutMin), boolVal(saved.BatchEnabled))
+		return nil
+	case "delete":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: mergerail policy repo delete <owner/repo> [--json]")
+		}
+		owner, repo, err := parseRepoArg(args[1])
+		if err != nil {
+			return err
+		}
+		fs := flag.NewFlagSet("policy repo delete", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		res, err := cli.DeleteRepoOverride(ctx, owner, repo)
+		if err != nil {
+			return err
+		}
+		return outputAction(stdout, *asJSON, res)
+	default:
+		return fmt.Errorf("unknown policy repo subcommand %q (expected: list|get|set|delete)", args[0])
 	}
 }
 
@@ -877,6 +1070,66 @@ func runTokens(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	}
 }
 
+func runPasskeys(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	cli, err := makeClient(opts)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "list":
+		fs := flag.NewFlagSet("passkeys list", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		res, err := cli.ListPasskeys(ctx)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, res)
+		}
+		if len(res.Passkeys) == 0 {
+			outln(stdout, "No passkeys registered.")
+			return nil
+		}
+		for _, pk := range res.Passkeys {
+			lastUsed := "never"
+			if pk.LastUsedAt != nil {
+				lastUsed = pk.LastUsedAt.Format("2006-01-02 15:04:05")
+			}
+			outf(stdout, "#%-3d %-28s user=%-14s synced=%-5v last_used=%s\n",
+				pk.ID, pk.Name, pk.Username, pk.BackupState, lastUsed)
+		}
+		return nil
+	case "delete":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: mergerail passkeys delete <id> [--json]")
+		}
+		id, err := strconv.Atoi(args[1])
+		if err != nil || id <= 0 {
+			return fmt.Errorf("invalid passkey id %q", args[1])
+		}
+		fs := flag.NewFlagSet("passkeys delete", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		res, err := cli.DeletePasskey(ctx, id)
+		if err != nil {
+			return err
+		}
+		return outputAction(stdout, *asJSON, res)
+	default:
+		return fmt.Errorf("unknown passkeys subcommand %q (expected: list|delete)", args[0])
+	}
+}
+
 func parseRepoArg(arg string) (string, string, error) {
 	parts := strings.SplitN(strings.TrimSpace(arg), "/", 2)
 	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
@@ -966,10 +1219,11 @@ Commands:
   analytics  Show merge queue analytics summary and repo breakdown
   queues     list | history | reconcile-all | reconcile | pause | resume | abort-batch | retry | promote | eject
   repos      list | available | link | unlink | sync-labels | enable-batch-prereqs
-  policy     get | set
+  policy     get | set | repo (list | get | set | delete)
   pools      list | upsert | delete
   events     list audit events
   tokens     list | create | revoke
+  passkeys   list | delete
   mcp        Start built-in stdio MCP server (JSON-RPC 2.0)
   version    Show build version`)
 }

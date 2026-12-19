@@ -727,3 +727,93 @@ func TestRepoLinkUnlinkAvailableAndDiagnosticBrief(t *testing.T) {
 		t.Fatalf("expected acme/app managed after link, got %+v", linkResp)
 	}
 }
+
+func TestPasskeyEndpointsAndAuthGuards(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "passkey_http.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	fc := &linkTestForge{}
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(st, fc, pm, nil, logger)
+	authSvc, err := auth.NewService(ctx, st, auth.Options{
+		AdminToken: "admin-secret",
+		PublicURL:  "https://mergerail.example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := handler.NewServer("v0.8.0-test", "http://forge:3000", "admin-secret", st, pm, eng, nil).WithAuthService(authSvc)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
+
+	// 1. /api/v1/auth/me reports passkey_enabled=true, passkey_available=false initially.
+	meReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, meReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /auth/me expected 200, got %d", rec.Code)
+	}
+	var me generated.AuthStatusResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &me)
+	if me.PasskeyEnabled == nil || !*me.PasskeyEnabled || me.PasskeyAvailable == nil || *me.PasskeyAvailable {
+		t.Fatalf("unexpected passkey flags in /auth/me: %+v", me)
+	}
+
+	// 2. Public login/begin works without Bearer auth.
+	beginLoginReq := httptest.NewRequest(http.MethodPost, "https://mergerail.example.com/api/v1/auth/passkeys/login/begin", nil)
+	beginLoginReq.Header.Set("Origin", "https://mergerail.example.com")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, beginLoginReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /passkeys/login/begin expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var ch generated.PasskeyChallengeResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &ch)
+	if ch.ChallengeID == "" || ch.PublicKey["challenge"] == nil {
+		t.Fatalf("expected challenge_id and public_key.challenge, got %+v", ch)
+	}
+
+	// 3. /api/v1/auth/passkeys requires authentication.
+	unauthList := httptest.NewRequest(http.MethodGet, "/api/v1/auth/passkeys", nil)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, unauthList)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated GET /passkeys expected 401, got %d", rec.Code)
+	}
+
+	// 4. API tokens can list passkeys, but must be rejected (403) when calling register/begin.
+	tokBody, _ := json.Marshal(map[string]any{"name": "cli-bot", "role": "admin"})
+	tokReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/tokens", bytes.NewReader(tokBody))
+	tokReq.Header.Set("Authorization", "Bearer admin-secret")
+	tokReq.Header.Set("Content-Type", "application/json")
+	tokRec := httptest.NewRecorder()
+	r.ServeHTTP(tokRec, tokReq)
+	var apiTok generated.CreateAPITokenResponse
+	_ = json.Unmarshal(tokRec.Body.Bytes(), &apiTok)
+
+	regByTok := httptest.NewRequest(http.MethodPost, "https://mergerail.example.com/api/v1/auth/passkeys/register/begin", nil)
+	regByTok.Header.Set("Authorization", "Bearer "+apiTok.PlainToken)
+	regByTok.Header.Set("Origin", "https://mergerail.example.com")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, regByTok)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("api_token register/begin expected 403, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 5. Interactive admin session can begin registration and list passkeys.
+	regByAdmin := httptest.NewRequest(http.MethodPost, "https://mergerail.example.com/api/v1/auth/passkeys/register/begin", nil)
+	regByAdmin.Header.Set("Authorization", "Bearer admin-secret")
+	regByAdmin.Header.Set("Origin", "https://mergerail.example.com")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, regByAdmin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("interactive admin register/begin expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}

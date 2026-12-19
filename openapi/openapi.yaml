@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: MergeRail API
-  version: 0.7.0
+  version: 0.8.0
   description: >
     HTTP API contract for MergeRail: a lightweight, self-hosted, AI-native
     speculative merge queue for self-hosted Git forges (Gitea & Forgejo) with
@@ -210,6 +210,147 @@ paths:
       responses:
         '200':
           description: API token revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+  /api/v1/auth/passkeys/login/begin:
+    post:
+      tags: [auth]
+      operationId: beginPasskeyLogin
+      summary: Begin discoverable WebAuthn / Passkey login ceremony
+      responses:
+        '200':
+          description: WebAuthn login challenge and PublicKeyCredentialRequestOptions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallengeResponse'
+        '429':
+          description: Too many login attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/passkeys/login/finish:
+    post:
+      tags: [auth]
+      operationId: finishPasskeyLogin
+      summary: Verify discoverable WebAuthn / Passkey assertion and issue dual-token session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyLoginFinishRequest'
+      responses:
+        '200':
+          description: Authenticated with dual-token session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid or expired passkey assertion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many login attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/passkeys:
+    get:
+      tags: [auth]
+      operationId: listPasskeys
+      summary: List registered passkeys (all passkeys for admin, own passkeys otherwise)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Registered passkeys
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyListResponse'
+  /api/v1/auth/passkeys/register/begin:
+    post:
+      tags: [auth]
+      operationId: beginPasskeyRegistration
+      summary: Begin WebAuthn / Passkey registration ceremony for the signed-in user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: WebAuthn registration challenge and PublicKeyCredentialCreationOptions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallengeResponse'
+  /api/v1/auth/passkeys/register/finish:
+    post:
+      tags: [auth]
+      operationId: finishPasskeyRegistration
+      summary: Verify WebAuthn attestation and persist passkey for the signed-in user
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRegisterFinishRequest'
+      responses:
+        '201':
+          description: Registered passkey
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyView'
+  /api/v1/auth/passkeys/{id}:
+    patch:
+      tags: [auth]
+      operationId: renamePasskey
+      summary: Rename a registered passkey
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenamePasskeyRequest'
+      responses:
+        '200':
+          description: Updated passkey
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyView'
+    delete:
+      tags: [auth]
+      operationId: deletePasskey
+      summary: Delete/revoke a registered passkey
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Passkey deleted
           content:
             application/json:
               schema:
@@ -1081,6 +1222,10 @@ components:
           type: string
         admin_token_enabled:
           type: boolean
+        passkey_enabled:
+          type: boolean
+        passkey_available:
+          type: boolean
         user:
           $ref: '#/components/schemas/UserProfile'
         capabilities:
@@ -1137,6 +1282,77 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AuthSessionView'
+    PasskeyChallengeResponse:
+      type: object
+      required: [challenge_id, public_key]
+      properties:
+        challenge_id:
+          type: string
+        public_key:
+          type: object
+          additionalProperties: true
+    PasskeyLoginFinishRequest:
+      type: object
+      required: [challenge_id, credential]
+      properties:
+        challenge_id:
+          type: string
+        credential:
+          type: object
+          additionalProperties: true
+    PasskeyRegisterFinishRequest:
+      type: object
+      required: [challenge_id, credential]
+      properties:
+        challenge_id:
+          type: string
+        name:
+          type: string
+        credential:
+          type: object
+          additionalProperties: true
+    RenamePasskeyRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+    PasskeyView:
+      type: object
+      required: [id, user_id, username, name, transports, backup_eligible, backup_state, clone_warning, created_at]
+      properties:
+        id:
+          type: integer
+        user_id:
+          type: integer
+        username:
+          type: string
+        name:
+          type: string
+        transports:
+          type: array
+          items:
+            type: string
+        backup_eligible:
+          type: boolean
+        backup_state:
+          type: boolean
+        clone_warning:
+          type: boolean
+        last_used_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    PasskeyListResponse:
+      type: object
+      required: [passkeys]
+      properties:
+        passkeys:
+          type: array
+          items:
+            $ref: '#/components/schemas/PasskeyView'
     APITokenView:
       type: object
       required: [id, name, user_id, username, role, scopes, token_prefix, created_at]

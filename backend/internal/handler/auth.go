@@ -30,6 +30,12 @@ func (r dualTokenCookieResponse) VisitRefreshAuthResponse(w http.ResponseWriter)
 	return generated.RefreshAuth200JSONResponse(r.body).VisitRefreshAuthResponse(w)
 }
 
+func (r dualTokenCookieResponse) VisitFinishPasskeyLoginResponse(w http.ResponseWriter) error {
+	w.Header().Set("Cache-Control", "no-store")
+	auth.SetRefreshCookie(w, r.req, r.refreshToken, r.maxAgeSec)
+	return generated.FinishPasskeyLogin200JSONResponse(r.body).VisitFinishPasskeyLoginResponse(w)
+}
+
 type clearAuthCookieResponse struct {
 	req   *http.Request
 	err401 *generated.ErrorResponse
@@ -66,6 +72,16 @@ func (r rateLimitedLoginResponse) VisitLoginResponse(w http.ResponseWriter) erro
 func (r rateLimitedLoginResponse) VisitRefreshAuthResponse(w http.ResponseWriter) error {
 	w.Header().Set("Retry-After", r.retryAfter)
 	return generated.RefreshAuth429JSONResponse(r.body).VisitRefreshAuthResponse(w)
+}
+
+func (r rateLimitedLoginResponse) VisitBeginPasskeyLoginResponse(w http.ResponseWriter) error {
+	w.Header().Set("Retry-After", r.retryAfter)
+	return generated.BeginPasskeyLogin429JSONResponse(r.body).VisitBeginPasskeyLoginResponse(w)
+}
+
+func (r rateLimitedLoginResponse) VisitFinishPasskeyLoginResponse(w http.ResponseWriter) error {
+	w.Header().Set("Retry-After", r.retryAfter)
+	return generated.FinishPasskeyLogin429JSONResponse(r.body).VisitFinishPasskeyLoginResponse(w)
 }
 
 func (s *Server) Login(ctx context.Context, request generated.LoginRequestObject) (generated.LoginResponseObject, error) {
@@ -209,11 +225,13 @@ func (s *Server) Logout(ctx context.Context, _ generated.LogoutRequestObject) (g
 func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusRequestObject) (generated.GetAuthStatusResponseObject, error) {
 	oauthEnabled := s.authSvc.ForgeOAuthEnabled()
 	adminEnabled := s.authSvc.AdminTokenEnabled()
+	passkeyEnabled := s.authSvc.PasskeyEnabled()
 	forgeType := s.forgeType
 	if s.authSvc != nil && s.authSvc.ForgeType() != "" {
 		forgeType = s.authSvc.ForgeType()
 	}
 	reqCtx := requestContext(ctx)
+	passkeyAvailable := s.authSvc.PasskeyAvailable(reqCtx)
 	if !s.AuthRequired() {
 		local := s.authSvc.SyntheticLocalAdmin()
 		caps := auth.CapabilityStrings(local.Capabilities)
@@ -223,6 +241,8 @@ func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusReq
 			OauthForgeEnabled: boolPtr(oauthEnabled),
 			ForgeType:         strPtrOrNil(forgeType),
 			AdminTokenEnabled: boolPtr(adminEnabled),
+			PasskeyEnabled:    boolPtr(passkeyEnabled),
+			PasskeyAvailable:  boolPtr(passkeyAvailable),
 			User:              s.actorToUserProfile(reqCtx, local),
 			Capabilities:      &caps,
 		}, nil
@@ -242,6 +262,8 @@ func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusReq
 			OauthForgeEnabled: boolPtr(oauthEnabled),
 			ForgeType:         strPtrOrNil(forgeType),
 			AdminTokenEnabled: boolPtr(adminEnabled),
+			PasskeyEnabled:    boolPtr(passkeyEnabled),
+			PasskeyAvailable:  boolPtr(passkeyAvailable),
 			Capabilities:      &empty,
 		}, nil
 	}
@@ -252,6 +274,8 @@ func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusReq
 		OauthForgeEnabled: boolPtr(oauthEnabled),
 		ForgeType:         strPtrOrNil(forgeType),
 		AdminTokenEnabled: boolPtr(adminEnabled),
+		PasskeyEnabled:    boolPtr(passkeyEnabled),
+		PasskeyAvailable:  boolPtr(passkeyAvailable),
 		User:              s.actorToUserProfile(reqCtx, *actor),
 		Capabilities:      &caps,
 	}, nil

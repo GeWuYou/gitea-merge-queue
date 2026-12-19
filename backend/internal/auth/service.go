@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -39,9 +40,14 @@ type Options struct {
 	ForgeOAuthClientID     string
 	ForgeOAuthClientSecret string
 	TrustedOrigins         []string
+	WebAuthnEnabled        *bool
+	WebAuthnRPID           string
+	WebAuthnRPName         string
+	WebAuthnRPOrigins      []string
 	AccessTokenTTL         time.Duration
 	RefreshTokenTTL        time.Duration
 	HTTPClient             *http.Client
+	Logger                 *slog.Logger
 }
 
 // TokenPair is returned on successful login or refresh.
@@ -56,14 +62,16 @@ type TokenPair struct {
 // Service coordinates dual-token issuance, refresh rotation with reuse detection,
 // Gitea OAuth2, break-glass MERGERAIL_ADMIN_TOKEN, and revocable service API tokens.
 type Service struct {
-	store           store.Store
-	opts            Options
-	jwtSecret       []byte
-	httpClient      *http.Client
-	loginLimiter    *RateLimiter
-	refreshLimiter  *RateLimiter
-	now             func() time.Time
-	trustedOrigins  map[string]bool
+	store          store.Store
+	opts           Options
+	jwtSecret      []byte
+	httpClient     *http.Client
+	logger         *slog.Logger
+	loginLimiter   *RateLimiter
+	refreshLimiter *RateLimiter
+	passkeys       *passkeyChallengeStore
+	now            func() time.Time
+	trustedOrigins map[string]bool
 }
 
 // NewService initializes the auth service, loading or persisting a random HS256 secret when needed.
@@ -138,8 +146,10 @@ func NewService(ctx context.Context, st store.Store, opts Options) (*Service, er
 		opts:           opts,
 		jwtSecret:      secretBytes,
 		httpClient:     httpClient,
+		logger:         opts.Logger,
 		loginLimiter:   NewRateLimiter(15, time.Minute),
 		refreshLimiter: NewRateLimiter(45, time.Minute),
+		passkeys:       newPasskeyChallengeStore(),
 		now:            func() time.Time { return time.Now().UTC() },
 		trustedOrigins: trusted,
 	}, nil

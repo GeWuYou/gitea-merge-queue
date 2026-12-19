@@ -117,6 +117,7 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 	}
 	payload, err := s.verifyOAuthStateCookie(cookieVal)
 	if err != nil || subtle.ConstantTimeCompare([]byte(payload.State), []byte(state)) != 1 {
+		s.logWarn("forge oauth callback rejected: invalid state", "reason", errString(err))
 		c.Redirect(http.StatusFound, "/?auth_error=invalid_state")
 		return
 	}
@@ -124,11 +125,13 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 	ctx := c.Request.Context()
 	tokenResp, err := s.exchangeForgeCode(ctx, code, payload.CodeVerifier, s.oauthCallbackURL(c.Request))
 	if err != nil {
+		s.logWarn("forge oauth token exchange failed", "forge_type", s.opts.ForgeType, "error", err.Error())
 		c.Redirect(http.StatusFound, "/?auth_error=token_exchange_failed")
 		return
 	}
 	forgeUser, err := s.fetchForgeUser(ctx, tokenResp.AccessToken)
 	if err != nil || forgeUser.Login == "" {
+		s.logWarn("forge oauth user profile fetch failed", "forge_type", s.opts.ForgeType, "error", errString(err))
 		c.Redirect(http.StatusFound, "/?auth_error=profile_fetch_failed")
 		return
 	}
@@ -151,6 +154,7 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 		ExternalID:  strconv.FormatInt(forgeUser.ID, 10),
 	}, defaultRole)
 	if err != nil {
+		s.logWarn("forge oauth user sync failed", "username", forgeUser.Login, "error", err.Error())
 		c.Redirect(http.StatusFound, "/?auth_error=user_sync_failed")
 		return
 	}
@@ -162,6 +166,7 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 
 	pair, err := s.issueDualTokenSession(ctx, user, oauthSource, c.Request.UserAgent(), c.ClientIP())
 	if err != nil {
+		s.logWarn("forge oauth session issuance failed", "username", user.Username, "error", err.Error())
 		c.Redirect(http.StatusFound, "/?auth_error=session_issue_failed")
 		return
 	}
@@ -259,6 +264,17 @@ func (s *Service) requestForgeOAuthToken(ctx context.Context, form url.Values) (
 		return out, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var oauthErr struct {
+			Error       string `json:"error"`
+			Description string `json:"error_description"`
+		}
+		if json.Unmarshal(body, &oauthErr) == nil && (oauthErr.Error != "" || oauthErr.Description != "") {
+			desc := truncateSanitized(oauthErr.Description, 160)
+			if desc != "" {
+				return out, fmt.Errorf("forge oauth token endpoint returned %d (%s: %s)", resp.StatusCode, truncateSanitized(oauthErr.Error, 64), desc)
+			}
+			return out, fmt.Errorf("forge oauth token endpoint returned %d (%s)", resp.StatusCode, truncateSanitized(oauthErr.Error, 64))
+		}
 		return out, fmt.Errorf("forge oauth token endpoint returned %d", resp.StatusCode)
 	}
 	if err := json.Unmarshal(body, &out); err != nil || out.AccessToken == "" {
@@ -408,4 +424,25 @@ func (s *Service) fetchForgeUser(ctx context.Context, accessToken string) (forge
 		return u, err
 	}
 	return u, nil
+}
+
+func (s *Service) logWarn(msg string, args ...any) {
+	if s != nil && s.logger != nil {
+		s.logger.Warn(msg, args...)
+	}
+}
+
+func errString(err error) string {
+	if err == nil {
+		return "empty"
+	}
+	return err.Error()
+}
+
+func truncateSanitized(v string, maxLen int) string {
+	v = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(v, "\n", " "), "\r", " "))
+	if len(v) > maxLen {
+		return v[:maxLen]
+	}
+	return v
 }

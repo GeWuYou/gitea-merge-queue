@@ -101,4 +101,15 @@ type Store interface {
 	TouchAPIToken(ctx context.Context, id int64, at time.Time) error
 	ListAPITokens(ctx context.Context, userID int64) ([]domain.APIToken, error)
 	RevokeAPIToken(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error
+
+	TouchUserLastLogin(ctx context.Context, userID int64, at time.Time) error
+
+	// WebAuthn / Passkey credentials
+	CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) (domain.PasskeyCredential, error)
+	GetPasskeyByCredentialID(ctx context.Context, credentialID string) (*domain.PasskeyCredential, error)
+	ListPasskeys(ctx context.Context, userID int64) ([]domain.PasskeyCredential, error)
+	CountPasskeys(ctx context.Context) (int, error)
+	UpdatePasskeyUsage(ctx context.Context, id int64, signCount uint32, backupEligible, backupState, cloneWarning bool, credentialJSON string, usedAt time.Time) error
+	RenamePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool, name string) (domain.PasskeyCredential, error)
+	DeletePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error
 }

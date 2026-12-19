@@ -1,0 +1,272 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/gin-gonic/gin"
+)
+
+func (s *Server) BeginPasskeyLogin(ctx context.Context, _ generated.BeginPasskeyLoginRequestObject) (generated.BeginPasskeyLoginResponseObject, error) {
+	ginCtx, _ := ctx.(*gin.Context)
+	var httpReq *http.Request
+	if ginCtx != nil {
+		httpReq = ginCtx.Request
+		if !s.authSvc.CheckTrustedOrigin(httpReq) {
+			return nil, domain.ErrForbidden
+		}
+		if ok, retry := s.authSvc.AllowLoginRate(ginCtx.ClientIP()); !ok {
+			return rateLimitedLoginResponse{
+				body: generated.ErrorResponse{
+					Code:      "rate_limited",
+					Message:   "too many login attempts; try again later",
+					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
+				},
+				retryAfter: auth.FormatRetryAfter(retry),
+			}, nil
+		}
+	}
+
+	challengeID, pubKeyObj, err := s.authSvc.BeginPasskeyLogin(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	pubKeyMap, err := toJSONObjectMap(pubKeyObj)
+	if err != nil {
+		return nil, err
+	}
+	return generated.BeginPasskeyLogin200JSONResponse{
+		ChallengeID: challengeID,
+		PublicKey:   pubKeyMap,
+	}, nil
+}
+
+func (s *Server) FinishPasskeyLogin(ctx context.Context, request generated.FinishPasskeyLoginRequestObject) (generated.FinishPasskeyLoginResponseObject, error) {
+	ginCtx, _ := ctx.(*gin.Context)
+	var httpReq *http.Request
+	var ua, ip string
+	if ginCtx != nil {
+		httpReq = ginCtx.Request
+		ua = ginCtx.Request.UserAgent()
+		ip = ginCtx.ClientIP()
+		if !s.authSvc.CheckTrustedOrigin(httpReq) {
+			return nil, domain.ErrForbidden
+		}
+		if ok, retry := s.authSvc.AllowLoginRate(ip); !ok {
+			return rateLimitedLoginResponse{
+				body: generated.ErrorResponse{
+					Code:      "rate_limited",
+					Message:   "too many login attempts; try again later",
+					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
+				},
+				retryAfter: auth.FormatRetryAfter(retry),
+			}, nil
+		}
+	}
+	reqCtx := requestContext(ctx)
+	if request.Body == nil || strings.TrimSpace(request.Body.ChallengeID) == "" || len(request.Body.Credential) == 0 {
+		return generated.FinishPasskeyLogin401JSONResponse{
+			Code:      "unauthorized",
+			Message:   "missing passkey challenge or credential",
+			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
+		}, nil
+	}
+	rawCred, err := json.Marshal(request.Body.Credential)
+	if err != nil {
+		return generated.FinishPasskeyLogin401JSONResponse{
+			Code:      "unauthorized",
+			Message:   "malformed passkey credential payload",
+			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
+		}, nil
+	}
+
+	pair, err := s.authSvc.FinishPasskeyLogin(reqCtx, request.Body.ChallengeID, rawCred, ua, ip)
+	if err != nil {
+		if isErr(err, domain.ErrUnauthorized) {
+			return generated.FinishPasskeyLogin401JSONResponse{
+				Code:      "unauthorized",
+				Message:   "passkey verification failed or expired",
+				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
+			}, nil
+		}
+		return nil, err
+	}
+
+	userProfile := s.actorToUserProfile(reqCtx, pair.Actor)
+	caps := auth.CapabilityStrings(pair.Actor.Capabilities)
+	return dualTokenCookieResponse{
+		body: generated.LoginResponse{
+			AuthRequired:  s.AuthRequired(),
+			Authenticated: true,
+			AccessToken:   pair.AccessToken,
+			TokenType:     "Bearer",
+			ExpiresIn:     pair.ExpiresInSec,
+			User:          userProfile,
+			Capabilities:  &caps,
+		},
+		refreshToken: pair.RefreshToken,
+		maxAgeSec:    s.authSvc.RefreshTTLSeconds(),
+		req:          httpReq,
+	}, nil
+}
+
+func (s *Server) ListPasskeys(ctx context.Context, _ generated.ListPasskeysRequestObject) (generated.ListPasskeysResponseObject, error) {
+	reqCtx := requestContext(ctx)
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
+		return nil, err
+	}
+	filterUserID := actor.UserID
+	if auth.Authorize(actor, auth.CapUsersManage) == nil {
+		filterUserID = 0
+	}
+	items, err := s.store.ListPasskeys(reqCtx, filterUserID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]generated.PasskeyView, 0, len(items))
+	for _, pk := range items {
+		out = append(out, toPasskeyDTO(pk))
+	}
+	return generated.ListPasskeys200JSONResponse{Passkeys: out}, nil
+}
+
+func (s *Server) BeginPasskeyRegistration(ctx context.Context, _ generated.BeginPasskeyRegistrationRequestObject) (generated.BeginPasskeyRegistrationResponseObject, error) {
+	ginCtx, _ := ctx.(*gin.Context)
+	var httpReq *http.Request
+	if ginCtx != nil {
+		httpReq = ginCtx.Request
+		if !s.authSvc.CheckTrustedOrigin(httpReq) {
+			return nil, domain.ErrForbidden
+		}
+	}
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
+		return nil, err
+	}
+	reqCtx := requestContext(ctx)
+	challengeID, pubKeyObj, err := s.authSvc.BeginPasskeyRegistration(reqCtx, *actor, httpReq)
+	if err != nil {
+		return nil, err
+	}
+	pubKeyMap, err := toJSONObjectMap(pubKeyObj)
+	if err != nil {
+		return nil, err
+	}
+	return generated.BeginPasskeyRegistration200JSONResponse{
+		ChallengeID: challengeID,
+		PublicKey:   pubKeyMap,
+	}, nil
+}
+
+func (s *Server) FinishPasskeyRegistration(ctx context.Context, request generated.FinishPasskeyRegistrationRequestObject) (generated.FinishPasskeyRegistrationResponseObject, error) {
+	if ginCtx, ok := ctx.(*gin.Context); ok && ginCtx != nil {
+		if !s.authSvc.CheckTrustedOrigin(ginCtx.Request) {
+			return nil, domain.ErrForbidden
+		}
+	}
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil || strings.TrimSpace(request.Body.ChallengeID) == "" || len(request.Body.Credential) == 0 {
+		return nil, fmt.Errorf("%w: missing passkey challenge or credential", domain.ErrInvalidPolicy)
+	}
+	name := ""
+	if request.Body.Name != nil {
+		name = *request.Body.Name
+	}
+	rawCred, err := json.Marshal(request.Body.Credential)
+	if err != nil {
+		return nil, fmt.Errorf("%w: malformed passkey credential payload", domain.ErrInvalidPolicy)
+	}
+	created, err := s.authSvc.FinishPasskeyRegistration(requestContext(ctx), *actor, request.Body.ChallengeID, name, rawCred)
+	if err != nil {
+		return nil, err
+	}
+	return generated.FinishPasskeyRegistration201JSONResponse(toPasskeyDTO(created)), nil
+}
+
+func (s *Server) RenamePasskey(ctx context.Context, request generated.RenamePasskeyRequestObject) (generated.RenamePasskeyResponseObject, error) {
+	reqCtx := requestContext(ctx)
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, domain.ErrInvalidPolicy
+	}
+	name := strings.TrimSpace(request.Body.Name)
+	if name == "" || len(name) > 80 {
+		return nil, fmt.Errorf("%w: passkey name must be 1..80 chars", domain.ErrInvalidPolicy)
+	}
+	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
+	updated, err := s.store.RenamePasskey(reqCtx, int64(request.ID), actor.UserID, isAdmin, name)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.store.AppendEvent(reqCtx, domain.AuditEvent{
+		RepoFullName: "_system",
+		Kind:         "passkey_renamed",
+		Actor:        actor.Username,
+		Message:      fmt.Sprintf("Renamed passkey #%d to %q", request.ID, updated.Name),
+	})
+	return generated.RenamePasskey200JSONResponse(toPasskeyDTO(updated)), nil
+}
+
+func (s *Server) DeletePasskey(ctx context.Context, request generated.DeletePasskeyRequestObject) (generated.DeletePasskeyResponseObject, error) {
+	reqCtx := requestContext(ctx)
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
+		return nil, err
+	}
+	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
+	if err := s.store.DeletePasskey(reqCtx, int64(request.ID), actor.UserID, isAdmin); err != nil {
+		return nil, err
+	}
+	_ = s.store.AppendEvent(reqCtx, domain.AuditEvent{
+		RepoFullName: "_system",
+		Kind:         "passkey_deleted",
+		Actor:        actor.Username,
+		Message:      fmt.Sprintf("Deleted passkey #%d", request.ID),
+	})
+	return generated.DeletePasskey200JSONResponse{Ok: true, Message: "passkey deleted"}, nil
+}
+
+func toPasskeyDTO(pk domain.PasskeyCredential) generated.PasskeyView {
+	transports := pk.Transports
+	if transports == nil {
+		transports = []string{}
+	}
+	return generated.PasskeyView{
+		ID:             int(pk.ID),
+		UserID:         int(pk.UserID),
+		Username:       pk.Username,
+		Name:           pk.Name,
+		Transports:     transports,
+		BackupEligible: pk.BackupEligible,
+		BackupState:    pk.BackupState,
+		CloneWarning:   pk.CloneWarning,
+		LastUsedAt:     pk.LastUsedAt,
+		CreatedAt:      pk.CreatedAt,
+	}
+}
+
+func toJSONObjectMap(v any) (map[string]any, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

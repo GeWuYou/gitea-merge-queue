@@ -171,6 +171,28 @@ type PolicyPatch struct {
 	RepoDenylist           *[]string
 }
 
+// RepoOverridePatch describes partial updates applied to a repository policy override.
+type RepoOverridePatch struct {
+	Paused                  *bool
+	DryRun                  *bool
+	EnrollmentMode          *string
+	MergeMethod             *string
+	UpdateStyle             *string
+	DeleteBranchAfterMerge  *string
+	RequiredChecksMode      *string
+	ExplicitRequiredChecks  *[]string
+	OnActivePush            *string
+	CITimeoutMin            *int
+	CancelSupersededMainCI  *bool
+	CancelQueuedPRCI        *bool
+	SupersededMainWorkflows *[]string
+	BatchEnabled            *bool
+	BatchMaxSize            *int
+	BatchMinWaitSec         *int
+	BatchFallbackStrategy   *string
+	BatchCommitStyle        *string
+}
+
 func (c *Client) Health(ctx context.Context) (generated.HealthResponse, error) {
 	var out generated.HealthResponse
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/health", nil, &out)
@@ -454,6 +476,127 @@ func (c *Client) UpsertRunnerPool(ctx context.Context, name string, req generate
 func (c *Client) DeleteRunnerPool(ctx context.Context, name string) (generated.ActionResult, error) {
 	var out generated.ActionResult
 	p := fmt.Sprintf("/api/v1/policies/pools/%s", url.PathEscape(name))
+	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
+	return out, err
+}
+
+func (c *Client) ListRepoOverrides(ctx context.Context) (generated.RepoOverrideListResponse, error) {
+	var out generated.RepoOverrideListResponse
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/policies/repos", nil, &out)
+	return out, err
+}
+
+func (c *Client) UpsertRepoOverride(ctx context.Context, owner, repo string, ov generated.RepoOverride) (generated.RepoOverride, error) {
+	var out generated.RepoOverride
+	ov.RepoFullName = owner + "/" + repo
+	p := fmt.Sprintf("/api/v1/policies/repos/%s/%s", url.PathEscape(owner), url.PathEscape(repo))
+	err := c.doJSON(ctx, http.MethodPut, p, ov, &out)
+	return out, err
+}
+
+// PatchRepoOverride merges non-nil fields onto any existing repository override and persists via PUT.
+func (c *Client) PatchRepoOverride(ctx context.Context, owner, repo string, patch RepoOverridePatch) (generated.RepoOverride, error) {
+	fullName := owner + "/" + repo
+	cur := generated.RepoOverride{RepoFullName: fullName}
+	if list, err := c.ListRepoOverrides(ctx); err == nil {
+		for _, item := range list.Overrides {
+			if strings.EqualFold(item.RepoFullName, fullName) {
+				cur = item
+				break
+			}
+		}
+	}
+	cur.RepoFullName = fullName
+	if patch.Paused != nil {
+		cur.Paused = *patch.Paused
+	}
+	if patch.DryRun != nil {
+		v := *patch.DryRun
+		cur.DryRun = &v
+	}
+	if patch.EnrollmentMode != nil {
+		v := *patch.EnrollmentMode
+		cur.EnrollmentMode = &v
+	}
+	if patch.MergeMethod != nil {
+		v := *patch.MergeMethod
+		cur.MergeMethod = &v
+	}
+	if patch.UpdateStyle != nil {
+		v := *patch.UpdateStyle
+		cur.UpdateStyle = &v
+	}
+	if patch.DeleteBranchAfterMerge != nil {
+		v := *patch.DeleteBranchAfterMerge
+		cur.DeleteBranchAfterMerge = &v
+	}
+	if patch.RequiredChecksMode != nil {
+		v := *patch.RequiredChecksMode
+		cur.RequiredChecksMode = &v
+	}
+	if patch.ExplicitRequiredChecks != nil {
+		cp := append([]string(nil), (*patch.ExplicitRequiredChecks)...)
+		cur.ExplicitRequiredChecks = &cp
+	}
+	if patch.OnActivePush != nil {
+		v := *patch.OnActivePush
+		cur.OnActivePush = &v
+	}
+	if patch.CITimeoutMin != nil {
+		v := *patch.CITimeoutMin
+		cur.CiTimeoutMin = &v
+	}
+	if patch.CancelSupersededMainCI != nil {
+		v := *patch.CancelSupersededMainCI
+		cur.CancelSupersededMainCi = &v
+	}
+	if patch.CancelQueuedPRCI != nil {
+		v := *patch.CancelQueuedPRCI
+		cur.CancelQueuedPrCi = &v
+	}
+	if patch.SupersededMainWorkflows != nil {
+		cp := append([]string(nil), (*patch.SupersededMainWorkflows)...)
+		cur.SupersededMainWorkflows = &cp
+	}
+	if patch.BatchEnabled != nil {
+		v := *patch.BatchEnabled
+		cur.BatchEnabled = &v
+	}
+	if patch.BatchMaxSize != nil {
+		v := *patch.BatchMaxSize
+		cur.BatchMaxSize = &v
+	}
+	if patch.BatchMinWaitSec != nil {
+		v := *patch.BatchMinWaitSec
+		cur.BatchMinWaitSec = &v
+	}
+	if patch.BatchFallbackStrategy != nil {
+		v := *patch.BatchFallbackStrategy
+		cur.BatchFallbackStrategy = &v
+	}
+	if patch.BatchCommitStyle != nil {
+		v := *patch.BatchCommitStyle
+		cur.BatchCommitStyle = &v
+	}
+	return c.UpsertRepoOverride(ctx, owner, repo, cur)
+}
+
+func (c *Client) DeleteRepoOverride(ctx context.Context, owner, repo string) (generated.ActionResult, error) {
+	var out generated.ActionResult
+	p := fmt.Sprintf("/api/v1/policies/repos/%s/%s", url.PathEscape(owner), url.PathEscape(repo))
+	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
+	return out, err
+}
+
+func (c *Client) ListPasskeys(ctx context.Context) (generated.PasskeyListResponse, error) {
+	var out generated.PasskeyListResponse
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/auth/passkeys", nil, &out)
+	return out, err
+}
+
+func (c *Client) DeletePasskey(ctx context.Context, id int) (generated.ActionResult, error) {
+	var out generated.ActionResult
+	p := fmt.Sprintf("/api/v1/auth/passkeys/%d", id)
 	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
 	return out, err
 }

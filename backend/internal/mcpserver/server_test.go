@@ -35,6 +35,12 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(generated.LinkRepoResponse{Ok: true, RepoFullName: "acme/app", Managed: true})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/queues/acme/app/items/9/retry":
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "retried #9"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policies/repos":
+			_ = json.NewEncoder(w).Encode(generated.RepoOverrideListResponse{Overrides: []generated.RepoOverride{}})
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/policies/repos/acme/app":
+			var ov generated.RepoOverride
+			_ = json.NewDecoder(r.Body).Decode(&ov)
+			_ = json.NewEncoder(w).Encode(ov)
 		default:
 			http.NotFound(w, r)
 		}
@@ -52,7 +58,8 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"mq_patch_policy","arguments":{"batch_enabled":true,"cancel_queued_pr_ci":true}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mq_link_repo","arguments":{"repo":"acme/app"}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mq_operate_queue","arguments":{"action":"retry","repo":"acme/app","pr":9}}}`,
-		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"unknown_tool","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"mq_set_repo_override","arguments":{"repo":"acme/app","ci_timeout_min":35,"delete_branch_after_merge":"true"}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"unknown_tool","arguments":{}}}`,
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
@@ -61,8 +68,8 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 7 {
-		t.Fatalf("expected 7 responses (notification produces no reply), got %d:\n%s", len(lines), out.String())
+	if len(lines) != 8 {
+		t.Fatalf("expected 8 responses (notification produces no reply), got %d:\n%s", len(lines), out.String())
 	}
 
 	// Verify initialize.
@@ -76,19 +83,19 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 		t.Fatalf("unexpected protocolVersion: %q", initResp.Result.ProtocolVersion)
 	}
 
-	// Verify tools/list returns all 13 tools.
+	// Verify tools/list returns all 16 tools.
 	var listResp struct {
 		Result struct {
 			Tools []toolDefinition `json:"tools"`
 		} `json:"result"`
 	}
 	_ = json.Unmarshal([]byte(lines[1]), &listResp)
-	if len(listResp.Result.Tools) != 13 {
-		t.Fatalf("expected 13 MCP tools, got %d", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != 16 {
+		t.Fatalf("expected 16 MCP tools, got %d", len(listResp.Result.Tools))
 	}
 
-	// Verify mq_diagnose, mq_patch_policy, mq_link_repo, mq_operate_queue succeeded without isError.
-	for i, wantSubstr := range []string{`"v0.7.0"`, `"batch_enabled": true`, `"acme/app"`, `"retried #9"`} {
+	// Verify mq_diagnose, mq_patch_policy, mq_link_repo, mq_operate_queue, mq_set_repo_override succeeded without isError.
+	for i, wantSubstr := range []string{`"v0.7.0"`, `"batch_enabled": true`, `"acme/app"`, `"retried #9"`, `"ci_timeout_min": 35`} {
 		var callResp struct {
 			Result toolCallResult `json:"result"`
 		}
@@ -102,7 +109,7 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 	var errResp struct {
 		Result toolCallResult `json:"result"`
 	}
-	_ = json.Unmarshal([]byte(lines[6]), &errResp)
+	_ = json.Unmarshal([]byte(lines[7]), &errResp)
 	if !errResp.Result.IsError {
 		t.Fatalf("expected isError=true for unknown tool, got %+v", errResp.Result)
 	}
