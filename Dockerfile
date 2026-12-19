@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.3.14-alpine AS bun-toolchain
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine AS bun-toolchain
 FROM --platform=$BUILDPLATFORM node:24-alpine AS web-build
 COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /src
@@ -26,7 +26,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
     -o /out/mergequeue ./cmd/mergequeue
 
-FROM alpine:3.21
+FROM alpine:3.24
 RUN apk add --no-cache git ca-certificates tzdata \
     && addgroup -g 65532 -S nonroot \
     && adduser -u 65532 -S -G nonroot -h /home/nonroot nonroot

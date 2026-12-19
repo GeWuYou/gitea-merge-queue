@@ -8,19 +8,53 @@ updates:
     labels:
       - "dependencies"
       - "go"
+    groups:
+      go-backend:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       - dependency-name: "*"
         update-types:
           - "version-update:semver-major"
 
-  - package-ecosystem: "npm"
-    directory: "/frontend"
+  - package-ecosystem: "gomod"
+    directory: "/backend/tools"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "go"
+    groups:
+      go-tools:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+
+  - package-ecosystem: "bun"
+    directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
       - "frontend"
+    groups:
+      frontend-bun:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       - dependency-name: "*"
         update-types:
@@ -46,3 +80,10 @@ updates:
     labels:
       - "dependencies"
       - "github_actions"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
