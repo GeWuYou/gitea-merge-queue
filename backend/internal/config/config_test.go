@@ -35,6 +35,29 @@ func TestLoadValidation(t *testing.T) {
 	}
 }
 
+func TestPRStatusReposRequiresExactOptIn(t *testing.T) {
+	t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
+	t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+	t.Setenv("MERGERAIL_PR_STATUS_REPOS", "")
+	cfg, err := Load()
+	if err != nil || len(cfg.PRStatusRepos) != 0 {
+		t.Fatalf("PR statuses must default to disabled: %v, %v", cfg.PRStatusRepos, err)
+	}
+
+	t.Setenv("MERGERAIL_PR_STATUS_REPOS", "Acme/App, other/.profile")
+	cfg, err = Load()
+	if err != nil || len(cfg.PRStatusRepos) != 2 || cfg.PRStatusRepos[0] != "Acme/App" || cfg.PRStatusRepos[1] != "other/.profile" {
+		t.Fatalf("exact repository opt-in not loaded: %v, %v", cfg.PRStatusRepos, err)
+	}
+
+	for _, invalid := range []string{"Acme/*", "Acme/App/extra", "Acme/.."} {
+		t.Setenv("MERGERAIL_PR_STATUS_REPOS", invalid)
+		if _, err := Load(); err == nil {
+			t.Fatalf("accepted invalid repository option %q", invalid)
+		}
+	}
+}
+
 func TestLoadBootstrapPolicy(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

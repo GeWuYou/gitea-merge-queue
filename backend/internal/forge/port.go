@@ -1,6 +1,25 @@
 package forge
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrCommentCreateUnconfirmed means the Forge may have accepted the write.
+var ErrCommentCreateUnconfirmed = errors.New("comment creation outcome is unconfirmed")
+
+type IssueComment struct {
+	ID     int64
+	UserID int64
+	Body   string
+}
+
+// StatusComments is an optional capability for updating a pull request's summary.
+type StatusComments interface {
+	ListIssueComments(ctx context.Context, owner, repo string, number int) ([]IssueComment, error)
+	CreateStatusComment(ctx context.Context, owner, repo string, number int, body string) error
+	EditIssueComment(ctx context.Context, owner, repo string, id int64, body string) error
+}
 
 // User represents an authenticated Gitea user or bot account.
 type User struct {

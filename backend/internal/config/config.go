@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,7 @@ type Config struct {
 	ForgeURL               string
 	ForgePublicURL         string
 	ForgeToken             string
+	PRStatusRepos          []string
 	WebhookSecret          string
 	AdminToken             string
 	PublicURL              string
@@ -76,6 +78,7 @@ func Load() (Config, error) {
 		ForgeURL:               forgeURL,
 		ForgePublicURL:         forgePublicURL,
 		ForgeToken:             strings.TrimSpace(os.Getenv("MERGERAIL_FORGE_TOKEN")),
+		PRStatusRepos:          envCSV("MERGERAIL_PR_STATUS_REPOS"),
 		WebhookSecret:          strings.TrimSpace(os.Getenv("MERGERAIL_WEBHOOK_SECRET")),
 		AdminToken:             strings.TrimSpace(os.Getenv("MERGERAIL_ADMIN_TOKEN")),
 		PublicURL:              publicURL,
@@ -124,6 +127,8 @@ func Load() (Config, error) {
 }
 
 // Validate checks required static deployment settings.
+var explicitStatusRepo = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
+
 func (c Config) Validate() error {
 	if _, err := forge.ParseType(c.ForgeType); err != nil {
 		return fmt.Errorf("MERGERAIL_FORGE_TYPE: %w", err)
@@ -137,6 +142,12 @@ func (c Config) Validate() error {
 	}
 	if c.ForgeToken == "" {
 		return errors.New("MERGERAIL_FORGE_TOKEN is required")
+	}
+	for _, repo := range c.PRStatusRepos {
+		owner, name, _ := strings.Cut(repo, "/")
+		if !explicitStatusRepo.MatchString(repo) || owner == "." || owner == ".." || name == "." || name == ".." {
+			return errors.New("MERGERAIL_PR_STATUS_REPOS must contain explicit owner/repo names")
+		}
 	}
 	if strings.TrimSpace(c.SQLitePath) == "" {
 		return errors.New("MERGERAIL_SQLITE_PATH is required")
