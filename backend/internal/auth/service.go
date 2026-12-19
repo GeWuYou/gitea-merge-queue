@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -155,6 +156,45 @@ func (s *Service) GiteaOAuthEnabled() bool {
 // RefreshTTLSeconds returns cookie max-age matching the server refresh session lifetime.
 func (s *Service) RefreshTTLSeconds() int {
 	return int(s.opts.RefreshTokenTTL.Seconds())
+}
+
+// RewritePublicURL rewrites an internal Gitea URL to the browser-reachable GiteaPublicURL.
+func (s *Service) RewritePublicURL(raw string) string {
+	return RewritePublicGiteaURL(raw, s.opts.GiteaURL, s.opts.GiteaPublicURL)
+}
+
+// RewritePublicGiteaURL replaces the internal Gitea origin prefix with the public Gitea origin when configured.
+func RewritePublicGiteaURL(raw, internalURL, publicURL string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	internalBase := strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(internalURL), "/"), "/api/v1")
+	publicBase := strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(publicURL), "/"), "/api/v1")
+	if internalBase == "" || publicBase == "" || strings.EqualFold(internalBase, publicBase) {
+		return trimmed
+	}
+	if strings.HasPrefix(trimmed, internalBase+"/") || trimmed == internalBase {
+		return publicBase + trimmed[len(internalBase):]
+	}
+	parsedRaw, errRaw := url.Parse(trimmed)
+	parsedInt, errInt := url.Parse(internalBase)
+	parsedPub, errPub := url.Parse(publicBase)
+	if errRaw == nil && errInt == nil && errPub == nil &&
+		parsedRaw.Host != "" && strings.EqualFold(parsedRaw.Host, parsedInt.Host) &&
+		strings.EqualFold(parsedRaw.Scheme, parsedInt.Scheme) {
+		parsedRaw.Scheme = parsedPub.Scheme
+		parsedRaw.Host = parsedPub.Host
+		if pubPath := strings.TrimRight(parsedPub.Path, "/"); pubPath != "" {
+			if intPath := strings.TrimRight(parsedInt.Path, "/"); intPath != "" && strings.HasPrefix(parsedRaw.Path, intPath) {
+				parsedRaw.Path = pubPath + strings.TrimPrefix(parsedRaw.Path, intPath)
+			} else if !strings.HasPrefix(parsedRaw.Path, pubPath+"/") && parsedRaw.Path != pubPath {
+				parsedRaw.Path = pubPath + parsedRaw.Path
+			}
+		}
+		return parsedRaw.String()
+	}
+	return trimmed
 }
 
 // ValidateAdminToken checks candidate against MQ_ADMIN_TOKEN in constant time.

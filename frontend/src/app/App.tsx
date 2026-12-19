@@ -1,6 +1,7 @@
+import { useEffect } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { api } from '@/api/client'
+import { api, subscribeAuthChange, type AuthStatusResponse } from '@/api/client'
 import { AppShell } from '@/components/layout/AppShell'
 import { AuthGate } from '@/components/layout/AuthGate'
 import { DashboardPage } from '@/modules/dashboard/DashboardPage'
@@ -28,7 +29,33 @@ function AppContent() {
   const { data: auth, isLoading } = useQuery({
     queryKey: ['auth'],
     queryFn: api.getAuthStatus,
+    staleTime: 60_000,
   })
+
+  useEffect(() => {
+    return subscribeAuthChange((event) => {
+      if (event.type === 'refreshed') {
+        qc.setQueryData<AuthStatusResponse>(['auth'], (prev) => ({
+          auth_required: event.data.auth_required,
+          authenticated: event.data.authenticated,
+          oauth_gitea_enabled: prev?.oauth_gitea_enabled,
+          admin_token_enabled: prev?.admin_token_enabled,
+          user: event.data.user,
+          capabilities: event.data.capabilities,
+        }))
+      } else if (event.type === 'expired' || event.type === 'logout') {
+        qc.setQueryData<AuthStatusResponse>(['auth'], (prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            authenticated: false,
+            user: undefined,
+            capabilities: [],
+          }
+        })
+      }
+    })
+  }, [qc])
 
   if (isLoading) {
     return (

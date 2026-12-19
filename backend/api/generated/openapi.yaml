@@ -696,6 +696,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResult'
+  /api/v1/diagnostics/brief:
+    get:
+      tags: [diagnostics]
+      operationId: getDiagnosticBrief
+      summary: Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: window
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [24h, 7d, 30d, all]
+            default: 7d
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: AI operational diagnostic brief
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticBriefResponse'
   /api/v1/repos:
     get:
       tags: [repos]
@@ -710,6 +737,65 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RepoDiagnosticsListResponse'
+  /api/v1/repos/available:
+    get:
+      tags: [repos]
+      operationId: listAvailableRepos
+      summary: List Gitea repositories discoverable via the bot or authenticated user OAuth token for linking
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Available Gitea repositories
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailableReposResponse'
+  /api/v1/repos/{owner}/{repo}/link:
+    post:
+      tags: [repos]
+      operationId: linkRepo
+      summary: Link a Gitea repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkRepoRequest'
+      responses:
+        '200':
+          description: Repository linked into the merge queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkRepoResponse'
+    delete:
+      tags: [repos]
+      operationId: unlinkRepo
+      summary: Unlink a Gitea repository from the merge queue allowlist/denylist
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+      responses:
+        '200':
+          description: Repository unlinked from the merge queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
   /api/v1/repos/{owner}/{repo}/sync-labels:
     post:
       tags: [repos]
@@ -1931,6 +2017,176 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RepoDiagnostic'
+    AvailableRepo:
+      type: object
+      required:
+        - full_name
+        - default_branch
+        - private
+        - mirror
+        - archived
+        - bot_accessible
+        - managed
+      properties:
+        full_name:
+          type: string
+        default_branch:
+          type: string
+        default_merge_style:
+          type: string
+        description:
+          type: string
+        html_url:
+          type: string
+        private:
+          type: boolean
+        mirror:
+          type: boolean
+        archived:
+          type: boolean
+        bot_accessible:
+          type: boolean
+        managed:
+          type: boolean
+        pool_name:
+          type: string
+        enrollment_mode:
+          $ref: '#/components/schemas/EnrollmentMode'
+        has_branch_protection:
+          type: boolean
+        batch_compatible:
+          type: boolean
+    AvailableReposResponse:
+      type: object
+      required: [bot_login, oauth_token_available, repos]
+      properties:
+        bot_login:
+          type: string
+        oauth_token_available:
+          type: boolean
+        repos:
+          type: array
+          items:
+            $ref: '#/components/schemas/AvailableRepo'
+    LinkRepoRequest:
+      type: object
+      properties:
+        enrollment_mode:
+          type: string
+          enum: ['', label, auto_ready]
+        pool_name:
+          type: string
+        dry_run:
+          type: boolean
+          nullable: true
+        sync_labels:
+          type: boolean
+        enable_batch_prerequisites:
+          type: boolean
+        grant_bot_collaborator:
+          type: boolean
+        bot_permission:
+          type: string
+          enum: [write, admin]
+    LinkRepoResponse:
+      type: object
+      required:
+        - ok
+        - repo_full_name
+        - managed
+        - bot_collaborator_granted
+        - labels_created
+        - batch_prerequisites_enabled
+        - warnings
+      properties:
+        ok:
+          type: boolean
+        repo_full_name:
+          type: string
+        managed:
+          type: boolean
+        bot_collaborator_granted:
+          type: boolean
+        labels_created:
+          type: array
+          items:
+            type: string
+        batch_prerequisites_enabled:
+          type: boolean
+        warnings:
+          type: array
+          items:
+            type: string
+        repo:
+          $ref: '#/components/schemas/RepoDiagnostic'
+    DiagnosticRecommendation:
+      type: object
+      required: [code, severity, title, message, suggested_action]
+      properties:
+        code:
+          type: string
+        severity:
+          type: string
+          enum: [info, warning, action]
+        repo:
+          type: string
+        title:
+          type: string
+        message:
+          type: string
+        suggested_action:
+          type: string
+    DiagnosticBriefResponse:
+      type: object
+      required:
+        - version
+        - bot_login
+        - gitea_url
+        - window
+        - generated_at
+        - global_policy
+        - pools
+        - analytics_summary
+        - ejection_reasons
+        - live_queues
+        - repos
+        - recommendations
+      properties:
+        version:
+          type: string
+        bot_login:
+          type: string
+        gitea_url:
+          type: string
+        window:
+          type: string
+        generated_at:
+          type: string
+          format: date-time
+        global_policy:
+          $ref: '#/components/schemas/GlobalPolicy'
+        pools:
+          type: array
+          items:
+            $ref: '#/components/schemas/PoolStatus'
+        analytics_summary:
+          $ref: '#/components/schemas/AnalyticsSummary'
+        ejection_reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/EjectionReasonStat'
+        live_queues:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepoQueueView'
+        repos:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepoDiagnostic'
+        recommendations:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiagnosticRecommendation'
     SyncLabelsResponse:
       type: object
       required: [created, existing]

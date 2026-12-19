@@ -174,3 +174,10 @@ func timePtrOrNil(t time.Time) *time.Time {
 func isErr(err, target error) bool {
 	return errors.Is(err, target)
 }
+
+func (s *Server) rewritePublicURL(raw string) string {
+	if s.authSvc == nil {
+		return raw
+	}
+	return s.authSvc.RewritePublicURL(raw)
+}

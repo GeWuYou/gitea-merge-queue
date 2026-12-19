@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,19 +86,11 @@ func EvaluateChecks(
 		}
 	}
 
-	// Filter Actions runs for this exact headSHA on pull_request events.
-	prRuns := make([]forge.ActionRun, 0)
-	for _, r := range runs {
-		if !strings.EqualFold(r.HeadSHA, headSHA) {
-			continue
-		}
-		if r.Event != "" && r.Event != "pull_request" && r.Event != "pull_request_sync" {
-			continue
-		}
-		prRuns = append(prRuns, r)
-	}
+	// Filter Actions runs for this exact headSHA on pull_request events, keeping ONLY
+	// the latest run per workflow path so a fresh re-run supersedes earlier cancelled/failed attempts.
+	prRuns := latestPRRunsByWorkflow(runs, headSHA)
 
-	// Fast-fail on any failing or cancelled Actions run for this SHA.
+	// Fast-fail on any failing or cancelled latest Actions run for this SHA.
 	for _, r := range prRuns {
 		if isFailedConclusion(r.Conclusion) {
 			return CheckEvaluation{
@@ -285,4 +279,46 @@ func shortSHA(sha string) string {
 		return sha[:7]
 	}
 	return sha
+}
+
+func workflowKey(r forge.ActionRun) string {
+	p := strings.TrimSpace(r.Path)
+	if idx := strings.Index(p, "@"); idx >= 0 {
+		p = p[:idx]
+	}
+	p = strings.ToLower(strings.TrimSpace(p))
+	if p == "" {
+		return "run:" + strconv.FormatInt(r.ID, 10)
+	}
+	return p
+}
+
+// latestPRRunsByWorkflow filters pull_request runs for headSHA and keeps only the latest run
+// (highest RunNumber, tie-breaking by highest ID) per workflow path.
+func latestPRRunsByWorkflow(runs []forge.ActionRun, headSHA string) []forge.ActionRun {
+	byWorkflow := make(map[string]forge.ActionRun)
+	for _, r := range runs {
+		if !strings.EqualFold(r.HeadSHA, headSHA) {
+			continue
+		}
+		if r.Event != "" && r.Event != "pull_request" && r.Event != "pull_request_sync" {
+			continue
+		}
+		key := workflowKey(r)
+		cur, exists := byWorkflow[key]
+		if !exists || r.RunNumber > cur.RunNumber || (r.RunNumber == cur.RunNumber && r.ID > cur.ID) {
+			byWorkflow[key] = r
+		}
+	}
+	out := make([]forge.ActionRun, 0, len(byWorkflow))
+	for _, r := range byWorkflow {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].RunNumber != out[j].RunNumber {
+			return out[i].RunNumber > out[j].RunNumber
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out
 }

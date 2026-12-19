@@ -230,9 +230,13 @@ jobs:
               CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
                 -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
                 -o "../dist-release/mergequeue" ./cmd/mergequeue
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+                -o "../dist-release/mqctl" ./cmd/mqctl
             )
             tar -C dist-release -czf "dist-release/${out}.tar.gz" mergequeue
-            rm -f dist-release/mergequeue
+            tar -C dist-release -czf "dist-release/mqctl_${VERSION}_${GOOS}_${GOARCH}.tar.gz" mqctl
+            rm -f dist-release/mergequeue dist-release/mqctl
           done
           (cd dist-release && sha256sum *.tar.gz > SHA256SUMS.txt)
 

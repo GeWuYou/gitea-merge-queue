@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"github.com/GeWuYou/gitea-merge-queue/internal/policy"
 	"github.com/GeWuYou/gitea-merge-queue/internal/router"
 	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
+	"github.com/GeWuYou/gitea-merge-queue/internal/store"
 	"github.com/GeWuYou/gitea-merge-queue/internal/store/sqlite"
 	"github.com/gin-gonic/gin"
 )
@@ -472,5 +474,255 @@ func TestDualTokenAuthFlowAndRBACMatrix(t *testing.T) {
 	r.ServeHTTP(rec, mReq)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("metrics-only token on /metrics expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+type failingRotateStore struct {
+	store.Store
+}
+
+func (failingRotateStore) RotateAuthSession(context.Context, string, string, time.Time, string, string) (domain.AuthSession, string, error) {
+	return domain.AuthSession{}, "", errors.New("simulated transient sqlite busy")
+}
+
+func TestRefreshAuthPreservesCookieOnTransientError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "refresh_err.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	wrapped := failingRotateStore{Store: st}
+	fc := stubForge{}
+	pm, err := policy.NewManager(ctx, wrapped, fc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(wrapped, fc, pm, nil, logger)
+	srv := handler.NewServer("test", "http://gitea:3000", "admin-secret", wrapped, pm, eng, nil)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	req.AddCookie(&http.Cookie{Name: auth.RefreshCookieName, Value: "valid-looking-cookie"})
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on transient store error, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	for _, ck := range rec.Result().Cookies() {
+		if ck.Name == auth.RefreshCookieName && ck.MaxAge < 0 {
+			t.Fatalf("transient 500 must NOT clear %s cookie, got %+v", auth.RefreshCookieName, ck)
+		}
+	}
+}
+
+type linkTestForge struct {
+	stubForge
+	botRepos  map[string]forge.Repository
+	userRepos []forge.Repository
+	granted   []string
+	bps       map[string][]forge.BranchProtection
+}
+
+func (f *linkTestForge) ListAccessibleRepos(context.Context) ([]forge.Repository, error) {
+	out := make([]forge.Repository, 0, len(f.botRepos))
+	for _, r := range f.botRepos {
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (f *linkTestForge) GetRepo(_ context.Context, owner, repo string) (forge.Repository, error) {
+	if r, ok := f.botRepos[owner+"/"+repo]; ok {
+		return r, nil
+	}
+	return forge.Repository{}, domain.ErrNotFound
+}
+
+func (f *linkTestForge) ListUserReposWithToken(context.Context, string) ([]forge.Repository, error) {
+	return append([]forge.Repository(nil), f.userRepos...), nil
+}
+
+func (f *linkTestForge) AddCollaboratorWithToken(_ context.Context, _, owner, repo, collaborator, permission string) error {
+	f.granted = append(f.granted, owner+"/"+repo+":"+collaborator+":"+permission)
+	for _, ur := range f.userRepos {
+		if ur.FullName == owner+"/"+repo {
+			f.botRepos[ur.FullName] = ur
+		}
+	}
+	return nil
+}
+
+func (f *linkTestForge) ListBranchProtections(_ context.Context, owner, repo string) ([]forge.BranchProtection, error) {
+	return f.bps[owner+"/"+repo], nil
+}
+
+func (f *linkTestForge) ListOpenPulls(context.Context, string, string) ([]forge.PullRequest, error) {
+	return nil, nil
+}
+
+func (f *linkTestForge) CreateLabel(_ context.Context, _, _, name, color, _ string) (forge.Label, error) {
+	return forge.Label{ID: 99, Name: name, Color: color}, nil
+}
+
+func TestRepoLinkUnlinkAvailableAndDiagnosticBrief(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "link.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	fc := &linkTestForge{
+		botRepos: map[string]forge.Repository{
+			"acme/app": {
+				FullName:                  "acme/app",
+				DefaultBranch:             "main",
+				DefaultMergeStyle:         "merge",
+				AllowFastForwardOnlyMerge: true,
+				AllowManualMerge:          true,
+				AutodetectManualMerge:     true,
+				HTMLURL:                   "http://gitea:3000/acme/app",
+			},
+		},
+		userRepos: []forge.Repository{
+			{
+				FullName:      "acme/private-svc",
+				DefaultBranch: "main",
+				Private:       true,
+				HTMLURL:       "http://gitea:3000/acme/private-svc",
+			},
+		},
+		bps: map[string][]forge.BranchProtection{
+			"acme/app": {{
+				RuleName:              "main",
+				EnableStatusCheck:     true,
+				StatusCheckContexts:   []string{"CI / test"},
+				BlockOnOutdatedBranch: true,
+			}},
+		},
+	}
+
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gp := pm.Global()
+	gp.RepoAllowlist = []string{"acme/app"}
+	gp.DryRun = false
+	gp.BatchEnabled = false
+	gp.CancelQueuedPRCI = false
+	if _, err := pm.UpdateGlobal(ctx, gp); err != nil {
+		t.Fatal(err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(st, fc, pm, nil, logger)
+	_, _ = eng.ProbeForge(ctx)
+
+	authSvc, err := auth.NewService(ctx, st, auth.Options{
+		AdminToken:     "admin-secret",
+		GiteaURL:       "http://gitea:3000",
+		GiteaPublicURL: "https://gitea.example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := handler.NewServer("v0.6.0-test", "http://gitea:3000", "admin-secret", st, pm, eng, nil).WithAuthService(authSvc)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
+
+	// 1. Diagnostic brief returns public GiteaURL + actionable recommendations.
+	diagReq := httptest.NewRequest(http.MethodGet, "/api/v1/diagnostics/brief?window=7d", nil)
+	diagReq.Header.Set("Authorization", "Bearer admin-secret")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, diagReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("diagnostics brief expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var brief generated.DiagnosticBriefResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &brief); err != nil {
+		t.Fatal(err)
+	}
+	if brief.GiteaURL != "https://gitea.example.com" {
+		t.Fatalf("expected rewritten public gitea_url, got %q", brief.GiteaURL)
+	}
+	recCodes := make(map[string]bool)
+	for _, rc := range brief.Recommendations {
+		recCodes[rc.Code] = true
+	}
+	if !recCodes["batch_disabled_on_compatible_repo"] || !recCodes["queued_pr_ci_cancellation_disabled"] {
+		t.Fatalf("expected batch and queued_pr_ci recommendations, got %+v", brief.Recommendations)
+	}
+
+	// 2. Operator token lacks policies.write -> POST /link must return 403.
+	opBody, _ := json.Marshal(map[string]any{"name": "op-only", "role": "operator"})
+	tokReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/tokens", bytes.NewReader(opBody))
+	tokReq.Header.Set("Authorization", "Bearer admin-secret")
+	tokReq.Header.Set("Content-Type", "application/json")
+	tokRec := httptest.NewRecorder()
+	r.ServeHTTP(tokRec, tokReq)
+	var opTok generated.CreateAPITokenResponse
+	_ = json.Unmarshal(tokRec.Body.Bytes(), &opTok)
+
+	forbidReq := httptest.NewRequest(http.MethodPost, "/api/v1/repos/acme/private-svc/link", bytes.NewReader([]byte(`{}`)))
+	forbidReq.Header.Set("Authorization", "Bearer "+opTok.PlainToken)
+	forbidReq.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, forbidReq)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("operator without policies.write must get 403 on link, got %d", rec.Code)
+	}
+
+	// 3. Available repos lists bot repo with rewritten public URL.
+	availReq := httptest.NewRequest(http.MethodGet, "/api/v1/repos/available", nil)
+	availReq.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, availReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("available repos expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var avail generated.AvailableReposResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &avail); err != nil {
+		t.Fatal(err)
+	}
+	if len(avail.Repos) != 1 || avail.Repos[0].HTMLURL == nil || *avail.Repos[0].HTMLURL != "https://gitea.example.com/acme/app" {
+		t.Fatalf("unexpected available repos: %+v", avail.Repos)
+	}
+
+	// 4. Unlinking the sole allowlist entry must NOT empty RepoAllowlist into allow-all!
+	unlinkReq := httptest.NewRequest(http.MethodDelete, "/api/v1/repos/acme/app/link", nil)
+	unlinkReq.Header.Set("Authorization", "Bearer admin-secret")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, unlinkReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unlink expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	afterUnlink := pm.Global()
+	if afterUnlink.IsRepoAllowed("acme/app") {
+		t.Fatal("acme/app must be disallowed after unlink")
+	}
+	if afterUnlink.IsRepoAllowed("acme/unrelated-repo") {
+		t.Fatalf("unlinking sole allowlist repo must not open allowlist to unrelated repos: allow=%v deny=%v", afterUnlink.RepoAllowlist, afterUnlink.RepoDenylist)
+	}
+
+	// 5. Re-linking acme/app removes it from denylist and restores managed=true.
+	linkReq := httptest.NewRequest(http.MethodPost, "/api/v1/repos/acme/app/link", bytes.NewReader([]byte(`{"sync_labels":true}`)))
+	linkReq.Header.Set("Authorization", "Bearer admin-secret")
+	linkReq.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, linkReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("link expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var linkResp generated.LinkRepoResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &linkResp); err != nil {
+		t.Fatal(err)
+	}
+	if !linkResp.Managed || !pm.Global().IsRepoAllowed("acme/app") {
+		t.Fatalf("expected acme/app managed after link, got %+v", linkResp)
 	}
 }

@@ -1,0 +1,196 @@
+package handler
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/auth"
+	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
+	"github.com/GeWuYou/gitea-merge-queue/internal/scheduler"
+)
+
+func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDiagnosticBriefRequestObject) (generated.GetDiagnosticBriefResponseObject, error) {
+	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
+		return nil, err
+	}
+	ctx = requestContext(ctx)
+
+	window := "7d"
+	if request.Params.Window != nil && strings.TrimSpace(string(*request.Params.Window)) != "" {
+		window = strings.TrimSpace(string(*request.Params.Window))
+	}
+	repoFilter := ""
+	if request.Params.Repo != nil {
+		repoFilter = strings.TrimSpace(*request.Params.Repo)
+	}
+
+	analyticsResp, err := s.computeAnalytics(ctx, window, repoFilter, 0)
+	if err != nil {
+		return nil, err
+	}
+	queues, err := s.computeLiveQueues(ctx, repoFilter)
+	if err != nil {
+		return nil, err
+	}
+	diags, err := s.engine.RepoDiagnostics(ctx)
+	if err != nil {
+		// Degrade gracefully if Gitea is temporarily unreachable so diagnostics still work.
+		diags = nil
+	}
+
+	filteredDiags := make([]scheduler.RepoDiagnostic, 0, len(diags))
+	repoDTOs := make([]generated.RepoDiagnostic, 0, len(diags))
+	for _, d := range diags {
+		if repoFilter != "" && !strings.EqualFold(repoFilter, d.FullName) {
+			continue
+		}
+		filteredDiags = append(filteredDiags, d)
+		repoDTOs = append(repoDTOs, s.toRepoDiagnosticDTO(d))
+	}
+
+	gp := s.policy.Global()
+	openItems, _ := s.store.ListOpenQueueItems(ctx)
+	pools := s.policy.Pools()
+	poolViews := make([]generated.PoolStatus, 0, len(pools))
+	for i := range pools {
+		p := pools[i]
+		patterns := p.RepoPatterns
+		if patterns == nil {
+			patterns = []string{}
+		}
+		poolViews = append(poolViews, generated.PoolStatus{
+			Name:         p.Name,
+			MaxActive:    p.MaxActive,
+			ActiveCount:  scheduler.CountPoolActive(openItems, &p),
+			QueuedCount:  scheduler.CountPoolQueued(openItems, &p),
+			Enabled:      p.Enabled,
+			RepoPatterns: patterns,
+		})
+	}
+
+	botLogin := ""
+	if u, ok := s.engine.BotUser(); ok {
+		botLogin = u.Login
+	}
+
+	recs := buildDiagnosticRecommendations(gp, analyticsResp, filteredDiags)
+
+	return generated.GetDiagnosticBrief200JSONResponse{
+		GeneratedAt:      time.Now().UTC(),
+		Version:          s.version,
+		BotLogin:         botLogin,
+		GiteaURL:         s.rewritePublicURL(s.giteaURL),
+		Window:           analyticsResp.Window,
+		GlobalPolicy:     toGlobalPolicyDTO(gp),
+		Pools:            poolViews,
+		LiveQueues:       queues,
+		Repos:            repoDTOs,
+		AnalyticsSummary: analyticsResp.Summary,
+		EjectionReasons:  analyticsResp.EjectionReasons,
+		Recommendations:  recs,
+	}, nil
+}
+
+func buildDiagnosticRecommendations(
+	gp domain.GlobalPolicy,
+	analytics generated.AnalyticsResponse,
+	diags []scheduler.RepoDiagnostic,
+) []generated.DiagnosticRecommendation {
+	recs := make([]generated.DiagnosticRecommendation, 0)
+
+	if gp.DryRun {
+		recs = append(recs, generated.DiagnosticRecommendation{
+			Severity:        generated.Warning,
+			Code:            "dry_run_active",
+			Title:           "Global dry-run mode is active",
+			Message:         "Merge queue is running in dry-run mode; branches are not updated and pull requests are not merged automatically.",
+			SuggestedAction: "Set global dry_run=false via `mqctl policy set --dry-run false` once verification is complete.",
+		})
+	}
+
+	if !gp.CancelQueuedPRCI {
+		recs = append(recs, generated.DiagnosticRecommendation{
+			Severity:        generated.Info,
+			Code:            "queued_pr_ci_cancellation_disabled",
+			Title:           "Preempted queued PR CI cancellation is disabled",
+			Message:         "Waiting PRs continue consuming CI runner slots while an active head or batch is already testing on the same base branch.",
+			SuggestedAction: "Enable `cancel_queued_pr_ci` via `mqctl policy set --cancel-queued-pr-ci true` to prioritize active queue verification.",
+		})
+	}
+
+	if analytics.Webhook.InvalidSig24H > 0 {
+		recs = append(recs, generated.DiagnosticRecommendation{
+			Severity:        generated.Action,
+			Code:            "webhook_signature_failures",
+			Title:           "Webhook HMAC signature failures detected",
+			Message:         fmt.Sprintf("%d webhook delivery(ies) failed HMAC verification in the last 24h.", analytics.Webhook.InvalidSig24H),
+			SuggestedAction: "Verify that Gitea's webhook secret matches MQ_WEBHOOK_SECRET on the merge queue server.",
+		})
+	}
+
+	if analytics.Summary.MergedExternally > 0 &&
+		(analytics.Summary.AutomationRate == nil || *analytics.Summary.AutomationRate < 80) {
+		rate := float32(0)
+		if analytics.Summary.AutomationRate != nil {
+			rate = *analytics.Summary.AutomationRate
+		}
+		recs = append(recs, generated.DiagnosticRecommendation{
+			Severity:        generated.Warning,
+			Code:            "external_bypass_detected",
+			Title:           "Pull requests are bypassing the merge queue",
+			Message:         fmt.Sprintf("%d PR(s) were merged externally vs %d merged by queue (automation rate %.1f%%).", analytics.Summary.MergedExternally, analytics.Summary.MergedByQueue, rate),
+			SuggestedAction: "Route PR merges through the merge queue (prefer auto_ready mode and block admin merge override on protected branches).",
+		})
+	}
+
+	for _, d := range diags {
+		if !d.Managed {
+			continue
+		}
+		repoName := d.FullName
+		if d.DryRun && !gp.DryRun {
+			recs = append(recs, generated.DiagnosticRecommendation{
+				Severity:        generated.Warning,
+				Code:            "dry_run_active",
+				Repo:            &repoName,
+				Title:           "Repository dry-run override is active",
+				Message:         fmt.Sprintf("%s has dry_run=true in its repository override; PRs will not be merged.", d.FullName),
+				SuggestedAction: fmt.Sprintf("Disable dry-run override for %s when ready for automated merges.", d.FullName),
+			})
+		}
+		if !d.HasBranchProtection {
+			recs = append(recs, generated.DiagnosticRecommendation{
+				Severity:        generated.Action,
+				Code:            "missing_branch_protection",
+				Repo:            &repoName,
+				Title:           "Default branch lacks branch protection",
+				Message:         fmt.Sprintf("%s (%s) has no matching Gitea branch protection rule; required status checks and outdated-branch blocking cannot be enforced.", d.FullName, d.DefaultBranch),
+				SuggestedAction: fmt.Sprintf("Configure a branch protection rule for %s on %s with status checks and BlockOnOutdatedBranch enabled.", d.DefaultBranch, d.FullName),
+			})
+		} else if !d.BlockOnOutdatedBranch {
+			recs = append(recs, generated.DiagnosticRecommendation{
+				Severity:        generated.Warning,
+				Code:            "outdated_branch_not_blocked",
+				Repo:            &repoName,
+				Title:           "Branch protection does not block outdated PR branches",
+				Message:         fmt.Sprintf("%s (%s) allows merging stale PRs without rebasing/updating onto the latest base commit.", d.FullName, d.DefaultBranch),
+				SuggestedAction: fmt.Sprintf("Enable block_on_outdated_branch on %s's branch protection rule.", d.FullName),
+			})
+		}
+		if !gp.BatchEnabled && d.BatchCompatible {
+			recs = append(recs, generated.DiagnosticRecommendation{
+				Severity:        generated.Info,
+				Code:            "batch_disabled_on_compatible_repo",
+				Repo:            &repoName,
+				Title:           "Speculative batching is disabled on a compatible repository",
+				Message:         fmt.Sprintf("%s satisfies all speculative batch prerequisites (FF-only, manual merge, autodetect) while batch_enabled=false.", d.FullName),
+				SuggestedAction: "Enable speculative batching via `mqctl policy set --batch-enabled true --batch-max-size 3 --batch-min-wait 15` to coalesce bursts into single CI runs.",
+			})
+		}
+	}
+
+	return recs
+}

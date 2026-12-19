@@ -22,6 +22,9 @@ type Repository struct {
 	AutodetectManualMerge     bool
 	HasActions                bool
 	Archived                  bool
+	Private                   bool
+	Mirror                    bool
+	Description               string
 	HTMLURL                   string
 }
 
@@ -151,6 +154,9 @@ type Client interface {
 	GetCombinedStatus(ctx context.Context, owner, repo, sha string) (CombinedStatus, error)
 	ListActionRuns(ctx context.Context, owner, repo string, limit int) ([]ActionRun, error)
 	CancelActionRun(ctx context.Context, owner, repo string, runID int64) error
+	RerunActionRun(ctx context.Context, owner, repo string, runID int64) error
+	ListUserReposWithToken(ctx context.Context, bearerToken string) ([]Repository, error)
+	AddCollaboratorWithToken(ctx context.Context, bearerToken, owner, repo, collaborator, permission string) error
 	ListLabels(ctx context.Context, owner, repo string) ([]Label, error)
 	CreateLabel(ctx context.Context, owner, repo, name, color, description string) (Label, error)
 	AddIssueLabels(ctx context.Context, owner, repo string, index int, labelIDs []int64) error

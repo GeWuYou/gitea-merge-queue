@@ -21,7 +21,7 @@ func (s *Server) ListUsers(ctx context.Context, _ generated.ListUsersRequestObje
 	}
 	out := make([]generated.UserProfile, 0, len(users))
 	for _, u := range users {
-		out = append(out, toUserProfileDTO(u))
+		out = append(out, s.toUserProfileDTO(u))
 	}
 	return generated.ListUsers200JSONResponse{Users: out}, nil
 }
@@ -52,7 +52,7 @@ func (s *Server) UpdateUser(ctx context.Context, request generated.UpdateUserReq
 		Actor:        actor.Username,
 		Message:      fmt.Sprintf("Updated user %s to role=%s, disabled=%v", updated.Username, updated.Role, updated.Disabled),
 	})
-	return generated.UpdateUser200JSONResponse(toUserProfileDTO(updated)), nil
+	return generated.UpdateUser200JSONResponse(s.toUserProfileDTO(updated)), nil
 }
 
 func (s *Server) ListAuthSessions(ctx context.Context, _ generated.ListAuthSessionsRequestObject) (generated.ListAuthSessionsResponseObject, error) {
@@ -188,12 +188,16 @@ func (s *Server) RevokeAPIToken(ctx context.Context, request generated.RevokeAPI
 	return generated.RevokeAPIToken200JSONResponse{Ok: true, Message: "api token revoked"}, nil
 }
 
-func toUserProfileDTO(u domain.User) generated.UserProfile {
+func (s *Server) toUserProfileDTO(u domain.User) generated.UserProfile {
+	avatar := u.AvatarURL
+	if s.authSvc != nil {
+		avatar = s.authSvc.RewritePublicURL(avatar)
+	}
 	return generated.UserProfile{
 		ID:          int(u.ID),
 		Username:    u.Username,
 		DisplayName: u.DisplayName,
-		AvatarURL:   strPtrOrNil(u.AvatarURL),
+		AvatarURL:   strPtrOrNil(avatar),
 		Email:       strPtrOrNil(u.Email),
 		Source:      u.Source,
 		Role:        generated.UserRole(u.Role),

@@ -16,8 +16,7 @@ func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalytic
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
-
+	ctx = requestContext(ctx)
 	window := "7d"
 	if request.Params.Window != nil && strings.TrimSpace(string(*request.Params.Window)) != "" {
 		window = strings.TrimSpace(string(*request.Params.Window))
@@ -29,12 +28,21 @@ func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalytic
 	tzOffsetMin := 0
 	if request.Params.TzOffsetMin != nil {
 		tzOffsetMin = *request.Params.TzOffsetMin
-		if tzOffsetMin < -720 {
-			tzOffsetMin = -720
-		}
-		if tzOffsetMin > 840 {
-			tzOffsetMin = 840
-		}
+	}
+	resp, err := s.computeAnalytics(ctx, window, repoFilter, tzOffsetMin)
+	if err != nil {
+		return nil, err
+	}
+	return generated.GetAnalytics200JSONResponse(resp), nil
+}
+
+func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string, tzOffsetMin int) (generated.AnalyticsResponse, error) {
+	now := time.Now().UTC()
+	if tzOffsetMin < -720 {
+		tzOffsetMin = -720
+	}
+	if tzOffsetMin > 840 {
+		tzOffsetMin = 840
 	}
 
 	var since *time.Time
@@ -58,15 +66,15 @@ func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalytic
 
 	events, err := s.store.ListAnalyticsEvents(ctx, since, repoFilter)
 	if err != nil {
-		return nil, err
+		return generated.AnalyticsResponse{}, err
 	}
 	completed, err := s.store.ListCompletedItemsSince(ctx, since, repoFilter)
 	if err != nil {
-		return nil, err
+		return generated.AnalyticsResponse{}, err
 	}
 	openItems, err := s.store.ListOpenQueueItems(ctx)
 	if err != nil {
-		return nil, err
+		return generated.AnalyticsResponse{}, err
 	}
 	knownRepos, _ := s.store.ListKnownRepos(ctx)
 	firstAt, _ := s.store.FirstEventTime(ctx)
@@ -311,7 +319,7 @@ func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalytic
 		UnprotectedRepos: rt.UnprotectedRepos,
 	}
 
-	return generated.GetAnalytics200JSONResponse{
+	return generated.AnalyticsResponse{
 		Window:          window,
 		Repo:            strPtrOrNil(repoFilter),
 		BucketUnit:      generated.AnalyticsResponseBucketUnit(bucketUnit),

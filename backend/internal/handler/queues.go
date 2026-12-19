@@ -16,6 +16,14 @@ func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestOb
 	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
 		return nil, err
 	}
+	queues, err := s.computeLiveQueues(requestContext(ctx), "")
+	if err != nil {
+		return nil, err
+	}
+	return generated.ListQueues200JSONResponse{Queues: queues}, nil
+}
+
+func (s *Server) computeLiveQueues(ctx context.Context, repoFilter string) ([]generated.RepoQueueView, error) {
 	items, err := s.store.ListOpenQueueItems(ctx)
 	if err != nil {
 		return nil, err
@@ -25,12 +33,18 @@ func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestOb
 	grouped := make(map[string][]domain.QueueItem)
 	order := make([]string, 0)
 	addRepo := func(name string) {
+		if repoFilter != "" && !strings.EqualFold(repoFilter, name) {
+			return
+		}
 		if _, exists := grouped[name]; !exists {
 			grouped[name] = []domain.QueueItem{}
 			order = append(order, name)
 		}
 	}
 	for _, it := range items {
+		if repoFilter != "" && !strings.EqualFold(repoFilter, it.RepoFullName) {
+			continue
+		}
 		addRepo(it.RepoFullName)
 		grouped[it.RepoFullName] = append(grouped[it.RepoFullName], it)
 	}
@@ -46,7 +60,7 @@ func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestOb
 	for _, fullName := range order {
 		queues = append(queues, s.buildRepoQueueView(ctx, fullName, grouped[fullName]))
 	}
-	return generated.ListQueues200JSONResponse{Queues: queues}, nil
+	return queues, nil
 }
 
 func (s *Server) GetRepoQueue(ctx context.Context, request generated.GetRepoQueueRequestObject) (generated.GetRepoQueueResponseObject, error) {

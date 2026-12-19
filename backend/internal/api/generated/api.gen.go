@@ -68,6 +68,27 @@ func (e AnalyticsResponseBucketUnit) Valid() bool {
 	}
 }
 
+// Defines values for DiagnosticRecommendationSeverity.
+const (
+	Action  DiagnosticRecommendationSeverity = "action"
+	Info    DiagnosticRecommendationSeverity = "info"
+	Warning DiagnosticRecommendationSeverity = "warning"
+)
+
+// Valid indicates whether the value is a known member of the DiagnosticRecommendationSeverity enum.
+func (e DiagnosticRecommendationSeverity) Valid() bool {
+	switch e {
+	case Action:
+		return true
+	case Info:
+		return true
+	case Warning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EjectCategory.
 const (
 	ActivePush    EjectCategory = "active_push"
@@ -109,16 +130,16 @@ func (e EjectCategory) Valid() bool {
 
 // Defines values for EnrollmentMode.
 const (
-	AutoReady EnrollmentMode = "auto_ready"
-	Label     EnrollmentMode = "label"
+	EnrollmentModeAutoReady EnrollmentMode = "auto_ready"
+	EnrollmentModeLabel     EnrollmentMode = "label"
 )
 
 // Valid indicates whether the value is a known member of the EnrollmentMode enum.
 func (e EnrollmentMode) Valid() bool {
 	switch e {
-	case AutoReady:
+	case EnrollmentModeAutoReady:
 		return true
-	case Label:
+	case EnrollmentModeLabel:
 		return true
 	default:
 		return false
@@ -272,6 +293,45 @@ func (e GlobalPolicyUpdateStyle) Valid() bool {
 	}
 }
 
+// Defines values for LinkRepoRequestBotPermission.
+const (
+	LinkRepoRequestBotPermissionAdmin LinkRepoRequestBotPermission = "admin"
+	LinkRepoRequestBotPermissionWrite LinkRepoRequestBotPermission = "write"
+)
+
+// Valid indicates whether the value is a known member of the LinkRepoRequestBotPermission enum.
+func (e LinkRepoRequestBotPermission) Valid() bool {
+	switch e {
+	case LinkRepoRequestBotPermissionAdmin:
+		return true
+	case LinkRepoRequestBotPermissionWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LinkRepoRequestEnrollmentMode.
+const (
+	LinkRepoRequestEnrollmentModeAutoReady LinkRepoRequestEnrollmentMode = "auto_ready"
+	LinkRepoRequestEnrollmentModeEmpty     LinkRepoRequestEnrollmentMode = ""
+	LinkRepoRequestEnrollmentModeLabel     LinkRepoRequestEnrollmentMode = "label"
+)
+
+// Valid indicates whether the value is a known member of the LinkRepoRequestEnrollmentMode enum.
+func (e LinkRepoRequestEnrollmentMode) Valid() bool {
+	switch e {
+	case LinkRepoRequestEnrollmentModeAutoReady:
+		return true
+	case LinkRepoRequestEnrollmentModeEmpty:
+		return true
+	case LinkRepoRequestEnrollmentModeLabel:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueueState.
 const (
 	QueueStateAUTORESOLVE  QueueState = "AUTO_RESOLVE"
@@ -391,19 +451,19 @@ func (e UpdateOperationState) Valid() bool {
 
 // Defines values for UserRole.
 const (
-	Admin    UserRole = "admin"
-	Operator UserRole = "operator"
-	Viewer   UserRole = "viewer"
+	UserRoleAdmin    UserRole = "admin"
+	UserRoleOperator UserRole = "operator"
+	UserRoleViewer   UserRole = "viewer"
 )
 
 // Valid indicates whether the value is a known member of the UserRole enum.
 func (e UserRole) Valid() bool {
 	switch e {
-	case Admin:
+	case UserRoleAdmin:
 		return true
-	case Operator:
+	case UserRoleOperator:
 		return true
-	case Viewer:
+	case UserRoleViewer:
 		return true
 	default:
 		return false
@@ -412,22 +472,46 @@ func (e UserRole) Valid() bool {
 
 // Defines values for GetAnalyticsParamsWindow.
 const (
-	All  GetAnalyticsParamsWindow = "all"
-	N24H GetAnalyticsParamsWindow = "24h"
-	N30D GetAnalyticsParamsWindow = "30d"
-	N7D  GetAnalyticsParamsWindow = "7d"
+	GetAnalyticsParamsWindowAll  GetAnalyticsParamsWindow = "all"
+	GetAnalyticsParamsWindowN24H GetAnalyticsParamsWindow = "24h"
+	GetAnalyticsParamsWindowN30D GetAnalyticsParamsWindow = "30d"
+	GetAnalyticsParamsWindowN7D  GetAnalyticsParamsWindow = "7d"
 )
 
 // Valid indicates whether the value is a known member of the GetAnalyticsParamsWindow enum.
 func (e GetAnalyticsParamsWindow) Valid() bool {
 	switch e {
-	case All:
+	case GetAnalyticsParamsWindowAll:
 		return true
-	case N24H:
+	case GetAnalyticsParamsWindowN24H:
 		return true
-	case N30D:
+	case GetAnalyticsParamsWindowN30D:
 		return true
-	case N7D:
+	case GetAnalyticsParamsWindowN7D:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetDiagnosticBriefParamsWindow.
+const (
+	GetDiagnosticBriefParamsWindowAll  GetDiagnosticBriefParamsWindow = "all"
+	GetDiagnosticBriefParamsWindowN24H GetDiagnosticBriefParamsWindow = "24h"
+	GetDiagnosticBriefParamsWindowN30D GetDiagnosticBriefParamsWindow = "30d"
+	GetDiagnosticBriefParamsWindowN7D  GetDiagnosticBriefParamsWindow = "7d"
+)
+
+// Valid indicates whether the value is a known member of the GetDiagnosticBriefParamsWindow enum.
+func (e GetDiagnosticBriefParamsWindow) Valid() bool {
+	switch e {
+	case GetDiagnosticBriefParamsWindowAll:
+		return true
+	case GetDiagnosticBriefParamsWindowN24H:
+		return true
+	case GetDiagnosticBriefParamsWindowN30D:
+		return true
+	case GetDiagnosticBriefParamsWindowN7D:
 		return true
 	default:
 		return false
@@ -606,6 +690,31 @@ type AuthStatusResponse struct {
 	User              *UserProfile `json:"user,omitempty"`
 }
 
+// AvailableRepo defines model for AvailableRepo.
+type AvailableRepo struct {
+	Archived            bool            `json:"archived"`
+	BatchCompatible     *bool           `json:"batch_compatible,omitempty"`
+	BotAccessible       bool            `json:"bot_accessible"`
+	DefaultBranch       string          `json:"default_branch"`
+	DefaultMergeStyle   *string         `json:"default_merge_style,omitempty"`
+	Description         *string         `json:"description,omitempty"`
+	EnrollmentMode      *EnrollmentMode `json:"enrollment_mode,omitempty"`
+	FullName            string          `json:"full_name"`
+	HasBranchProtection *bool           `json:"has_branch_protection,omitempty"`
+	HTMLURL             *string         `json:"html_url,omitempty"`
+	Managed             bool            `json:"managed"`
+	Mirror              bool            `json:"mirror"`
+	PoolName            *string         `json:"pool_name,omitempty"`
+	Private             bool            `json:"private"`
+}
+
+// AvailableReposResponse defines model for AvailableReposResponse.
+type AvailableReposResponse struct {
+	BotLogin            string          `json:"bot_login"`
+	OauthTokenAvailable bool            `json:"oauth_token_available"`
+	Repos               []AvailableRepo `json:"repos"`
+}
+
 // CreateAPITokenRequest defines model for CreateAPITokenRequest.
 type CreateAPITokenRequest struct {
 	ExpiresInDays *int      `json:"expires_in_days,omitempty"`
@@ -619,6 +728,35 @@ type CreateAPITokenResponse struct {
 	PlainToken string       `json:"plain_token"`
 	Token      APITokenView `json:"token"`
 }
+
+// DiagnosticBriefResponse defines model for DiagnosticBriefResponse.
+type DiagnosticBriefResponse struct {
+	AnalyticsSummary AnalyticsSummary           `json:"analytics_summary"`
+	BotLogin         string                     `json:"bot_login"`
+	EjectionReasons  []EjectionReasonStat       `json:"ejection_reasons"`
+	GeneratedAt      time.Time                  `json:"generated_at"`
+	GiteaURL         string                     `json:"gitea_url"`
+	GlobalPolicy     GlobalPolicy               `json:"global_policy"`
+	LiveQueues       []RepoQueueView            `json:"live_queues"`
+	Pools            []PoolStatus               `json:"pools"`
+	Recommendations  []DiagnosticRecommendation `json:"recommendations"`
+	Repos            []RepoDiagnostic           `json:"repos"`
+	Version          string                     `json:"version"`
+	Window           string                     `json:"window"`
+}
+
+// DiagnosticRecommendation defines model for DiagnosticRecommendation.
+type DiagnosticRecommendation struct {
+	Code            string                           `json:"code"`
+	Message         string                           `json:"message"`
+	Repo            *string                          `json:"repo,omitempty"`
+	Severity        DiagnosticRecommendationSeverity `json:"severity"`
+	SuggestedAction string                           `json:"suggested_action"`
+	Title           string                           `json:"title"`
+}
+
+// DiagnosticRecommendationSeverity defines model for DiagnosticRecommendation.Severity.
+type DiagnosticRecommendationSeverity string
 
 // EjectCategory defines model for EjectCategory.
 type EjectCategory string
@@ -719,6 +857,35 @@ type LabelConfig struct {
 	Failed string  `json:"failed"`
 	Paused *string `json:"paused,omitempty"`
 	Queue  string  `json:"queue"`
+}
+
+// LinkRepoRequest defines model for LinkRepoRequest.
+type LinkRepoRequest struct {
+	BotPermission            *LinkRepoRequestBotPermission  `json:"bot_permission,omitempty"`
+	DryRun                   *bool                          `json:"dry_run,omitempty"`
+	EnableBatchPrerequisites *bool                          `json:"enable_batch_prerequisites,omitempty"`
+	EnrollmentMode           *LinkRepoRequestEnrollmentMode `json:"enrollment_mode,omitempty"`
+	GrantBotCollaborator     *bool                          `json:"grant_bot_collaborator,omitempty"`
+	PoolName                 *string                        `json:"pool_name,omitempty"`
+	SyncLabels               *bool                          `json:"sync_labels,omitempty"`
+}
+
+// LinkRepoRequestBotPermission defines model for LinkRepoRequest.BotPermission.
+type LinkRepoRequestBotPermission string
+
+// LinkRepoRequestEnrollmentMode defines model for LinkRepoRequest.EnrollmentMode.
+type LinkRepoRequestEnrollmentMode string
+
+// LinkRepoResponse defines model for LinkRepoResponse.
+type LinkRepoResponse struct {
+	BatchPrerequisitesEnabled bool            `json:"batch_prerequisites_enabled"`
+	BotCollaboratorGranted    bool            `json:"bot_collaborator_granted"`
+	LabelsCreated             []string        `json:"labels_created"`
+	Managed                   bool            `json:"managed"`
+	Ok                        bool            `json:"ok"`
+	Repo                      *RepoDiagnostic `json:"repo,omitempty"`
+	RepoFullName              string          `json:"repo_full_name"`
+	Warnings                  []string        `json:"warnings"`
 }
 
 // LoginRequest defines model for LoginRequest.
@@ -1062,6 +1229,15 @@ type GetAnalyticsParams struct {
 // GetAnalyticsParamsWindow defines parameters for GetAnalytics.
 type GetAnalyticsParamsWindow string
 
+// GetDiagnosticBriefParams defines parameters for GetDiagnosticBrief.
+type GetDiagnosticBriefParams struct {
+	Window *GetDiagnosticBriefParamsWindow `form:"window,omitempty" json:"window,omitempty"`
+	Repo   *string                         `form:"repo,omitempty" json:"repo,omitempty"`
+}
+
+// GetDiagnosticBriefParamsWindow defines parameters for GetDiagnosticBrief.
+type GetDiagnosticBriefParamsWindow string
+
 // ListEventsParams defines parameters for ListEvents.
 type ListEventsParams struct {
 	Repo   *string `form:"repo,omitempty" json:"repo,omitempty"`
@@ -1082,6 +1258,11 @@ type ListQueueHistoryParams struct {
 // ListQueueHistoryParamsState defines parameters for ListQueueHistory.
 type ListQueueHistoryParamsState string
 
+// ListAvailableReposParams defines parameters for ListAvailableRepos.
+type ListAvailableReposParams struct {
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -1099,6 +1280,9 @@ type UpsertRepoOverrideJSONRequestBody = RepoOverride
 
 // EjectQueueItemJSONRequestBody defines body for EjectQueueItem for application/json ContentType.
 type EjectQueueItemJSONRequestBody = EjectRequest
+
+// LinkRepoJSONRequestBody defines body for LinkRepo for application/json ContentType.
+type LinkRepoJSONRequestBody = LinkRepoRequest
 
 // ApplySystemUpdateJSONRequestBody defines body for ApplySystemUpdate for application/json ContentType.
 type ApplySystemUpdateJSONRequestBody = ApplyUpdateRequest
@@ -1138,6 +1322,9 @@ type ServerInterface interface {
 	// RevokeAPIToken Revoke a service API token
 	// (DELETE /api/v1/auth/tokens/{id})
 	RevokeAPIToken(c *gin.Context, id int)
+	// GetDiagnosticBrief Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
+	// (GET /api/v1/diagnostics/brief)
+	GetDiagnosticBrief(c *gin.Context, params GetDiagnosticBriefParams)
 	// ListEvents List recent audit events with optional filtering
 	// (GET /api/v1/events)
 	ListEvents(c *gin.Context, params ListEventsParams)
@@ -1210,9 +1397,18 @@ type ServerInterface interface {
 	// ListRepos List discovered Gitea repositories with branch protection diagnostics
 	// (GET /api/v1/repos)
 	ListRepos(c *gin.Context)
+	// ListAvailableRepos List Gitea repositories discoverable via the bot or authenticated user OAuth token for linking
+	// (GET /api/v1/repos/available)
+	ListAvailableRepos(c *gin.Context, params ListAvailableReposParams)
 	// EnableRepoBatchPrerequisites Enable fast-forward-only, manual merge, and autodetect manual merge settings on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/enable-batch-prerequisites)
 	EnableRepoBatchPrerequisites(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// UnlinkRepo Unlink a Gitea repository from the merge queue allowlist/denylist
+	// (DELETE /api/v1/repos/{owner}/{repo}/link)
+	UnlinkRepo(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// LinkRepo Link a Gitea repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
+	// (POST /api/v1/repos/{owner}/{repo}/link)
+	LinkRepo(c *gin.Context, owner OwnerParam, repo RepoParam)
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(c *gin.Context, owner OwnerParam, repo RepoParam)
@@ -1427,6 +1623,41 @@ func (siw *ServerInterfaceWrapper) RevokeAPIToken(c *gin.Context) {
 	}
 
 	siw.Handler.RevokeAPIToken(c, id)
+}
+
+// GetDiagnosticBrief operation middleware
+func (siw *ServerInterfaceWrapper) GetDiagnosticBrief(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetDiagnosticBriefParams
+
+	// ------------- Optional query parameter "window" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "window", c.Request.URL.Query(), &params.Window, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter window: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "repo" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "repo", c.Request.URL.Query(), &params.Repo, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetDiagnosticBrief(c, params)
 }
 
 // ListEvents operation middleware
@@ -2086,6 +2317,33 @@ func (siw *ServerInterfaceWrapper) ListRepos(c *gin.Context) {
 	siw.Handler.ListRepos(c)
 }
 
+// ListAvailableRepos operation middleware
+func (siw *ServerInterfaceWrapper) ListAvailableRepos(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAvailableReposParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", c.Request.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter q: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListAvailableRepos(c, params)
+}
+
 // EnableRepoBatchPrerequisites operation middleware
 func (siw *ServerInterfaceWrapper) EnableRepoBatchPrerequisites(c *gin.Context) {
 
@@ -2118,6 +2376,74 @@ func (siw *ServerInterfaceWrapper) EnableRepoBatchPrerequisites(c *gin.Context) 
 	}
 
 	siw.Handler.EnableRepoBatchPrerequisites(c, owner, repo)
+}
+
+// UnlinkRepo operation middleware
+func (siw *ServerInterfaceWrapper) UnlinkRepo(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UnlinkRepo(c, owner, repo)
+}
+
+// LinkRepo operation middleware
+func (siw *ServerInterfaceWrapper) LinkRepo(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner OwnerParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", c.Param("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter owner: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo RepoParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", c.Param("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.LinkRepo(c, owner, repo)
 }
 
 // SyncRepoLabels operation middleware
@@ -2305,7 +2631,11 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.DELETE(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.DeleteRepoOverride)
 	router.PUT(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.UpsertRepoOverride)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/batch/abort", wrapper.AbortRepoBatch)
+	router.GET(options.BaseURL+"/api/v1/diagnostics/brief", wrapper.GetDiagnosticBrief)
 	router.GET(options.BaseURL+"/api/v1/repos", wrapper.ListRepos)
+	router.GET(options.BaseURL+"/api/v1/repos/available", wrapper.ListAvailableRepos)
+	router.DELETE(options.BaseURL+"/api/v1/repos/:owner/:repo/link", wrapper.UnlinkRepo)
+	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/link", wrapper.LinkRepo)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/sync-labels", wrapper.SyncRepoLabels)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/enable-batch-prerequisites", wrapper.EnableRepoBatchPrerequisites)
 	router.GET(options.BaseURL+"/api/v1/events", wrapper.ListEvents)
@@ -2575,6 +2905,28 @@ type RevokeAPITokenResponseObject interface {
 type RevokeAPIToken200JSONResponse ActionResult
 
 func (response RevokeAPIToken200JSONResponse) VisitRevokeAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDiagnosticBriefRequestObject struct {
+	Params GetDiagnosticBriefParams
+}
+
+type GetDiagnosticBriefResponseObject interface {
+	VisitGetDiagnosticBriefResponse(w http.ResponseWriter) error
+}
+
+type GetDiagnosticBrief200JSONResponse DiagnosticBriefResponse
+
+func (response GetDiagnosticBrief200JSONResponse) VisitGetDiagnosticBriefResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -3205,6 +3557,28 @@ func (response ListRepos200JSONResponse) VisitListReposResponse(w http.ResponseW
 	return err
 }
 
+type ListAvailableReposRequestObject struct {
+	Params ListAvailableReposParams
+}
+
+type ListAvailableReposResponseObject interface {
+	VisitListAvailableReposResponse(w http.ResponseWriter) error
+}
+
+type ListAvailableRepos200JSONResponse AvailableReposResponse
+
+func (response ListAvailableRepos200JSONResponse) VisitListAvailableReposResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type EnableRepoBatchPrerequisitesRequestObject struct {
 	Owner OwnerParam `json:"owner"`
 	Repo  RepoParam  `json:"repo"`
@@ -3217,6 +3591,53 @@ type EnableRepoBatchPrerequisitesResponseObject interface {
 type EnableRepoBatchPrerequisites200JSONResponse ActionResult
 
 func (response EnableRepoBatchPrerequisites200JSONResponse) VisitEnableRepoBatchPrerequisitesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkRepoRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+}
+
+type UnlinkRepoResponseObject interface {
+	VisitUnlinkRepoResponse(w http.ResponseWriter) error
+}
+
+type UnlinkRepo200JSONResponse ActionResult
+
+func (response UnlinkRepo200JSONResponse) VisitUnlinkRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkRepoRequestObject struct {
+	Owner OwnerParam `json:"owner"`
+	Repo  RepoParam  `json:"repo"`
+	Body  *LinkRepoJSONRequestBody
+}
+
+type LinkRepoResponseObject interface {
+	VisitLinkRepoResponse(w http.ResponseWriter) error
+}
+
+type LinkRepo200JSONResponse LinkRepoResponse
+
+func (response LinkRepo200JSONResponse) VisitLinkRepoResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -3468,6 +3889,9 @@ type StrictServerInterface interface {
 	// RevokeAPIToken Revoke a service API token
 	// (DELETE /api/v1/auth/tokens/{id})
 	RevokeAPIToken(ctx context.Context, request RevokeAPITokenRequestObject) (RevokeAPITokenResponseObject, error)
+	// GetDiagnosticBrief Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
+	// (GET /api/v1/diagnostics/brief)
+	GetDiagnosticBrief(ctx context.Context, request GetDiagnosticBriefRequestObject) (GetDiagnosticBriefResponseObject, error)
 	// ListEvents List recent audit events with optional filtering
 	// (GET /api/v1/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
@@ -3540,9 +3964,18 @@ type StrictServerInterface interface {
 	// ListRepos List discovered Gitea repositories with branch protection diagnostics
 	// (GET /api/v1/repos)
 	ListRepos(ctx context.Context, request ListReposRequestObject) (ListReposResponseObject, error)
+	// ListAvailableRepos List Gitea repositories discoverable via the bot or authenticated user OAuth token for linking
+	// (GET /api/v1/repos/available)
+	ListAvailableRepos(ctx context.Context, request ListAvailableReposRequestObject) (ListAvailableReposResponseObject, error)
 	// EnableRepoBatchPrerequisites Enable fast-forward-only, manual merge, and autodetect manual merge settings on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/enable-batch-prerequisites)
 	EnableRepoBatchPrerequisites(ctx context.Context, request EnableRepoBatchPrerequisitesRequestObject) (EnableRepoBatchPrerequisitesResponseObject, error)
+	// UnlinkRepo Unlink a Gitea repository from the merge queue allowlist/denylist
+	// (DELETE /api/v1/repos/{owner}/{repo}/link)
+	UnlinkRepo(ctx context.Context, request UnlinkRepoRequestObject) (UnlinkRepoResponseObject, error)
+	// LinkRepo Link a Gitea repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites
+	// (POST /api/v1/repos/{owner}/{repo}/link)
+	LinkRepo(ctx context.Context, request LinkRepoRequestObject) (LinkRepoResponseObject, error)
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(ctx context.Context, request SyncRepoLabelsRequestObject) (SyncRepoLabelsResponseObject, error)
@@ -3876,6 +4309,32 @@ func (sh *strictHandler) RevokeAPIToken(ctx *gin.Context, id int) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(RevokeAPITokenResponseObject); ok {
 		if err := validResponse.VisitRevokeAPITokenResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDiagnosticBrief operation middleware
+func (sh *strictHandler) GetDiagnosticBrief(ctx *gin.Context, params GetDiagnosticBriefParams) {
+	var request GetDiagnosticBriefRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetDiagnosticBrief(ctx, request.(GetDiagnosticBriefRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDiagnosticBrief")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetDiagnosticBriefResponseObject); ok {
+		if err := validResponse.VisitGetDiagnosticBriefResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -4531,6 +4990,32 @@ func (sh *strictHandler) ListRepos(ctx *gin.Context) {
 	}
 }
 
+// ListAvailableRepos operation middleware
+func (sh *strictHandler) ListAvailableRepos(ctx *gin.Context, params ListAvailableReposParams) {
+	var request ListAvailableReposRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAvailableRepos(ctx, request.(ListAvailableReposRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAvailableRepos")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListAvailableReposResponseObject); ok {
+		if err := validResponse.VisitListAvailableReposResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // EnableRepoBatchPrerequisites operation middleware
 func (sh *strictHandler) EnableRepoBatchPrerequisites(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
 	var request EnableRepoBatchPrerequisitesRequestObject
@@ -4551,6 +5036,70 @@ func (sh *strictHandler) EnableRepoBatchPrerequisites(ctx *gin.Context, owner Ow
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(EnableRepoBatchPrerequisitesResponseObject); ok {
 		if err := validResponse.VisitEnableRepoBatchPrerequisitesResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnlinkRepo operation middleware
+func (sh *strictHandler) UnlinkRepo(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
+	var request UnlinkRepoRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.UnlinkRepo(ctx, request.(UnlinkRepoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnlinkRepo")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(UnlinkRepoResponseObject); ok {
+		if err := validResponse.VisitUnlinkRepoResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LinkRepo operation middleware
+func (sh *strictHandler) LinkRepo(ctx *gin.Context, owner OwnerParam, repo RepoParam) {
+	var request LinkRepoRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+
+	var body LinkRepoJSONRequestBody
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(ctx, err)
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.LinkRepo(ctx, request.(LinkRepoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LinkRepo")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(LinkRepoResponseObject); ok {
+		if err := validResponse.VisitLinkRepoResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

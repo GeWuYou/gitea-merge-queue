@@ -87,6 +87,8 @@ type Store interface {
 	GetUserByID(ctx context.Context, id int64) (*domain.User, error)
 	ListUsers(ctx context.Context) ([]domain.User, error)
 	UpdateUserRoleAndStatus(ctx context.Context, id int64, role string, disabled bool) (domain.User, error)
+	SaveUserGiteaOAuthToken(ctx context.Context, userID int64, accessEnc, refreshEnc string, expiresAt *time.Time) error
+	GetUserGiteaOAuthToken(ctx context.Context, userID int64) (accessEnc, refreshEnc string, expiresAt *time.Time, err error)
 
 	CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error)
 	RotateAuthSession(ctx context.Context, oldTokenHash, newTokenHash string, newExpiresAt time.Time, userAgent, ip string) (rotated domain.AuthSession, reusedFamilyID string, err error)

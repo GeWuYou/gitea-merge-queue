@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -196,5 +197,89 @@ func TestRBACCapabilitiesAndScopedAPIToken(t *testing.T) {
 	}
 	if err := Authorize(&scopedActor, CapDashboardRead); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("metrics.read scoped token must deny dashboard.read, got %v", err)
+	}
+}
+
+func TestRewritePublicGiteaURL(t *testing.T) {
+	got := RewritePublicGiteaURL("http://gitea:3000/avatars/42?size=64", "http://gitea:3000", "https://gitea.example.com")
+	if got != "https://gitea.example.com/avatars/42?size=64" {
+		t.Fatalf("unexpected rewritten avatar URL: %s", got)
+	}
+	same := RewritePublicGiteaURL("https://gitea.example.com/acme/app", "https://gitea.example.com", "https://gitea.example.com")
+	if same != "https://gitea.example.com/acme/app" {
+		t.Fatalf("unexpected identity URL: %s", same)
+	}
+	external := RewritePublicGiteaURL("https://cdn.example.net/a.png", "http://gitea:3000", "https://gitea.example.com")
+	if external != "https://cdn.example.net/a.png" {
+		t.Fatalf("external URL must stay untouched, got %s", external)
+	}
+}
+
+func TestGiteaOAuthTokenEncryptDecryptAndRefresh(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "oauth_tok.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	var refreshCalls int
+	giteaMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/login/oauth/access_token" && r.Method == http.MethodPost {
+			refreshCalls++
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  "fresh-access-tok",
+				"refresh_token": "fresh-refresh-tok",
+				"expires_in":    3600,
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer giteaMock.Close()
+
+	baseNow := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	svc, err := NewService(ctx, st, Options{
+		GiteaURL:               giteaMock.URL,
+		GiteaPublicURL:         "https://gitea.example.com",
+		GiteaOAuthClientID:     "cid",
+		GiteaOAuthClientSecret: "csecret",
+		HTTPClient:             giteaMock.Client(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.now = func() time.Time { return baseNow }
+
+	u, err := st.UpsertUserByExternal(ctx, domain.User{
+		Username:   "devuser",
+		Source:     "gitea_oauth",
+		ExternalID: "1001",
+	}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Persist initial token expiring in 30 minutes -> decrypts directly without calling refresh.
+	svc.persistGiteaOAuthToken(ctx, u.ID, giteaOAuthToken{
+		AccessToken:  "initial-access-tok",
+		RefreshToken: "initial-refresh-tok",
+		ExpiresIn:    1800,
+	})
+	rawEnc, _, _, err := st.GetUserGiteaOAuthToken(ctx, u.ID)
+	if err != nil || rawEnc == "" || strings.Contains(rawEnc, "initial-access-tok") {
+		t.Fatalf("expected encrypted OAuth token in SQLite, got %q (err=%v)", rawEnc, err)
+	}
+
+	got, ok, err := svc.GetUserGiteaAccessToken(ctx, u.ID)
+	if err != nil || !ok || got != "initial-access-tok" || refreshCalls != 0 {
+		t.Fatalf("expected initial decrypted token without refresh, got=%q ok=%v calls=%d err=%v", got, ok, refreshCalls, err)
+	}
+
+	// Advance clock to within 1 minute of expiry -> auto-refreshes via mock Gitea.
+	svc.now = func() time.Time { return baseNow.Add(29*time.Minute + 30*time.Second) }
+	got2, ok2, err := svc.GetUserGiteaAccessToken(ctx, u.ID)
+	if err != nil || !ok2 || got2 != "fresh-access-tok" || refreshCalls != 1 {
+		t.Fatalf("expected auto-refreshed token, got=%q ok=%v calls=%d err=%v", got2, ok2, refreshCalls, err)
 	}
 }

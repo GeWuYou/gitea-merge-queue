@@ -66,7 +66,7 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 	return generated.GetOverview200JSONResponse{
 		Version:       s.version,
 		BotLogin:      botLogin,
-		GiteaURL:      s.giteaURL,
+		GiteaURL:      s.rewritePublicURL(s.giteaURL),
 		GlobalEnabled: gp.Enabled,
 		GlobalDryRun:  gp.DryRun,
 		ActiveHeads:   activeHeads,

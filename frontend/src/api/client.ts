@@ -11,6 +11,8 @@ export type EjectionReasonStat = components['schemas']['EjectionReasonStat']
 export type EjectCategory = components['schemas']['EjectCategory']
 export type WebhookTelemetry = components['schemas']['WebhookTelemetry']
 export type EngineRuntimeStats = components['schemas']['EngineRuntimeStats']
+export type DiagnosticBriefResponse = components['schemas']['DiagnosticBriefResponse']
+export type DiagnosticRecommendation = components['schemas']['DiagnosticRecommendation']
 export type QueueListResponse = components['schemas']['QueueListResponse']
 export type QueueHistoryResponse = components['schemas']['QueueHistoryResponse']
 export type QueueHistoryItem = components['schemas']['QueueHistoryItem']
@@ -25,6 +27,10 @@ export type RepoOverride = components['schemas']['RepoOverride']
 export type RepoOverrideListResponse = components['schemas']['RepoOverrideListResponse']
 export type RepoDiagnostic = components['schemas']['RepoDiagnostic']
 export type RepoDiagnosticsListResponse = components['schemas']['RepoDiagnosticsListResponse']
+export type AvailableRepo = components['schemas']['AvailableRepo']
+export type AvailableReposResponse = components['schemas']['AvailableReposResponse']
+export type LinkRepoRequest = components['schemas']['LinkRepoRequest']
+export type LinkRepoResponse = components['schemas']['LinkRepoResponse']
 export type SyncLabelsResponse = components['schemas']['SyncLabelsResponse']
 export type AuditEvent = components['schemas']['AuditEvent']
 export type AuditEventListResponse = components['schemas']['AuditEventListResponse']
@@ -56,16 +62,165 @@ export class ApiError extends Error {
   }
 }
 
+export type AuthChangeEvent =
+  | { type: 'refreshed'; data: LoginResponse }
+  | { type: 'expired' }
+  | { type: 'logout' }
+
+const NO_AUTO_REFRESH_PATHS = new Set([
+  '/api/v1/auth/login',
+  '/api/v1/auth/refresh',
+  '/api/v1/auth/logout',
+  '/api/v1/auth/me',
+])
+
 // Short-lived Access JWT is held strictly in memory (never localStorage/sessionStorage).
 let memoryAccessToken: string | null = null
-let inflightRefresh: Promise<LoginResponse | null> | null = null
+let accessTokenExpiresAt = 0
+let refreshTimer: number | null = null
+type RefreshOutcome =
+  | { status: 'ok'; data: LoginResponse | null }
+  | { status: 'unauthorized'; data: null }
+  | { status: 'transient_error'; data: null }
 
-export function setAccessToken(token: string | null) {
-  memoryAccessToken = token && token.trim() ? token.trim() : null
+let inflightRefresh: Promise<RefreshOutcome> | null = null
+let lastRemoteRefresh: { data: LoginResponse; receivedAt: number } | null = null
+
+const authListeners = new Set<(event: AuthChangeEvent) => void>()
+
+type BroadcastAuthMessage =
+  | { type: 'refreshed'; data: LoginResponse; expiresAt: number }
+  | { type: 'logout' }
+
+let authChannel: BroadcastChannel | null = null
+
+function ensureAuthChannel(): BroadcastChannel | null {
+  if (authChannel || typeof BroadcastChannel === 'undefined') {
+    return authChannel
+  }
+  try {
+    authChannel = new BroadcastChannel('mq-auth')
+    authChannel.onmessage = (event: MessageEvent<BroadcastAuthMessage>) => {
+      const msg = event.data
+      if (!msg || typeof msg !== 'object') return
+      if (msg.type === 'refreshed' && msg.data?.access_token) {
+        lastRemoteRefresh = { data: msg.data, receivedAt: Date.now() }
+        applyAccessToken(msg.data.access_token, msg.data.expires_in, msg.expiresAt)
+        emitAuthChange({ type: 'refreshed', data: msg.data })
+      } else if (msg.type === 'logout') {
+        lastRemoteRefresh = null
+        applyAccessToken(null)
+        emitAuthChange({ type: 'logout' })
+      }
+    }
+  } catch {
+    authChannel = null
+  }
+  return authChannel
+}
+
+function broadcastAuthMessage(msg: BroadcastAuthMessage) {
+  try {
+    ensureAuthChannel()?.postMessage(msg)
+  } catch {
+    // Ignore cross-tab broadcast errors in restricted environments.
+  }
+}
+
+function emitAuthChange(event: AuthChangeEvent) {
+  for (const listener of authListeners) {
+    try {
+      listener(event)
+    } catch {
+      // Keep auth dispatch isolated from listener errors.
+    }
+  }
+}
+
+export function subscribeAuthChange(listener: (event: AuthChangeEvent) => void): () => void {
+  ensureAuthChannel()
+  authListeners.add(listener)
+  return () => {
+    authListeners.delete(listener)
+  }
+}
+
+function parseJwtExpiryMs(token: string): number {
+  const parts = token.split('.')
+  if (parts.length !== 3) return 0
+  try {
+    const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')
+    const decoded = atob(padded)
+    const payload = JSON.parse(decoded) as { exp?: number }
+    if (typeof payload.exp === 'number' && Number.isFinite(payload.exp)) {
+      return payload.exp * 1000
+    }
+  } catch {
+    // Non-JWT or test token string.
+  }
+  return 0
+}
+
+function clearProactiveRefreshTimer() {
+  if (refreshTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(refreshTimer)
+    refreshTimer = null
+  }
+}
+
+function scheduleProactiveRefresh() {
+  clearProactiveRefreshTimer()
+  if (typeof window === 'undefined' || !memoryAccessToken || accessTokenExpiresAt <= 0) {
+    return
+  }
+  const remainingMs = accessTokenExpiresAt - Date.now()
+  if (remainingMs <= 65_000) {
+    return
+  }
+  const delayMs = Math.max(5_000, remainingMs - 60_000)
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = null
+    if (memoryAccessToken) {
+      void refreshSessionOnce()
+    }
+  }, delayMs)
+}
+
+function applyAccessToken(token: string | null, expiresInSec?: number, explicitExpiresAt?: number) {
+  clearProactiveRefreshTimer()
+  const cleaned = token && token.trim() ? token.trim() : null
+  memoryAccessToken = cleaned
+  if (!cleaned) {
+    accessTokenExpiresAt = 0
+    return
+  }
+  if (explicitExpiresAt && explicitExpiresAt > 0) {
+    accessTokenExpiresAt = explicitExpiresAt
+  } else if (expiresInSec && expiresInSec > 0) {
+    accessTokenExpiresAt = Date.now() + expiresInSec * 1000
+  } else {
+    accessTokenExpiresAt = parseJwtExpiryMs(cleaned)
+  }
+  scheduleProactiveRefresh()
+}
+
+export function setAccessToken(token: string | null, expiresInSec?: number) {
+  if (!token) {
+    lastRemoteRefresh = null
+  }
+  applyAccessToken(token, expiresInSec)
 }
 
 export function getAccessToken(): string | null {
   return memoryAccessToken
+}
+
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+    return navigator.locks.request('mq-auth-refresh', fn)
+  }
+  return fn()
 }
 
 async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
@@ -92,39 +247,74 @@ async function parseResponse<T>(res: Response): Promise<T> {
   return parsed as T
 }
 
-// Single-flight refresh coalesces concurrent 401s so rotated refresh tokens are never replayed.
-export async function refreshSessionOnce(): Promise<LoginResponse | null> {
+// Single-flight refresh coalesces concurrent 401s across requests and browser tabs
+// so rotated refresh tokens are never replayed.
+async function refreshSessionWithOutcome(): Promise<RefreshOutcome> {
+  ensureAuthChannel()
   if (inflightRefresh) {
     return inflightRefresh
   }
-  inflightRefresh = (async () => {
+  const startedAt = Date.now()
+  inflightRefresh = withRefreshLock<RefreshOutcome>(async () => {
+    // If a sibling tab already completed a refresh while we waited for the lock, reuse it.
+    if (
+      lastRemoteRefresh &&
+      lastRemoteRefresh.receivedAt >= startedAt - 500 &&
+      memoryAccessToken &&
+      accessTokenExpiresAt > Date.now() + 60_000
+    ) {
+      return { status: 'ok', data: lastRemoteRefresh.data }
+    }
     try {
       const res = await fetch('/api/v1/auth/refresh', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
       })
+      if (res.status === 401 || res.status === 403) {
+        lastRemoteRefresh = null
+        applyAccessToken(null)
+        emitAuthChange({ type: 'expired' })
+        return { status: 'unauthorized', data: null }
+      }
       if (!res.ok) {
-        setAccessToken(null)
-        return null
+        // Transient 5xx / 429 error: keep current session state intact instead of logging out.
+        return { status: 'transient_error', data: null }
       }
       const raw = await res.text()
       const data = raw ? (JSON.parse(raw) as LoginResponse) : null
-      setAccessToken(data?.access_token || null)
-      return data
+      if (data?.access_token) {
+        applyAccessToken(data.access_token, data.expires_in)
+        broadcastAuthMessage({ type: 'refreshed', data, expiresAt: accessTokenExpiresAt })
+        emitAuthChange({ type: 'refreshed', data })
+      }
+      return { status: 'ok', data }
     } catch {
-      setAccessToken(null)
-      return null
-    } finally {
-      inflightRefresh = null
+      // Transient network error: preserve existing state and let subsequent retries recover.
+      return { status: 'transient_error', data: null }
     }
-  })()
+  }).finally(() => {
+    inflightRefresh = null
+  })
   return inflightRefresh
 }
 
+export async function refreshSessionOnce(): Promise<LoginResponse | null> {
+  const outcome = await refreshSessionWithOutcome()
+  return outcome.status === 'ok' ? outcome.data : null
+}
+
 async function request<T>(path: string, init?: RequestInit, allowRefresh = true): Promise<T> {
+  const pathname = path.split('?')[0]
+  const canRefresh = allowRefresh && !NO_AUTO_REFRESH_PATHS.has(pathname)
+
+  // Pre-flight proactive refresh when access JWT is expiring within 30 seconds.
+  if (canRefresh && memoryAccessToken && accessTokenExpiresAt > 0 && Date.now() >= accessTokenExpiresAt - 30_000) {
+    await refreshSessionOnce()
+  }
+
   const res = await rawFetch(path, init)
-  if (res.status === 401 && allowRefresh && !path.startsWith('/api/v1/auth/')) {
+  if (res.status === 401 && canRefresh) {
     const refreshed = await refreshSessionOnce()
     if (refreshed?.access_token) {
       const retryRes = await rawFetch(path, init)
@@ -139,17 +329,20 @@ export const api = {
   getReady: () => request<ReadyResponse>('/api/v1/ready', undefined, false),
   getAuthStatus: async (): Promise<AuthStatusResponse> => {
     const status = await request<AuthStatusResponse>('/api/v1/auth/me', undefined, false)
-    if (status.auth_required && !status.authenticated && !memoryAccessToken) {
-      const refreshed = await refreshSessionOnce()
-      if (refreshed?.authenticated) {
+    if (status.auth_required && !status.authenticated) {
+      const outcome = await refreshSessionWithOutcome()
+      if (outcome.status === 'ok' && outcome.data?.authenticated) {
         return {
-          auth_required: refreshed.auth_required,
-          authenticated: refreshed.authenticated,
+          auth_required: outcome.data.auth_required,
+          authenticated: outcome.data.authenticated,
           oauth_gitea_enabled: status.oauth_gitea_enabled,
           admin_token_enabled: status.admin_token_enabled,
-          user: refreshed.user,
-          capabilities: refreshed.capabilities,
+          user: outcome.data.user,
+          capabilities: outcome.data.capabilities,
         }
+      }
+      if (outcome.status === 'transient_error' && memoryAccessToken) {
+        throw new ApiError(503, 'transient_refresh_error', 'Session refresh temporarily unavailable')
       }
     }
     return status
@@ -163,14 +356,21 @@ export const api = {
       },
       false,
     )
-    setAccessToken(res.access_token || null)
+    applyAccessToken(res.access_token || null, res.expires_in)
+    if (res.access_token) {
+      broadcastAuthMessage({ type: 'refreshed', data: res, expiresAt: accessTokenExpiresAt })
+      emitAuthChange({ type: 'refreshed', data: res })
+    }
     return res
   },
   logout: async (): Promise<ActionResult> => {
     try {
       return await request<ActionResult>('/api/v1/auth/logout', { method: 'POST' }, false)
     } finally {
-      setAccessToken(null)
+      lastRemoteRefresh = null
+      applyAccessToken(null)
+      broadcastAuthMessage({ type: 'logout' })
+      emitAuthChange({ type: 'logout' })
     }
   },
   listAuthSessions: () => request<AuthSessionListResponse>('/api/v1/auth/sessions'),
@@ -191,6 +391,13 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  getDiagnosticBrief: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string }) => {
+    const qs = new URLSearchParams()
+    if (params?.window) qs.set('window', params.window)
+    if (params?.repo) qs.set('repo', params.repo)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<DiagnosticBriefResponse>(`/api/v1/diagnostics/brief${suffix}`)
+  },
   getOverview: () => request<OverviewResponse>('/api/v1/overview'),
   getAnalytics: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string; tzOffsetMin?: number }) => {
     const qs = new URLSearchParams()
@@ -275,6 +482,22 @@ export const api = {
     ),
 
   listRepos: () => request<RepoDiagnosticsListResponse>('/api/v1/repos'),
+  listAvailableRepos: (q?: string) => {
+    const qs = new URLSearchParams()
+    if (q && q.trim()) qs.set('q', q.trim())
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<AvailableReposResponse>(`/api/v1/repos/available${suffix}`)
+  },
+  linkRepo: (owner: string, repo: string, body: LinkRepoRequest = {}) =>
+    request<LinkRepoResponse>(
+      `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/link`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  unlinkRepo: (owner: string, repo: string) =>
+    request<ActionResult>(
+      `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/link`,
+      { method: 'DELETE' },
+    ),
   syncRepoLabels: (owner: string, repo: string) =>
     request<SyncLabelsResponse>(
       `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/sync-labels`,

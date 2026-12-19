@@ -333,6 +333,59 @@ func (c *Client) CancelActionRun(ctx context.Context, owner, repo string, runID 
 	return err
 }
 
+func (c *Client) RerunActionRun(ctx context.Context, owner, repo string, runID int64) error {
+	p := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/rerun", url.PathEscape(owner), url.PathEscape(repo), runID)
+	_, _, err := c.doRaw(ctx, http.MethodPost, p, nil, nil)
+	return err
+}
+
+func (c *Client) ListUserReposWithToken(ctx context.Context, bearerToken string) ([]forge.Repository, error) {
+	token := strings.TrimSpace(bearerToken)
+	if token == "" {
+		return nil, domain.ErrUnauthorized
+	}
+	out := make([]forge.Repository, 0)
+	const limit = 50
+	for page := 1; page <= 40; page++ {
+		var batch []apiRepo
+		p := fmt.Sprintf("/user/repos?limit=%d&page=%d", limit, page)
+		_, _, err := c.doRawWithAuth(ctx, "Bearer "+token, http.MethodGet, p, nil, &batch)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range batch {
+			if r.Archived {
+				continue
+			}
+			out = append(out, toRepo(r))
+		}
+		if len(batch) < limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (c *Client) AddCollaboratorWithToken(ctx context.Context, bearerToken, owner, repo, collaborator, permission string) error {
+	token := strings.TrimSpace(bearerToken)
+	if token == "" {
+		return domain.ErrUnauthorized
+	}
+	if strings.TrimSpace(permission) == "" {
+		permission = "admin"
+	}
+	p := fmt.Sprintf("/repos/%s/%s/collaborators/%s",
+		url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(collaborator))
+	status, msg, err := c.doRawWithAuth(ctx, "Bearer "+token, http.MethodPut, p, map[string]any{"permission": permission}, nil)
+	if err != nil {
+		if status == http.StatusForbidden {
+			return fmt.Errorf("%w: %s", domain.ErrPermissionDenied, msg)
+		}
+		return err
+	}
+	return nil
+}
+
 func (c *Client) ListLabels(ctx context.Context, owner, repo string) ([]forge.Label, error) {
 	out := make([]forge.Label, 0)
 	const limit = 50
@@ -422,6 +475,10 @@ func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, o
 }
 
 func (c *Client) doRaw(ctx context.Context, method, path string, reqBody any, out any) (int, string, error) {
+	return c.doRawWithAuth(ctx, "token "+c.token, method, path, reqBody, out)
+}
+
+func (c *Client) doRawWithAuth(ctx context.Context, authHeader, method, path string, reqBody any, out any) (int, string, error) {
 	var bodyReader io.Reader
 	if reqBody != nil {
 		b, err := json.Marshal(reqBody)
@@ -434,7 +491,7 @@ func (c *Client) doRaw(ctx context.Context, method, path string, reqBody any, ou
 	if err != nil {
 		return 0, "", err
 	}
-	req.Header.Set("Authorization", "token "+c.token)
+	req.Header.Set("Authorization", authHeader)
 	req.Header.Set("Accept", "application/json")
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -492,6 +549,9 @@ func toRepo(r apiRepo) forge.Repository {
 		AutodetectManualMerge:     r.AutodetectManualMerge,
 		HasActions:                r.HasActions,
 		Archived:                  r.Archived,
+		Private:                   r.Private,
+		Mirror:                    r.Mirror,
+		Description:               r.Description,
 		HTMLURL:                   r.HTMLURL,
 	}
 }
