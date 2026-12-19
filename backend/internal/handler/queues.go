@@ -199,14 +199,14 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 			HeadSha:           it.HeadSHA,
 			Title:             it.Title,
 			Author:            strPtrOrNil(it.Author),
-			HTMLURL:           strPtrOrNil(it.HTMLURL),
+			HTMLURL:           strPtrOrNil(s.rewritePublicURL(it.HTMLURL)),
 			State:             generated.QueueState(it.State),
 			BranchUpdateCount: it.BranchUpdateCount,
 			MergedByQueue:     it.MergedByQueue,
 			EjectCategory:     ejectCat,
 			LastError:         strPtrOrNil(it.LastError),
 			LastCiSummary:     strPtrOrNil(it.LastCISummary),
-			LastCiURL:         strPtrOrNil(it.LastCIURL),
+			LastCiURL:         strPtrOrNil(s.rewritePublicURL(it.LastCIURL)),
 			EnqueuedAt:        it.EnqueuedAt,
 			PromotedAt:        timePtrOrNil(it.PromotedAt),
 			CiStartedAt:       timePtrOrNil(it.CIStartedAt),
@@ -291,19 +291,19 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 			BaseSha:        strPtrOrNil(b.BaseSHA),
 			BatchBranch:    b.BatchBranch,
 			BatchPrNumber:  b.BatchPRNumber,
-			BatchPrURL:     strPtrOrNil(b.BatchPRURL),
+			BatchPrURL:     strPtrOrNil(s.rewritePublicURL(b.BatchPRURL)),
 			BatchHeadSha:   b.BatchHeadSHA,
 			State:          generated.ActiveBatchViewState(b.State),
 			MemberPrs:      members,
 			LastCiSummary:  strPtrOrNil(b.LastCISummary),
-			LastCiURL:      strPtrOrNil(b.LastCIURL),
+			LastCiURL:      strPtrOrNil(s.rewritePublicURL(b.LastCIURL)),
 			CiTimeoutMin:   intPtr(eff.CITimeoutMin),
 			CreatedAt:      b.CreatedAt,
 			StateEnteredAt: b.StateEnteredAt,
 		}
 	}
 	for _, it := range items {
-		dto := toQueueItemDTO(it, eff.CITimeoutMin)
+		dto := s.toQueueItemDTO(it, eff.CITimeoutMin)
 		if it.State.IsActive() && it.BatchID == 0 && activeHead == nil {
 			cp := dto
 			activeHead = &cp
@@ -324,7 +324,7 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 	}
 }
 
-func toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated.QueueItem {
+func (s *Server) toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated.QueueItem {
 	deps := append([]int(nil), it.DependsOn...)
 	if deps == nil {
 		deps = []int{}
@@ -345,7 +345,7 @@ func toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated.QueueItem {
 		BaseSha:            strPtrOrNil(it.BaseSHA),
 		Title:              it.Title,
 		Author:             strPtrOrNil(it.Author),
-		HTMLURL:            strPtrOrNil(it.HTMLURL),
+		HTMLURL:            strPtrOrNil(s.rewritePublicURL(it.HTMLURL)),
 		State:              generated.QueueState(it.State),
 		PriorityWeight:     it.PriorityWeight,
 		PriorityLabel:      strPtrOrNil(it.PriorityLabel),
@@ -359,7 +359,7 @@ func toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated.QueueItem {
 		CiTimeoutMin:       intPtr(ciTimeoutMin),
 		LastError:          strPtrOrNil(it.LastError),
 		LastCiSummary:      strPtrOrNil(it.LastCISummary),
-		LastCiURL:          strPtrOrNil(it.LastCIURL),
+		LastCiURL:          strPtrOrNil(s.rewritePublicURL(it.LastCIURL)),
 		EnqueuedAt:         it.EnqueuedAt,
 		PromotedAt:         timePtrOrNil(it.PromotedAt),
 		CiStartedAt:        timePtrOrNil(it.CIStartedAt),

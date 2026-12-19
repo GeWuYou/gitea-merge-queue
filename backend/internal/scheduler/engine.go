@@ -51,14 +51,16 @@ type RuntimeSnapshot struct {
 
 // Engine coordinates webhook wakeups, background reconciliation, per-repo locks, and pool scheduling.
 type Engine struct {
-	store      store.Store
-	forge      forge.Client
-	forgeType  string
-	policy     *policy.Manager
-	resolver   resolver.ConflictResolver
-	gitBuilder gitops.Builder
-	strategy   SchedulingStrategy
-	logger     *slog.Logger
+	store          store.Store
+	forge          forge.Client
+	forgeType      string
+	forgeURL       string
+	forgePublicURL string
+	policy         *policy.Manager
+	resolver       resolver.ConflictResolver
+	gitBuilder     gitops.Builder
+	strategy       SchedulingStrategy
+	logger         *slog.Logger
 
 	baseCtx   context.Context
 	now       func() time.Time
@@ -74,6 +76,12 @@ type Engine struct {
 
 	bisectMu   sync.Mutex
 	bisectCaps map[string]int
+
+	cancelledRunsMu sync.Mutex
+	cancelledRuns   map[string]time.Time
+
+	retriggerGraceMu sync.Mutex
+	retriggerGrace   map[string]time.Time
 
 	wakeCh chan string
 	wakeMu sync.Mutex
@@ -112,9 +120,11 @@ func NewEngine(
 		baseCtx:    context.Background(),
 		now:        nowFn,
 		startedAt:  nowFn(),
-		repoLocks:  make(map[string]*sync.Mutex),
-		bisectCaps: make(map[string]int),
-		wakeCh:     make(chan string, 256),
+		repoLocks:     make(map[string]*sync.Mutex),
+		bisectCaps:    make(map[string]int),
+		cancelledRuns: make(map[string]time.Time),
+		retriggerGrace: make(map[string]time.Time),
+		wakeCh:        make(chan string, 256),
 		queued:     make(map[string]struct{}),
 	}
 	pm.Subscribe(func() {
@@ -133,6 +143,17 @@ func (e *Engine) WithGitBuilder(b gitops.Builder) *Engine {
 func (e *Engine) WithForgeType(forgeType string) *Engine {
 	e.forgeType = forgeType
 	return e
+}
+
+// WithForgeURLs configures internal and browser-reachable public Forge base URLs for PR comments and links.
+func (e *Engine) WithForgeURLs(internalURL, publicURL string) *Engine {
+	e.forgeURL = strings.TrimSpace(internalURL)
+	e.forgePublicURL = strings.TrimSpace(publicURL)
+	return e
+}
+
+func (e *Engine) publicForgeURL(raw string) string {
+	return auth.RewritePublicForgeURL(raw, e.forgeURL, e.forgePublicURL)
 }
 
 // ForgeClient returns the underlying forge provider client.

@@ -213,6 +213,18 @@ func TestRewritePublicForgeURL(t *testing.T) {
 	if external != "https://cdn.example.net/a.png" {
 		t.Fatalf("external URL must stay untouched, got %s", external)
 	}
+	rel := RewritePublicForgeURL("/gewuyou/CoreGrid/actions/runs/2613/jobs/26333", "http://gitea:3000", "https://gitea.example.com")
+	if rel != "https://gitea.example.com/gewuyou/CoreGrid/actions/runs/2613/jobs/26333" {
+		t.Fatalf("relative Forge path must resolve against public URL, got %s", rel)
+	}
+	relSameOrigin := RewritePublicForgeURL("/gewuyou/CoreGrid/actions/runs/1", "https://gitea.example.com", "https://gitea.example.com")
+	if relSameOrigin != "https://gitea.example.com/gewuyou/CoreGrid/actions/runs/1" {
+		t.Fatalf("relative Forge path must resolve even when internal==public, got %s", relSameOrigin)
+	}
+	protoRel := RewritePublicForgeURL("//cdn.example.net/asset.png", "http://gitea:3000", "https://gitea.example.com")
+	if protoRel != "//cdn.example.net/asset.png" {
+		t.Fatalf("protocol-relative URL must stay untouched, got %s", protoRel)
+	}
 }
 
 func TestForgeOAuthTokenEncryptDecryptAndRefresh(t *testing.T) {

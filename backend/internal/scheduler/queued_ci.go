@@ -3,11 +3,94 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/store"
 )
+
+const (
+	preemptCancelCooldown = 90 * time.Second
+	retriggerGracePeriod  = 30 * time.Second
+)
+
+type preemptedCIRetriggerResult int
+
+const (
+	preemptedNone preemptedCIRetriggerResult = iota
+	preemptedRetriggered
+	preemptedStopping
+)
+
+func (e *Engine) recentlyCancelledRun(repoFullName string, runID int64, now time.Time) bool {
+	if runID <= 0 {
+		return false
+	}
+	key := strings.ToLower(repoFullName) + "#" + strconv.FormatInt(runID, 10)
+	e.cancelledRunsMu.Lock()
+	defer e.cancelledRunsMu.Unlock()
+	if exp, ok := e.cancelledRuns[key]; ok {
+		if now.Before(exp) {
+			return true
+		}
+		delete(e.cancelledRuns, key)
+	}
+	return false
+}
+
+func (e *Engine) markCancelledRun(repoFullName string, runID int64, now time.Time) {
+	if runID <= 0 {
+		return
+	}
+	key := strings.ToLower(repoFullName) + "#" + strconv.FormatInt(runID, 10)
+	e.cancelledRunsMu.Lock()
+	defer e.cancelledRunsMu.Unlock()
+	if e.cancelledRuns == nil {
+		e.cancelledRuns = make(map[string]time.Time)
+	}
+	for k, exp := range e.cancelledRuns {
+		if !now.Before(exp) {
+			delete(e.cancelledRuns, k)
+		}
+	}
+	e.cancelledRuns[key] = now.Add(preemptCancelCooldown)
+}
+
+func (e *Engine) markRetriggerGrace(repoFullName, headSHA string, now time.Time) {
+	if strings.TrimSpace(headSHA) == "" {
+		return
+	}
+	key := strings.ToLower(repoFullName) + "#" + strings.ToLower(strings.TrimSpace(headSHA))
+	e.retriggerGraceMu.Lock()
+	defer e.retriggerGraceMu.Unlock()
+	if e.retriggerGrace == nil {
+		e.retriggerGrace = make(map[string]time.Time)
+	}
+	for k, exp := range e.retriggerGrace {
+		if !now.Before(exp) {
+			delete(e.retriggerGrace, k)
+		}
+	}
+	e.retriggerGrace[key] = now.Add(retriggerGracePeriod)
+}
+
+func (e *Engine) inRetriggerGrace(repoFullName, headSHA string, now time.Time) bool {
+	if strings.TrimSpace(headSHA) == "" {
+		return false
+	}
+	key := strings.ToLower(repoFullName) + "#" + strings.ToLower(strings.TrimSpace(headSHA))
+	e.retriggerGraceMu.Lock()
+	defer e.retriggerGraceMu.Unlock()
+	if exp, ok := e.retriggerGrace[key]; ok {
+		if now.Before(exp) {
+			return true
+		}
+		delete(e.retriggerGrace, key)
+	}
+	return false
+}
 
 // cancelQueuedPRCI cancels preempted pull_request workflow runs for waiting queued PRs
 // and active batch member PRs whose standalone runs are redundant while an active head
@@ -41,6 +124,8 @@ func (e *Engine) cancelQueuedPRCI(
 		e.logger.Debug("list action runs for queued PR cancellation failed", "repo", owner+"/"+repo, "error", err)
 		return
 	}
+	fullName := owner + "/" + repo
+	now := e.now()
 	for _, r := range runs {
 		if r.Event != "pull_request" && r.Event != "pull_request_sync" {
 			continue
@@ -56,13 +141,17 @@ func (e *Engine) cancelQueuedPRCI(
 		if !ok {
 			continue
 		}
-		if err := e.forge.CancelActionRun(ctx, owner, repo, r.ID); err != nil {
-			e.logger.Warn("cancel queued PR CI run failed",
-				"repo", owner+"/"+repo, "pr", item.PRNumber, "run_id", r.ID, "error", err)
+		if e.recentlyCancelledRun(fullName, r.ID, now) {
 			continue
 		}
+		if err := e.forge.CancelActionRun(ctx, owner, repo, r.ID); err != nil {
+			e.logger.Warn("cancel queued PR CI run failed",
+				"repo", fullName, "pr", item.PRNumber, "run_id", r.ID, "error", err)
+			continue
+		}
+		e.markCancelledRun(fullName, r.ID, now)
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName: owner + "/" + repo,
+			RepoFullName: fullName,
 			PRNumber:     item.PRNumber,
 			Kind:         "queued_pr_ci_cancelled",
 			HeadSHA:      r.HeadSHA,
@@ -73,20 +162,19 @@ func (e *Engine) cancelQueuedPRCI(
 
 // retriggerPreemptedCI re-runs pull_request workflow runs for an up-to-date PR promoted to head
 // whose CI was previously cancelled by cancelQueuedPRCI on the same headSHA.
-// Returns true if at least one cancelled run was re-triggered.
-func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, prNumber int, headSHA string) bool {
+func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, prNumber int, headSHA string) preemptedCIRetriggerResult {
 	if strings.TrimSpace(headSHA) == "" {
-		return false
+		return preemptedNone
 	}
 	fullName := owner + "/" + repo
 	events, _, err := e.store.ListEvents(ctx, store.EventFilter{
 		RepoFullName: fullName,
 		PRNumber:     prNumber,
 		Kind:         "queued_pr_ci_cancelled",
-		Limit:        10,
+		Limit:        50,
 	})
 	if err != nil || len(events) == 0 {
-		return false
+		return preemptedNone
 	}
 	wasCancelled := false
 	for _, ev := range events {
@@ -96,17 +184,23 @@ func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, p
 		}
 	}
 	if !wasCancelled {
-		return false
+		return preemptedNone
 	}
 
 	runs, err := e.forge.ListActionRuns(ctx, owner, repo, 30)
 	if err != nil {
 		e.logger.Warn("list action runs for preempted CI rerun failed", "repo", fullName, "pr", prNumber, "error", err)
-		return false
+		return preemptedNone
 	}
 	latest := latestPRRunsByWorkflow(runs, headSHA)
 	retriggered := 0
+	stopping := false
+	now := e.now()
 	for _, r := range latest {
+		if r.Status == "queued" || r.Status == "in_progress" || r.Status == "waiting" {
+			stopping = true
+			continue
+		}
 		if !strings.EqualFold(r.Status, "completed") || !strings.EqualFold(r.Conclusion, "cancelled") {
 			continue
 		}
@@ -114,6 +208,7 @@ func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, p
 			e.logger.Warn("rerun preempted PR CI failed", "repo", fullName, "pr", prNumber, "run_id", r.ID, "error", err)
 			continue
 		}
+		e.markRetriggerGrace(fullName, headSHA, now)
 		retriggered++
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 			RepoFullName: fullName,
@@ -123,5 +218,11 @@ func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, p
 			Message:      fmt.Sprintf("Retriggered previously preempted CI run #%d (%s) for promoted PR #%d", r.RunNumber, r.Path, prNumber),
 		})
 	}
-	return retriggered > 0
+	if retriggered > 0 {
+		return preemptedRetriggered
+	}
+	if stopping {
+		return preemptedStopping
+	}
+	return preemptedNone
 }

@@ -235,7 +235,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 				return item.State == domain.StateQueued && item.BaseBranch == batch.BaseBranch
 			})
 		}
-		decision := e.strategy.SelectNext(fullName, eff, reloaded, allOpen, pool)
+		decision := e.strategy.SelectNext(fullName, eff, reloaded, allOpen, pool, e.policy.ResolvePool)
 		if decision.Promote == nil {
 			break
 		}
@@ -406,10 +406,18 @@ func (e *Engine) stepCheckingHead(
 		}
 		item.ConflictCheckCount = 0
 		item.CIStartedAt = e.now()
-		if !eff.DryRun && e.retriggerPreemptedCI(ctx, owner, repo, item.PRNumber, pr.HeadSHA) {
-			e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date_ci_retriggered", "PR is already up to date with "+pr.BaseBranch+"; retriggered previously preempted CI")
-			e.scheduleDelayedWake(owner, repo, 5*time.Second)
-			return
+		if !eff.DryRun {
+			switch e.retriggerPreemptedCI(ctx, owner, repo, item.PRNumber, pr.HeadSHA) {
+			case preemptedStopping:
+				item.UpdatedAt = e.now()
+				_ = e.store.UpdateQueueItem(ctx, item)
+				e.scheduleDelayedWake(owner, repo, 5*time.Second)
+				return
+			case preemptedRetriggered:
+				e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date_ci_retriggered", "PR is already up to date with "+pr.BaseBranch+"; retriggered previously preempted CI")
+				e.scheduleDelayedWake(owner, repo, 5*time.Second)
+				return
+			}
 		}
 		e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date", "PR is already up to date with "+pr.BaseBranch+"; evaluating CI")
 		e.stepWaitingCI(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
@@ -630,6 +638,10 @@ func (e *Engine) stepWaitingCI(
 	case ChecksPending:
 		return
 	case ChecksFailed:
+		if e.inRetriggerGrace(item.RepoFullName, item.HeadSHA, now) && strings.Contains(strings.ToLower(eval.Summary), "cancelled") {
+			e.scheduleDelayedWake(owner, repo, 5*time.Second)
+			return
+		}
 		e.eject(ctx, owner, repo, eff, item, domain.EjectCIFailed, eval.Summary, eval.URL)
 		return
 	case ChecksMissing:
@@ -920,8 +932,8 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 	if !eff.DryRun {
 		e.updateLabelsOnEject(ctx, owner, repo, eff, item.PRNumber)
 		comment := fmt.Sprintf("🚫 **Merge Queue Ejected** (`#%d` @ `%s`)\n\n- **Reason**: %s", item.PRNumber, shortSHA(item.HeadSHA), reason)
-		if ciURL != "" {
-			comment += fmt.Sprintf("\n- **Checks**: %s", ciURL)
+		if publicCIURL := e.publicForgeURL(ciURL); publicCIURL != "" {
+			comment += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
 		}
 		if eff.EffectiveEnrollmentMode() == "auto_ready" {
 			comment += fmt.Sprintf("\n\nPush a new commit (or remove the `%s` label) to automatically rejoin the queue.", eff.Labels.Failed)

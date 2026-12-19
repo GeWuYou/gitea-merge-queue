@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -714,5 +715,177 @@ func TestCancelQueuedPRCI_CancelsBatchMemberDuplicateCIAndRetriggersOnFallback(t
 	it2, err := st.GetOpenQueueItem(ctx, "acme/app", 2)
 	if err != nil || it2 == nil || it2.State != domain.StateQueued || !it2.ForceSerial {
 		t.Fatalf("expected PR #2 queued with ForceSerial=true, got %+v (err=%v)", it2, err)
+	}
+}
+
+func TestPoolCountingDoesNotDoubleCountOrStarveDefaultPool(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.CancelSupersededMainCI = false
+	gp.CancelQueuedPRCI = false
+
+	pools := []domain.RunnerPool{
+		{Name: "default", MaxActive: 1, Enabled: true, RepoPatterns: []string{"*"}},
+		{Name: "gewuyou-ci", MaxActive: 2, Enabled: true, RepoPatterns: []string{"gewuyou/CoreGrid", "gewuyou/EmberDelve"}},
+	}
+	eng, ff, pm, st := newTestHarness(t, gp, pools)
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	ff.addRepo("other/svc", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "cg-1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("other/svc", forge.PullRequest{Number: 10, HeadSHA: "os-10", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/CoreGrid", "cg-1", "CI", "pending")
+	ff.setStatus("other/svc", "os-10", "CI", "pending")
+
+	ctx := context.Background()
+	if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile CoreGrid: %v", err)
+	}
+	openItems, err := st.ListOpenQueueItems(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultPool := pm.ResolvePool("other/svc")
+	cgPool := pm.ResolvePool("gewuyou/CoreGrid")
+	if got := CountPoolActive(openItems, cgPool, pm.ResolvePool); got != 1 {
+		t.Fatalf("expected gewuyou-ci active_count=1, got %d", got)
+	}
+	if got := CountPoolActive(openItems, defaultPool, pm.ResolvePool); got != 0 {
+		t.Fatalf("expected default active_count=0 when only gewuyou/CoreGrid is active, got %d", got)
+	}
+
+	// Reconciling other/svc (in default pool) must promote PR #10 instead of being starved by gewuyou-ci!
+	if err := eng.ReconcileRepo(ctx, "other", "svc"); err != nil {
+		t.Fatalf("reconcile other/svc: %v", err)
+	}
+	it10, err := st.GetOpenQueueItem(ctx, "other/svc", 10)
+	if err != nil || it10 == nil || it10.State != domain.StateWaitingCI {
+		t.Fatalf("expected other/svc PR #10 promoted to WAITING_CI (not starved by gewuyou-ci), got %+v (err=%v)", it10, err)
+	}
+}
+
+func TestCancelQueuedPRCIDeduplicatesWithinCooldown(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.CancelQueuedPRCI = true
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 2, HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("gewuyou/CoreGrid", "h1", "CI", "pending")
+	ff.runs["gewuyou/CoreGrid"] = []forge.ActionRun{
+		{ID: 655, RunNumber: 655, Path: "ci.yml", Event: "pull_request", HeadSHA: "h1", Status: "in_progress"},
+		{ID: 656, RunNumber: 656, Path: "ci.yml", Event: "pull_request", HeadSHA: "h2", Status: "in_progress"},
+	}
+
+	ctx := context.Background()
+	for range 3 {
+		if err := eng.ReconcileRepo(ctx, "gewuyou", "CoreGrid"); err != nil {
+			t.Fatalf("reconcile: %v", err)
+		}
+	}
+	ff.mu.Lock()
+	cancelled := append([]int64(nil), ff.cancelledIDs...)
+	ff.mu.Unlock()
+	if len(cancelled) != 1 || cancelled[0] != 656 {
+		t.Fatalf("expected run 656 cancelled exactly once within cooldown, got %v", cancelled)
+	}
+	evs, _, _ := st.ListEvents(ctx, store.EventFilter{RepoFullName: "gewuyou/CoreGrid", Kind: "queued_pr_ci_cancelled", Limit: 20})
+	if len(evs) != 1 {
+		t.Fatalf("expected 1 queued_pr_ci_cancelled audit event, got %d", len(evs))
+	}
+}
+
+func TestRetriggerPreemptedCIWaitsForStoppingRunAndRespectsGraceWindow(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.CancelQueuedPRCI = true
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	ff.addRepo("acme/app", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("acme/app", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("acme/app", forge.PullRequest{Number: 2, HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("acme/app", "h1", "CI", "pending")
+	ff.runs["acme/app"] = []forge.ActionRun{
+		{ID: 801, RunNumber: 1, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h1", Status: "in_progress"},
+		{ID: 802, RunNumber: 2, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h2", Status: "in_progress"},
+	}
+
+	ctx := context.Background()
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+
+	// PR #1 fails while PR #2's cancelled run 802 is still shutting down (in_progress).
+	ff.mu.Lock()
+	ff.runs["acme/app"] = []forge.ActionRun{
+		{ID: 801, RunNumber: 1, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h1", Status: "completed", Conclusion: "failure"},
+		{ID: 802, RunNumber: 2, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h2", Status: "in_progress"},
+	}
+	ff.mu.Unlock()
+	ff.setStatus("acme/app", "h1", "CI", "failure")
+
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 2: %v", err)
+	}
+	it2, err := st.GetOpenQueueItem(ctx, "acme/app", 2)
+	if err != nil || it2 == nil || it2.State != domain.StateCheckingHead {
+		t.Fatalf("expected PR #2 to remain in CHECKING_HEAD while cancelled run is stopping, got %+v (err=%v)", it2, err)
+	}
+
+	// Now run 802 finishes stopping as completed/cancelled -> next reconcile triggers RerunActionRun(802) and moves to WAITING_CI.
+	ff.mu.Lock()
+	ff.runs["acme/app"] = []forge.ActionRun{
+		{ID: 802, RunNumber: 2, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h2", Status: "completed", Conclusion: "cancelled"},
+	}
+	ff.mu.Unlock()
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 3: %v", err)
+	}
+	it2, err = st.GetOpenQueueItem(ctx, "acme/app", 2)
+	if err != nil || it2 == nil || it2.State != domain.StateWaitingCI {
+		t.Fatalf("expected PR #2 in WAITING_CI after rerun, got %+v (err=%v)", it2, err)
+	}
+
+	// Even if a reconcile arrives immediately while Gitea still reports completed/cancelled during the 30s grace window, PR #2 must NOT be ejected!
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 4 (grace window): %v", err)
+	}
+	it2, err = st.GetOpenQueueItem(ctx, "acme/app", 2)
+	if err != nil || it2 == nil || it2.State != domain.StateWaitingCI {
+		t.Fatalf("expected PR #2 protected from false eject during rerun grace window, got %+v (err=%v)", it2, err)
+	}
+}
+
+func TestEjectCommentRewritesInternalAndRelativeCIURLs(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, _ := newTestHarness(t, gp, nil)
+	eng.WithForgeURLs("http://gitea:3000", "https://gitea.girigirilove.com")
+	ff.addRepo("gewuyou/CoreGrid", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("gewuyou/CoreGrid", forge.PullRequest{Number: 398, HeadSHA: "h398", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.runs["gewuyou/CoreGrid"] = []forge.ActionRun{
+		{ID: 2571, RunNumber: 636, Path: "ci.yml@refs/pull/398/head", Event: "pull_request", HeadSHA: "h398", Status: "completed", Conclusion: "failure", HTMLURL: "http://gitea:3000/gewuyou/CoreGrid/actions/runs/2571"},
+	}
+
+	if err := eng.ReconcileRepo(context.Background(), "gewuyou", "CoreGrid"); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	ff.mu.Lock()
+	comments := append([]string(nil), ff.comments...)
+	ff.mu.Unlock()
+	if len(comments) == 0 {
+		t.Fatal("expected eject comment")
+	}
+	if strings.Contains(comments[0], "http://gitea:3000") || !strings.Contains(comments[0], "https://gitea.girigirilove.com/gewuyou/CoreGrid/actions/runs/2571") {
+		t.Fatalf("expected eject comment to contain public URL, got: %s", comments[0])
 	}
 }

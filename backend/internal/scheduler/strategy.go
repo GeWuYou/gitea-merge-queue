@@ -17,7 +17,7 @@ type ScheduleDecision struct {
 // can later be extended with speculative batch strategies on higher-capacity runners.
 type SchedulingStrategy interface {
 	Name() string
-	SelectNext(repoFullName string, eff domain.EffectivePolicy, repoItems []domain.QueueItem, allOpen []domain.QueueItem, pool *domain.RunnerPool) ScheduleDecision
+	SelectNext(repoFullName string, eff domain.EffectivePolicy, repoItems []domain.QueueItem, allOpen []domain.QueueItem, pool *domain.RunnerPool, resolvePool func(string) *domain.RunnerPool) ScheduleDecision
 }
 
 // SerialPoolStrategy enforces strictly 1 active head per (repo, base_branch)
@@ -32,6 +32,7 @@ func (SerialPoolStrategy) SelectNext(
 	repoItems []domain.QueueItem,
 	allOpen []domain.QueueItem,
 	pool *domain.RunnerPool,
+	resolvePool func(string) *domain.RunnerPool,
 ) ScheduleDecision {
 	if !eff.Enabled {
 		return ScheduleDecision{Reason: "global queue disabled"}
@@ -50,7 +51,7 @@ func (SerialPoolStrategy) SelectNext(
 
 	// Check cross-repository Runner Pool quota if this repo belongs to an enabled pool.
 	if pool != nil && pool.Enabled {
-		poolActive := CountPoolActive(allOpen, pool)
+		poolActive := CountPoolActive(allOpen, pool, resolvePool)
 		if poolActive >= pool.MaxActive {
 			return ScheduleDecision{Reason: "runner pool at capacity"}
 		}
@@ -77,9 +78,11 @@ func (SerialPoolStrategy) SelectNext(
 	return ScheduleDecision{Promote: &chosen}
 }
 
-// CountPoolActive counts how many active (repo, base_branch) runner slots currently run across repos matching pool.
+// CountPoolActive counts how many active (repo, base_branch) runner slots currently run across repos belonging to pool.
+// When resolvePool is provided, only repos whose resolved pool matches pool.Name are counted (preventing catch-all "*" pools
+// from double-counting or starving repos assigned to more specific pools).
 // A multi-PR speculative batch on one (repo, base_branch) counts as 1 runner slot.
-func CountPoolActive(allOpen []domain.QueueItem, pool *domain.RunnerPool) int {
+func CountPoolActive(allOpen []domain.QueueItem, pool *domain.RunnerPool, resolvePool func(string) *domain.RunnerPool) int {
 	if pool == nil {
 		return 0
 	}
@@ -88,7 +91,7 @@ func CountPoolActive(allOpen []domain.QueueItem, pool *domain.RunnerPool) int {
 		if !it.State.IsActive() {
 			continue
 		}
-		if repoMatchesPool(it.RepoFullName, pool) {
+		if itemBelongsToPool(it.RepoFullName, pool, resolvePool) {
 			key := strings.ToLower(it.RepoFullName) + "\x00" + it.BaseBranch
 			slots[key] = struct{}{}
 		}
@@ -97,7 +100,7 @@ func CountPoolActive(allOpen []domain.QueueItem, pool *domain.RunnerPool) int {
 }
 
 // CountPoolQueued counts how many queued/waiting PRs belong to pool.
-func CountPoolQueued(allOpen []domain.QueueItem, pool *domain.RunnerPool) int {
+func CountPoolQueued(allOpen []domain.QueueItem, pool *domain.RunnerPool, resolvePool func(string) *domain.RunnerPool) int {
 	if pool == nil {
 		return 0
 	}
@@ -106,11 +109,22 @@ func CountPoolQueued(allOpen []domain.QueueItem, pool *domain.RunnerPool) int {
 		if it.State != domain.StateQueued && it.State != domain.StateWaitingDep {
 			continue
 		}
-		if repoMatchesPool(it.RepoFullName, pool) {
+		if itemBelongsToPool(it.RepoFullName, pool, resolvePool) {
 			cnt++
 		}
 	}
 	return cnt
+}
+
+func itemBelongsToPool(repoFullName string, pool *domain.RunnerPool, resolvePool func(string) *domain.RunnerPool) bool {
+	if pool == nil {
+		return false
+	}
+	if resolvePool != nil {
+		resolved := resolvePool(repoFullName)
+		return resolved != nil && strings.EqualFold(resolved.Name, pool.Name)
+	}
+	return repoMatchesPool(repoFullName, pool)
 }
 
 func repoMatchesPool(repoFullName string, pool *domain.RunnerPool) bool {

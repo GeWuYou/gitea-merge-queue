@@ -64,8 +64,8 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 		poolViews = append(poolViews, generated.PoolStatus{
 			Name:         p.Name,
 			MaxActive:    p.MaxActive,
-			ActiveCount:  scheduler.CountPoolActive(openItems, &p),
-			QueuedCount:  scheduler.CountPoolQueued(openItems, &p),
+			ActiveCount:  scheduler.CountPoolActive(openItems, &p, s.policy.ResolvePool),
+			QueuedCount:  scheduler.CountPoolQueued(openItems, &p, s.policy.ResolvePool),
 			Enabled:      p.Enabled,
 			RepoPatterns: patterns,
 		})

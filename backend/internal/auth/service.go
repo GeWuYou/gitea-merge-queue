@@ -185,7 +185,8 @@ func (s *Service) RewritePublicURL(raw string) string {
 	return RewritePublicForgeURL(raw, s.opts.ForgeURL, s.opts.ForgePublicURL)
 }
 
-// RewritePublicForgeURL replaces the internal Forge origin prefix with the public Forge origin when configured.
+// RewritePublicForgeURL replaces the internal Forge origin prefix with the public Forge origin when configured,
+// and resolves Forge-relative paths (e.g. "/owner/repo/actions/runs/1") against the public Forge base.
 func RewritePublicForgeURL(raw, internalURL, publicURL string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -193,6 +194,15 @@ func RewritePublicForgeURL(raw, internalURL, publicURL string) string {
 	}
 	internalBase := strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(internalURL), "/"), "/api/v1")
 	publicBase := strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(publicURL), "/"), "/api/v1")
+	if strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//") {
+		if publicBase != "" {
+			return publicBase + trimmed
+		}
+		if internalBase != "" {
+			return internalBase + trimmed
+		}
+		return trimmed
+	}
 	if internalBase == "" || publicBase == "" || strings.EqualFold(internalBase, publicBase) {
 		return trimmed
 	}
