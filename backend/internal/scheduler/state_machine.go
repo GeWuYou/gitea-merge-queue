@@ -226,31 +226,34 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		}
 	}
 
-	// 6. Optionally cancel preempted CI runs on non-active queued PRs while an active head/batch holds the branch.
+	// 6. Optionally cancel preempted CI runs on waiting queued PRs and active batch members
+	// while an active serial head or speculative batch holds the branch.
 	if eff.CancelQueuedPRCI && !eff.DryRun {
 		if latest, lErr := e.store.ListOpenQueueItemsByRepo(ctx, fullName); lErr == nil {
 			activeByBranch := make(map[string]map[string]bool)
 			queuedByBranch := make(map[string][]domain.QueueItem)
-			for _, it := range latest {
-				if it.State.IsActive() {
-					if activeByBranch[it.BaseBranch] == nil {
-						activeByBranch[it.BaseBranch] = make(map[string]bool)
-					}
-					if it.HeadSHA != "" {
-						activeByBranch[it.BaseBranch][strings.ToLower(it.HeadSHA)] = true
-					}
-				} else if it.State == domain.StateQueued || it.State == domain.StateWaitingDep {
-					queuedByBranch[it.BaseBranch] = append(queuedByBranch[it.BaseBranch], it)
-				}
-			}
+			activeBatchIDs := make(map[int64]bool)
 			if activeBatches, bErr := e.store.ListActiveBatchesByRepo(ctx, fullName); bErr == nil {
 				for _, b := range activeBatches {
+					activeBatchIDs[b.ID] = true
 					if activeByBranch[b.BaseBranch] == nil {
 						activeByBranch[b.BaseBranch] = make(map[string]bool)
 					}
 					if b.BatchHeadSHA != "" {
 						activeByBranch[b.BaseBranch][strings.ToLower(b.BatchHeadSHA)] = true
 					}
+				}
+			}
+			for _, it := range latest {
+				if it.State.IsActive() && it.BatchID == 0 {
+					if activeByBranch[it.BaseBranch] == nil {
+						activeByBranch[it.BaseBranch] = make(map[string]bool)
+					}
+					if it.HeadSHA != "" {
+						activeByBranch[it.BaseBranch][strings.ToLower(it.HeadSHA)] = true
+					}
+				} else if it.State == domain.StateQueued || it.State == domain.StateWaitingDep || (it.State.IsActive() && it.BatchID > 0 && activeBatchIDs[it.BatchID]) {
+					queuedByBranch[it.BaseBranch] = append(queuedByBranch[it.BaseBranch], it)
 				}
 			}
 			for branch, activeSHAs := range activeByBranch {

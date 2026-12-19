@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -452,5 +453,261 @@ func TestCancelQueuedPRCIIsRetriggeredOnUpToDatePromotion(t *testing.T) {
 	evs, _, _ := st.ListEvents(ctx, store.EventFilter{RepoFullName: "acme/app", PRNumber: 2, Kind: "queued_pr_ci_retriggered", Limit: 5})
 	if len(evs) != 1 {
 		t.Fatalf("expected 1 queued_pr_ci_retriggered event for PR #2, got %d", len(evs))
+	}
+}
+
+func TestBatchMode_MemberBranchCleanup(t *testing.T) {
+	newBatchBuilder := func(ff *fakeForge) *fakeGitBuilder {
+		return &fakeGitBuilder{
+			fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+				sha := "batch-sha-" + req.BatchBranch
+				ff.mu.Lock()
+				ff.branches[req.Owner+"/"+req.Repo+":"+req.BatchBranch] = sha
+				ff.mu.Unlock()
+				var included []gitops.BuiltMember
+				for _, it := range req.Items {
+					included = append(included, gitops.BuiltMember{
+						PRNumber:  it.PRNumber,
+						HeadSHA:   it.HeadSHA,
+						CommitSHA: fmt.Sprintf("mc-%d", it.PRNumber),
+					})
+				}
+				return gitops.BuildBatchResult{BatchHeadSHA: sha, Included: included}, nil
+			},
+		}
+	}
+
+	t.Run("autodetect merged members delete remaining head branches and skip already-deleted refs", func(t *testing.T) {
+		gp := domain.DefaultGlobalPolicy()
+		gp.DryRun = false
+		gp.BatchEnabled = true
+		gp.BatchMaxSize = 3
+		gp.BatchMinWaitSec = 0
+		gp.CancelSupersededMainCI = false
+
+		eng, ff, _, st := newTestHarness(t, gp, nil)
+		eng.WithGitBuilder(newBatchBuilder(ff))
+		ff.addRepo("acme/app", "main-0")
+		q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+		ff.addPR("acme/app", forge.PullRequest{Number: 1, HeadBranch: "f1", HeadRepoFullName: "acme/app", BaseRepoFullName: "acme/app", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+		ff.addPR("acme/app", forge.PullRequest{Number: 2, HeadBranch: "feat/f2", HeadRepoFullName: "acme/app", BaseRepoFullName: "acme/app", HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+		ff.addPR("acme/app", forge.PullRequest{Number: 3, HeadBranch: "f3", HeadRepoFullName: "acme/app", BaseRepoFullName: "acme/app", HeadSHA: "h3", MergeBase: "main-0", Mergeable: true, Labels: q})
+
+		// Simulate Gitea autodetect_manual_merge marking all members merged when batch FF-merges,
+		// leaving #1 and #2 branches intact while #3 already moved to refs/pull/3/head.
+		ff.onMergePull = func(_, _ string, _ int) {
+			ff.mu.Lock()
+			defer ff.mu.Unlock()
+			ff.pulls["acme/app#1"].Merged = true
+			ff.pulls["acme/app#1"].State = "closed"
+			ff.pulls["acme/app#2"].Merged = true
+			ff.pulls["acme/app#2"].State = "closed"
+			ff.pulls["acme/app#3"].Merged = true
+			ff.pulls["acme/app#3"].State = "closed"
+			ff.pulls["acme/app#3"].HeadBranch = "refs/pull/3/head"
+		}
+
+		ctx := context.Background()
+		if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+			t.Fatalf("reconcile 1: %v", err)
+		}
+		batches, _ := st.ListActiveBatchesByRepo(ctx, "acme/app")
+		ff.setStatus("acme/app", batches[0].BatchHeadSHA, "CI / verify", "success")
+		if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+			t.Fatalf("reconcile 2: %v", err)
+		}
+
+		if len(ff.manuallyMerged) != 0 {
+			t.Fatalf("expected 0 MarkPullManuallyMerged calls for autodetect-merged PRs, got %v", ff.manuallyMerged)
+		}
+		if !slices.Contains(ff.deletedBranches, "f1") || !slices.Contains(ff.deletedBranches, "feat/f2") {
+			t.Fatalf("expected member branches f1 and feat/f2 deleted, got %v", ff.deletedBranches)
+		}
+		if slices.Contains(ff.deletedBranches, "refs/pull/3/head") || slices.Contains(ff.deletedBranches, "f3") {
+			t.Fatalf("expected already-deleted refs/pull/3/head skipped, got %v", ff.deletedBranches)
+		}
+	})
+
+	t.Run("manually-merged fallback also ensures member branches deleted", func(t *testing.T) {
+		gp := domain.DefaultGlobalPolicy()
+		gp.DryRun = false
+		gp.BatchEnabled = true
+		gp.BatchMaxSize = 3
+		gp.BatchMinWaitSec = 0
+		gp.DeleteBranchAfterMerge = "true"
+		gp.CancelSupersededMainCI = false
+
+		eng, ff, _, st := newTestHarness(t, gp, nil)
+		eng.WithGitBuilder(newBatchBuilder(ff))
+		ff.addRepo("acme/app", "main-0")
+		q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+		ff.addPR("acme/app", forge.PullRequest{Number: 1, HeadBranch: "f1", HeadRepoFullName: "acme/app", BaseRepoFullName: "acme/app", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+		ff.addPR("acme/app", forge.PullRequest{Number: 2, HeadBranch: "f2", HeadRepoFullName: "acme/app", BaseRepoFullName: "acme/app", HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+
+		ctx := context.Background()
+		if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+			t.Fatalf("reconcile 1: %v", err)
+		}
+		batches, _ := st.ListActiveBatchesByRepo(ctx, "acme/app")
+		ff.setStatus("acme/app", batches[0].BatchHeadSHA, "CI / verify", "success")
+		if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+			t.Fatalf("reconcile 2: %v", err)
+		}
+
+		if len(ff.manuallyMerged) != 2 {
+			t.Fatalf("expected 2 MarkPullManuallyMerged calls, got %v", ff.manuallyMerged)
+		}
+		if !slices.Contains(ff.deletedBranches, "f1") || !slices.Contains(ff.deletedBranches, "f2") {
+			t.Fatalf("expected member branches f1 and f2 deleted after manually-merged, got %v", ff.deletedBranches)
+		}
+	})
+
+	t.Run("delete_branch_after_merge false preserves member branches", func(t *testing.T) {
+		gp := domain.DefaultGlobalPolicy()
+		gp.DryRun = false
+		gp.BatchEnabled = true
+		gp.BatchMaxSize = 3
+		gp.BatchMinWaitSec = 0
+		gp.DeleteBranchAfterMerge = "false"
+		gp.CancelSupersededMainCI = false
+
+		eng, ff, _, st := newTestHarness(t, gp, nil)
+		eng.WithGitBuilder(newBatchBuilder(ff))
+		ff.addRepo("acme/app", "main-0")
+		q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+		ff.addPR("acme/app", forge.PullRequest{Number: 1, HeadBranch: "f1", HeadRepoFullName: "acme/app", BaseRepoFullName: "acme/app", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+		ff.addPR("acme/app", forge.PullRequest{Number: 2, HeadBranch: "f2", HeadRepoFullName: "acme/app", BaseRepoFullName: "acme/app", HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+
+		ctx := context.Background()
+		if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+			t.Fatalf("reconcile 1: %v", err)
+		}
+		batches, _ := st.ListActiveBatchesByRepo(ctx, "acme/app")
+		batchBranch := batches[0].BatchBranch
+		ff.setStatus("acme/app", batches[0].BatchHeadSHA, "CI / verify", "success")
+		if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+			t.Fatalf("reconcile 2: %v", err)
+		}
+
+		if !slices.Contains(ff.deletedBranches, batchBranch) {
+			t.Fatalf("expected ephemeral batch branch %q deleted, got %v", batchBranch, ff.deletedBranches)
+		}
+		if slices.Contains(ff.deletedBranches, "f1") || slices.Contains(ff.deletedBranches, "f2") {
+			t.Fatalf("expected member branches preserved when delete_branch_after_merge=false, got %v", ff.deletedBranches)
+		}
+	})
+
+	t.Run("fork PR and base branch never deleted", func(t *testing.T) {
+		gp := domain.DefaultGlobalPolicy()
+		gp.DryRun = false
+		gp.BatchEnabled = true
+		gp.BatchMaxSize = 3
+		gp.BatchMinWaitSec = 0
+		gp.DeleteBranchAfterMerge = "true"
+		gp.CancelSupersededMainCI = false
+
+		eng, ff, _, st := newTestHarness(t, gp, nil)
+		eng.WithGitBuilder(newBatchBuilder(ff))
+		ff.addRepo("acme/app", "main-0")
+		q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+		ff.addPR("acme/app", forge.PullRequest{Number: 1, HeadBranch: "main", HeadRepoFullName: "contrib/app", BaseRepoFullName: "acme/app", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+		ff.addPR("acme/app", forge.PullRequest{Number: 2, HeadBranch: "feat/safe", HeadRepoFullName: "acme/app", BaseRepoFullName: "acme/app", HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+
+		ctx := context.Background()
+		if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+			t.Fatalf("reconcile 1: %v", err)
+		}
+		batches, _ := st.ListActiveBatchesByRepo(ctx, "acme/app")
+		ff.setStatus("acme/app", batches[0].BatchHeadSHA, "CI / verify", "success")
+		if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+			t.Fatalf("reconcile 2: %v", err)
+		}
+
+		if !slices.Contains(ff.deletedBranches, "feat/safe") {
+			t.Fatalf("expected same-repo branch feat/safe deleted, got %v", ff.deletedBranches)
+		}
+		if slices.Contains(ff.deletedBranches, "main") {
+			t.Fatalf("must never delete base/fork branch main, got %v", ff.deletedBranches)
+		}
+	})
+}
+
+func TestCancelQueuedPRCI_CancelsBatchMemberDuplicateCIAndRetriggersOnFallback(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.BatchEnabled = true
+	gp.BatchMaxSize = 3
+	gp.BatchMinWaitSec = 0
+	gp.BatchFallbackStrategy = "serial"
+	gp.CancelQueuedPRCI = true
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	eng.WithGitBuilder(&fakeGitBuilder{
+		fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+			sha := "batch-sha-1"
+			ff.mu.Lock()
+			ff.branches[req.Owner+"/"+req.Repo+":"+req.BatchBranch] = sha
+			ff.mu.Unlock()
+			var inc []gitops.BuiltMember
+			for _, it := range req.Items {
+				inc = append(inc, gitops.BuiltMember{PRNumber: it.PRNumber, HeadSHA: it.HeadSHA, CommitSHA: "c-" + it.HeadSHA})
+			}
+			return gitops.BuildBatchResult{BatchHeadSHA: sha, Included: inc}, nil
+		},
+	})
+
+	ff.addRepo("acme/app", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("acme/app", forge.PullRequest{Number: 1, HeadBranch: "f1", HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("acme/app", forge.PullRequest{Number: 2, HeadBranch: "f2", HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.runs["acme/app"] = []forge.ActionRun{
+		{ID: 901, RunNumber: 1, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h1", Status: "in_progress"},
+		{ID: 902, RunNumber: 2, Path: ".gitea/workflows/ci.yml", Event: "pull_request_sync", HeadSHA: "h2", Status: "queued"},
+		{ID: 903, RunNumber: 3, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "batch-sha-1", Status: "in_progress"},
+		{ID: 904, RunNumber: 4, Path: ".gitea/workflows/ci.yml", Event: "push", HeadSHA: "h1", Status: "queued"},
+	}
+
+	ctx := context.Background()
+	// Reconcile 1: starts Batch #1 and cancels redundant standalone member runs [901, 902],
+	// never cancelling the batch PR run 903 or push run 904.
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	ff.mu.Lock()
+	cancelled := append([]int64(nil), ff.cancelledIDs...)
+	ff.mu.Unlock()
+	if len(cancelled) != 2 || cancelled[0] != 901 || cancelled[1] != 902 {
+		t.Fatalf("expected only batch member runs [901, 902] cancelled, got %v", cancelled)
+	}
+
+	// Simulate batch CI failure and Gitea marking member run 901 as completed+cancelled.
+	ff.mu.Lock()
+	ff.runs["acme/app"] = []forge.ActionRun{
+		{ID: 901, RunNumber: 1, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h1", Status: "completed", Conclusion: "cancelled"},
+		{ID: 902, RunNumber: 2, Path: ".gitea/workflows/ci.yml", Event: "pull_request_sync", HeadSHA: "h2", Status: "completed", Conclusion: "cancelled"},
+		{ID: 903, RunNumber: 3, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "batch-sha-1", Status: "completed", Conclusion: "failure"},
+	}
+	ff.mu.Unlock()
+	ff.setStatus("acme/app", "batch-sha-1", "CI", "failure")
+
+	// Reconcile 2: batch fails, falls back to serial (ForceSerial=true), and immediately
+	// promotes PR #1 while still up-to-date -> must retrigger run 901 cleanly.
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 2: %v", err)
+	}
+	ff.mu.Lock()
+	reruns := append([]int64(nil), ff.rerunIDs...)
+	ff.mu.Unlock()
+	if len(reruns) != 1 || reruns[0] != 901 {
+		t.Fatalf("expected RerunActionRun(901) on serial fallback promotion of PR #1, got %v", reruns)
+	}
+	it1, err := st.GetOpenQueueItem(ctx, "acme/app", 1)
+	if err != nil || it1 == nil || it1.State != domain.StateWaitingCI {
+		t.Fatalf("expected PR #1 in WAITING_CI after fallback retrigger, got %+v (err=%v)", it1, err)
+	}
+	it2, err := st.GetOpenQueueItem(ctx, "acme/app", 2)
+	if err != nil || it2 == nil || it2.State != domain.StateQueued || !it2.ForceSerial {
+		t.Fatalf("expected PR #2 queued with ForceSerial=true, got %+v (err=%v)", it2, err)
 	}
 }

@@ -60,10 +60,12 @@ type PullRequest struct {
 	Merged         bool
 	MergeBase      string
 	MergeCommitSHA string
-	BaseBranch     string
-	BaseSHA        string
-	HeadBranch     string
-	HeadSHA        string
+	BaseBranch       string
+	BaseSHA          string
+	BaseRepoFullName string
+	HeadBranch       string
+	HeadSHA          string
+	HeadRepoFullName string
 	HTMLURL        string
 	Labels         []Label
 }

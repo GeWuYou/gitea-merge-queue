@@ -39,6 +39,7 @@ type fakeForge struct {
 	manuallyMerged  []string
 	conflictPRs     map[string]bool
 	headDriftPRs    map[string]bool
+	onMergePull     func(owner, repo string, number int)
 	nextSHA         int
 	nextPRNum       int
 }
@@ -190,17 +191,19 @@ func (f *fakeForge) UpdatePullBranch(_ context.Context, owner, repo string, numb
 
 func (f *fakeForge) MergePull(_ context.Context, owner, repo string, number int, opts forge.MergeOptions) (string, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	k := f.prKey(owner, repo, number)
 	f.mergeCalls = append(f.mergeCalls, k)
 	if f.headDriftPRs[k] {
 		delete(f.headDriftPRs, k)
 		f.pulls[k].HeadSHA = "drifted-head-sha"
+		f.mu.Unlock()
 		return "", fmt.Errorf("%w: head commit mismatch", domain.ErrHeadDrift)
 	}
 	pr := f.pulls[k]
 	if opts.HeadCommitID != "" && pr.HeadSHA != opts.HeadCommitID {
-		return "", fmt.Errorf("%w: expected %s got %s", domain.ErrHeadDrift, opts.HeadCommitID, pr.HeadSHA)
+		actual := pr.HeadSHA
+		f.mu.Unlock()
+		return "", fmt.Errorf("%w: expected %s got %s", domain.ErrHeadDrift, opts.HeadCommitID, actual)
 	}
 	f.nextSHA++
 	mergeSHA := fmt.Sprintf("main-merge-%d-%d", number, f.nextSHA)
@@ -208,6 +211,11 @@ func (f *fakeForge) MergePull(_ context.Context, owner, repo string, number int,
 	pr.State = "closed"
 	pr.MergeCommitSHA = mergeSHA
 	f.branches[f.key(owner, repo)+":"+pr.BaseBranch] = mergeSHA
+	hook := f.onMergePull
+	f.mu.Unlock()
+	if hook != nil {
+		hook(owner, repo, number)
+	}
 	return mergeSHA, nil
 }
 

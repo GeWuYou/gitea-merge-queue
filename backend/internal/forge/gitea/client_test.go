@@ -72,3 +72,70 @@ func TestClientUpdateConflictAndMergeOptimisticLock(t *testing.T) {
 		t.Fatalf("expected ErrProtectionBlocked, got %v", err)
 	}
 }
+
+func TestClientBranchPathEscapingAndPullRepoMetadata(t *testing.T) {
+	deleteCalls := 0
+	var seenPaths []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPaths = append(seenPaths, r.Method+" "+r.URL.EscapedPath())
+		switch {
+		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/api/v1/repos/acme/app/branches/feat/sub-branch":
+			var b apiBranch
+			b.Name = "feat/sub-branch"
+			b.Commit.ID = "abc123"
+			_ = json.NewEncoder(w).Encode(b)
+		case r.Method == http.MethodDelete && r.URL.EscapedPath() == "/api/v1/repos/acme/app/branches/feat/sub-branch":
+			deleteCalls++
+			if deleteCalls == 1 {
+				w.WriteHeader(http.StatusNoContent)
+			} else {
+				w.WriteHeader(http.StatusNotFound)
+			}
+		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/api/v1/repos/acme/app/pulls/7":
+			_ = json.NewEncoder(w).Encode(apiPullRequest{
+				Number: 7,
+				State:  "open",
+				Base: apiPRBranch{
+					Ref:  "main",
+					SHA:  "base-sha",
+					Repo: &apiPRRepo{FullName: "acme/app"},
+				},
+				Head: apiPRBranch{
+					Ref:  "feat/sub-branch",
+					SHA:  "head-sha",
+					Repo: &apiPRRepo{FullName: "contrib/app"},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "test-pat", srv.Client())
+	ctx := context.Background()
+
+	br, err := c.GetBranch(ctx, "acme", "app", "feat/sub-branch")
+	if err != nil {
+		t.Fatalf("GetBranch failed: %v (paths=%v)", err, seenPaths)
+	}
+	if br.Name != "feat/sub-branch" || br.CommitID != "abc123" {
+		t.Fatalf("unexpected branch: %+v", br)
+	}
+
+	if err := c.DeleteBranch(ctx, "acme", "app", "feat/sub-branch"); err != nil {
+		t.Fatalf("DeleteBranch (204) failed: %v", err)
+	}
+	if err := c.DeleteBranch(ctx, "acme", "app", "feat/sub-branch"); err != nil {
+		t.Fatalf("DeleteBranch (404) should be idempotent, got: %v", err)
+	}
+
+	pr, err := c.GetPull(ctx, "acme", "app", 7)
+	if err != nil {
+		t.Fatalf("GetPull failed: %v", err)
+	}
+	if pr.BaseRepoFullName != "acme/app" || pr.HeadRepoFullName != "contrib/app" {
+		t.Fatalf("unexpected PR repo metadata: base=%q head=%q", pr.BaseRepoFullName, pr.HeadRepoFullName)
+	}
+}

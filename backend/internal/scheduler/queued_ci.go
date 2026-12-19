@@ -9,9 +9,9 @@ import (
 	"github.com/GeWuYou/gitea-merge-queue/internal/store"
 )
 
-// cancelQueuedPRCI cancels preempted pull_request workflow runs for non-active queued PRs
-// when an active head or active batch is already holding the same (repo, baseBranch),
-// freeing single-host runner capacity for the active pipeline.
+// cancelQueuedPRCI cancels preempted pull_request workflow runs for waiting queued PRs
+// and active batch member PRs whose standalone runs are redundant while an active head
+// or speculative batch holds the same (repo, baseBranch), freeing runner capacity.
 func (e *Engine) cancelQueuedPRCI(
 	ctx context.Context,
 	owner, repo, baseBranch string,
