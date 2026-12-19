@@ -1,0 +1,52 @@
+name: "Feature Request / 功能建议"
+description: "Suggest a new capability or workflow improvement. / 提出新能力或工作流优化建议。"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for feature proposals, scheduling/batching improvements, and UI enhancements.
+
+        该模板适用于新功能、调度/打包策略改进与控制台交互优化建议。请优先说明实际问题与使用场景。
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: "Pre-Submission Checks / 提交前检查"
+      options:
+        - label: "I searched existing issues and docs and did not find the same request. / 我已搜索现有 Issue 与文档，未发现相同建议。"
+          required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: "Target Area / 目标模块"
+      options:
+        - "Backend / Scheduler"
+        - "Batch Mode / GitOps"
+        - "Auth & RBAC"
+        - "Frontend / Web UI"
+        - "Updater Sidecar"
+        - "Docker / Deployment"
+        - "Docs / CI"
+        - "Unknown / 不确定"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem Statement / 问题背景"
+      placeholder: "Describe the workflow pain, limitation, or missing capability. / 描述当前流程痛点、限制或缺失能力。"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed Solution / 建议方案"
+      placeholder: "Describe the desired behavior, policy option, or UI interaction. / 描述期望的行为、策略配置或界面交互。"
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: "Compatibility & Migration Notes / 兼容性与迁移影响"
+      description: "State whether this requires opt-in flags, Gitea settings, or schema migration. / 说明是否需要显式开关、Gitea 设置或数据库迁移。"

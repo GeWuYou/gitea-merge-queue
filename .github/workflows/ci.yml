@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -14,6 +15,29 @@ permissions:
   contents: read
 
 jobs:
+  governance:
+    name: Governance & Secret Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run SemVer calculator unit tests
+        run: python3 -m unittest scripts/test_calc_next_version.py
+      - name: Verify embedded webui dist placeholder is clean
+        run: |
+          test -f backend/internal/webui/dist/index.html
+          test ! -d backend/internal/webui/dist/assets
+      - name: TruffleHog OSS
+        if: github.event_name == 'pull_request'
+        uses: trufflesecurity/trufflehog@v3.100.1
+        with:
+          path: .
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+
   backend:
     name: Backend (Go vet, race tests, lint, SemVer tests)
     runs-on: ubuntu-latest
@@ -98,3 +122,29 @@ jobs:
           tags: gitea-merge-queue-updater:ci
           cache-from: type=gha,scope=updater
           cache-to: type=gha,mode=max,scope=updater
+
+  required-checks:
+    name: CI Result
+    if: always()
+    needs: [governance, backend, frontend, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all upstream CI jobs to succeed
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["CI_NEEDS"])
+          failed = []
+          for name, info in sorted(needs.items()):
+              result = info.get("result")
+              print(f"- {name}: {result}")
+              if result != "success":
+                  failed.append(f"{name}={result}")
+          if failed:
+              print("::error::CI Result failed because required jobs did not succeed: " + ", ".join(failed))
+              sys.exit(1)
+          print("All required CI jobs succeeded.")
+          PY

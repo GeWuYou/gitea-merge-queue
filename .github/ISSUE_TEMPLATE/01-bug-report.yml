@@ -1,0 +1,75 @@
+name: "Bug Report / 缺陷报告"
+description: "Report a reproducible defect in gitea-merge-queue. / 报告可稳定复现的缺陷。"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        感谢你提交缺陷报告。提交前请先搜索已有 Issue，并尽量提供最小复现信息（请勿粘贴任何 Token 或密钥）。
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: "Pre-Submission Checks / 提交前检查"
+      options:
+        - label: "I searched existing issues and did not find a duplicate. / 我已搜索现有 Issue，未发现重复问题。"
+          required: true
+        - label: "I removed all PATs, webhook secrets, and tokens from logs/configs. / 我已从日志与配置中脱敏所有 Token 与密钥。"
+          required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: "Affected Area / 影响模块"
+      options:
+        - "Backend / Scheduler"
+        - "Batch Mode / GitOps"
+        - "Auth & RBAC"
+        - "Frontend / Web UI"
+        - "Updater Sidecar"
+        - "Docker / Deployment"
+        - "Docs / CI"
+        - "Unknown / 不确定"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "Version & Gitea Version / 软件与 Gitea 版本"
+      placeholder: "e.g. gitea-merge-queue v0.5.0 / Gitea 1.23 or 28.x"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: "Bug Summary / 问题概述"
+      placeholder: "What is broken, and when does it happen? / 具体哪里出错，什么情况下出现？"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps To Reproduce / 复现步骤"
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected Behavior / 预期行为"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual Behavior / 实际行为"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Sanitized Logs or Screenshots / 脱敏日志与截图"
+      render: shell

@@ -1,0 +1,44 @@
+name: "Question / 使用咨询"
+description: "Ask for guidance about deployment, policies, or Gitea integration. / 询问部署、策略调优或 Gitea 接入方式。"
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: "Pre-Submission Checks / 提交前检查"
+      options:
+        - label: "I searched existing issues and read the relevant docs first. / 我已先搜索现有 Issue 并阅读相关文档。"
+          required: true
+  - type: dropdown
+    id: topic
+    attributes:
+      label: "Topic Area / 主题领域"
+      options:
+        - "Deployment & Nginx / 部署与反代"
+        - "Gitea Bot & Webhooks / 机器人与 Webhook"
+        - "Batching & Runner Pools / 批量打包与算力池"
+        - "OAuth2 & RBAC / 认证与权限"
+        - "Self-Update Sidecar / 自动更新"
+        - "Other / 其他"
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: "What Are You Trying To Do? / 你想实现什么？"
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: "Specific Question / 具体问题"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: "Relevant Environment / 相关环境"
+      placeholder: "gitea-merge-queue version, Gitea version, Docker/Compose mode"
+    validations:
+      required: true

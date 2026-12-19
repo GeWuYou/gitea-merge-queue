@@ -1,0 +1,44 @@
+name: "Documentation / 文档改进"
+description: "Report missing, outdated, or unclear documentation. / 报告缺失、过期或不清晰的文档。"
+title: "[Docs]: "
+labels: ["documentation"]
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: "Pre-Submission Checks / 提交前检查"
+      options:
+        - label: "I checked existing issues and the latest docs/ files on main. / 我已检查现有 Issue 及 main 分支最新文档。"
+          required: true
+  - type: input
+    id: page
+    attributes:
+      label: "Document Path / 文档路径"
+      placeholder: "e.g. docs/security-and-auth.md or README.zh-CN.md"
+    validations:
+      required: true
+  - type: dropdown
+    id: doc-issue-type
+    attributes:
+      label: "Issue Type / 问题类型"
+      options:
+        - "Missing content / 缺少内容"
+        - "Outdated content / 内容过期"
+        - "Incorrect content / 内容错误"
+        - "Unclear explanation / 说明不清晰"
+        - "Missing example / 缺少示例"
+        - "Translation issue / 翻译问题"
+    validations:
+      required: true
+  - type: textarea
+    id: current-problem
+    attributes:
+      label: "Current Problem / 当前问题"
+    validations:
+      required: true
+  - type: textarea
+    id: expected-docs
+    attributes:
+      label: "Expected Improvement / 期望改进"
+    validations:
+      required: true
