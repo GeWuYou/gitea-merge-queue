@@ -42,10 +42,26 @@ build: build-web
     mkdir -p backend/bin
     cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/mergeraild ./cmd/mergeraild
 
-# Build standalone AI-native CLI & stdio MCP server binary.
+# Build standalone AI-native CLI & stdio MCP server binary with version metadata.
 build-cli:
     mkdir -p backend/bin
-    cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/mergerail ./cmd/mergerail
+    tag="$(git describe --tags --exact-match 2>/dev/null || true)"; \
+    if [ -z "$tag" ]; then \
+      last_tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"; \
+      short_sha="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"; \
+      if [ -n "$last_tag" ]; then tag="${last_tag}+local.${short_sha}"; else tag="dev"; fi; \
+    fi; \
+    commit="$(git rev-parse HEAD 2>/dev/null || echo unknown)"; \
+    built="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+    cd backend && CGO_ENABLED=0 go build -trimpath \
+      -ldflags="-s -w -X main.version=${tag} -X main.gitCommit=${commit} -X main.buildTime=${built}" \
+      -o bin/mergerail ./cmd/mergerail
+
+# Build and install the native mergerail CLI binary into dir (default: ~/.local/bin).
+install-cli dir="$HOME/.local/bin": build-cli
+    mkdir -p "{{dir}}"
+    install -m 0755 backend/bin/mergerail "{{dir}}/mergerail"
+    "{{dir}}/mergerail" version
 
 # Run Go unit and race tests.
 test-backend:

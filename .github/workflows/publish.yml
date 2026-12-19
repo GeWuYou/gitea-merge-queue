@@ -230,15 +230,33 @@ jobs:
               CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
                 -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
                 -o "../dist-release/mergeraild" ./cmd/mergeraild
-              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
-                -o "../dist-release/mergerail" ./cmd/mergerail
             )
             tar -C dist-release -czf "dist-release/${out}.tar.gz" mergeraild
-            tar -C dist-release -czf "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.tar.gz" mergerail
-            rm -f dist-release/mergeraild dist-release/mergerail
+            rm -f dist-release/mergeraild
           done
-          (cd dist-release && sha256sum *.tar.gz > SHA256SUMS.txt)
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            bin_name="mergerail"
+            if [[ "$GOOS" == "windows" ]]; then
+              bin_name="mergerail.exe"
+            fi
+            (
+              cd backend
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+                -o "../dist-release/${bin_name}" ./cmd/mergerail
+            )
+            if [[ "$GOOS" == "windows" ]]; then
+              python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); z.write(sys.argv[2], "mergerail.exe"); z.close()' \
+                "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.zip" \
+                "dist-release/${bin_name}"
+            else
+              tar -C dist-release -czf "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.tar.gz" "${bin_name}"
+            fi
+            rm -f "dist-release/${bin_name}"
+          done
+          (cd dist-release && sha256sum *.tar.gz *.zip > SHA256SUMS.txt)
 
       - name: Generate signed release-manifest.json
         env:
@@ -305,6 +323,7 @@ jobs:
           generate_release_notes: ${{ steps.cliff.outputs.content == '' }}
           files: |
             dist-release/*.tar.gz
+            dist-release/*.zip
             dist-release/SHA256SUMS.txt
             dist-release/release-manifest.json
             dist-release/release-manifest.json.sha256

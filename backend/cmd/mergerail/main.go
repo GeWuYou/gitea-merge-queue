@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/cliupdate"
 	"github.com/GeWuYou/mergerail/internal/mcpserver"
 	"github.com/GeWuYou/mergerail/internal/railclient"
 )
@@ -43,18 +44,24 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var opts globalOpts
+	var showVersion bool
 	// Extract leading global flags before subcommand.
 	fs := flag.NewFlagSet("mergerail", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&opts.URL, "url", "", "Merge Queue server base URL (or MERGERAIL_URL)")
 	fs.StringVar(&opts.Token, "token", "", "API token or admin token (or MERGERAIL_TOKEN)")
 	fs.BoolVar(&opts.JSONOut, "json", false, "Output raw JSON")
+	fs.BoolVar(&showVersion, "version", false, "Show build version")
+	fs.BoolVar(&showVersion, "v", false, "Show build version (shorthand)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			printUsage(stdout)
 			return nil
 		}
 		return err
+	}
+	if showVersion {
+		return runVersion(opts, nil, stdout, stderr)
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
@@ -65,20 +72,43 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	cmd := rest[0]
 	subArgs := rest[1:]
 
+	var notifier *cliupdate.NotifierHandle
+	if shouldCheckUpdatesInBackground(cmd, opts.JSONOut, subArgs, stderr) {
+		notifier = cliupdate.StartBackgroundCheck(ctx, cliupdate.NotifierOptions{
+			CurrentVersion:    version,
+			Repo:              firstNonEmptyCLI(os.Getenv("MERGERAIL_UPDATE_REPO"), cliupdate.DefaultRepo),
+			GitHubAPIBase:     updateAPIBase,
+			AllowInsecureHTTP: updateAllowInsecureHTTP,
+			IsTTY:             true,
+		})
+	}
+
+	err := dispatchCommand(ctx, opts, cmd, subArgs, stdout, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		if notifier != nil {
+			_ = notifier.WaitNotice()
+		}
+		return nil
+	}
+	if notifier != nil {
+		notice := notifier.WaitNotice()
+		if err == nil && notice != "" {
+			outf(stderr, "\n%s", notice)
+		}
+	}
+	return err
+}
+
+func dispatchCommand(ctx context.Context, opts globalOpts, cmd string, subArgs []string, stdout, stderr io.Writer) error {
 	switch cmd {
 	case "version", "--version", "-v":
-		if opts.JSONOut {
-			return writeJSON(stdout, map[string]string{
-				"version":    version,
-				"git_commit": gitCommit,
-				"build_time": buildTime,
-			})
-		}
-		_, err := fmt.Fprintf(stdout, "mergerail %s (commit=%s, built=%s)\n", version, gitCommit, buildTime)
-		return err
+		return runVersion(opts, subArgs, stdout, stderr)
 	case "help", "-h", "--help":
-		printUsage(stdout)
-		return nil
+		return runHelp(ctx, opts, subArgs, stdout, stderr)
+	case "update", "upgrade", "self-update":
+		return runUpdate(ctx, opts, subArgs, stdout, stderr)
+	case "completion":
+		return runCompletion(subArgs, stdout, stderr)
 	case "auth":
 		return runAuth(ctx, opts, subArgs, stdout, stderr)
 	case "mcp":
@@ -106,6 +136,94 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	default:
 		return fmt.Errorf("unknown command %q (run `mergerail help`)", cmd)
 	}
+}
+
+func runVersion(opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *asJSON {
+		return writeJSON(stdout, map[string]string{
+			"version":    version,
+			"git_commit": gitCommit,
+			"build_time": buildTime,
+		})
+	}
+	_, err := fmt.Fprintf(stdout, "mergerail %s (commit=%s, built=%s)\n", version, gitCommit, buildTime)
+	return err
+}
+
+func runHelp(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		printUsage(stdout)
+		return nil
+	}
+	switch args[0] {
+	case "auth":
+		outln(stdout, "Usage: mergerail auth <login|status|logout> [flags]\nRun `mergerail auth login --help` for login options.")
+		return nil
+	case "queues":
+		outln(stdout, "Usage: mergerail queues <list|history|diagnose|reconcile-all|reconcile|pause|resume|abort-batch|retry|promote|eject> [args...]")
+		return nil
+	case "repos":
+		outln(stdout, "Usage: mergerail repos <list|available|link|unlink|sync-labels|enable-batch-prereqs> [args...]")
+		return nil
+	case "policy":
+		outln(stdout, "Usage: mergerail policy <get|set|repo> [args...]")
+		return nil
+	case "pools":
+		outln(stdout, "Usage: mergerail pools <list|upsert|delete> [args...]")
+		return nil
+	case "tokens":
+		outln(stdout, "Usage: mergerail tokens <list|create|revoke> [args...]")
+		return nil
+	case "passkeys":
+		outln(stdout, "Usage: mergerail passkeys <list|delete> [args...]")
+		return nil
+	case "completion":
+		printCompletionUsage(stdout)
+		return nil
+	case "update", "upgrade", "self-update", "diagnose", "overview", "analytics", "events", "mcp", "version":
+		err := dispatchCommand(ctx, opts, args[0], []string{"--help"}, stdout, stdout)
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	default:
+		printUsage(stdout)
+		return nil
+	}
+}
+
+func shouldCheckUpdatesInBackground(cmd string, jsonFlag bool, subArgs []string, stderr io.Writer) bool {
+	if jsonFlag || !isTerminalWriter(stderr) {
+		return false
+	}
+	switch cmd {
+	case "mcp", "update", "upgrade", "self-update", "version", "--version", "-v", "help", "-h", "--help", "completion":
+		return false
+	}
+	for _, a := range subArgs {
+		if a == "--json" || a == "-json" || a == "-h" || a == "--help" {
+			return false
+		}
+	}
+	return true
+}
+
+func isTerminalWriter(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
 }
 
 func makeClient(opts globalOpts) (*railclient.Client, error) {
@@ -1195,7 +1313,7 @@ func printUsage(w io.Writer) {
 	outln(w, `mergerail - AI-native CLI and MCP server for MergeRail
 
 Usage:
-  mergerail [--url URL] [--token TOKEN] [--json] <command> [args...]
+  mergerail [--url URL] [--token TOKEN] [--json] [--version|-v] <command> [args...]
 
 Commands:
   auth       login | status | logout
@@ -1210,5 +1328,8 @@ Commands:
   tokens     list | create | revoke
   passkeys   list | delete
   mcp        Start built-in stdio MCP server (JSON-RPC 2.0)
-  version    Show build version`)
+  update     Update mergerail CLI to the latest verified release (aliases: upgrade, self-update)
+  completion Generate shell completion scripts (bash | zsh | fish | powershell)
+  version    Show build version
+  help       Show help for mergerail commands`)
 }
