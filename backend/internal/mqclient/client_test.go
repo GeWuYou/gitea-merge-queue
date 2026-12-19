@@ -1,0 +1,117 @@
+package mqclient
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+)
+
+func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
+	var putCount atomic.Int32
+	var gotAuth string
+	var gotRetryPath string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/diagnostics/brief":
+			_ = json.NewEncoder(w).Encode(generated.DiagnosticBriefResponse{
+				Version:  "v0.6.0",
+				BotLogin: "merge-queue-bot",
+				GiteaURL: "https://gitea.example.com",
+				Window:   "7d",
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policies/global":
+			v := int(putCount.Load()) + 1
+			_ = json.NewEncoder(w).Encode(generated.GlobalPolicy{
+				Version:        v,
+				Enabled:        true,
+				EnrollmentMode: generated.EnrollmentMode("auto_ready"),
+			})
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/policies/global":
+			n := putCount.Add(1)
+			if n == 1 {
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(generated.ErrorResponse{Code: "version_conflict", Message: "stale version"})
+				return
+			}
+			var body generated.GlobalPolicy
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			body.Version++
+			_ = json.NewEncoder(w).Encode(body)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/acme/app/link":
+			_ = json.NewEncoder(w).Encode(generated.LinkRepoResponse{Ok: true, RepoFullName: "acme/app", Managed: true})
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/repos/acme/app/link":
+			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "unlinked"})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/queues/acme/app/items/42/retry":
+			gotRetryPath = r.URL.Path
+			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "retried"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cli := New(srv.URL, "mqk_test_token_123", srv.Client())
+	ctx := context.Background()
+
+	brief, err := cli.DiagnosticBrief(ctx, "7d", "")
+	if err != nil {
+		t.Fatalf("DiagnosticBrief: %v", err)
+	}
+	if brief.Version != "v0.6.0" || gotAuth != "Bearer mqk_test_token_123" {
+		t.Fatalf("unexpected brief=%+v auth=%q", brief, gotAuth)
+	}
+
+	batchOn := true
+	maxSz := 3
+	saved, err := cli.PatchGlobalPolicy(ctx, PolicyPatch{BatchEnabled: &batchOn, BatchMaxSize: &maxSz})
+	if err != nil {
+		t.Fatalf("PatchGlobalPolicy: %v", err)
+	}
+	if putCount.Load() != 2 || saved.BatchEnabled == nil || !*saved.BatchEnabled || saved.BatchMaxSize == nil || *saved.BatchMaxSize != 3 {
+		t.Fatalf("expected CAS retry success, putCount=%d saved=%+v", putCount.Load(), saved)
+	}
+
+	linkRes, err := cli.LinkRepo(ctx, "acme", "app", generated.LinkRepoRequest{})
+	if err != nil || !linkRes.Managed {
+		t.Fatalf("LinkRepo: %+v err=%v", linkRes, err)
+	}
+	if _, err := cli.UnlinkRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("UnlinkRepo: %v", err)
+	}
+	if _, err := cli.RetryPR(ctx, "acme", "app", 42); err != nil || gotRetryPath != "/api/v1/queues/acme/app/items/42/retry" {
+		t.Fatalf("RetryPR: path=%q err=%v", gotRetryPath, err)
+	}
+}
+
+func TestConfigSaveLoadPermissions(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+
+	if err := SaveConfig(Config{URL: "https://mq.example.com/", Token: "mqk_sample"}); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	p := filepath.Join(tmp, "mqctl", "config.json")
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatalf("stat config: %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 permissions, got %o", info.Mode().Perm())
+	}
+	cfg, err := LoadConfig()
+	if err != nil || cfg.URL != "https://mq.example.com" || cfg.Token != "mqk_sample" {
+		t.Fatalf("unexpected loaded config: %+v err=%v", cfg, err)
+	}
+	if err := DeleteConfig(); err != nil {
+		t.Fatalf("DeleteConfig: %v", err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/GeWuYou/gitea-merge-queue/internal/domain"
 	"github.com/GeWuYou/gitea-merge-queue/internal/forge"
@@ -359,5 +360,97 @@ func TestCancelQueuedPRCI_CancelsOnlyWaitingRuns(t *testing.T) {
 	}
 	if cancelEvents != 2 {
 		t.Fatalf("expected 2 queued_pr_ci_cancelled audit events, got %d", cancelEvents)
+	}
+}
+
+func TestEvaluateChecksDeduplicatesLatestRunPerWorkflow(t *testing.T) {
+	ff := newFakeForge()
+	ff.addRepo("acme/app", "main-0")
+	ff.protections["acme/app"] = []forge.BranchProtection{{
+		RuleName:              "main",
+		EnableStatusCheck:     true,
+		StatusCheckContexts:   []string{"CI / test"},
+		BlockOnOutdatedBranch: true,
+	}}
+	ff.setStatus("acme/app", "sha-pr2", "CI / test", "success")
+	// Older cancelled run #10 + newer succeeded run #11 for the same workflow path.
+	ff.runs["acme/app"] = []forge.ActionRun{
+		{ID: 100, RunNumber: 10, Path: ".gitea/workflows/ci.yml@refs/pull/2/merge", Event: "pull_request", HeadSHA: "sha-pr2", Status: "completed", Conclusion: "cancelled"},
+		{ID: 101, RunNumber: 11, Path: ".gitea/workflows/ci.yml@refs/pull/2/merge", Event: "pull_request", HeadSHA: "sha-pr2", Status: "completed", Conclusion: "success"},
+	}
+
+	now := time.Now().UTC()
+	eff := domain.EffectivePolicy{GlobalPolicy: domain.DefaultGlobalPolicy()}
+	eval, err := EvaluateChecks(context.Background(), ff, "acme", "app", "main", "sha-pr2", now.Add(-time.Minute), eff, now)
+	if err != nil {
+		t.Fatalf("EvaluateChecks: %v", err)
+	}
+	if eval.Outcome != ChecksPassed {
+		t.Fatalf("expected ChecksPassed when latest run succeeded despite older cancelled run, got %s (%s)", eval.Outcome, eval.Summary)
+	}
+
+	// If latest run #12 is in_progress, must be ChecksPending (not ChecksFailed).
+	ff.runs["acme/app"] = append(ff.runs["acme/app"], forge.ActionRun{
+		ID: 102, RunNumber: 12, Path: ".gitea/workflows/ci.yml@refs/pull/2/merge", Event: "pull_request", HeadSHA: "sha-pr2", Status: "in_progress", Conclusion: "",
+	})
+	eval2, err := EvaluateChecks(context.Background(), ff, "acme", "app", "main", "sha-pr2", now.Add(-time.Minute), eff, now)
+	if err != nil {
+		t.Fatalf("EvaluateChecks pending: %v", err)
+	}
+	if eval2.Outcome != ChecksPending {
+		t.Fatalf("expected ChecksPending when latest run is in_progress, got %s (%s)", eval2.Outcome, eval2.Summary)
+	}
+}
+
+func TestCancelQueuedPRCIIsRetriggeredOnUpToDatePromotion(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.CancelQueuedPRCI = true
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	ff.addRepo("acme/app", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR("acme/app", forge.PullRequest{Number: 1, HeadSHA: "h1", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.addPR("acme/app", forge.PullRequest{Number: 2, HeadSHA: "h2", MergeBase: "main-0", Mergeable: true, Labels: q})
+	ff.setStatus("acme/app", "h1", "CI", "pending")
+	ff.runs["acme/app"] = []forge.ActionRun{
+		{ID: 801, RunNumber: 1, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h1", Status: "in_progress"},
+		{ID: 802, RunNumber: 2, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h2", Status: "queued"},
+	}
+
+	ctx := context.Background()
+	// Reconcile 1: PR #1 becomes head; PR #2's queued CI run 802 gets cancelled.
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	// Simulate Gitea marking run 802 as completed+cancelled and PR #1 failing CI.
+	ff.mu.Lock()
+	ff.runs["acme/app"] = []forge.ActionRun{
+		{ID: 801, RunNumber: 1, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h1", Status: "completed", Conclusion: "failure"},
+		{ID: 802, RunNumber: 2, Path: ".gitea/workflows/ci.yml", Event: "pull_request", HeadSHA: "h2", Status: "completed", Conclusion: "cancelled"},
+	}
+	ff.mu.Unlock()
+	ff.setStatus("acme/app", "h1", "CI", "failure")
+
+	// Reconcile 2: PR #1 ejects (main stays main-0); PR #2 is promoted while still up-to-date.
+	// Instead of falsely ejecting PR #2 on its cancelled run 802, engine must call RerunActionRun(802)
+	// and keep PR #2 in WAITING_CI!
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 2: %v", err)
+	}
+	ff.mu.Lock()
+	reruns := append([]int64(nil), ff.rerunIDs...)
+	ff.mu.Unlock()
+	if len(reruns) != 1 || reruns[0] != 802 {
+		t.Fatalf("expected RerunActionRun(802) on promoted up-to-date PR #2, got %v", reruns)
+	}
+	it2, err := st.GetOpenQueueItem(ctx, "acme/app", 2)
+	if err != nil || it2 == nil || it2.State != domain.StateWaitingCI {
+		t.Fatalf("expected PR #2 kept open in WAITING_CI (not falsely ejected), got %+v (err=%v)", it2, err)
+	}
+	evs, _, _ := st.ListEvents(ctx, store.EventFilter{RepoFullName: "acme/app", PRNumber: 2, Kind: "queued_pr_ci_retriggered", Limit: 5})
+	if len(evs) != 1 {
+		t.Fatalf("expected 1 queued_pr_ci_retriggered event for PR #2, got %d", len(evs))
 	}
 }

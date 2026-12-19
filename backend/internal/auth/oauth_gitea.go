@@ -2,6 +2,9 @@ package auth
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -67,7 +70,7 @@ func (s *Service) StartGiteaOAuth(c *gin.Context) {
 	q.Set("client_id", s.opts.GiteaOAuthClientID)
 	q.Set("redirect_uri", redirectURI)
 	q.Set("response_type", "code")
-	q.Set("scope", "read:user")
+	q.Set("scope", "read:user write:repository read:organization")
 	q.Set("state", state)
 	q.Set("code_challenge", challenge)
 	q.Set("code_challenge_method", "S256")
@@ -118,12 +121,12 @@ func (s *Service) HandleGiteaCallback(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	giteaAccessToken, err := s.exchangeGiteaCode(ctx, code, payload.CodeVerifier, s.oauthCallbackURL(c.Request))
+	tokenResp, err := s.exchangeGiteaCode(ctx, code, payload.CodeVerifier, s.oauthCallbackURL(c.Request))
 	if err != nil {
 		c.Redirect(http.StatusFound, "/?auth_error=token_exchange_failed")
 		return
 	}
-	giteaUser, err := s.fetchGiteaUser(ctx, giteaAccessToken)
+	giteaUser, err := s.fetchGiteaUser(ctx, tokenResp.AccessToken)
 	if err != nil || giteaUser.Login == "" {
 		c.Redirect(http.StatusFound, "/?auth_error=profile_fetch_failed")
 		return
@@ -140,7 +143,7 @@ func (s *Service) HandleGiteaCallback(c *gin.Context) {
 	user, err := s.store.UpsertUserByExternal(ctx, domain.User{
 		Username:    giteaUser.Login,
 		DisplayName: displayName,
-		AvatarURL:   giteaUser.AvatarURL,
+		AvatarURL:   s.RewritePublicURL(giteaUser.AvatarURL),
 		Email:       giteaUser.Email,
 		Source:      "gitea_oauth",
 		ExternalID:  strconv.FormatInt(giteaUser.ID, 10),
@@ -153,6 +156,7 @@ func (s *Service) HandleGiteaCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/?auth_error=account_disabled")
 		return
 	}
+	s.persistGiteaOAuthToken(ctx, user.ID, tokenResp)
 
 	pair, err := s.issueDualTokenSession(ctx, user, "gitea_oauth", c.Request.UserAgent(), c.ClientIP())
 	if err != nil {
@@ -206,7 +210,13 @@ func (s *Service) verifyOAuthStateCookie(val string) (oauthStatePayload, error) 
 	return p, nil
 }
 
-func (s *Service) exchangeGiteaCode(ctx context.Context, code, codeVerifier, redirectURI string) (string, error) {
+type giteaOAuthToken struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int    `json:"expires_in"`
+}
+
+func (s *Service) exchangeGiteaCode(ctx context.Context, code, codeVerifier, redirectURI string) (giteaOAuthToken, error) {
 	form := url.Values{}
 	form.Set("client_id", s.opts.GiteaOAuthClientID)
 	form.Set("client_secret", s.opts.GiteaOAuthClientSecret)
@@ -216,32 +226,150 @@ func (s *Service) exchangeGiteaCode(ctx context.Context, code, codeVerifier, red
 	if codeVerifier != "" {
 		form.Set("code_verifier", codeVerifier)
 	}
+	return s.requestGiteaOAuthToken(ctx, form)
+}
+
+func (s *Service) refreshGiteaOAuthToken(ctx context.Context, refreshToken string) (giteaOAuthToken, error) {
+	form := url.Values{}
+	form.Set("client_id", s.opts.GiteaOAuthClientID)
+	form.Set("client_secret", s.opts.GiteaOAuthClientSecret)
+	form.Set("grant_type", "refresh_token")
+	form.Set("refresh_token", refreshToken)
+	return s.requestGiteaOAuthToken(ctx, form)
+}
+
+func (s *Service) requestGiteaOAuthToken(ctx context.Context, form url.Values) (giteaOAuthToken, error) {
+	var out giteaOAuthToken
 	tokenURL := strings.TrimSuffix(s.opts.GiteaURL, "/api/v1") + "/login/oauth/access_token"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", err
+		return out, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return "", err
+		return out, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", err
+		return out, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("gitea oauth token endpoint returned %d", resp.StatusCode)
-	}
-	var out struct {
-		AccessToken string `json:"access_token"`
+		return out, fmt.Errorf("gitea oauth token endpoint returned %d", resp.StatusCode)
 	}
 	if err := json.Unmarshal(body, &out); err != nil || out.AccessToken == "" {
-		return "", fmt.Errorf("missing access_token in gitea oauth response")
+		return out, fmt.Errorf("missing access_token in gitea oauth response")
 	}
-	return out.AccessToken, nil
+	return out, nil
+}
+
+func (s *Service) persistGiteaOAuthToken(ctx context.Context, userID int64, tok giteaOAuthToken) {
+	if userID <= 0 || tok.AccessToken == "" {
+		return
+	}
+	accessEnc, err := s.encryptOAuthSecret(tok.AccessToken)
+	if err != nil {
+		return
+	}
+	refreshEnc, err := s.encryptOAuthSecret(tok.RefreshToken)
+	if err != nil {
+		refreshEnc = ""
+	}
+	var expPtr *time.Time
+	if tok.ExpiresIn > 0 {
+		exp := s.now().Add(time.Duration(tok.ExpiresIn) * time.Second)
+		expPtr = &exp
+	}
+	_ = s.store.SaveUserGiteaOAuthToken(ctx, userID, accessEnc, refreshEnc, expPtr)
+}
+
+// GetUserGiteaAccessToken decrypts the user's cached Gitea OAuth2 access token,
+// refreshing it transparently when near expiry.
+func (s *Service) GetUserGiteaAccessToken(ctx context.Context, userID int64) (string, bool, error) {
+	if userID <= 0 {
+		return "", false, nil
+	}
+	accessEnc, refreshEnc, expiresAt, err := s.store.GetUserGiteaOAuthToken(ctx, userID)
+	if err != nil || accessEnc == "" {
+		return "", false, err
+	}
+	accessToken, err := s.decryptOAuthSecret(accessEnc)
+	if err != nil || accessToken == "" {
+		return "", false, nil
+	}
+	now := s.now()
+	if expiresAt != nil && !expiresAt.IsZero() && now.Add(2*time.Minute).After(*expiresAt) {
+		if refreshEnc != "" && s.GiteaOAuthEnabled() {
+			refreshToken, rDecErr := s.decryptOAuthSecret(refreshEnc)
+			if rDecErr == nil && refreshToken != "" {
+				refreshed, rErr := s.refreshGiteaOAuthToken(ctx, refreshToken)
+				if rErr == nil && refreshed.AccessToken != "" {
+					if refreshed.RefreshToken == "" {
+						refreshed.RefreshToken = refreshToken
+					}
+					s.persistGiteaOAuthToken(ctx, userID, refreshed)
+					return refreshed.AccessToken, true, nil
+				}
+			}
+		}
+		if now.After(*expiresAt) {
+			return "", false, nil
+		}
+	}
+	return accessToken, true, nil
+}
+
+func (s *Service) oauthTokenCipher() (cipher.AEAD, error) {
+	keyInput := make([]byte, 0, len("gitea_oauth_token_enc_v1:")+len(s.jwtSecret))
+	keyInput = append(keyInput, "gitea_oauth_token_enc_v1:"...)
+	keyInput = append(keyInput, s.jwtSecret...)
+	sum := sha256.Sum256(keyInput)
+	block, err := aes.NewCipher(sum[:])
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+func (s *Service) encryptOAuthSecret(plaintext string) (string, error) {
+	if plaintext == "" {
+		return "", nil
+	}
+	gcm, err := s.oauthTokenCipher()
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return "", err
+	}
+	sealed := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
+	return base64.RawURLEncoding.EncodeToString(sealed), nil
+}
+
+func (s *Service) decryptOAuthSecret(ciphertext string) (string, error) {
+	if ciphertext == "" {
+		return "", nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(ciphertext)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := s.oauthTokenCipher()
+	if err != nil {
+		return "", err
+	}
+	nonceSize := gcm.NonceSize()
+	if len(raw) < nonceSize {
+		return "", fmt.Errorf("oauth ciphertext too short")
+	}
+	plain, err := gcm.Open(nil, raw[:nonceSize], raw[nonceSize:], nil)
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
 }
 
 type giteaOAuthUser struct {

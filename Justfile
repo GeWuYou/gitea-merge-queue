@@ -42,6 +42,11 @@ build: build-web
     mkdir -p backend/bin
     cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/mergequeue ./cmd/mergequeue
 
+# Build standalone AI-native CLI & stdio MCP server binary.
+build-cli:
+    mkdir -p backend/bin
+    cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/mqctl ./cmd/mqctl
+
 # Run Go unit and race tests.
 test-backend:
     cd backend && go vet ./...
@@ -54,7 +59,7 @@ check-frontend:
     cd frontend && bun run build
 
 # Full local validation gate (backend + frontend + binary build).
-check: test-backend check-frontend build
+check: test-backend check-frontend build build-cli
 
 # Build container image locally.
 docker-build tag="gitea-merge-queue:local":

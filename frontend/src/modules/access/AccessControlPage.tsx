@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, KeyRound, Laptop, Plus, Shield, Trash2, Users } from 'lucide-react'
+import { Bot, Check, Copy, KeyRound, Laptop, Plus, Shield, Terminal, Trash2, Users } from 'lucide-react'
 import { api, type UserRole } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -28,6 +28,33 @@ import { formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
+type ScopePreset = 'all' | 'metrics' | 'readonly' | 'ai_operator' | 'ai_tuner'
+
+const SCOPE_PRESET_MAP: Record<ScopePreset, string[]> = {
+  all: [],
+  metrics: ['metrics.read'],
+  readonly: ['dashboard.read', 'queues.read', 'repos.read', 'policies.read', 'events.read'],
+  ai_operator: [
+    'dashboard.read',
+    'queues.read',
+    'queues.operate',
+    'repos.read',
+    'repos.write',
+    'policies.read',
+    'events.read',
+  ],
+  ai_tuner: [
+    'dashboard.read',
+    'queues.read',
+    'queues.operate',
+    'repos.read',
+    'repos.write',
+    'policies.read',
+    'policies.write',
+    'events.read',
+  ],
+}
+
 export function AccessControlPage() {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
@@ -50,10 +77,11 @@ export function AccessControlPage() {
 
   const [tokenName, setTokenName] = useState('')
   const [tokenRole, setTokenRole] = useState<UserRole>('viewer')
-  const [scopePreset, setScopePreset] = useState<'all' | 'metrics' | 'readonly'>('all')
+  const [scopePreset, setScopePreset] = useState<ScopePreset>('all')
   const [expiresDays, setExpiresDays] = useState(90)
   const [createdPlain, setCreatedPlain] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [createdTab, setCreatedTab] = useState<'raw' | 'cli' | 'mcp'>('raw')
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
 
   const updateUserMut = useMutation({
     mutationFn: ({ id, role, disabled }: { id: number; role: UserRole; disabled: boolean }) =>
@@ -77,12 +105,7 @@ export function AccessControlPage() {
 
   const createTokenMut = useMutation({
     mutationFn: () => {
-      const scopes =
-        scopePreset === 'metrics'
-          ? ['metrics.read']
-          : scopePreset === 'readonly'
-            ? ['dashboard.read', 'queues.read', 'repos.read', 'policies.read', 'events.read']
-            : []
+      const scopes = SCOPE_PRESET_MAP[scopePreset] ?? []
       return api.createAPIToken({
         name: tokenName.trim(),
         role: tokenRole,
@@ -93,6 +116,7 @@ export function AccessControlPage() {
     onSuccess: (res) => {
       setTokenName('')
       setCreatedPlain(res.plain_token)
+      setCreatedTab('raw')
       void qc.invalidateQueries({ queryKey: ['access-tokens'] })
     },
     onError: (e: Error) => showToast('error', e.message),
@@ -110,20 +134,60 @@ export function AccessControlPage() {
   const users = usersData?.users ?? []
   const sessions = sessionsData?.sessions ?? []
   const tokens = tokensData?.tokens ?? []
+  const isOperatorOrAbove = currentUser?.role === 'operator' || isAdmin
 
   const roleOptions = [
     { value: 'viewer', label: t.access.roleViewer },
-    ...(currentUser?.role !== 'viewer' ? [{ value: 'operator', label: t.access.roleOperator }] : []),
+    ...(isOperatorOrAbove ? [{ value: 'operator', label: t.access.roleOperator }] : []),
     ...(isAdmin ? [{ value: 'admin', label: t.access.roleAdmin }] : []),
   ]
 
-  async function handleCopyToken() {
-    if (!createdPlain) return
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://merge-queue.example.com'
+  const cliSnippet = createdPlain
+    ? `mqctl auth login --url "${origin}" --token "${createdPlain}"\nmqctl diagnose`
+    : ''
+  const mcpSnippet = createdPlain
+    ? JSON.stringify(
+        {
+          mcpServers: {
+            'gitea-merge-queue': {
+              command: 'mqctl',
+              args: ['mcp'],
+              env: {
+                MQ_URL: origin,
+                MQ_TOKEN: createdPlain,
+              },
+            },
+          },
+        },
+        null,
+        2,
+      )
+    : ''
+
+  function applyAIPreset(preset: 'analyst' | 'operator' | 'tuner') {
+    if (preset === 'analyst') {
+      setTokenName((cur) => cur.trim() || 'ai-analyst-readonly')
+      setTokenRole('viewer')
+      setScopePreset('readonly')
+    } else if (preset === 'operator') {
+      setTokenName((cur) => cur.trim() || 'ai-queue-operator')
+      setTokenRole('operator')
+      setScopePreset('ai_operator')
+    } else {
+      setTokenName((cur) => cur.trim() || 'ai-policy-tuner')
+      setTokenRole('admin')
+      setScopePreset('ai_tuner')
+    }
+  }
+
+  async function handleCopyText(key: string, text: string) {
+    if (!text) return
     try {
-      await navigator.clipboard.writeText(createdPlain)
-      setCopied(true)
+      await navigator.clipboard.writeText(text)
+      setCopiedKey(key)
       showToast('success', t.status.copied)
-      window.setTimeout(() => setCopied(false), 2000)
+      window.setTimeout(() => setCopiedKey(null), 2000)
     } catch {
       showToast('error', 'Clipboard unavailable')
     }
@@ -309,6 +373,30 @@ export function AccessControlPage() {
 
         <TabsContent value="tokens" className="space-y-5">
           <DomainCard title={t.access.createToken} icon={KeyRound}>
+            {/* AI Agent Quick Presets */}
+            <div className="mb-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--app-fg)]">
+                <Bot className="h-4 w-4 text-[var(--app-primary-text)]" />
+                <span>{t.access.aiPresetsTitle}</span>
+              </div>
+              <p className="text-xs text-[var(--app-fg-muted)]">{t.access.aiPresetsHint}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => applyAIPreset('analyst')}>
+                  <span>{t.access.aiPresetAnalyst}</span>
+                </Button>
+                {isOperatorOrAbove && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => applyAIPreset('operator')}>
+                    <span>{t.access.aiPresetOperator}</span>
+                  </Button>
+                )}
+                {isAdmin && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => applyAIPreset('tuner')}>
+                    <span>{t.access.aiPresetTuner}</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+
             <form
               onSubmit={(e) => {
                 e.preventDefault()
@@ -338,11 +426,13 @@ export function AccessControlPage() {
                 <Label>{t.access.tokenScopePreset}</Label>
                 <AppSelect
                   value={scopePreset}
-                  onValueChange={(v) => setScopePreset(v as 'all' | 'metrics' | 'readonly')}
+                  onValueChange={(v) => setScopePreset(v as ScopePreset)}
                   options={[
                     { value: 'all', label: t.access.scopeAllRole },
-                    { value: 'metrics', label: t.access.scopeMetricsOnly },
                     { value: 'readonly', label: t.access.scopeReadOnly },
+                    { value: 'ai_operator', label: t.access.scopeAiOperator },
+                    { value: 'ai_tuner', label: t.access.scopeAiTuner },
+                    { value: 'metrics', label: t.access.scopeMetricsOnly },
                   ]}
                 />
               </div>
@@ -420,21 +510,87 @@ export function AccessControlPage() {
       </Tabs>
 
       <Dialog open={Boolean(createdPlain)} onOpenChange={(open) => !open && setCreatedPlain(null)}>
-        <DialogContent className="w-[min(92vw,32rem)]">
+        <DialogContent className="w-[min(94vw,38rem)]">
           <DialogHeader>
             <DialogTitle>{t.access.tokenCreatedTitle}</DialogTitle>
             <DialogDescription>{t.access.tokenCreatedDesc}</DialogDescription>
           </DialogHeader>
-          <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <code className="flex-1 min-w-0 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-xs font-mono break-all select-all">
-              {createdPlain}
-            </code>
-            <Button size="sm" variant="outline" onClick={handleCopyToken} className="shrink-0">
-              {copied ? <Check className="h-3.5 w-3.5 text-[var(--app-success)]" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? t.status.copied : t.status.copy}</span>
-            </Button>
-          </div>
-          <DialogFooter>
+
+          <Tabs
+            value={createdTab}
+            onValueChange={(v) => setCreatedTab(v as 'raw' | 'cli' | 'mcp')}
+            className="mt-4 space-y-3"
+          >
+            <TabsList className="w-full justify-start">
+              <TabsTrigger value="raw">
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>{t.access.tokenTabRaw}</span>
+              </TabsTrigger>
+              <TabsTrigger value="cli">
+                <Terminal className="h-3.5 w-3.5" />
+                <span>{t.access.tokenTabCli}</span>
+              </TabsTrigger>
+              <TabsTrigger value="mcp">
+                <Bot className="h-3.5 w-3.5" />
+                <span>{t.access.tokenTabMcp}</span>
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="raw" className="space-y-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <code className="flex-1 min-w-0 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-xs font-mono break-all select-all">
+                  {createdPlain}
+                </code>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => createdPlain && void handleCopyText('raw', createdPlain)}
+                  className="shrink-0"
+                >
+                  {copiedKey === 'raw' ? (
+                    <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedKey === 'raw' ? t.status.copied : t.status.copy}</span>
+                </Button>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="cli" className="space-y-2">
+              <pre className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-3 text-xs font-mono overflow-x-auto select-all">
+                {cliSnippet}
+              </pre>
+              <div className="flex justify-end">
+                <Button size="sm" variant="outline" onClick={() => void handleCopyText('cli', cliSnippet)}>
+                  {copiedKey === 'cli' ? (
+                    <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedKey === 'cli' ? t.status.copied : t.status.copy}</span>
+                </Button>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="mcp" className="space-y-2">
+              <pre className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-3 text-xs font-mono overflow-x-auto select-all">
+                {mcpSnippet}
+              </pre>
+              <div className="flex justify-end">
+                <Button size="sm" variant="outline" onClick={() => void handleCopyText('mcp', mcpSnippet)}>
+                  {copiedKey === 'mcp' ? (
+                    <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedKey === 'mcp' ? t.status.copied : t.status.copy}</span>
+                </Button>
+              </div>
+            </TabsContent>
+          </Tabs>
+
+          <DialogFooter className="mt-4">
             <Button onClick={() => setCreatedPlain(null)}>{t.status.close}</Button>
           </DialogFooter>
         </DialogContent>

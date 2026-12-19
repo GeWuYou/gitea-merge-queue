@@ -518,6 +518,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/diagnostics/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations */
+        get: operations["getDiagnosticBrief"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repos": {
         parameters: {
             query?: never;
@@ -530,6 +547,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repos/available": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Gitea repositories discoverable via the bot or authenticated user OAuth token for linking */
+        get: operations["listAvailableRepos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repos/{owner}/{repo}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link a Gitea repository into the merge queue with optional bot collaborator grant, override, pool, and prerequisites */
+        post: operations["linkRepo"];
+        /** Unlink a Gitea repository from the merge queue allowlist/denylist */
+        delete: operations["unlinkRepo"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1092,6 +1144,72 @@ export interface components {
         };
         RepoDiagnosticsListResponse: {
             repos: components["schemas"]["RepoDiagnostic"][];
+        };
+        AvailableRepo: {
+            full_name: string;
+            default_branch: string;
+            default_merge_style?: string;
+            description?: string;
+            html_url?: string;
+            private: boolean;
+            mirror: boolean;
+            archived: boolean;
+            bot_accessible: boolean;
+            managed: boolean;
+            pool_name?: string;
+            enrollment_mode?: components["schemas"]["EnrollmentMode"];
+            has_branch_protection?: boolean;
+            batch_compatible?: boolean;
+        };
+        AvailableReposResponse: {
+            bot_login: string;
+            oauth_token_available: boolean;
+            repos: components["schemas"]["AvailableRepo"][];
+        };
+        LinkRepoRequest: {
+            /** @enum {string} */
+            enrollment_mode?: "" | "label" | "auto_ready";
+            pool_name?: string;
+            dry_run?: boolean | null;
+            sync_labels?: boolean;
+            enable_batch_prerequisites?: boolean;
+            grant_bot_collaborator?: boolean;
+            /** @enum {string} */
+            bot_permission?: "write" | "admin";
+        };
+        LinkRepoResponse: {
+            ok: boolean;
+            repo_full_name: string;
+            managed: boolean;
+            bot_collaborator_granted: boolean;
+            labels_created: string[];
+            batch_prerequisites_enabled: boolean;
+            warnings: string[];
+            repo?: components["schemas"]["RepoDiagnostic"];
+        };
+        DiagnosticRecommendation: {
+            code: string;
+            /** @enum {string} */
+            severity: "info" | "warning" | "action";
+            repo?: string;
+            title: string;
+            message: string;
+            suggested_action: string;
+        };
+        DiagnosticBriefResponse: {
+            version: string;
+            bot_login: string;
+            gitea_url: string;
+            window: string;
+            /** Format: date-time */
+            generated_at: string;
+            global_policy: components["schemas"]["GlobalPolicy"];
+            pools: components["schemas"]["PoolStatus"][];
+            analytics_summary: components["schemas"]["AnalyticsSummary"];
+            ejection_reasons: components["schemas"]["EjectionReasonStat"][];
+            live_queues: components["schemas"]["RepoQueueView"][];
+            repos: components["schemas"]["RepoDiagnostic"][];
+            recommendations: components["schemas"]["DiagnosticRecommendation"][];
         };
         SyncLabelsResponse: {
             created: string[];
@@ -2034,6 +2152,29 @@ export interface operations {
             };
         };
     };
+    getDiagnosticBrief: {
+        parameters: {
+            query?: {
+                window?: "24h" | "7d" | "30d" | "all";
+                repo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description AI operational diagnostic brief */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticBriefResponse"];
+                };
+            };
+        };
+    };
     listRepos: {
         parameters: {
             query?: never;
@@ -2050,6 +2191,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepoDiagnosticsListResponse"];
+                };
+            };
+        };
+    };
+    listAvailableRepos: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available Gitea repositories */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableReposResponse"];
+                };
+            };
+        };
+    };
+    linkRepo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LinkRepoRequest"];
+            };
+        };
+        responses: {
+            /** @description Repository linked into the merge queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkRepoResponse"];
+                };
+            };
+        };
+    };
+    unlinkRepo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Repository unlinked from the merge queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
                 };
             };
         };

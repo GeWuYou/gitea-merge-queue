@@ -127,6 +127,11 @@ func (e *Engine) WithGitBuilder(b gitops.Builder) *Engine {
 	return e
 }
 
+// ForgeClient returns the underlying forge provider client.
+func (e *Engine) ForgeClient() forge.Client {
+	return e.forge
+}
+
 // RuntimeSnapshot returns current uptime, last reconciliation time, and cached protection count.
 func (e *Engine) RuntimeSnapshot() RuntimeSnapshot {
 	now := e.now()
@@ -557,6 +562,15 @@ func (e *Engine) SyncRepoLabels(ctx context.Context, owner, repo string) (create
 	return created, existing, nil
 }
 
+// InspectRepoDiagnostic fetches and audits a single repository's settings and branch protections.
+func (e *Engine) InspectRepoDiagnostic(ctx context.Context, owner, repo string) (RepoDiagnostic, error) {
+	r, err := e.forge.GetRepo(ctx, owner, repo)
+	if err != nil {
+		return RepoDiagnostic{}, err
+	}
+	return e.buildRepoDiagnostic(ctx, e.policy.Global(), r), nil
+}
+
 // RepoDiagnostics inspects accessible repositories and audits their Gitea Branch Protection rules.
 func (e *Engine) RepoDiagnostics(ctx context.Context) ([]RepoDiagnostic, error) {
 	repos, err := e.forge.ListAccessibleRepos(ctx)
@@ -567,61 +581,10 @@ func (e *Engine) RepoDiagnostics(ctx context.Context) ([]RepoDiagnostic, error) 
 	out := make([]RepoDiagnostic, 0, len(repos))
 	unprotected := 0
 	for _, r := range repos {
-		_ = e.store.UpsertKnownRepo(ctx, domain.KnownRepo{
-			FullName:          r.FullName,
-			DefaultBranch:     r.DefaultBranch,
-			DefaultMergeStyle: r.DefaultMergeStyle,
-			HTMLURL:           r.HTMLURL,
-			LastSeenAt:        e.now(),
-		})
-		owner, repo, ok := splitRepoFullName(r.FullName)
-		if !ok {
+		if _, _, ok := splitRepoFullName(r.FullName); !ok {
 			continue
 		}
-		eff := e.policy.Effective(ctx, owner, repo, r.DefaultBranch)
-		diag := RepoDiagnostic{
-			FullName:                  r.FullName,
-			DefaultBranch:             r.DefaultBranch,
-			DefaultMergeStyle:         r.DefaultMergeStyle,
-			Managed:                   gp.IsRepoAllowed(r.FullName),
-			Paused:                    eff.Paused,
-			DryRun:                    eff.DryRun,
-			PoolName:                  eff.PoolName,
-			EnrollmentMode:            eff.EffectiveEnrollmentMode(),
-			AllowFastForwardOnlyMerge: r.AllowFastForwardOnlyMerge,
-			AllowManualMerge:          r.AllowManualMerge,
-			AutodetectManualMerge:     r.AutodetectManualMerge,
-			StatusCheckContexts:       []string{},
-			HTMLURL:                   r.HTMLURL,
-		}
-		if bps, bpErr := e.forge.ListBranchProtections(ctx, owner, repo); bpErr == nil {
-			for _, bp := range bps {
-				pattern := bp.RuleName
-				if pattern == "" {
-					pattern = bp.BranchName
-				}
-				if matchBranchRule(pattern, r.DefaultBranch) {
-					diag.HasBranchProtection = true
-					if bp.EnableStatusCheck {
-						diag.StatusCheckEnabled = true
-						diag.StatusCheckContexts = append(diag.StatusCheckContexts, bp.StatusCheckContexts...)
-					}
-					if bp.BlockOnOutdatedBranch {
-						diag.BlockOnOutdatedBranch = true
-					}
-					if bp.BlockAdminMergeOverride {
-						diag.BlockAdminMergeOverride = true
-					}
-					if bp.RequiredApprovals > diag.RequiredApprovals {
-						diag.RequiredApprovals = bp.RequiredApprovals
-					}
-				}
-			}
-			diag.BatchCompatible, diag.BatchIncompatibility, _ = evaluateBatchCompatibility(r, bps, r.DefaultBranch)
-		} else {
-			diag.BatchCompatible = false
-			diag.BatchIncompatibility = "unable to inspect branch protections"
-		}
+		diag := e.buildRepoDiagnostic(ctx, gp, r)
 		if diag.Managed && !diag.HasBranchProtection {
 			unprotected++
 		}
@@ -631,4 +594,60 @@ func (e *Engine) RepoDiagnostics(ctx context.Context) ([]RepoDiagnostic, error) 
 	e.unprotectedRepos = unprotected
 	e.statsMu.Unlock()
 	return out, nil
+}
+
+func (e *Engine) buildRepoDiagnostic(ctx context.Context, gp domain.GlobalPolicy, r forge.Repository) RepoDiagnostic {
+	_ = e.store.UpsertKnownRepo(ctx, domain.KnownRepo{
+		FullName:          r.FullName,
+		DefaultBranch:     r.DefaultBranch,
+		DefaultMergeStyle: r.DefaultMergeStyle,
+		HTMLURL:           r.HTMLURL,
+		LastSeenAt:        e.now(),
+	})
+	owner, repo, _ := splitRepoFullName(r.FullName)
+	eff := e.policy.Effective(ctx, owner, repo, r.DefaultBranch)
+	diag := RepoDiagnostic{
+		FullName:                  r.FullName,
+		DefaultBranch:             r.DefaultBranch,
+		DefaultMergeStyle:         r.DefaultMergeStyle,
+		Managed:                   gp.IsRepoAllowed(r.FullName),
+		Paused:                    eff.Paused,
+		DryRun:                    eff.DryRun,
+		PoolName:                  eff.PoolName,
+		EnrollmentMode:            eff.EffectiveEnrollmentMode(),
+		AllowFastForwardOnlyMerge: r.AllowFastForwardOnlyMerge,
+		AllowManualMerge:          r.AllowManualMerge,
+		AutodetectManualMerge:     r.AutodetectManualMerge,
+		StatusCheckContexts:       []string{},
+		HTMLURL:                   r.HTMLURL,
+	}
+	if bps, bpErr := e.forge.ListBranchProtections(ctx, owner, repo); bpErr == nil {
+		for _, bp := range bps {
+			pattern := bp.RuleName
+			if pattern == "" {
+				pattern = bp.BranchName
+			}
+			if matchBranchRule(pattern, r.DefaultBranch) {
+				diag.HasBranchProtection = true
+				if bp.EnableStatusCheck {
+					diag.StatusCheckEnabled = true
+					diag.StatusCheckContexts = append(diag.StatusCheckContexts, bp.StatusCheckContexts...)
+				}
+				if bp.BlockOnOutdatedBranch {
+					diag.BlockOnOutdatedBranch = true
+				}
+				if bp.BlockAdminMergeOverride {
+					diag.BlockAdminMergeOverride = true
+				}
+				if bp.RequiredApprovals > diag.RequiredApprovals {
+					diag.RequiredApprovals = bp.RequiredApprovals
+				}
+			}
+		}
+		diag.BatchCompatible, diag.BatchIncompatibility, _ = evaluateBatchCompatibility(r, bps, r.DefaultBranch)
+	} else {
+		diag.BatchCompatible = false
+		diag.BatchIncompatibility = "unable to inspect branch protections"
+	}
+	return diag
 }

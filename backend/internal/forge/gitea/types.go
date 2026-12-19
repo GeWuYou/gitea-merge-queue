@@ -18,6 +18,9 @@ type apiRepo struct {
 	AutodetectManualMerge     bool   `json:"autodetect_manual_merge"`
 	HasActions                bool   `json:"has_actions"`
 	Archived                  bool   `json:"archived"`
+	Private                   bool   `json:"private"`
+	Mirror                    bool   `json:"mirror"`
+	Description               string `json:"description"`
 	HTMLURL                   string `json:"html_url"`
 }
 

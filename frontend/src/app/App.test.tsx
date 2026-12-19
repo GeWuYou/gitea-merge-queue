@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { api, getAccessToken, setAccessToken } from '@/api/client'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { useUIStore } from '@/stores/uiStore'
 import { App } from './App'
@@ -217,6 +218,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
   })
 
   afterEach(() => {
+    setAccessToken(null)
     useUIStore.getState().setUpdateModalOpen(false)
     cleanup()
   })
@@ -310,6 +312,313 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     await waitFor(() => {
       expect(screen.getAllByText('fix: flaky smoke test').length).toBeGreaterThanOrEqual(1)
       expect(screen.getAllByRole('button', { name: /重新入队|Retry/ }).length).toBeGreaterThanOrEqual(1)
+    })
+  })
+
+  it('refreshes session when memoryAccessToken is expired and /auth/me returns unauthenticated', async () => {
+    setAccessToken('expired.jwt.token')
+    const fetchMock = vi.fn().mockImplementation((input: string | URL) => {
+      const url = String(input)
+      if (url.includes('/api/v1/auth/me')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              auth_required: true,
+              authenticated: false,
+              oauth_gitea_enabled: true,
+              admin_token_enabled: true,
+            }),
+        })
+      }
+      if (url.includes('/api/v1/auth/refresh')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              auth_required: true,
+              authenticated: true,
+              access_token: 'fresh.jwt.token',
+              token_type: 'Bearer',
+              expires_in: 900,
+              user: { id: 1, username: 'alice', display_name: 'Alice', role: 'admin', source: 'gitea_oauth', disabled: false },
+              capabilities: ['dashboard.read', 'repos.read'],
+            }),
+        })
+      }
+      return Promise.resolve({ ok: true, status: 200, text: async () => '{}' })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const status = await api.getAuthStatus()
+    expect(status.authenticated).toBe(true)
+    expect(status.user?.username).toBe('alice')
+    expect(getAccessToken()).toBe('fresh.jwt.token')
+  })
+
+  it('auto-refreshes /api/v1/auth/sessions on 401 and preserves token on transient 503 refresh error', async () => {
+    setAccessToken('stale.jwt.token')
+    let sessionsAttempts = 0
+    const fetchMock = vi.fn().mockImplementation((input: string | URL) => {
+      const url = String(input)
+      if (url.includes('/api/v1/auth/sessions')) {
+        sessionsAttempts++
+        if (sessionsAttempts === 1) {
+          return Promise.resolve({ ok: false, status: 401, text: async () => JSON.stringify({ code: 'unauthorized' }) })
+        }
+        return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({ sessions: [] }) })
+      }
+      if (url.includes('/api/v1/auth/refresh')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              auth_required: true,
+              authenticated: true,
+              access_token: 'recovered.jwt.token',
+              token_type: 'Bearer',
+              expires_in: 900,
+            }),
+        })
+      }
+      return Promise.resolve({ ok: true, status: 200, text: async () => '{}' })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await api.listAuthSessions()
+    expect(res.sessions).toEqual([])
+    expect(sessionsAttempts).toBe(2)
+    expect(getAccessToken()).toBe('recovered.jwt.token')
+
+    // Transient 503 on refresh must NOT wipe memoryAccessToken or resolve unauthenticated.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL) => {
+        const url = String(input)
+        if (url.includes('/api/v1/auth/me')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ auth_required: true, authenticated: false }),
+          })
+        }
+        return Promise.resolve({ ok: false, status: 503, text: async () => JSON.stringify({ code: 'unavailable' }) })
+      }),
+    )
+    await expect(api.getAuthStatus()).rejects.toThrow(/temporarily unavailable/i)
+    expect(getAccessToken()).toBe('recovered.jwt.token')
+  })
+
+  it('supports linking and unlinking Gitea repos from ReposPage', async () => {
+    useUIStore.getState().setLocale('en')
+    window.history.pushState({}, '', '/repos')
+    const linkCalls: Array<{ url: string; method: string }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/link')) {
+          linkCalls.push({ url, method })
+          if (method === 'POST') {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              text: async () =>
+                JSON.stringify({
+                  ok: true,
+                  repo_full_name: 'acme/private-svc',
+                  managed: true,
+                  bot_collaborator_granted: true,
+                  labels_created: [],
+                  batch_prerequisites_enabled: false,
+                  warnings: [],
+                }),
+            })
+          }
+          return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true, message: 'unlinked' }) })
+        }
+        if (url.includes('/api/v1/auth/me')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                auth_required: true,
+                authenticated: true,
+                user: { id: 1, username: 'admin', display_name: 'Admin', role: 'admin', source: 'gitea_oauth', disabled: false },
+                capabilities: ['dashboard.read', 'repos.read', 'repos.write', 'policies.read', 'policies.write', 'users.manage'],
+              }),
+          })
+        }
+        if (url.includes('/api/v1/repos/available')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                bot_login: 'merge-queue-bot',
+                oauth_token_available: true,
+                repos: [
+                  {
+                    full_name: 'acme/private-svc',
+                    default_branch: 'main',
+                    private: true,
+                    archived: false,
+                    mirror: false,
+                    bot_accessible: false,
+                    managed: false,
+                  },
+                ],
+              }),
+          })
+        }
+        if (url.includes('/api/v1/repos')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                repos: [
+                  {
+                    full_name: 'acme/app',
+                    default_branch: 'main',
+                    default_merge_style: 'merge',
+                    managed: true,
+                    paused: false,
+                    dry_run: false,
+                    pool_name: 'default',
+                    has_branch_protection: true,
+                    status_check_enabled: true,
+                    block_on_outdated_branch: true,
+                    block_admin_merge_override: false,
+                    batch_compatible: true,
+                    status_check_contexts: [],
+                  },
+                ],
+              }),
+          })
+        }
+        if (url.includes('/api/v1/policies/pools')) {
+          return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({ pools: [] }) })
+        }
+        return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({}) })
+      }),
+    )
+
+    render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
+    await waitFor(() => {
+      expect(screen.getAllByText('acme/app').length).toBeGreaterThanOrEqual(1)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /Link Gitea Repo/i }))
+    await waitFor(() => {
+      expect(screen.getByText('acme/private-svc')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('acme/private-svc'))
+    fireEvent.click(screen.getByRole('button', { name: /Link Repository/i }))
+    await waitFor(() => {
+      expect(linkCalls.some((c) => c.method === 'POST' && c.url.includes('/api/v1/repos/acme/private-svc/link'))).toBe(true)
+    })
+
+    // Unlink existing managed repo.
+    const unlinkButtons = screen.getAllByRole('button', { name: /^Unlink$/i })
+    fireEvent.click(unlinkButtons[0])
+    await waitFor(() => {
+      expect(screen.getByText(/Unlink repository from merge queue/i)).toBeInTheDocument()
+    })
+    const confirmUnlinkBtns = screen.getAllByRole('button', { name: /^Unlink$/i })
+    fireEvent.click(confirmUnlinkBtns[confirmUnlinkBtns.length - 1])
+    await waitFor(() => {
+      expect(linkCalls.some((c) => c.method === 'DELETE' && c.url.includes('/api/v1/repos/acme/app/link'))).toBe(true)
+    })
+  })
+
+  it('mints least-privilege AI tuner token and renders CLI and MCP config tabs in AccessControlPage', async () => {
+    useUIStore.getState().setLocale('en')
+    window.history.pushState({}, '', '/access')
+    const createdBodies: Array<{ name?: string; role?: string; scopes?: string[] }> = []
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/api/v1/auth/me')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                auth_required: true,
+                authenticated: true,
+                user: { id: 1, username: 'admin', display_name: 'Admin', role: 'admin', source: 'gitea_oauth', disabled: false },
+                capabilities: ['dashboard.read', 'users.manage'],
+              }),
+          })
+        }
+        if (url.includes('/api/v1/auth/tokens') && method === 'POST') {
+          const parsed = JSON.parse(String(init?.body ?? '{}')) as { name?: string; role?: string; scopes?: string[] }
+          createdBodies.push(parsed)
+          return Promise.resolve({
+            ok: true,
+            status: 201,
+            text: async () =>
+              JSON.stringify({
+                token: {
+                  id: 7,
+                  name: parsed.name ?? 'ai-policy-tuner',
+                  user_id: 1,
+                  username: 'admin',
+                  role: parsed.role ?? 'admin',
+                  scopes: parsed.scopes ?? [],
+                  token_prefix: 'mqk_12345678',
+                  created_at: new Date().toISOString(),
+                },
+                plain_token: 'mqk_1234567890abcdef',
+              }),
+          })
+        }
+        if (url.includes('/api/v1/auth/tokens')) {
+          return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({ tokens: [] }) })
+        }
+        if (url.includes('/api/v1/auth/sessions')) {
+          return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({ sessions: [] }) })
+        }
+        if (url.includes('/api/v1/users')) {
+          return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({ users: [] }) })
+        }
+        return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({}) })
+      }),
+    )
+
+    render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
+    const tokensTab = await screen.findByRole('tab', { name: /Service API Tokens/i })
+    fireEvent.mouseDown(tokensTab)
+    fireEvent.click(tokensTab)
+
+    const tunerPresetBtn = await screen.findByRole('button', { name: /AI Policy & Repo Tuner/i })
+    fireEvent.click(tunerPresetBtn)
+    fireEvent.click(screen.getByRole('button', { name: /Generate API Token/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText('mqk_1234567890abcdef')).toBeInTheDocument()
+    })
+    const createdBody = createdBodies[0]
+    expect(createdBody?.scopes).toContain('policies.write')
+    expect(createdBody?.scopes).toContain('repos.write')
+    expect(createdBody?.scopes).not.toContain('users.manage')
+    expect(createdBody?.scopes).not.toContain('system.update')
+
+    expect(screen.getByRole('tab', { name: /CLI \(mqctl\)/i })).toBeInTheDocument()
+    const mcpTab = screen.getByRole('tab', { name: /MCP Config \(JSON\)/i })
+    fireEvent.mouseDown(mcpTab)
+    fireEvent.click(mcpTab)
+    await waitFor(() => {
+      expect(screen.getByText(/"mcpServers"/)).toBeInTheDocument()
     })
   })
 })

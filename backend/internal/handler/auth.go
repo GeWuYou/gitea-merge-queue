@@ -153,20 +153,23 @@ func (s *Server) RefreshAuth(ctx context.Context, _ generated.RefreshAuthRequest
 	reqCtx := requestContext(ctx)
 	pair, err := s.authSvc.Refresh(reqCtx, rawCookie, ua, ip)
 	if err != nil {
-		code := "unauthorized"
-		msg := "refresh token missing, expired, or revoked"
-		if isErr(err, domain.ErrTokenReused) {
-			code = "token_reused"
-			msg = "refresh token replay detected; session family revoked"
+		if isErr(err, domain.ErrUnauthorized) || isErr(err, domain.ErrTokenReused) {
+			code := "unauthorized"
+			msg := "refresh token missing, expired, or revoked"
+			if isErr(err, domain.ErrTokenReused) {
+				code = "token_reused"
+				msg = "refresh token replay detected; session family revoked"
+			}
+			return clearAuthCookieResponse{
+				req: httpReq,
+				err401: &generated.ErrorResponse{
+					Code:      code,
+					Message:   msg,
+					RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
+				},
+			}, nil
 		}
-		return clearAuthCookieResponse{
-			req: httpReq,
-			err401: &generated.ErrorResponse{
-				Code:      code,
-				Message:   msg,
-				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-			},
-		}, nil
+		return nil, err
 	}
 	userProfile := s.actorToUserProfile(reqCtx, pair.Actor)
 	caps := auth.CapabilityStrings(pair.Actor.Capabilities)
@@ -250,7 +253,7 @@ func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusReq
 func (s *Server) actorToUserProfile(ctx context.Context, a auth.Actor) *generated.UserProfile {
 	if a.UserID > 0 {
 		if u, err := s.store.GetUserByID(ctx, a.UserID); err == nil && u != nil {
-			p := toUserProfileDTO(*u)
+			p := s.toUserProfileDTO(*u)
 			return &p
 		}
 	}
@@ -258,11 +261,15 @@ func (s *Server) actorToUserProfile(ctx context.Context, a auth.Actor) *generate
 	if display == "" {
 		display = a.Username
 	}
+	avatar := a.AvatarURL
+	if s.authSvc != nil {
+		avatar = s.authSvc.RewritePublicURL(avatar)
+	}
 	return &generated.UserProfile{
 		ID:          int(a.UserID),
 		Username:    a.Username,
 		DisplayName: display,
-		AvatarURL:   strPtrOrNil(a.AvatarURL),
+		AvatarURL:   strPtrOrNil(avatar),
 		Source:      a.AuthMethod,
 		Role:        generated.UserRole(a.Role),
 		Disabled:    false,

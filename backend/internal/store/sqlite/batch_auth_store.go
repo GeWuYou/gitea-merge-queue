@@ -381,6 +381,35 @@ func (s *Store) UpdateUserRoleAndStatus(ctx context.Context, id int64, role stri
 	return *got, nil
 }
 
+func (s *Store) SaveUserGiteaOAuthToken(ctx context.Context, userID int64, accessEnc, refreshEnc string, expiresAt *time.Time) error {
+	var expStr string
+	if expiresAt != nil && !expiresAt.IsZero() {
+		expStr = formatTime(*expiresAt)
+	}
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE users SET gitea_access_token_enc = ?, gitea_refresh_token_enc = ?, gitea_token_expires_at = ?, updated_at = ? WHERE id = ?`,
+		accessEnc, refreshEnc, expStr, formatTime(time.Now().UTC()), userID)
+	return err
+}
+
+func (s *Store) GetUserGiteaOAuthToken(ctx context.Context, userID int64) (string, string, *time.Time, error) {
+	var accessEnc, refreshEnc, expStr string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT gitea_access_token_enc, gitea_refresh_token_enc, gitea_token_expires_at FROM users WHERE id = ?`,
+		userID).Scan(&accessEnc, &refreshEnc, &expStr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil, nil
+	}
+	if err != nil {
+		return "", "", nil, err
+	}
+	var expPtr *time.Time
+	if t := parseOptionalTime(expStr); !t.IsZero() {
+		expPtr = &t
+	}
+	return accessEnc, refreshEnc, expPtr, nil
+}
+
 // --- Auth Sessions (Refresh Token Rotation + Family Reuse Detection) ---
 
 func (s *Store) CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error) {

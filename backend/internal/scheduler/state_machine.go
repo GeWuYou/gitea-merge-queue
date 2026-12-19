@@ -339,6 +339,11 @@ func (e *Engine) stepCheckingHead(
 		}
 		item.ConflictCheckCount = 0
 		item.CIStartedAt = e.now()
+		if !eff.DryRun && e.retriggerPreemptedCI(ctx, owner, repo, item.PRNumber, pr.HeadSHA) {
+			e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date_ci_retriggered", "PR is already up to date with "+pr.BaseBranch+"; retriggered previously preempted CI")
+			e.scheduleDelayedWake(owner, repo, 5*time.Second)
+			return
+		}
 		e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date", "PR is already up to date with "+pr.BaseBranch+"; evaluating CI")
 		e.stepWaitingCI(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
 		return

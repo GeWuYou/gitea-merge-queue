@@ -29,8 +29,9 @@ type fakeForge struct {
 	statuses     map[string]forge.CombinedStatus // repo:sha -> status
 	runs         map[string][]forge.ActionRun    // repo -> runs
 	labels       map[string][]forge.Label
-	comments     []string
+	comments        []string
 	cancelledIDs    []int64
+	rerunIDs        []int64
 	updateCalls     []string
 	mergeCalls      []string
 	closedPulls     []int
@@ -232,6 +233,21 @@ func (f *fakeForge) CancelActionRun(_ context.Context, _ string, _ string, runID
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cancelledIDs = append(f.cancelledIDs, runID)
+	return nil
+}
+
+func (f *fakeForge) RerunActionRun(_ context.Context, _ string, _ string, runID int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rerunIDs = append(f.rerunIDs, runID)
+	return nil
+}
+
+func (f *fakeForge) ListUserReposWithToken(ctx context.Context, _ string) ([]forge.Repository, error) {
+	return f.ListAccessibleRepos(ctx)
+}
+
+func (f *fakeForge) AddCollaboratorWithToken(_ context.Context, _, _, _, _, _ string) error {
 	return nil
 }
 

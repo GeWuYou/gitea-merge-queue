@@ -1,0 +1,108 @@
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/GeWuYou/gitea-merge-queue/internal/api/generated"
+	"github.com/GeWuYou/gitea-merge-queue/internal/mqclient"
+)
+
+func TestMCPServerStdioProtocolAndTools(t *testing.T) {
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/diagnostics/brief":
+			_ = json.NewEncoder(w).Encode(generated.DiagnosticBriefResponse{
+				Version:  "v0.6.0",
+				BotLogin: "merge-queue-bot",
+				GiteaURL: "https://gitea.example.com",
+				Window:   "7d",
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policies/global":
+			_ = json.NewEncoder(w).Encode(generated.GlobalPolicy{Version: 2, Enabled: true})
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/policies/global":
+			var body generated.GlobalPolicy
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			body.Version = 3
+			_ = json.NewEncoder(w).Encode(body)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/acme/app/link":
+			_ = json.NewEncoder(w).Encode(generated.LinkRepoResponse{Ok: true, RepoFullName: "acme/app", Managed: true})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/queues/acme/app/items/9/retry":
+			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "retried #9"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer apiSrv.Close()
+
+	cli := mqclient.New(apiSrv.URL, "mqk_test", apiSrv.Client())
+	srv := New(cli, "v0.6.0-test")
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mq_diagnose","arguments":{"window":"7d"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"mq_patch_policy","arguments":{"batch_enabled":true,"cancel_queued_pr_ci":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mq_link_repo","arguments":{"repo":"acme/app"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mq_operate_queue","arguments":{"action":"retry","repo":"acme/app","pr":9}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"unknown_tool","arguments":{}}}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	if err := srv.Serve(context.Background(), strings.NewReader(input), &out); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 7 {
+		t.Fatalf("expected 7 responses (notification produces no reply), got %d:\n%s", len(lines), out.String())
+	}
+
+	// Verify initialize.
+	var initResp struct {
+		Result struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"result"`
+	}
+	_ = json.Unmarshal([]byte(lines[0]), &initResp)
+	if initResp.Result.ProtocolVersion != protocolVersion {
+		t.Fatalf("unexpected protocolVersion: %q", initResp.Result.ProtocolVersion)
+	}
+
+	// Verify tools/list returns all 13 tools.
+	var listResp struct {
+		Result struct {
+			Tools []toolDefinition `json:"tools"`
+		} `json:"result"`
+	}
+	_ = json.Unmarshal([]byte(lines[1]), &listResp)
+	if len(listResp.Result.Tools) != 13 {
+		t.Fatalf("expected 13 MCP tools, got %d", len(listResp.Result.Tools))
+	}
+
+	// Verify mq_diagnose, mq_patch_policy, mq_link_repo, mq_operate_queue succeeded without isError.
+	for i, wantSubstr := range []string{`"v0.6.0"`, `"batch_enabled": true`, `"acme/app"`, `"retried #9"`} {
+		var callResp struct {
+			Result toolCallResult `json:"result"`
+		}
+		_ = json.Unmarshal([]byte(lines[2+i]), &callResp)
+		if callResp.Result.IsError || len(callResp.Result.Content) == 0 || !strings.Contains(callResp.Result.Content[0].Text, wantSubstr) {
+			t.Fatalf("tool call #%d failed: %+v", i+1, callResp.Result)
+		}
+	}
+
+	// Verify unknown tool sets isError=true.
+	var errResp struct {
+		Result toolCallResult `json:"result"`
+	}
+	_ = json.Unmarshal([]byte(lines[6]), &errResp)
+	if !errResp.Result.IsError {
+		t.Fatalf("expected isError=true for unknown tool, got %+v", errResp.Result)
+	}
+}
