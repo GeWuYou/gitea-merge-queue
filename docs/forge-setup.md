@@ -47,6 +47,27 @@ On each participating repository's `main` branch:
 - Enable **Block admin merge override** (`block_admin_merge_override: true`).
 - Add `concurrency: cancel-in-progress: true` on `pull_request` workflows so stale PR commits release runner slots immediately.
 
+### Verify the first repository in dry-run
+
+1. On **Repositories**, link the repository with **Start in Dry-Run mode** enabled.
+   Open **Setup check** for the repository. You can also enter its full name to
+   check a repository that is missing from the bot's list.
+2. Confirm that MergeRail can read the repository, its default branch has a
+   protection rule with named required checks, and the repository matches the
+   intended Runner pool. If the rule cannot be read, verify the rule and the
+   bot's permission to read branch protection in Forge.
+3. Open a non-draft test PR that is up to date with the default branch. Enroll
+   it using the repository's policy and let its CI run. If the repository uses
+   label enrollment, apply its configured queue label.
+4. In Forge, check the repository or system webhook delivery log for a delivery
+   from that PR to MergeRail with a 2xx response. Refresh **Setup check** to see
+   the rehearsal record with its PR number, commit, time, and audit link. Queue
+   observations can also come from reconciliation, so they do not confirm
+   webhook delivery. A past observation is a reason to rehearse again.
+5. After confirming delivery and the rehearsal, go to **Policies → Repository
+   Overrides**, edit this repository, set `dry_run` to `false`, and save. Live
+   candidates still need their own merge verification.
+
 ## 5. Speculative Batching Prerequisites
 
 To enable **Batch Mode** (`batch_enabled: true`) on a repository:
