@@ -1,0 +1,239 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { api, ApiError, type SystemSettingsResponse } from '@/api/client'
+import { SettingsPage } from './SettingsPage'
+import { useUIStore } from '@/stores/uiStore'
+
+function LocationProbe() {
+  const loc = useLocation()
+  return <div data-testid="loc">{`${loc.pathname}${loc.search}`}</div>
+}
+
+function makeSettingsResponse(overrides?: Partial<SystemSettingsResponse>): SystemSettingsResponse {
+  return {
+    version: 4,
+    updated_at: '2026-12-19T12:00:00Z',
+    notify_webhook_secret_configured: true,
+    forge_type: 'gitea',
+    forge_url: 'https://forge.example.invalid',
+    webhook_url: 'https://mr.example.invalid/webhook',
+    oauth_callback_url: 'https://mr.example.invalid/api/v1/auth/oauth/forge/callback',
+    auth_mode: 'oauth_and_admin_token',
+    sqlite_path: '/data/mergerail.db',
+    env_pr_status_repos: ['acme/app'],
+    settings: {
+      access_token_ttl_min: 15,
+      refresh_token_ttl_days: 14,
+      cli_refresh_token_ttl_days: 30,
+      default_oauth_role: 'viewer',
+      webauthn_enabled: true,
+      log_level: 'info',
+      webhook_retention_days: 30,
+      audit_retention_days: 90,
+      update_check_enabled: true,
+      update_channel: 'stable',
+      notify_webhook_url: 'https://hooks.example.invalid/events',
+      notify_events: ['pr_ejected', 'batch_fallback'],
+    },
+    ...overrides,
+  }
+}
+
+describe('SettingsPage admin workspace', () => {
+  beforeEach(() => {
+    useUIStore.getState().setLocale('en')
+    vi.spyOn(api, 'getAuthStatus').mockResolvedValue({
+      auth_required: true,
+      authenticated: true,
+      user: {
+        id: 1,
+        username: 'admin',
+        display_name: 'Admin',
+        role: 'admin',
+        source: 'gitea_oauth',
+        disabled: false,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      capabilities: ['dashboard.read', 'users.manage'],
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('blocks non-admin users cleanly without calling getSystemSettings', async () => {
+    vi.spyOn(api, 'getAuthStatus').mockResolvedValue({
+      auth_required: true,
+      authenticated: true,
+      user: {
+        id: 2,
+        username: 'viewer',
+        display_name: 'Viewer',
+        role: 'viewer',
+        source: 'gitea_oauth',
+        disabled: false,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      capabilities: ['dashboard.read'],
+    })
+    const getSpy = vi.spyOn(api, 'getSystemSettings')
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <QueryClientProvider client={client}>
+          <SettingsPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByTestId('settings-access-denied')).toBeInTheDocument()
+    expect(getSpy).not.toHaveBeenCalled()
+  })
+
+  it('syncs URL ?section=, runs Probe Forge / SQLite Backup / Test Notification, and handles CAS save & secret clear', async () => {
+    vi.spyOn(api, 'getSystemSettings').mockResolvedValue(makeSettingsResponse())
+    const updateSpy = vi.spyOn(api, 'updateSystemSettings').mockImplementation(async (body) =>
+      makeSettingsResponse({
+        version: body.expected_version + 1,
+        notify_webhook_secret_configured: body.clear_notify_webhook_secret ? false : true,
+        settings: {
+          access_token_ttl_min: body.settings.access_token_ttl_min,
+          refresh_token_ttl_days: body.settings.refresh_token_ttl_days,
+          cli_refresh_token_ttl_days: body.settings.cli_refresh_token_ttl_days,
+          default_oauth_role: body.settings.default_oauth_role,
+          webauthn_enabled: body.settings.webauthn_enabled,
+          log_level: body.settings.log_level,
+          webhook_retention_days: body.settings.webhook_retention_days,
+          audit_retention_days: body.settings.audit_retention_days,
+          update_check_enabled: body.settings.update_check_enabled,
+          update_channel: body.settings.update_channel,
+          notify_webhook_url: body.settings.notify_webhook_url,
+          notify_events: body.settings.notify_events,
+        },
+      }),
+    )
+    vi.spyOn(api, 'probeForgeConnection').mockResolvedValue({
+      ok: true,
+      forge_type: 'gitea',
+      latency_ms: 42,
+      bot_login: 'mr-bot',
+      message: 'connected',
+    })
+    vi.spyOn(api, 'createSystemBackup').mockResolvedValue({
+      filename: 'mergerail-backup-20261219-120000.000.db',
+      size_bytes: 204800,
+      created_at: '2026-12-19T12:00:00Z',
+    })
+    vi.spyOn(api, 'sendTestNotification').mockResolvedValue({
+      ok: true,
+      status_code: 202,
+      latency_ms: 88,
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <QueryClientProvider client={client}>
+          <SettingsPage />
+          <LocationProbe />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByTestId('settings-version-badge')).toHaveTextContent('v4')
+    expect(screen.getByDisplayValue('https://mr.example.invalid/webhook')).toBeInTheDocument()
+
+    // Probe Forge action
+    fireEvent.click(screen.getByRole('button', { name: 'Probe Forge' }))
+    const probeBox = await screen.findByTestId('forge-probe-result')
+    expect(probeBox).toHaveTextContent('Connected')
+    expect(probeBox).toHaveTextContent('42 ms')
+    expect(probeBox).toHaveTextContent('Bot: mr-bot')
+
+    // Switch to security section -> URL updates to ?section=security
+    fireEvent.click(screen.getByRole('button', { name: 'Security & Sessions' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('loc')).toHaveTextContent('/settings?section=security')
+    })
+
+    const accessInput = screen.getByLabelText(/Access Token TTL/i)
+    fireEvent.change(accessInput, { target: { value: '30' } })
+    expect(screen.getByTestId('settings-dirty-badge')).toBeInTheDocument()
+
+    // Save with secret preserved (undefined secret, clear=false)
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expected_version: 4,
+          clear_notify_webhook_secret: false,
+          settings: expect.objectContaining({
+            access_token_ttl_min: 30,
+            notify_webhook_secret: undefined,
+          }),
+        }),
+      )
+      expect(screen.getByTestId('settings-version-badge')).toHaveTextContent('v5')
+    })
+
+    // Switch to maintenance section -> test SQLite Backup
+    fireEvent.click(screen.getByRole('button', { name: 'Maintenance & Logging' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('loc')).toHaveTextContent('/settings?section=maintenance')
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create SQLite Backup' }))
+    const backupBox = await screen.findByTestId('sqlite-backup-result')
+    expect(backupBox).toHaveTextContent('mergerail-backup-20261219-120000.000.db')
+    expect(backupBox).toHaveTextContent('200 KB')
+
+    // Switch to updates section -> test Send Test Notification & clear secret toggle
+    fireEvent.click(screen.getByRole('button', { name: 'Updates & Notifications' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('loc')).toHaveTextContent('/settings?section=updates')
+    })
+    expect(screen.getByTestId('notify-secret-status')).toHaveTextContent('Configured')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send Test Notification' }))
+    const notifyBox = await screen.findByTestId('notify-test-result')
+    expect(notifyBox).toHaveTextContent('Delivered (HTTP 202 · 88 ms)')
+
+    fireEvent.click(screen.getByLabelText(/Clear saved signing secret on save/i))
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          expected_version: 5,
+          clear_notify_webhook_secret: true,
+        }),
+      )
+      expect(screen.getByTestId('notify-secret-status')).toHaveTextContent('Not set')
+    })
+  })
+
+  it('shows 409 conflict reload notice when concurrent update fails', async () => {
+    vi.spyOn(api, 'getSystemSettings').mockResolvedValue(makeSettingsResponse())
+    vi.spyOn(api, 'updateSystemSettings').mockRejectedValue(
+      new ApiError(409, 'version_conflict', 'version conflict'),
+    )
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/settings?section=security']}>
+        <QueryClientProvider client={client}>
+          <SettingsPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    const accessInput = await screen.findByLabelText(/Access Token TTL/i)
+    fireEvent.change(accessInput, { target: { value: '25' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
+
+    expect(await screen.findByTestId('settings-conflict-banner')).toBeInTheDocument()
+  })
+})

@@ -80,8 +80,11 @@ type cachedDiscovery struct {
 type Service struct {
 	opts Options
 
-	mu    sync.RWMutex
-	cache *cachedDiscovery
+	mu                sync.RWMutex
+	checkEnabled      bool
+	channel           string
+	cache             *cachedDiscovery
+	onUpdateAvailable func(version, tag, releaseURL string)
 
 	applyMu sync.Mutex
 }
@@ -120,15 +123,44 @@ func NewService(opts Options) *Service {
 	if opts.BackupDir == "" && opts.StateDir != "" {
 		opts.BackupDir = filepath.Join(filepath.Dir(opts.StateDir), "backups")
 	}
-	return &Service{opts: opts}
+	return &Service{
+		opts:         opts,
+		checkEnabled: opts.CheckEnabled,
+		channel:      opts.Channel,
+	}
+}
+
+// WithUpdateAvailableCallback registers a hook invoked when upstream discovery detects a newer version.
+func (s *Service) WithUpdateAvailableCallback(fn func(version, tag, releaseURL string)) *Service {
+	s.mu.Lock()
+	s.onUpdateAvailable = fn
+	s.mu.Unlock()
+	return s
+}
+
+// ApplyRuntimeConfig dynamically updates update-check enablement and release channel without restart.
+func (s *Service) ApplyRuntimeConfig(checkEnabled bool, channel string) {
+	normChannel := "stable"
+	if strings.EqualFold(strings.TrimSpace(channel), "beta") || strings.EqualFold(strings.TrimSpace(channel), "prerelease") {
+		normChannel = "beta"
+	}
+	s.mu.Lock()
+	channelChanged := s.channel != normChannel
+	s.checkEnabled = checkEnabled
+	s.channel = normChannel
+	if channelChanged {
+		s.cache = nil
+	}
+	s.mu.Unlock()
 }
 
 // GetInfo returns build metadata, cached (or lazily fetched) upstream release info, and current operation status.
 func (s *Service) GetInfo(ctx context.Context, activeHeads int) Info {
-	if s.opts.CheckEnabled {
-		s.mu.RLock()
-		c := s.cache
-		s.mu.RUnlock()
+	s.mu.RLock()
+	enabled := s.checkEnabled
+	c := s.cache
+	s.mu.RUnlock()
+	if enabled {
 		if c == nil || time.Since(c.checkedAt) > s.opts.CacheTTL {
 			s.refresh(ctx)
 		}
@@ -138,10 +170,11 @@ func (s *Service) GetInfo(ctx context.Context, activeHeads int) Info {
 
 // ForceCheck triggers an upstream check unless the short cooldown is still active.
 func (s *Service) ForceCheck(ctx context.Context, activeHeads int) Info {
-	if s.opts.CheckEnabled {
-		s.mu.RLock()
-		c := s.cache
-		s.mu.RUnlock()
+	s.mu.RLock()
+	enabled := s.checkEnabled
+	c := s.cache
+	s.mu.RUnlock()
+	if enabled {
 		if c == nil || time.Since(c.checkedAt) >= s.opts.CheckCooldown {
 			s.refresh(ctx)
 		}
@@ -328,6 +361,8 @@ func SignPayload(body []byte, secret string) string {
 func (s *Service) snapshot(activeHeads int) Info {
 	s.mu.RLock()
 	c := s.cache
+	channel := s.channel
+	checkEnabled := s.checkEnabled
 	s.mu.RUnlock()
 
 	op := s.ReadStatus()
@@ -335,8 +370,8 @@ func (s *Service) snapshot(activeHeads int) Info {
 		CurrentVersion: s.opts.Build.Version,
 		GitCommit:      s.opts.Build.GitCommit,
 		BuildTime:      s.opts.Build.BuildTime,
-		Channel:        s.opts.Channel,
-		CheckEnabled:   s.opts.CheckEnabled,
+		Channel:        channel,
+		CheckEnabled:   checkEnabled,
 		ExecutorMode:   s.opts.ExecutorMode,
 		ActiveHeads:    activeHeads,
 		Operation:      op,
@@ -397,7 +432,10 @@ func (s *Service) refresh(ctx context.Context) {
 		return
 	}
 
-	best, ok := selectBestRelease(releases, s.opts.Channel)
+	s.mu.RLock()
+	channel := s.channel
+	s.mu.RUnlock()
+	best, ok := selectBestRelease(releases, channel)
 	if !ok {
 		s.mu.Lock()
 		s.cache = res
@@ -424,7 +462,12 @@ func (s *Service) refresh(ctx context.Context) {
 
 	s.mu.Lock()
 	s.cache = res
+	notifyFn := s.onUpdateAvailable
 	s.mu.Unlock()
+
+	if notifyFn != nil && res.latestVersion != "" && IsNewer(s.opts.Build.Version, res.latestVersion) {
+		notifyFn(res.latestVersion, res.latestTag, res.releaseURL)
+	}
 }
 
 func (s *Service) fetchGitHubReleases(ctx context.Context) ([]githubRelease, error) {

@@ -945,6 +945,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read dynamic instance system settings and read-only runtime diagnostics (admin only) */
+        get: operations["getSystemSettings"];
+        /** Update dynamic instance system settings with optimistic CAS version check (admin only) */
+        put: operations["updateSystemSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/settings/probe-forge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe configured Forge API connectivity and latency (admin only) */
+        post: operations["probeForgeConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/settings/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a timestamped WAL-consistent SQLite backup in the managed backups directory (admin only) */
+        post: operations["createSystemBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/settings/notify/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a live test notification using saved webhook notification settings (admin only) */
+        post: operations["sendTestNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1467,6 +1536,7 @@ export interface components {
             reconcile_idle_sec: number;
             cancel_superseded_main_ci: boolean;
             cancel_queued_pr_ci?: boolean;
+            pr_status_comment_enabled?: boolean;
             superseded_main_workflows: string[];
             batch_enabled?: boolean;
             batch_max_size?: number;
@@ -1508,6 +1578,7 @@ export interface components {
             ci_timeout_min?: number | null;
             cancel_superseded_main_ci?: boolean | null;
             cancel_queued_pr_ci?: boolean | null;
+            pr_status_comment_enabled?: boolean | null;
             superseded_main_workflows?: string[];
             batch_enabled?: boolean | null;
             batch_max_size?: number | null;
@@ -1692,6 +1763,84 @@ export interface components {
         ApplyUpdateRequest: {
             target_version?: string;
             force_when_busy?: boolean;
+        };
+        /** @enum {string} */
+        SystemLogLevel: "debug" | "info" | "warn" | "error";
+        /** @enum {string} */
+        SystemUpdateChannel: "stable" | "prerelease";
+        /** @enum {string} */
+        NotifyEventType: "pr_ejected" | "batch_fallback" | "webhook_signature_error" | "update_available";
+        SystemSettings: {
+            access_token_ttl_min: number;
+            refresh_token_ttl_days: number;
+            cli_refresh_token_ttl_days: number;
+            default_oauth_role: components["schemas"]["UserRole"];
+            webauthn_enabled: boolean;
+            log_level: components["schemas"]["SystemLogLevel"];
+            webhook_retention_days: number;
+            audit_retention_days: number;
+            update_check_enabled: boolean;
+            update_channel: components["schemas"]["SystemUpdateChannel"];
+            notify_webhook_url: string;
+            notify_events: components["schemas"]["NotifyEventType"][];
+        };
+        SystemSettingsWrite: {
+            access_token_ttl_min: number;
+            refresh_token_ttl_days: number;
+            cli_refresh_token_ttl_days: number;
+            default_oauth_role: components["schemas"]["UserRole"];
+            webauthn_enabled: boolean;
+            log_level: components["schemas"]["SystemLogLevel"];
+            webhook_retention_days: number;
+            audit_retention_days: number;
+            update_check_enabled: boolean;
+            update_channel: components["schemas"]["SystemUpdateChannel"];
+            notify_webhook_url: string;
+            /** @description Write-only HMAC-SHA256 secret; omit or leave empty to preserve the existing secret unless clear_notify_webhook_secret is true */
+            notify_webhook_secret?: string;
+            notify_events: components["schemas"]["NotifyEventType"][];
+        };
+        SystemSettingsResponse: {
+            version: number;
+            /** Format: date-time */
+            updated_at: string;
+            settings: components["schemas"]["SystemSettings"];
+            notify_webhook_secret_configured: boolean;
+            forge_type: string;
+            forge_url: string;
+            webhook_url: string;
+            oauth_callback_url: string;
+            /** @enum {string} */
+            auth_mode: "disabled" | "admin_token" | "oauth" | "oauth_and_admin_token";
+            sqlite_path: string;
+            env_pr_status_repos: string[];
+        };
+        SystemSettingsUpdateRequest: {
+            expected_version: number;
+            settings: components["schemas"]["SystemSettingsWrite"];
+            clear_notify_webhook_secret?: boolean;
+        };
+        ForgeProbeResponse: {
+            ok: boolean;
+            forge_type: string;
+            /** Format: int64 */
+            latency_ms: number;
+            bot_login?: string;
+            message?: string;
+        };
+        SystemBackupResponse: {
+            filename: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        NotifyTestResponse: {
+            ok: boolean;
+            status_code: number;
+            /** Format: int64 */
+            latency_ms: number;
+            error?: string;
         };
     };
     responses: never;
@@ -3325,6 +3474,182 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateOperationStatus"];
+                };
+            };
+        };
+    };
+    getSystemSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current system settings and runtime diagnostics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemSettingsResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateSystemSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SystemSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated system settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemSettingsResponse"];
+                };
+            };
+            /** @description Invalid settings payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Settings version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    probeForgeConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forge probe result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeProbeResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createSystemBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SQLite backup metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemBackupResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sendTestNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Test webhook delivery result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyTestResponse"];
+                };
+            };
+            /** @description Notification webhook URL is not configured */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

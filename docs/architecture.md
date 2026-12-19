@@ -6,15 +6,17 @@
 cmd/mergeraild (explicit dependency assembly, zero init() magic)
   ├── internal/router   (Gin wiring, Dual-Token Auth middleware, OAuth2 routes, /webhook, /metrics, Embedded SPA)
   ├── internal/auth     (HS256 Access JWT, rotating opaque Refresh sessions, Gitea OAuth2+PKCE, R1 11-capability RBAC, CSRF & rate limiter)
-  ├── internal/handler  (Strict OpenAPI REST handlers: overview, analytics, queues, repos, policies, events, auth, access, system_update)
+  ├── internal/handler  (Strict OpenAPI REST handlers: overview, analytics, queues, repos, policies, events, auth, access, system_update, system_settings)
+  ├── internal/settings (Thread-safe CAS runtime settings manager + live subscribers for slog.LevelVar, auth, updater, and notify)
+  ├── internal/notify   (Bounded non-blocking async outbound webhook notifier with HMAC-SHA256 signing & test probe)
   ├── internal/metrics  (Zero-dependency Prometheus / OpenMetrics v0.0.4 /metrics exporter)
   ├── internal/webhook  (HMAC-SHA256 Gitea webhook verifier, delivery recorder, & debounced signal)
   ├── internal/policy   (3-layer runtime policy + zero-HTTP EffectiveLocal fast path)
   └── internal/scheduler (Per-repo mutex + Pool Quota Strategy + Serial/Batch Coordinator + Queued-PR CI Canceller + Dual-Source CI Evaluator)
-        ├── internal/domain   (Pure models, queue/batch states, EjectCategory, timing helpers, priority ordering)
+        ├── internal/domain   (Pure models, queue/batch states, EjectCategory, timing helpers, priority ordering, system settings)
         ├── internal/forge    (ForgeClient port -> internal/forge/gitea REST v1 adapter)
         ├── internal/gitops   (Isolated local git batch builder with GIT_CONFIG_COUNT auth, core.hooksPath=/dev/null, & single-PR conflict ejection)
-        ├── internal/store    (Store port -> internal/store/sqlite WAL + embedded migrations 001..004)
+        ├── internal/store    (Store port -> internal/store/sqlite WAL + embedded migrations 001..009)
         └── internal/resolver (Phase 2 ConflictResolver port -> NoopResolver default)
 ```
 
@@ -55,7 +57,7 @@ The batch builder persists the candidate branch and commit before pushing. If pu
 
 ## Optional Forge PR status comment
 
-Set `MERGERAIL_PR_STATUS_REPOS` to a comma-separated list of exact `owner/repo` names, then restart MergeRail. The setting defaults to empty. Only opted-in, managed repositories with a live, unpaused queue publish status. Use a dedicated Forge service account with permission to read and write PR comments.
+Enable PR status comments dynamically without restart via `pr_status_comment_enabled` on the Global Policy or per-repository `RepoOverride` in `/policies`, or statically via `MERGERAIL_PR_STATUS_REPOS` (comma-separated exact `owner/repo` names; evaluated as `effective.pr_status_comment_enabled || env_repos.includes(repo)`). Only opted-in, managed repositories with a live, unpaused queue publish status. Use a dedicated Forge service account with permission to read and write PR comments.
 
 MergeRail publishes one summary for a tracked PR. It updates the summary as the PR enters or leaves the queue, waits on dependencies or CI, builds a candidate, or awaits a Forge write confirmation. The summary contains fixed status text and relevant commit IDs. Existing ejection and batch-fallback comments keep their configured behavior.
 
@@ -78,7 +80,7 @@ Migration `002_metrics_and_telemetry.sql` extends SQLite with first-class value 
 
 - **Per-Stage Timestamps**: `queue_items` records `enqueued_at` → `promoted_at` → `ci_started_at` → `completed_at`, enabling accurate `LeadTimeSec`, `WaitTimeSec`, `CITimeSec`, and P50/average latency metrics.
 - **Automation & Guard Accounting**: Tracks `branch_update_count`, `merged_by_queue` (separating queue auto-merges from external manual merges), and structured `eject_category` (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`).
-- **Webhook Pulse**: `webhook_deliveries` records every webhook outcome (`accepted`, `ignored`, `invalid_signature`, `bad_request`) and is automatically pruned to a 30-day rolling window during the idle reconcile loop.
+- **Webhook Pulse & Rolling Retention**: `webhook_deliveries` records every webhook outcome (`accepted`, `ignored`, `invalid_signature`, `bad_request`). Both `webhook_deliveries` and `audit_events` are automatically pruned during the idle reconcile loop according to dynamic `webhook_retention_days` (default 30d) and `audit_retention_days` (default 90d) from `/settings`.
 - **Zero-HTTP Read Path**: Both `GET /api/v1/analytics` and `GET /metrics` resolve repository state exclusively from SQLite and `policy.Manager.EffectiveLocal(...)`, never blocking on external Gitea API calls.
 
 See [docs/observability-and-ui.md](docs/observability-and-ui.md) for the Prometheus metric catalog, ECharts dashboard design, and mobile/tablet responsive contract, and [docs/security-and-auth.md](docs/security-and-auth.md) for Dual-Token Auth, Gitea OAuth2, R1 RBAC, and reverse-proxy hardening.

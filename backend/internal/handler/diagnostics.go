@@ -131,7 +131,7 @@ func buildDiagnosticRecommendations(
 
 	if gp.DryRun {
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.Warning,
+			Severity:        generated.DiagnosticRecommendationSeverityWarning,
 			Code:            "dry_run_active",
 			Title:           "Global dry-run mode is active",
 			Message:         "Merge queue is running in dry-run mode; branches are not updated and pull requests are not merged automatically.",
@@ -141,7 +141,7 @@ func buildDiagnosticRecommendations(
 
 	if !gp.CancelQueuedPRCI {
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.Info,
+			Severity:        generated.DiagnosticRecommendationSeverityInfo,
 			Code:            "queued_pr_ci_cancellation_disabled",
 			Title:           "Preempted queued PR CI cancellation is disabled",
 			Message:         "Waiting PRs continue consuming CI runner slots while an active head or batch is already testing on the same base branch.",
@@ -151,7 +151,7 @@ func buildDiagnosticRecommendations(
 
 	if analytics.Webhook.InvalidSig24H > 0 {
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.Action,
+			Severity:        generated.DiagnosticRecommendationSeverityAction,
 			Code:            "webhook_signature_failures",
 			Title:           "Webhook HMAC signature failures detected",
 			Message:         fmt.Sprintf("%d webhook delivery(ies) failed HMAC verification in the last 24h.", analytics.Webhook.InvalidSig24H),
@@ -166,7 +166,7 @@ func buildDiagnosticRecommendations(
 			rate = *analytics.Summary.AutomationRate
 		}
 		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.Warning,
+			Severity:        generated.DiagnosticRecommendationSeverityWarning,
 			Code:            "external_bypass_detected",
 			Title:           "Pull requests are bypassing the merge queue",
 			Message:         fmt.Sprintf("%d PR(s) were merged externally vs %d merged by queue (automation rate %.1f%%).", analytics.Summary.MergedExternally, analytics.Summary.MergedByQueue, rate),
@@ -181,7 +181,7 @@ func buildDiagnosticRecommendations(
 		repoName := d.FullName
 		if d.DryRun && !gp.DryRun {
 			recs = append(recs, generated.DiagnosticRecommendation{
-				Severity:        generated.Warning,
+				Severity:        generated.DiagnosticRecommendationSeverityWarning,
 				Code:            "dry_run_active",
 				Repo:            &repoName,
 				Title:           "Repository dry-run override is active",
@@ -191,7 +191,7 @@ func buildDiagnosticRecommendations(
 		}
 		if !d.HasBranchProtection {
 			recs = append(recs, generated.DiagnosticRecommendation{
-				Severity:        generated.Action,
+				Severity:        generated.DiagnosticRecommendationSeverityAction,
 				Code:            "missing_branch_protection",
 				Repo:            &repoName,
 				Title:           "Default branch lacks branch protection",
@@ -200,7 +200,7 @@ func buildDiagnosticRecommendations(
 			})
 		} else if !d.BlockOnOutdatedBranch {
 			recs = append(recs, generated.DiagnosticRecommendation{
-				Severity:        generated.Warning,
+				Severity:        generated.DiagnosticRecommendationSeverityWarning,
 				Code:            "outdated_branch_not_blocked",
 				Repo:            &repoName,
 				Title:           "Branch protection does not block outdated PR branches",
@@ -210,7 +210,7 @@ func buildDiagnosticRecommendations(
 		}
 		if !gp.BatchEnabled && d.BatchCompatible {
 			recs = append(recs, generated.DiagnosticRecommendation{
-				Severity:        generated.Info,
+				Severity:        generated.DiagnosticRecommendationSeverityInfo,
 				Code:            "batch_disabled_on_compatible_repo",
 				Repo:            &repoName,
 				Title:           "Speculative batching is disabled on a compatible repository",

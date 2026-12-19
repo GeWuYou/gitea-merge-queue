@@ -341,7 +341,7 @@ func (s *Service) ApproveCLIAuthRequest(
 	}
 
 	if expiresInDays <= 0 {
-		expiresInDays = DefaultCLIRefreshDays
+		expiresInDays = s.cliRefreshTokenDays()
 	} else if expiresInDays < MinCLIRefreshDays {
 		expiresInDays = MinCLIRefreshDays
 	} else if expiresInDays > MaxCLIRefreshDays {
@@ -554,7 +554,7 @@ func (s *Service) RefreshCLI(ctx context.Context, rawRefreshToken, userAgent, ip
 	// Preserve the approved refresh expiry bound (never extend beyond the granted lifetime).
 	newExp := existing.ExpiresAt
 	if newExp.IsZero() {
-		newExp = now.Add(time.Duration(DefaultCLIRefreshDays) * 24 * time.Hour)
+		newExp = now.Add(time.Duration(s.cliRefreshTokenDays()) * 24 * time.Hour)
 	}
 
 	rotated, reusedFamilyID, err := s.store.RotateAuthSession(ctx, oldHash, newHash, newExp, userAgent, ip)
@@ -580,13 +580,14 @@ func (s *Service) RefreshCLI(ctx context.Context, rawRefreshToken, userAgent, ip
 	}
 
 	effRole := resolveEffectiveSessionRole(*user, rotated.RoleCap)
-	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, string(effRole), rotated.FamilyID, now, s.opts.AccessTokenTTL)
+	accessTTL := s.accessTokenTTL()
+	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, string(effRole), rotated.FamilyID, now, accessTTL)
 	if err != nil {
 		return TokenPair{}, err
 	}
 	return TokenPair{
 		AccessToken:      accessJWT,
-		ExpiresInSec:     int(s.opts.AccessTokenTTL.Seconds()),
+		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: rotated.ExpiresAt,
 		Actor:            actorFromUserWithCap(*user, "jwt", rotated.FamilyID, "cli", rotated.RoleCap, rotated.Scopes),
@@ -605,7 +606,7 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 	now := s.now()
 	days := req.ApprovedExpiresDays
 	if days < MinCLIRefreshDays {
-		days = DefaultCLIRefreshDays
+		days = s.cliRefreshTokenDays()
 	} else if days > MaxCLIRefreshDays {
 		days = MaxCLIRefreshDays
 	}
@@ -641,7 +642,8 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 	}
 
 	effRole := resolveEffectiveSessionRole(*user, req.ApprovedRole)
-	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, string(effRole), familyID, now, s.opts.AccessTokenTTL)
+	accessTTL := s.accessTokenTTL()
+	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, string(effRole), familyID, now, accessTTL)
 	if err != nil {
 		return TokenPair{}, err
 	}
@@ -655,7 +657,7 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 
 	return TokenPair{
 		AccessToken:      accessJWT,
-		ExpiresInSec:     int(s.opts.AccessTokenTTL.Seconds()),
+		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
 		Actor:            actorFromUserWithCap(*user, "jwt", familyID, "cli", req.ApprovedRole, req.ApprovedScopes),

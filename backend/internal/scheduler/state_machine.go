@@ -40,7 +40,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 	})
 
 	eff := e.policy.Effective(ctx, owner, repo, repoInfo.DefaultBranch)
-	if e.prStatuses != nil && e.prStatuses.includes(fullName) && livePRStatusPolicy(eff, fullName) {
+	if e.prStatusEnabledForRepo(eff, fullName) {
 		defer e.submitLivePRStatuses(ctx, fullName, repoInfo.DefaultBranch, eff.ReconcileActiveSec)
 	}
 	openPRs, err := e.forge.ListOpenPulls(ctx, owner, repo)
@@ -934,6 +934,17 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 	if !e.transition(ctx, &item, domain.StateEjected, "ejected", reason) {
 		return false
 	}
+	e.notify(
+		domain.NotifyEventPREjected,
+		fmt.Sprintf("PR #%d ejected from %s (%s)", item.PRNumber, item.RepoFullName, item.EjectCategory),
+		map[string]any{
+			"repo":      item.RepoFullName,
+			"pr_number": item.PRNumber,
+			"category":  string(item.EjectCategory),
+			"reason":    reason,
+			"head_sha":  item.HeadSHA,
+		},
+	)
 	// Immediately advance next PR in this repo and notify sibling repos in the same pool.
 	e.NotifyRepo(owner, repo)
 	e.NotifyAllActive()
@@ -1092,7 +1103,12 @@ func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next do
 		CreatedAt:    now,
 	})
 	if next.IsTerminal() && e.prStatuses != nil {
-		e.prStatuses.submit(*item, nil, "", now, 0)
+		if owner, repo, ok := splitRepoFullName(item.RepoFullName); ok {
+			eff := e.policy.EffectiveLocal(owner, repo, item.BaseBranch)
+			if e.prStatusEnabledForRepo(eff, item.RepoFullName) {
+				e.prStatuses.submit(*item, nil, "", now, 0)
+			}
+		}
 	}
 	return true
 }

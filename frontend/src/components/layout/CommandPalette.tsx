@@ -12,6 +12,7 @@ import {
   RefreshCw,
   ScrollText,
   Search,
+  Settings,
   Sliders,
   Sun,
 } from 'lucide-react'
@@ -86,6 +87,17 @@ export function CommandPalette() {
             },
           ]
         : []),
+      ...(can('users.manage')
+        ? [
+            {
+              id: 'nav-settings',
+              group: t.command.groupNav,
+              label: t.nav.settings,
+              icon: Settings,
+              run: () => navigate('/settings'),
+            },
+          ]
+        : []),
       ...(can('queues.operate')
         ? [
             {
@@ -129,7 +141,7 @@ export function CommandPalette() {
         run: () => toggleLocale(),
       },
     ],
-    [t, theme, navigate, qc, showToast, setUpdateModalOpen, toggleTheme, toggleLocale],
+    [t, theme, authRequired, can, navigate, qc, showToast, setUpdateModalOpen, toggleTheme, toggleLocale],
   )
 
   const filtered = useMemo(() => {

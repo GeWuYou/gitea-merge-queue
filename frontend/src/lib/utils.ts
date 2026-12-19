@@ -136,3 +136,17 @@ export function formatElapsedSince(iso?: string | null, nowMs: number = Date.now
   if (Number.isNaN(ts)) return '—'
   return formatDuration(Math.max(0, Math.floor((nowMs - ts) / 1000)))
 }
+
+export function formatBytes(bytes?: number | null, locale: Locale = 'en'): string {
+  if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1024) return `${formatNumber(Math.round(bytes), locale)} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let val = bytes / 1024
+  let idx = 0
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024
+    idx += 1
+  }
+  const rounded = val >= 10 ? Math.round(val) : Math.round(val * 10) / 10
+  return `${formatNumber(rounded, locale)} ${units[idx]}`
+}

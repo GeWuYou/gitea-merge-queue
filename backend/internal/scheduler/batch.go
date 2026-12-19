@@ -753,6 +753,17 @@ func (e *Engine) fallbackBatch(
 		HeadSHA:      batch.BatchHeadSHA,
 		Message:      fmt.Sprintf("Batch #%d (%s) failed (%s); falling back to %s", batch.ID, formatPRList(batch.MemberPRs), reason, strategy),
 	})
+	e.notify(
+		domain.NotifyEventBatchFallback,
+		fmt.Sprintf("Batch #%d in %s fell back to %s (%s)", batch.ID, batch.RepoFullName, strategy, formatPRList(batch.MemberPRs)),
+		map[string]any{
+			"repo":       batch.RepoFullName,
+			"batch_id":   batch.ID,
+			"member_prs": batch.MemberPRs,
+			"strategy":   strategy,
+			"reason":     reason,
+		},
+	)
 	e.NotifyRepo(owner, repo)
 }
 

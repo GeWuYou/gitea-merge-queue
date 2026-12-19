@@ -79,6 +79,7 @@ type Store interface {
 	FirstEventTime(ctx context.Context) (*time.Time, error)
 	CountAllEventsByKind(ctx context.Context) (map[string]int, error)
 	CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCount, error)
+	PruneAuditEvents(ctx context.Context, before time.Time) error
 
 	// Webhook telemetry
 	AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error
@@ -133,6 +134,10 @@ type Store interface {
 	RevokeAPIToken(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error
 
 	TouchUserLastLogin(ctx context.Context, userID int64, at time.Time) error
+
+	// System settings (single-row CAS)
+	GetSystemSettings(ctx context.Context) (*domain.SystemSettingsRecord, error)
+	UpsertSystemSettings(ctx context.Context, settings domain.SystemSettings, expectedVersion int) (domain.SystemSettingsRecord, error)
 
 	// WebAuthn / Passkey credentials
 	CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) (domain.PasskeyCredential, error)

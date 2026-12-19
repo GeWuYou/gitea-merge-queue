@@ -7,9 +7,11 @@ import (
 	"github.com/GeWuYou/mergerail/internal/config"
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/gitops"
+	"github.com/GeWuYou/mergerail/internal/notify"
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/resolver"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
+	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
@@ -33,6 +35,8 @@ func assembleQueue(
 	cfg config.Config,
 	st store.Store,
 	fc forge.Client,
+	settingsMgr *settings.Manager,
+	notifier *notify.WebhookNotifier,
 	logger *slog.Logger,
 ) (*policy.Manager, *scheduler.Engine, error) {
 	bootstrap, err := config.LoadBootstrapPolicy(cfg.BootstrapConfig)
@@ -47,6 +51,8 @@ func assembleQueue(
 		WithForgeType(cfg.ForgeType).
 		WithForgeURLs(cfg.ForgeURL, cfg.ForgePublicURL).
 		WithPRStatusRepos(cfg.PRStatusRepos).
+		WithSettingsProvider(settingsMgr).
+		WithNotifier(notifier).
 		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.ForgeURL, cfg.ForgeToken))
 	return pm, eng, nil
 }

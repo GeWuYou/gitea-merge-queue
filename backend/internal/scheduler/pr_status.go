@@ -54,25 +54,45 @@ type prStatusPublisher struct {
 	deliveries map[prStatusKey]*prStatusDelivery
 }
 
-func (e *Engine) WithPRStatusRepos(repos []string) *Engine {
-	comments, ok := e.forge.(forge.StatusComments)
-	if len(repos) == 0 || !ok {
-		return e
-	}
+func newPRStatusPublisher(comments forge.StatusComments, repos []string) *prStatusPublisher {
 	selected := make(map[string]struct{}, len(repos))
 	for _, repo := range repos {
-		selected[strings.ToLower(repo)] = struct{}{}
+		if trimmed := strings.ToLower(strings.TrimSpace(repo)); trimmed != "" {
+			selected[trimmed] = struct{}{}
+		}
 	}
-	e.prStatuses = &prStatusPublisher{
-		repos: selected, comments: comments, wake: make(chan struct{}, 1),
-		pending: make(map[prStatusKey]prStatusRequest), deliveries: make(map[prStatusKey]*prStatusDelivery),
+	return &prStatusPublisher{
+		repos:      selected,
+		comments:   comments,
+		wake:       make(chan struct{}, 1),
+		pending:    make(map[prStatusKey]prStatusRequest),
+		deliveries: make(map[prStatusKey]*prStatusDelivery),
 	}
+}
+
+func (e *Engine) WithPRStatusRepos(repos []string) *Engine {
+	comments, ok := e.forge.(forge.StatusComments)
+	if !ok {
+		return e
+	}
+	e.prStatuses = newPRStatusPublisher(comments, repos)
 	return e
 }
 
 func (p *prStatusPublisher) includes(repo string) bool {
+	if p == nil {
+		return false
+	}
 	_, selected := p.repos[strings.ToLower(repo)]
 	return selected
+}
+
+func (p *prStatusPublisher) enabledFor(eff domain.EffectivePolicy, repo string) bool {
+	return livePRStatusPolicy(eff, repo) && (eff.PRStatusCommentEnabled || p.includes(repo))
+}
+
+func (e *Engine) prStatusEnabledForRepo(eff domain.EffectivePolicy, repo string) bool {
+	return e.prStatuses != nil && e.prStatuses.enabledFor(eff, repo)
 }
 
 func livePRStatusPolicy(eff domain.EffectivePolicy, repo string) bool {
@@ -105,7 +125,7 @@ func (e *Engine) submitLivePRStatuses(ctx context.Context, repo, defaultBranch s
 }
 
 func (p *prStatusPublisher) submit(item domain.QueueItem, batch *domain.QueueBatch, defaultBranch string, now time.Time, reconcileSec int) {
-	if item.PRNumber < 1 || !p.includes(item.RepoFullName) {
+	if p == nil || item.PRNumber < 1 {
 		return
 	}
 	body := renderPRStatus(item, batch, now, reconcileSec)
@@ -221,7 +241,7 @@ func (p *prStatusPublisher) deliver(ctx context.Context, e *Engine, delivery *pr
 			}
 		}
 	}
-	if defaultBranch == "" || !livePRStatusPolicy(e.policy.EffectiveLocal(owner, repo, defaultBranch), request.repo) {
+	if defaultBranch == "" || !p.enabledFor(e.policy.EffectiveLocal(owner, repo, defaultBranch), request.repo) {
 		return
 	}
 	bot, ready := e.BotUser()

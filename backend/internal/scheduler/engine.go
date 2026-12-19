@@ -49,6 +49,16 @@ type RuntimeSnapshot struct {
 	UnprotectedRepos int
 }
 
+// EventNotifier dispatches asynchronous outbound operational alerts.
+type EventNotifier interface {
+	Notify(event, summary string, details map[string]any)
+}
+
+// SettingsProvider supplies dynamic runtime settings (e.g. retention windows).
+type SettingsProvider interface {
+	Current() domain.SystemSettings
+}
+
 // Engine coordinates webhook wakeups, background reconciliation, per-repo locks, and pool scheduling.
 type Engine struct {
 	store          store.Store
@@ -60,6 +70,8 @@ type Engine struct {
 	resolver       resolver.ConflictResolver
 	gitBuilder     gitops.Builder
 	prStatuses     *prStatusPublisher
+	notifier       EventNotifier
+	settings       SettingsProvider
 	strategy       SchedulingStrategy
 	logger         *slog.Logger
 
@@ -129,10 +141,31 @@ func NewEngine(
 		wakeCh:         make(chan string, 256),
 		queued:         make(map[string]struct{}),
 	}
+	if comments, ok := fc.(forge.StatusComments); ok {
+		e.prStatuses = newPRStatusPublisher(comments, nil)
+	}
 	pm.Subscribe(func() {
 		e.NotifyAllKnown()
 	})
 	return e
+}
+
+// WithNotifier attaches an optional outbound webhook notifier for ejection and batch fallback alerts.
+func (e *Engine) WithNotifier(n EventNotifier) *Engine {
+	e.notifier = n
+	return e
+}
+
+// WithSettingsProvider attaches a dynamic settings provider for retention cleanup schedules.
+func (e *Engine) WithSettingsProvider(p SettingsProvider) *Engine {
+	e.settings = p
+	return e
+}
+
+func (e *Engine) notify(event, summary string, details map[string]any) {
+	if e != nil && e.notifier != nil {
+		e.notifier.Notify(event, summary, details)
+	}
 }
 
 // WithGitBuilder attaches an optional gitops.Builder to enable speculative batch mode.
@@ -284,13 +317,25 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 				}
 				e.statsMu.Unlock()
 				if shouldPrune {
-					go func(cutoff time.Time) {
+					webhookDays := 30
+					auditDays := 90
+					if e.settings != nil {
+						cur := e.settings.Current()
+						if cur.WebhookRetentionDays >= 1 {
+							webhookDays = cur.WebhookRetentionDays
+						}
+						if cur.AuditRetentionDays >= 7 {
+							auditDays = cur.AuditRetentionDays
+						}
+					}
+					go func(runNow time.Time, whDays, audDays int) {
 						pruneCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 						defer cancel()
-						_ = e.store.PruneWebhookDeliveries(pruneCtx, cutoff)
-						_ = e.store.DeleteExpiredAuthSessions(pruneCtx, now.Add(-14*24*time.Hour))
-						_ = e.store.PruneExpiredCLIAuthRequests(pruneCtx, now.Add(-24*time.Hour))
-					}(now.Add(-30 * 24 * time.Hour))
+						_ = e.store.PruneWebhookDeliveries(pruneCtx, runNow.Add(-time.Duration(whDays)*24*time.Hour))
+						_ = e.store.PruneAuditEvents(pruneCtx, runNow.Add(-time.Duration(audDays)*24*time.Hour))
+						_ = e.store.DeleteExpiredAuthSessions(pruneCtx, runNow.Add(-14*24*time.Hour))
+						_ = e.store.PruneExpiredCLIAuthRequests(pruneCtx, runNow.Add(-24*time.Hour))
+					}(now, webhookDays, auditDays)
 				}
 			}
 		}

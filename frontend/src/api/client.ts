@@ -59,6 +59,16 @@ export type UpdateInfoResponse = components['schemas']['UpdateInfoResponse']
 export type UpdateOperationStatus = components['schemas']['UpdateOperationStatus']
 export type UpdateOperationState = components['schemas']['UpdateOperationState']
 export type ApplyUpdateRequest = components['schemas']['ApplyUpdateRequest']
+export type SystemLogLevel = components['schemas']['SystemLogLevel']
+export type SystemUpdateChannel = components['schemas']['SystemUpdateChannel']
+export type NotifyEventType = components['schemas']['NotifyEventType']
+export type SystemSettings = components['schemas']['SystemSettings']
+export type SystemSettingsWrite = components['schemas']['SystemSettingsWrite']
+export type SystemSettingsResponse = components['schemas']['SystemSettingsResponse']
+export type SystemSettingsUpdateRequest = components['schemas']['SystemSettingsUpdateRequest']
+export type ForgeProbeResponse = components['schemas']['ForgeProbeResponse']
+export type SystemBackupResponse = components['schemas']['SystemBackupResponse']
+export type NotifyTestResponse = components['schemas']['NotifyTestResponse']
 
 export class ApiError extends Error {
   status: number
@@ -590,4 +600,22 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getSystemUpdateStatus: () => request<UpdateOperationStatus>('/api/v1/system/update/status'),
+  getSystemSettings: () => request<SystemSettingsResponse>('/api/v1/system/settings'),
+  updateSystemSettings: (body: SystemSettingsUpdateRequest) =>
+    request<SystemSettingsResponse>('/api/v1/system/settings', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  probeForgeConnection: () =>
+    request<ForgeProbeResponse>('/api/v1/system/settings/probe-forge', {
+      method: 'POST',
+    }),
+  createSystemBackup: () =>
+    request<SystemBackupResponse>('/api/v1/system/settings/backup', {
+      method: 'POST',
+    }),
+  sendTestNotification: () =>
+    request<NotifyTestResponse>('/api/v1/system/settings/notify/test', {
+      method: 'POST',
+    }),
 }
