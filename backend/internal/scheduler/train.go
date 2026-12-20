@@ -1,0 +1,388 @@
+package scheduler
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
+)
+
+const maxDeferredConflictKeys = 256
+
+type trainState struct {
+	mu                sync.Mutex
+	bisectCaps        map[string]int
+	deferredConflicts map[string]struct{}
+}
+
+func newTrainState() *trainState {
+	return &trainState{
+		bisectCaps:        make(map[string]int),
+		deferredConflicts: make(map[string]struct{}),
+	}
+}
+
+func (e *Engine) ensureTrainState() *trainState {
+	if e.train == nil {
+		e.train = newTrainState()
+	}
+	return e.train
+}
+
+func (e *Engine) getBisectCap(fullName, baseBranch string) int {
+	ts := e.ensureTrainState()
+	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.bisectCaps[key]
+}
+
+func (e *Engine) setBisectCap(fullName, baseBranch string, capSize int) {
+	ts := e.ensureTrainState()
+	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if capSize <= 0 {
+		delete(ts.bisectCaps, key)
+	} else {
+		ts.bisectCaps[key] = capSize
+	}
+}
+
+func deferredConflictKey(fullName, baseBranch, parentSHA string, prNum int, headSHA string) string {
+	return strings.ToLower(fullName) + "\x00" + baseBranch + "\x00" + strings.ToLower(parentSHA) + "\x00" + strconv.Itoa(prNum) + "\x00" + strings.ToLower(headSHA)
+}
+
+func (e *Engine) isDeferredConflict(fullName, baseBranch, parentSHA string, prNum int, headSHA string) bool {
+	if parentSHA == "" || headSHA == "" {
+		return false
+	}
+	ts := e.ensureTrainState()
+	key := deferredConflictKey(fullName, baseBranch, parentSHA, prNum, headSHA)
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	_, ok := ts.deferredConflicts[key]
+	return ok
+}
+
+func (e *Engine) markDeferredConflict(fullName, baseBranch, parentSHA string, prNum int, headSHA string) bool {
+	if parentSHA == "" || headSHA == "" {
+		return false
+	}
+	ts := e.ensureTrainState()
+	key := deferredConflictKey(fullName, baseBranch, parentSHA, prNum, headSHA)
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if _, exists := ts.deferredConflicts[key]; exists {
+		return false
+	}
+	if len(ts.deferredConflicts) >= maxDeferredConflictKeys {
+		clear(ts.deferredConflicts)
+	}
+	ts.deferredConflicts[key] = struct{}{}
+	return true
+}
+
+func (e *Engine) clearDeferredConflictsForBranch(fullName, baseBranch string) {
+	ts := e.ensureTrainState()
+	prefix := strings.ToLower(fullName) + "\x00" + baseBranch + "\x00"
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for k := range ts.deferredConflicts {
+		if strings.HasPrefix(k, prefix) {
+			delete(ts.deferredConflicts, k)
+		}
+	}
+}
+
+func (e *Engine) usesSpeculativeTrain(eff domain.EffectivePolicy) bool {
+	return eff.Enabled && !eff.Paused && !eff.DryRun &&
+		eff.BatchEnabled && eff.EffectiveSpeculativeDepth() > 1 &&
+		e.usesVerifiedFastForward(eff) && e.gitBuilder != nil
+}
+
+// tryStartSpeculativeTrainSlot launches a trailing speculative slot (TrainPosition >= 1)
+// behind an active deterministic head/batch when speculative_depth > 1 and pool capacity permits.
+func (e *Engine) tryStartSpeculativeTrainSlot(
+	ctx context.Context,
+	owner, repo string,
+	repoInfo forge.Repository,
+	eff domain.EffectivePolicy,
+	reloaded []domain.QueueItem,
+	activeBatches []domain.QueueBatch,
+) bool {
+	if !e.usesSpeculativeTrain(eff) || !repoInfo.AutodetectManualMerge {
+		return false
+	}
+	fullName := owner + "/" + repo
+	depth := eff.EffectiveSpeculativeDepth()
+
+	byBaseQueued := make(map[string][]domain.QueueItem)
+	for _, it := range reloaded {
+		if it.State == domain.StateQueued && !it.ForceSerial {
+			byBaseQueued[it.BaseBranch] = append(byBaseQueued[it.BaseBranch], it)
+		}
+	}
+	if len(byBaseQueued) == 0 {
+		return false
+	}
+
+	batchesByBase := make(map[string][]domain.QueueBatch)
+	for _, b := range activeBatches {
+		if b.State.IsActive() {
+			batchesByBase[b.BaseBranch] = append(batchesByBase[b.BaseBranch], b)
+		}
+	}
+	serialHeadByBase := make(map[string]*domain.QueueItem)
+	for i := range reloaded {
+		it := reloaded[i]
+		if it.BatchID == 0 && it.State.IsActive() {
+			cp := it
+			serialHeadByBase[it.BaseBranch] = &cp
+		}
+	}
+
+	started := false
+	for baseBranch, queued := range byBaseQueued {
+		branchBatches := batchesByBase[baseBranch]
+		sort.Slice(branchBatches, func(i, j int) bool {
+			if branchBatches[i].TrainPosition != branchBatches[j].TrainPosition {
+				return branchBatches[i].TrainPosition < branchBatches[j].TrainPosition
+			}
+			return branchBatches[i].ID < branchBatches[j].ID
+		})
+		serialHead := serialHeadByBase[baseBranch]
+		chainLen := len(branchBatches)
+		if serialHead != nil && (len(branchBatches) == 0 || branchBatches[0].TrainPosition > 0) {
+			chainLen++
+		}
+		if chainLen == 0 || chainLen >= depth {
+			continue
+		}
+
+		var parentSHA, parentRef string
+		var parentBatchID int64
+		var nextPos int
+		if len(branchBatches) > 0 {
+			tail := branchBatches[len(branchBatches)-1]
+			if tail.State == domain.BatchBuilding || tail.BatchHeadSHA == "" || tail.BatchBranch == "" {
+				continue
+			}
+			parentSHA = tail.BatchHeadSHA
+			parentRef = "refs/heads/" + tail.BatchBranch
+			parentBatchID = tail.ID
+			nextPos = tail.TrainPosition + 1
+		} else if serialHead != nil {
+			if (serialHead.State != domain.StateWaitingCI && serialHead.State != domain.StateMerging) || serialHead.HeadSHA == "" {
+				continue
+			}
+			parentSHA = serialHead.HeadSHA
+			parentRef = fmt.Sprintf("refs/pull/%d/head", serialHead.PRNumber)
+			parentBatchID = 0
+			nextPos = 1
+		} else {
+			continue
+		}
+		if nextPos >= depth {
+			continue
+		}
+
+		sort.Slice(queued, func(i, j int) bool { return domain.PriorityLess(queued[i], queued[j]) })
+		eligible := make([]domain.QueueItem, 0, len(queued))
+		for _, cand := range queued {
+			if e.isDeferredConflict(fullName, baseBranch, parentSHA, cand.PRNumber, cand.HeadSHA) {
+				continue
+			}
+			eligible = append(eligible, cand)
+		}
+		if len(eligible) == 0 {
+			continue
+		}
+
+		compatible, _, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, baseBranch)
+		if !compatible {
+			continue
+		}
+		maxSize := eff.EffectiveBatchMaxSize()
+		if len(eligible) > maxSize {
+			eligible = eligible[:maxSize]
+		}
+		if e.startCandidateWithOpts(ctx, owner, repo, eff, eligible, candidateOpts{
+			BaseBranch:             baseBranch,
+			BaseSHA:                parentSHA,
+			BaseRef:                parentRef,
+			ParentBatchID:          parentBatchID,
+			TrainPosition:          nextPos,
+			Single:                 len(eligible) == 1,
+			AllowBaseConflictDefer: true,
+			ReserveSlot:            true,
+		}) {
+			started = true
+		}
+	}
+	return started
+}
+
+// promoteSpeculativeTrain advances remaining active batches on (repo, baseBranch)
+// by decrementing TrainPosition after slot 0 merges into main at mergedSHA.
+func (e *Engine) promoteSpeculativeTrain(
+	ctx context.Context,
+	owner, repo, baseBranch, mergedSHA string,
+	itemByPR map[int]domain.QueueItem,
+) {
+	fullName := owner + "/" + repo
+	e.clearDeferredConflictsForBranch(fullName, baseBranch)
+	batches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
+	if err != nil || len(batches) == 0 {
+		return
+	}
+	var trailing []domain.QueueBatch
+	for _, b := range batches {
+		if b.BaseBranch == baseBranch && b.TrainPosition > 0 {
+			trailing = append(trailing, b)
+		}
+	}
+	if len(trailing) == 0 {
+		return
+	}
+	sort.Slice(trailing, func(i, j int) bool { return trailing[i].TrainPosition < trailing[j].TrainPosition })
+
+	if itemByPR == nil {
+		items, lErr := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+		if lErr == nil {
+			itemByPR = make(map[int]domain.QueueItem, len(items))
+			for _, it := range items {
+				itemByPR[it.PRNumber] = it
+			}
+		} else {
+			itemByPR = map[int]domain.QueueItem{}
+		}
+	}
+
+	if mergedSHA != "" && !strings.EqualFold(trailing[0].BaseSHA, mergedSHA) {
+		e.abortSpeculativeDescendants(ctx, owner, repo, baseBranch, 0, itemByPR,
+			fmt.Sprintf("Head merged at %s but trailing Batch #%d expected %s; rebuilding train", shortSHA(mergedSHA), trailing[0].ID, shortSHA(trailing[0].BaseSHA)))
+		return
+	}
+
+	now := e.now()
+	for _, b := range trailing {
+		oldPos := b.TrainPosition
+		b.TrainPosition = oldPos - 1
+		if b.TrainPosition == 0 {
+			b.ParentBatchID = 0
+		}
+		b.UpdatedAt = now
+		if err := e.store.UpdateBatch(ctx, b); err != nil {
+			e.logger.Warn("promote speculative train slot failed", "repo", fullName, "batch", b.ID, "error", err)
+			return
+		}
+		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
+			RepoFullName: fullName,
+			PRNumber:     b.BatchPRNumber,
+			Kind:         string(domain.QueueEventTrainPromoted),
+			FromState:    string(b.State),
+			ToState:      string(b.State),
+			HeadSHA:      b.BatchHeadSHA,
+			Message:      fmt.Sprintf("Promoted Batch #%d (%s) from train slot %d to slot %d after predecessor merged (%s)", b.ID, formatPRList(b.MemberPRs), oldPos, b.TrainPosition, shortSHA(mergedSHA)),
+		})
+	}
+	e.NotifyRepo(owner, repo)
+}
+
+func (e *Engine) cascadeAbortBatchAndDescendants(
+	ctx context.Context,
+	owner, repo string,
+	batch domain.QueueBatch,
+	itemByPR map[int]domain.QueueItem,
+	reason string,
+) {
+	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR, reason)
+	e.abortBatch(ctx, owner, repo, batch, itemByPR, reason, false)
+}
+
+// abortSpeculativeDescendants aborts all active batches strictly behind fromPosition
+// (TrainPosition > fromPosition) in descending position order, returning members to QUEUED.
+func (e *Engine) abortSpeculativeDescendants(
+	ctx context.Context,
+	owner, repo, baseBranch string,
+	fromPosition int,
+	itemByPR map[int]domain.QueueItem,
+	reason string,
+) {
+	fullName := owner + "/" + repo
+	e.clearDeferredConflictsForBranch(fullName, baseBranch)
+	batches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
+	if err != nil || len(batches) == 0 {
+		return
+	}
+	var descendants []domain.QueueBatch
+	for _, b := range batches {
+		if b.BaseBranch == baseBranch && b.TrainPosition > fromPosition {
+			descendants = append(descendants, b)
+		}
+	}
+	if len(descendants) == 0 {
+		return
+	}
+	if itemByPR == nil {
+		items, lErr := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+		if lErr == nil {
+			itemByPR = make(map[int]domain.QueueItem, len(items))
+			for _, it := range items {
+				itemByPR[it.PRNumber] = it
+			}
+		} else {
+			itemByPR = map[int]domain.QueueItem{}
+		}
+	}
+	sort.Slice(descendants, func(i, j int) bool { return descendants[i].TrainPosition > descendants[j].TrainPosition })
+	for _, b := range descendants {
+		e.cleanupBatchRemote(ctx, owner, repo, b)
+		e.finishTrainCascadeAbort(ctx, owner, repo, b, itemByPR, reason)
+	}
+}
+
+func (e *Engine) finishTrainCascadeAbort(
+	ctx context.Context,
+	owner, repo string,
+	batch domain.QueueBatch,
+	itemByPR map[int]domain.QueueItem,
+	reason string,
+) {
+	now := e.now()
+	previous := batch.State
+	batch.State = domain.BatchAborted
+	batch.LastError = reason
+	batch.CompletedAt = now
+	batch.UpdatedAt = now
+	for _, prNum := range batch.MemberPRs {
+		if it, ok := itemByPR[prNum]; ok && it.BatchID == batch.ID {
+			it.BatchID = 0
+			it.ForceSerial = false
+			if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventTrainCascadeAborted, reason) {
+				return
+			}
+			itemByPR[prNum] = it
+		}
+	}
+	if err := e.store.UpdateBatch(ctx, batch); err != nil {
+		e.logger.Warn("persist cascade-aborted batch failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
+		return
+	}
+	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
+		RepoFullName: batch.RepoFullName,
+		PRNumber:     batch.BatchPRNumber,
+		Kind:         string(domain.QueueEventTrainCascadeAborted),
+		FromState:    string(previous),
+		ToState:      string(domain.BatchAborted),
+		HeadSHA:      batch.BatchHeadSHA,
+		Message:      reason,
+	})
+	e.NotifyRepo(owner, repo)
+}

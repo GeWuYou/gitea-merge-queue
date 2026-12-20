@@ -85,7 +85,7 @@ func (s *Server) explainQueueItem(
 		}
 		out.Evidence = append(out.Evidence, queueEvidence("queue", "The recorded attempt is waiting for dependencies.", item.StateEnteredAt, ""))
 	case item.State == domain.StateQueued && pool != nil && batch == nil:
-		explainRunnerCapacity(snapshot, pool, pools, &out)
+		explainRunnerCapacity(snapshot, eff, pool, pools, &out)
 	case item.State == domain.StateWaitingCI && eff.Enabled && !eff.Paused && !eff.DryRun && eff.IsRepoAllowed(item.RepoFullName):
 		s.explainCI(item, batch, snapshot.ObservedAt, eff.ReconcileActiveSec, &out)
 	}
@@ -133,11 +133,11 @@ func (s *Server) explainTerminal(item domain.QueueItem, out *generated.QueueItem
 	out.Evidence = append(out.Evidence, queueEvidence(kind, msg, out.ObservedAt, link))
 }
 
-func explainRunnerCapacity(snapshot store.QueueDiagnosticSnapshot, pool *domain.RunnerPool, pools []domain.RunnerPool, out *generated.QueueItemDiagnostics) {
+func explainRunnerCapacity(snapshot store.QueueDiagnosticSnapshot, eff domain.EffectivePolicy, pool *domain.RunnerPool, pools []domain.RunnerPool, out *generated.QueueItemDiagnostics) {
 	item := snapshot.Item
 	active := 0
 	for _, slot := range snapshot.Slots {
-		if strings.EqualFold(slot.RepoFullName, item.RepoFullName) && slot.BaseBranch == item.BaseBranch {
+		if eff.EffectiveSpeculativeDepth() <= 1 && strings.EqualFold(slot.RepoFullName, item.RepoFullName) && slot.BaseBranch == item.BaseBranch {
 			// This branch has its own active work. Capacity alone does not explain this attempt.
 			return
 		}

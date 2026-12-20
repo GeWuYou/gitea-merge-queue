@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Cpu,
   FolderCog,
-  Layers,
   Pencil,
   Plus,
   RefreshCw,
@@ -37,6 +36,7 @@ import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { BatchPolicySection } from './BatchPolicySection'
 import {
   buildRepoOverridePayload,
   csvToList,
@@ -99,6 +99,7 @@ export function PoliciesPage() {
   const [ovDeleteBranch, setOvDeleteBranch] = useState('')
   const [ovCiTimeoutMin, setOvCiTimeoutMin] = useState('')
   const [ovBatchMaxSize, setOvBatchMaxSize] = useState('')
+  const [ovSpeculativeDepth, setOvSpeculativeDepth] = useState('')
   const [ovDryRun, setOvDryRun] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovCancelMain, setOvCancelMain] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovCancelQueued, setOvCancelQueued] = useState<'inherit' | 'true' | 'false'>('inherit')
@@ -197,6 +198,7 @@ export function PoliciesPage() {
     setOvDeleteBranch('')
     setOvCiTimeoutMin('')
     setOvBatchMaxSize('')
+    setOvSpeculativeDepth('')
     setOvDryRun('inherit')
     setOvCancelMain('inherit')
     setOvCancelQueued('inherit')
@@ -272,6 +274,7 @@ export function PoliciesPage() {
       deleteBranch: ovDeleteBranch,
       ciTimeoutMin: ovCiTimeoutMin,
       batchMaxSize: ovBatchMaxSize,
+      speculativeDepth: ovSpeculativeDepth,
       dryRun: ovDryRun,
       cancelMain: ovCancelMain,
       cancelQueued: ovCancelQueued,
@@ -289,6 +292,9 @@ export function PoliciesPage() {
     setOvDeleteBranch(ov.delete_branch_after_merge ?? '')
     setOvCiTimeoutMin(ov.ci_timeout_min !== null && ov.ci_timeout_min !== undefined ? String(ov.ci_timeout_min) : '')
     setOvBatchMaxSize(ov.batch_max_size !== null && ov.batch_max_size !== undefined ? String(ov.batch_max_size) : '')
+    setOvSpeculativeDepth(
+      ov.speculative_depth !== null && ov.speculative_depth !== undefined ? String(ov.speculative_depth) : '',
+    )
     setOvDryRun(triBoolToSelect(ov.dry_run))
     setOvCancelMain(triBoolToSelect(ov.cancel_superseded_main_ci))
     setOvCancelQueued(triBoolToSelect(ov.cancel_queued_pr_ci))
@@ -394,79 +400,7 @@ export function PoliciesPage() {
                 </div>
               </DomainCard>
 
-              <DomainCard title={t.policies.sectionBatch} icon={Layers}>
-                <div className="space-y-4">
-                  <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
-                    <div className="min-w-0 space-y-1">
-                      <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.batchEnabled}</div>
-                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
-                        {t.policies.batchEnabledHint}
-                      </p>
-                    </div>
-                    <Switch
-                      checked={Boolean(form.batch_enabled)}
-                      disabled={!canWritePolicies}
-                      onCheckedChange={(v) => setForm({ ...form, batch_enabled: v })}
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
-                    <div className="space-y-1.5">
-                      <Label>{t.policies.batchMaxSize}</Label>
-                      <Input
-                        type="number"
-                        min={2}
-                        max={10}
-                        disabled={!canWritePolicies}
-                        value={form.batch_max_size ?? 3}
-                        onChange={(e) => setForm({ ...form, batch_max_size: Number(e.target.value) })}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>{t.policies.batchMinWaitSec}</Label>
-                      <Input
-                        type="number"
-                        min={0}
-                        max={300}
-                        disabled={!canWritePolicies}
-                        value={form.batch_min_wait_sec ?? 15}
-                        onChange={(e) => setForm({ ...form, batch_min_wait_sec: Number(e.target.value) })}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>{t.policies.batchFallbackStrategy}</Label>
-                      <AppSelect
-                        value={form.batch_fallback_strategy ?? 'bisect'}
-                        onValueChange={(v) =>
-                          setForm({
-                            ...form,
-                            batch_fallback_strategy: v as GlobalPolicy['batch_fallback_strategy'],
-                          })
-                        }
-                        options={[
-                          { value: 'bisect', label: t.policies.batchFallbackBisect },
-                          { value: 'serial', label: t.policies.batchFallbackSerial },
-                        ]}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>{t.policies.batchCommitStyle}</Label>
-                      <AppSelect
-                        value={form.batch_commit_style ?? 'merge'}
-                        onValueChange={(v) =>
-                          setForm({
-                            ...form,
-                            batch_commit_style: v as GlobalPolicy['batch_commit_style'],
-                          })
-                        }
-                        options={[
-                          { value: 'merge', label: t.policies.batchCommitMerge },
-                          { value: 'squash', label: t.policies.batchCommitSquash },
-                        ]}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </DomainCard>
+              <BatchPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
 
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 min-w-0">
                 <DomainCard title={t.policies.sectionMerge}>
@@ -1008,6 +942,18 @@ export function PoliciesPage() {
                 />
               </div>
               <div className="space-y-1.5">
+                <Label htmlFor="ov-speculative-depth">{t.policies.overrideSpeculativeDepth}</Label>
+                <Input
+                  id="ov-speculative-depth"
+                  type="number"
+                  min={1}
+                  max={4}
+                  value={ovSpeculativeDepth}
+                  placeholder={t.policies.inheritGlobalPlaceholder}
+                  onChange={(e) => setOvSpeculativeDepth(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
                 <Label>{t.policies.overridePRStatusComment}</Label>
                 <AppSelect
                   value={ovPRStatusComment}
@@ -1119,6 +1065,11 @@ export function PoliciesPage() {
                       {ov.batch_max_size !== null && ov.batch_max_size !== undefined && (
                         <Badge variant="neutral">
                           {t.policies.badgeBatchMaxSize.replace('{value}', String(ov.batch_max_size))}
+                        </Badge>
+                      )}
+                      {ov.speculative_depth !== null && ov.speculative_depth !== undefined && (
+                        <Badge variant="info">
+                          {t.policies.badgeSpeculativeDepth.replace('{value}', String(ov.speculative_depth))}
                         </Badge>
                       )}
                       {ov.pr_status_comment_enabled !== null && ov.pr_status_comment_enabled !== undefined && (

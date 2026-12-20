@@ -137,7 +137,7 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 	if len(ciVals) > 0 {
 		summary.AvgCiTimeSec = avgIntPtr(ciVals)
 	}
-
+	s.populateBatchAnalytics(ctx, since, repoFilter, &summary)
 	// 3. Time-series buckets aligned to client timezone offset
 	bucketUnit, trends := buildAnalyticsTrends(window, now, firstAt, tzOffsetMin, events)
 

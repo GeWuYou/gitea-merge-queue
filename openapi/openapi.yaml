@@ -2230,6 +2230,8 @@ components:
           $ref: '#/components/schemas/QueueState'
         branch_update_count:
           type: integer
+        batch_id:
+          type: integer
         merged_by_queue:
           type: boolean
         eject_category:
@@ -2288,6 +2290,10 @@ components:
           type: string
         base_sha:
           type: string
+        parent_batch_id:
+          type: integer
+        train_position:
+          type: integer
         batch_branch:
           type: string
         batch_pr_number:
@@ -2333,6 +2339,10 @@ components:
           type: boolean
         active_batch:
           $ref: '#/components/schemas/ActiveBatchView'
+        active_batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActiveBatchView'
         active_head:
           $ref: '#/components/schemas/QueueItem'
         items:
@@ -2459,6 +2469,18 @@ components:
         avg_ci_time_sec:
           type: integer
           nullable: true
+        batches_created:
+          type: integer
+        batches_merged:
+          type: integer
+        batches_fallback:
+          type: integer
+        batches_aborted:
+          type: integer
+        prs_merged_in_batches:
+          type: integer
+        batch_ci_runs_saved:
+          type: integer
     AnalyticsTrendPoint:
       type: object
       required:
@@ -2733,6 +2755,10 @@ components:
         batch_commit_style:
           type: string
           enum: [merge, squash]
+        speculative_depth:
+          type: integer
+          minimum: 1
+          maximum: 4
         labels:
           $ref: '#/components/schemas/LabelConfig'
         hold_labels:
@@ -2833,6 +2859,11 @@ components:
           type: string
         batch_commit_style:
           type: string
+        speculative_depth:
+          type: integer
+          minimum: 1
+          maximum: 4
+          nullable: true
         updated_at:
           type: string
           format: date-time

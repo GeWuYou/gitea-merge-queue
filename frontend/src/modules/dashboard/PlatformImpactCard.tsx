@@ -22,6 +22,11 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
 
   const activeHeads = overview?.active_heads ?? 0
   const totalQueued = overview?.total_queued ?? 0
+  const mainSavedCI = summary?.cancelled_main_ci ?? 0
+  const batchSavedCI = summary?.batch_ci_runs_saved ?? 0
+  const totalSavedCI = mainSavedCI + batchSavedCI
+  const batchesMerged = summary?.batches_merged ?? 0
+  const hasBatchROI = (summary?.batches_created ?? 0) > 0 || batchSavedCI > 0
 
   const metrics = [
     {
@@ -57,11 +62,16 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
     {
       key: 'saved_ci',
       label: t.dashboard.kpiSavedCI,
-      value: formatNumber(summary?.cancelled_main_ci ?? 0, locale),
-      sub: t.dashboard.kpiSavedCISub,
+      value: formatNumber(totalSavedCI, locale),
+      sub: hasBatchROI
+        ? t.dashboard.kpiSavedCISubWithBatch
+            .replace('{main}', formatNumber(mainSavedCI, locale))
+            .replace('{batch}', formatNumber(batchSavedCI, locale))
+            .replace('{merged}', formatNumber(batchesMerged, locale))
+        : t.dashboard.kpiSavedCISub,
       icon: Zap,
       iconClass: 'bg-[var(--app-warning-soft)] text-[var(--app-warning)] border-[var(--app-warning-border)]',
-      valueClass: (summary?.cancelled_main_ci ?? 0) > 0 ? 'text-[var(--app-warning)]' : 'text-[var(--app-fg)]',
+      valueClass: totalSavedCI > 0 ? 'text-[var(--app-warning)]' : 'text-[var(--app-fg)]',
     },
     {
       key: 'live_load',

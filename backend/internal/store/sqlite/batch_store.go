@@ -1,0 +1,204 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/GeWuYou/mergerail/internal/domain"
+)
+
+const activeBatchStatesSQL = `('BUILDING', 'WAITING_CI', 'MERGING')`
+const batchSelectCols = `id, repo_full_name, base_branch, base_sha, parent_batch_id, train_position,
+       batch_branch, batch_pr_number, batch_pr_url,
+       batch_head_sha, state, member_prs_json, member_commits_json,
+       last_error, last_ci_summary, last_ci_url,
+       created_at, state_entered_at, updated_at, completed_at, ci_observation_json`
+
+func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domain.QueueBatch, error) {
+	now := time.Now().UTC()
+	if batch.CreatedAt.IsZero() {
+		batch.CreatedAt = now
+	}
+	if batch.StateEnteredAt.IsZero() {
+		batch.StateEnteredAt = now
+	}
+	batch.UpdatedAt = now
+	membersJSON := marshalInts(batch.MemberPRs)
+	commitsJSON := marshalIntStringMap(batch.MemberCommits)
+
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO queue_batches (
+			repo_full_name, base_branch, base_sha, parent_batch_id, train_position,
+			batch_branch, batch_pr_number, batch_pr_url,
+			batch_head_sha, state, member_prs_json, member_commits_json,
+			last_error, last_ci_summary, last_ci_url,
+			created_at, state_entered_at, updated_at, completed_at, ci_observation_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		batch.RepoFullName, batch.BaseBranch, batch.BaseSHA, batch.ParentBatchID, batch.TrainPosition,
+		batch.BatchBranch, batch.BatchPRNumber, batch.BatchPRURL,
+		batch.BatchHeadSHA, string(batch.State), membersJSON, commitsJSON,
+		batch.LastError, batch.LastCISummary, batch.LastCIURL,
+		formatTime(batch.CreatedAt), formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt), marshalCIObservation(batch.CIObservation))
+	if err != nil {
+		msg := err.Error()
+		if strings.Contains(msg, "UNIQUE constraint failed: queue_batches.") ||
+			strings.Contains(msg, "idx_queue_batches_active_pos") ||
+			strings.Contains(msg, "idx_queue_batches_single_active") {
+			return domain.QueueBatch{}, domain.ErrActiveHeadExists
+		}
+		return domain.QueueBatch{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return domain.QueueBatch{}, err
+	}
+	batch.ID = id
+	return batch, nil
+}
+
+func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error {
+	if batch.UpdatedAt.IsZero() {
+		batch.UpdatedAt = time.Now().UTC()
+	}
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE queue_batches SET
+			base_sha = ?, parent_batch_id = ?, train_position = ?,
+			batch_branch = ?, batch_pr_number = ?, batch_pr_url = ?,
+			batch_head_sha = ?, state = ?, member_prs_json = ?, member_commits_json = ?,
+			last_error = ?, last_ci_summary = ?, last_ci_url = ?,
+			state_entered_at = ?, updated_at = ?, completed_at = ?, ci_observation_json = ?
+		WHERE id = ?`,
+		batch.BaseSHA, batch.ParentBatchID, batch.TrainPosition,
+		batch.BatchBranch, batch.BatchPRNumber, batch.BatchPRURL,
+		batch.BatchHeadSHA, string(batch.State), marshalInts(batch.MemberPRs), marshalIntStringMap(batch.MemberCommits),
+		batch.LastError, batch.LastCISummary, batch.LastCIURL,
+		formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt), marshalCIObservation(batch.CIObservation), batch.ID)
+	return err
+}
+
+func (s *Store) GetActiveBatch(ctx context.Context, repoFullName, baseBranch string) (*domain.QueueBatch, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+batchSelectCols+`
+		FROM queue_batches
+		WHERE lower(repo_full_name) = lower(?) AND base_branch = ? AND state IN `+activeBatchStatesSQL+`
+		ORDER BY train_position ASC, id ASC
+		LIMIT 1`, repoFullName, baseBranch)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	list, err := scanBatches(rows)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0], nil
+}
+
+func (s *Store) ListActiveBatches(ctx context.Context) ([]domain.QueueBatch, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+batchSelectCols+`
+		FROM queue_batches
+		WHERE state IN `+activeBatchStatesSQL+`
+		ORDER BY train_position ASC, id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanBatches(rows)
+}
+
+func (s *Store) ListActiveBatchesByRepo(ctx context.Context, repoFullName string) ([]domain.QueueBatch, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+batchSelectCols+`
+		FROM queue_batches
+		WHERE lower(repo_full_name) = lower(?) AND state IN `+activeBatchStatesSQL+`
+		ORDER BY train_position ASC, id ASC`, repoFullName)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanBatches(rows)
+}
+
+func (s *Store) ListBatchesSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueBatch, error) {
+	sinceStr := ""
+	if since != nil && !since.IsZero() {
+		sinceStr = formatTime(since.UTC())
+	}
+	repoFilter := strings.TrimSpace(repoFullName)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+batchSelectCols+`
+		FROM queue_batches
+		WHERE (? = '' OR created_at >= ?)
+		  AND (? = '' OR lower(repo_full_name) = lower(?))
+		ORDER BY id ASC`,
+		sinceStr, sinceStr, repoFilter, repoFilter)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanBatches(rows)
+}
+
+func scanBatches(rows *sql.Rows) ([]domain.QueueBatch, error) {
+	out := make([]domain.QueueBatch, 0)
+	for rows.Next() {
+		var b domain.QueueBatch
+		var stateStr, membersRaw, commitsRaw, createdAt, enteredAt, updatedAt, completedAt, ciRaw string
+		if err := rows.Scan(
+			&b.ID, &b.RepoFullName, &b.BaseBranch, &b.BaseSHA, &b.ParentBatchID, &b.TrainPosition,
+			&b.BatchBranch, &b.BatchPRNumber, &b.BatchPRURL,
+			&b.BatchHeadSHA, &stateStr, &membersRaw, &commitsRaw,
+			&b.LastError, &b.LastCISummary, &b.LastCIURL,
+			&createdAt, &enteredAt, &updatedAt, &completedAt, &ciRaw,
+		); err != nil {
+			return nil, err
+		}
+		b.State = domain.BatchState(stateStr)
+		_ = json.Unmarshal([]byte(membersRaw), &b.MemberPRs)
+		if b.MemberPRs == nil {
+			b.MemberPRs = []int{}
+		}
+		b.MemberCommits = unmarshalIntStringMap(commitsRaw)
+		b.CreatedAt = parseTime(createdAt)
+		b.StateEnteredAt = parseTime(enteredAt)
+		b.UpdatedAt = parseTime(updatedAt)
+		b.CompletedAt = parseOptionalTime(completedAt)
+		_ = json.Unmarshal([]byte(ciRaw), &b.CIObservation)
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func marshalIntStringMap(m map[int]string) string {
+	if len(m) == 0 {
+		return "{}"
+	}
+	strMap := make(map[string]string, len(m))
+	for k, v := range m {
+		strMap[strconv.Itoa(k)] = v
+	}
+	b, _ := json.Marshal(strMap)
+	return string(b)
+}
+
+func unmarshalIntStringMap(raw string) map[int]string {
+	if strings.TrimSpace(raw) == "" {
+		return map[int]string{}
+	}
+	var strMap map[string]string
+	if err := json.Unmarshal([]byte(raw), &strMap); err != nil {
+		return map[int]string{}
+	}
+	out := make(map[int]string, len(strMap))
+	for k, v := range strMap {
+		if n, err := strconv.Atoi(k); err == nil {
+			out[n] = v
+		}
+	}
+	return out
+}

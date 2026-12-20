@@ -94,29 +94,64 @@ func (e *Engine) reserveRunnerSlot(ctx context.Context, fullName string, persist
 	return persist()
 }
 
-// CountPoolActive counts distinct active repository branches in the resolved pool,
-// including batches still being built and batches whose members are already active.
+// CountPoolActive counts active runner slots in the resolved pool:
+// each active speculative batch counts as 1 slot, and each active serial branch
+// (not already covered by an active building candidate batch) counts as 1 slot.
 func CountPoolActive(allOpen []domain.QueueItem, batches []domain.QueueBatch, pool *domain.RunnerPool, resolvePool func(string) *domain.RunnerPool) int {
 	if pool == nil {
 		return 0
 	}
-	slots := make(map[string]struct{})
-	for _, it := range allOpen {
-		if !it.State.IsActive() {
+	activeBatches := 0
+	coveredBuildingPRs := make(map[string]struct{})
+	for _, batch := range batches {
+		if !batch.State.IsActive() || !itemBelongsToPool(batch.RepoFullName, pool, resolvePool) {
 			continue
 		}
-		if itemBelongsToPool(it.RepoFullName, pool, resolvePool) {
-			key := strings.ToLower(it.RepoFullName) + "\x00" + it.BaseBranch
-			slots[key] = struct{}{}
+		activeBatches++
+		if batch.State == domain.BatchBuilding {
+			repoKey := strings.ToLower(batch.RepoFullName)
+			for _, prNum := range batch.MemberPRs {
+				coveredBuildingPRs[repoKey+"\x00"+batch.BaseBranch+"\x00"+itoaInt(prNum)] = struct{}{}
+			}
 		}
 	}
-	for _, batch := range batches {
-		if batch.State.IsActive() && itemBelongsToPool(batch.RepoFullName, pool, resolvePool) {
-			key := strings.ToLower(batch.RepoFullName) + "\x00" + batch.BaseBranch
-			slots[key] = struct{}{}
+	serialBranches := make(map[string]struct{})
+	for _, it := range allOpen {
+		if !it.State.IsActive() || it.BatchID > 0 {
+			continue
 		}
+		if !itemBelongsToPool(it.RepoFullName, pool, resolvePool) {
+			continue
+		}
+		repoKey := strings.ToLower(it.RepoFullName)
+		if _, covered := coveredBuildingPRs[repoKey+"\x00"+it.BaseBranch+"\x00"+itoaInt(it.PRNumber)]; covered {
+			continue
+		}
+		serialBranches[repoKey+"\x00"+it.BaseBranch] = struct{}{}
 	}
-	return len(slots)
+	return activeBatches + len(serialBranches)
+}
+
+func itoaInt(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
 }
 
 // CountPoolQueued counts how many queued/waiting PRs belong to pool.

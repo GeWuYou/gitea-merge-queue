@@ -68,7 +68,7 @@ func diagnosticBatch(ctx context.Context, tx *sql.Tx, item domain.QueueItem) (*d
 	rows, err := tx.QueryContext(ctx, `
 		SELECT `+batchSelectCols+` FROM queue_batches
 		WHERE lower(repo_full_name) = lower(?) AND base_branch = ? AND state IN `+activeBatchStatesSQL+`
-		LIMIT 1`, item.RepoFullName, item.BaseBranch)
+		ORDER BY train_position ASC, id ASC`, item.RepoFullName, item.BaseBranch)
 	if err != nil {
 		return nil, err
 	}
@@ -77,22 +77,32 @@ func diagnosticBatch(ctx context.Context, tx *sql.Tx, item domain.QueueItem) (*d
 	if err != nil || len(batches) == 0 {
 		return nil, err
 	}
-	batch := &batches[0]
-	if batch.ID == item.BatchID {
-		return batch, nil
-	}
-	if batch.State == domain.BatchBuilding && !batch.CreatedAt.Before(item.EnqueuedAt) && slices.Contains(batch.MemberPRs, item.PRNumber) {
-		return batch, nil
+	for i := range batches {
+		batch := &batches[i]
+		if batch.ID == item.BatchID {
+			return batch, nil
+		}
+		if batch.State == domain.BatchBuilding && !batch.CreatedAt.Before(item.EnqueuedAt) && slices.Contains(batch.MemberPRs, item.PRNumber) {
+			return batch, nil
+		}
 	}
 	return nil, nil
 }
 
 func diagnosticSlots(ctx context.Context, tx *sql.Tx) ([]store.ActiveQueueSlot, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT lower(repo_full_name), base_branch FROM queue_items
-		WHERE state IN ('CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')
-		UNION
-		SELECT lower(repo_full_name), base_branch FROM queue_batches WHERE state IN `+activeBatchStatesSQL)
+		SELECT lower(repo_full_name), base_branch, id FROM queue_batches WHERE state IN `+activeBatchStatesSQL+`
+		UNION ALL
+		SELECT lower(repo_full_name), base_branch, 0 FROM queue_items
+		WHERE batch_id = 0 AND state IN ('CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')
+		  AND NOT EXISTS (
+			SELECT 1 FROM queue_batches b
+			WHERE lower(b.repo_full_name) = lower(queue_items.repo_full_name)
+			  AND b.base_branch = queue_items.base_branch
+			  AND b.state = 'BUILDING'
+			  AND b.train_position = 0
+		  )
+		GROUP BY lower(repo_full_name), base_branch`)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +110,7 @@ func diagnosticSlots(ctx context.Context, tx *sql.Tx) ([]store.ActiveQueueSlot, 
 	var slots []store.ActiveQueueSlot
 	for rows.Next() {
 		var slot store.ActiveQueueSlot
-		if err := rows.Scan(&slot.RepoFullName, &slot.BaseBranch); err != nil {
+		if err := rows.Scan(&slot.RepoFullName, &slot.BaseBranch, &slot.BatchID); err != nil {
 			return nil, err
 		}
 		slots = append(slots, slot)

@@ -112,8 +112,11 @@ func TestExecBuilder_ConflictSingleEjectionPreservesHealthyPRs(t *testing.T) {
 	if len(res.Included) != 2 || res.Included[0].PRNumber != 1 || res.Included[1].PRNumber != 3 {
 		t.Fatalf("expected PR #1 and #3 included, got %+v", res.Included)
 	}
-	if len(res.Conflicted) != 1 || res.Conflicted[0].PRNumber != 2 {
-		t.Fatalf("expected ONLY PR #2 conflicted, got %+v", res.Conflicted)
+	if len(res.Conflicted) != 0 {
+		t.Fatalf("expected zero base conflicts (PR #2 conflicts with PR #1 only), got %+v", res.Conflicted)
+	}
+	if len(res.Deferred) != 1 || res.Deferred[0].PRNumber != 2 {
+		t.Fatalf("expected ONLY PR #2 deferred, got %+v", res.Deferred)
 	}
 	if res.BatchHeadSHA == "" {
 		t.Fatal("expected non-empty BatchHeadSHA")
@@ -224,5 +227,65 @@ func TestExecBuilderVerifiedFirstParentAndExactSerialCandidate(t *testing.T) {
 	}
 	if got := runGitTest(t, bareDir, "rev-parse", "refs/heads/feat-1"); got != pr.HeadSHA {
 		t.Fatalf("source branch changed: %s", got)
+	}
+}
+
+func TestExecBuilder_DirectBaseConflictAndCustomBaseRef(t *testing.T) {
+	bareDir, _, prSHAs := setupLocalBareFixture(t)
+	workspace := filepath.Join(filepath.Dir(bareDir), "work")
+	builder := NewLocalExecBuilder(t.TempDir(), func(_, _ string) string { return bareDir })
+
+	// Advance main to PR #1 so PR #2 now directly conflicts with main itself.
+	runGitTest(t, workspace, "push", "origin", "feat-1:main")
+	newMain := prSHAs[1]
+
+	res, err := builder.BuildBatchBranch(context.Background(), BuildBatchRequest{
+		Owner:       "acme",
+		Repo:        "app",
+		BaseBranch:  "main",
+		BaseSHA:     newMain,
+		BatchBranch: "mq-batch-base-conflict",
+		Items: []BatchPRInput{
+			{PRNumber: 2, HeadBranch: "feat-2", HeadSHA: prSHAs[2], Title: "PR 2"},
+			{PRNumber: 3, HeadBranch: "feat-3", HeadSHA: prSHAs[3], Title: "PR 3"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildBatchBranch failed: %v", err)
+	}
+	if len(res.Conflicted) != 1 || res.Conflicted[0].PRNumber != 2 {
+		t.Fatalf("expected direct base conflict on PR #2, got conflicted=%+v deferred=%+v", res.Conflicted, res.Deferred)
+	}
+	if len(res.Deferred) != 0 || len(res.Included) != 1 || res.Included[0].PRNumber != 3 {
+		t.Fatalf("unexpected included/deferred: included=%+v deferred=%+v", res.Included, res.Deferred)
+	}
+
+	// With AllowBaseConflictDefer=true and custom BaseRef (simulating speculative Slot 1 on top of PR #1),
+	// conflicting PR #2 must be deferred rather than ejected, while PR #3 builds cleanly on BaseRef.
+	specRes, err := builder.BuildBatchBranch(context.Background(), BuildBatchRequest{
+		Owner:                  "acme",
+		Repo:                   "app",
+		BaseBranch:             "main",
+		BaseRef:                "refs/pull/1/head",
+		BaseSHA:                prSHAs[1],
+		BatchBranch:            "mq-batch-train-1",
+		SingleCandidate:        true,
+		AllowBaseConflictDefer: true,
+		Items: []BatchPRInput{
+			{PRNumber: 2, HeadBranch: "feat-2", HeadSHA: prSHAs[2], Title: "PR 2"},
+			{PRNumber: 3, HeadBranch: "feat-3", HeadSHA: prSHAs[3], Title: "PR 3"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("speculative BuildBatchBranch failed: %v", err)
+	}
+	if len(specRes.Conflicted) != 0 || len(specRes.Deferred) != 1 || specRes.Deferred[0].PRNumber != 2 {
+		t.Fatalf("expected PR #2 deferred on speculative base, got conflicted=%+v deferred=%+v", specRes.Conflicted, specRes.Deferred)
+	}
+	if len(specRes.Included) != 1 || specRes.Included[0].PRNumber != 3 {
+		t.Fatalf("expected PR #3 included on speculative slot, got %+v", specRes.Included)
+	}
+	if gotParent := runGitTest(t, bareDir, "rev-parse", "refs/heads/mq-batch-train-1^1"); gotParent != prSHAs[1] {
+		t.Fatalf("expected speculative batch parent %s, got %s", prSHAs[1], gotParent)
 	}
 }

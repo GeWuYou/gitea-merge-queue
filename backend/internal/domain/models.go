@@ -79,6 +79,8 @@ type QueueBatch struct {
 	RepoFullName   string         `json:"repo_full_name"`
 	BaseBranch     string         `json:"base_branch"`
 	BaseSHA        string         `json:"base_sha"`
+	ParentBatchID  int64          `json:"parent_batch_id,omitempty"`
+	TrainPosition  int            `json:"train_position,omitempty"`
 	BatchBranch    string         `json:"batch_branch"`
 	BatchPRNumber  int            `json:"batch_pr_number"`
 	BatchPRURL     string         `json:"batch_pr_url,omitempty"`

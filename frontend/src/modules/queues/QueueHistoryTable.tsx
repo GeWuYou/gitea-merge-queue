@@ -136,11 +136,15 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
           ) : (
             <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
           )}
+          {item.batch_id != null && item.batch_id > 0 && (
+            <Badge variant="primary">{t.queues.batchHistoryBadge.replace('{id}', String(item.batch_id))}</Badge>
+          )}
         </div>
       )
     },
     [
       locale,
+      t.queues.batchHistoryBadge,
       t.queues.historyMergedExt,
       t.queues.historyMergedQueue,
       t.queues.historyStateEjected,

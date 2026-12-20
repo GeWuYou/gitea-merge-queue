@@ -2,7 +2,7 @@
   "defaultMaxLines": 500,
   "ratchetOverrides": {
     "backend/cmd/mergerail/auth_login.go": 552,
-    "backend/cmd/mergerail/main.go": 1335,
+    "backend/cmd/mergerail/main.go": 1033,
     "backend/cmd/updater/recreate.go": 552,
     "backend/internal/auth/cli_auth.go": 792,
     "backend/internal/auth/mcp_oauth.go": 642,
@@ -14,12 +14,12 @@
     "backend/internal/handler/mcp_backend.go": 586,
     "backend/internal/handler/repos.go": 519,
     "backend/internal/mcphttp/handler.go": 675,
-    "backend/internal/mcpserver/server.go": 777,
-    "backend/internal/railclient/client.go": 1111,
-    "backend/internal/scheduler/batch.go": 1152,
-    "backend/internal/scheduler/engine.go": 777,
-    "backend/internal/scheduler/state_machine.go": 1139,
-    "backend/internal/store/sqlite/batch_auth_store.go": 816,
+    "backend/internal/mcpserver/server.go": 695,
+    "backend/internal/railclient/client.go": 907,
+    "backend/internal/scheduler/batch.go": 1106,
+    "backend/internal/scheduler/engine.go": 776,
+    "backend/internal/scheduler/state_machine.go": 1096,
+    "backend/internal/store/sqlite/batch_auth_store.go": 653,
     "backend/internal/store/sqlite/store.go": 1006,
     "backend/internal/updater/service.go": 704
   }

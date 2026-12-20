@@ -81,6 +81,7 @@ export interface RepoOverrideDraftInput {
   deleteBranch: string
   ciTimeoutMin: string
   batchMaxSize: string
+  speculativeDepth: string
   dryRun: TriSelectValue
   cancelMain: TriSelectValue
   cancelQueued: TriSelectValue
@@ -91,6 +92,7 @@ export interface RepoOverrideDraftInput {
 export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOverride {
   const parsedCiTimeout = input.ciTimeoutMin.trim() === '' ? null : Number(input.ciTimeoutMin)
   const parsedBatchMax = input.batchMaxSize.trim() === '' ? null : Number(input.batchMaxSize)
+  const parsedSpecDepth = input.speculativeDepth.trim() === '' ? null : Number(input.speculativeDepth)
   return {
     ...(input.existing ?? {}),
     repo_full_name: input.fullName,
@@ -101,6 +103,7 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     delete_branch_after_merge: input.deleteBranch || undefined,
     ci_timeout_min: parsedCiTimeout !== null && Number.isFinite(parsedCiTimeout) ? parsedCiTimeout : null,
     batch_max_size: parsedBatchMax !== null && Number.isFinite(parsedBatchMax) ? parsedBatchMax : null,
+    speculative_depth: parsedSpecDepth !== null && Number.isFinite(parsedSpecDepth) ? parsedSpecDepth : null,
     dry_run: selectToTriBool(input.dryRun),
     cancel_superseded_main_ci: selectToTriBool(input.cancelMain),
     cancel_queued_pr_ci: selectToTriBool(input.cancelQueued),

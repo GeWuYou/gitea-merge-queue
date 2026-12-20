@@ -533,6 +533,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       batch_min_wait_sec: 15,
       batch_fallback_strategy: 'bisect',
       batch_commit_style: 'merge',
+      speculative_depth: 1,
       labels: { queue: 'merge-queue', failed: 'merge-queue:failed', paused: 'merge-queue:paused' },
       priority_weights: { 'priority/urgent': 0 },
       repo_allowlist: ['*'],
@@ -550,6 +551,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
           update_style: 'rebase',
           delete_branch_after_merge: 'true',
           batch_max_size: 4,
+          speculative_depth: 2,
           pr_status_comment_enabled: true,
         },
       ],
@@ -577,6 +579,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     expect(advancedPanel).not.toHaveAttribute('aria-hidden')
     expect(advancedPanel).not.toHaveAttribute('inert')
 
+    fireEvent.change(screen.getByLabelText(/Speculative Train Depth/i), { target: { value: '2' } })
     fireEvent.click(screen.getByRole('switch', { name: 'Live PR Status Comments' }))
     fireEvent.change(screen.getByLabelText(/Queue Enrollment Label/i), { target: { value: 'mq:ready' } })
     fireEvent.change(screen.getByLabelText(/Ejected \/ Failed Label/i), { target: { value: 'mq:failed' } })
@@ -591,6 +594,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     await waitFor(() => {
       expect(updateGlobalSpy).toHaveBeenCalledWith(
         expect.objectContaining({
+          speculative_depth: 2,
           pr_status_comment_enabled: true,
           labels: { queue: 'mq:ready', failed: 'mq:failed', paused: 'mq:paused' },
           max_active_push_retries: 5,
@@ -608,12 +612,15 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     expect(await screen.findByText('PR Status: Enabled')).toBeInTheDocument()
     expect(screen.getByText('CI Timeout: 45m')).toBeInTheDocument()
     expect(screen.getByText('Batch Max: 4')).toBeInTheDocument()
+    expect(screen.getByText('Train Depth: 2')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     const ciInput = screen.getByLabelText(/CI Timeout \(min\)/i)
     const batchMaxInput = screen.getByLabelText(/Max Batch Size/i)
+    const specDepthInput = screen.getByLabelText(/Speculative Depth/i)
     expect(ciInput).toHaveValue(45)
     expect(batchMaxInput).toHaveValue(4)
+    expect(specDepthInput).toHaveValue(2)
 
     // Switch tri-state PR Status Comments override from Enabled -> Disabled (false)
     const prStatusSelect = screen.getByRole('combobox', { name: 'PR Status Comments' })
@@ -621,6 +628,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Disabled' }))
 
     fireEvent.change(ciInput, { target: { value: '60' } })
+    fireEvent.change(specDepthInput, { target: { value: '3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save Repo Override' }))
     await waitFor(() => {
       expect(upsertOverrideSpy).toHaveBeenCalledWith(
@@ -632,6 +640,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
           update_style: 'rebase',
           delete_branch_after_merge: 'true',
           batch_max_size: 4,
+          speculative_depth: 3,
           pr_status_comment_enabled: false,
         }),
       )

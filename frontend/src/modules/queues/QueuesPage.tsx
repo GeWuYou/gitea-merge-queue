@@ -45,8 +45,16 @@ import { useUIStore } from '@/stores/uiStore'
 
 type QueueStatusFilter = 'all' | 'active' | 'paused'
 
+function getActiveBatches(item: RepoQueueView) {
+  return item.active_batches && item.active_batches.length > 0
+    ? item.active_batches
+    : item.active_batch
+      ? [item.active_batch]
+      : []
+}
+
 function isRepoQueueActive(item: RepoQueueView): boolean {
-  return Boolean(item.active_batch) || Boolean(item.active_head) || item.items.length > 0
+  return getActiveBatches(item).length > 0 || Boolean(item.active_head) || item.items.length > 0
 }
 
 function parseQueueStatusFilter(raw: string | null): QueueStatusFilter {
@@ -90,7 +98,7 @@ export function QueuesPage() {
   })
 
   const queues = useMemo(() => queuesData?.queues ?? [], [queuesData?.queues])
-  const hasAnyActive = queues.some((q) => Boolean(q.active_head) || Boolean(q.active_batch))
+  const hasAnyActive = queues.some((q) => Boolean(q.active_head) || getActiveBatches(q).length > 0)
 
   useEffect(() => {
     if (!hasAnyActive) return
@@ -355,87 +363,8 @@ export function QueuesPage() {
                       </div>
 
                       <div className="p-2.5 sm:p-4 space-y-3 sm:space-y-4">
-                        {/* Active Speculative Batch */}
-                        {q.active_batch ? (
-                          <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-3 sm:p-4 space-y-3 shadow-2xs">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                              <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
-                                <Badge variant="primary">
-                                  <Layers className="h-3 w-3" />
-                                  {t.queues.batchTitle.replace('{id}', String(q.active_batch.id))}
-                                </Badge>
-                                <span className="font-mono text-xs text-[var(--app-fg-muted)]">
-                                  {q.active_batch.batch_branch} → {q.active_batch.base_branch}
-                                </span>
-                                <span className="font-mono text-xs text-[var(--app-fg-faint)]">
-                                  {shortSha(q.active_batch.batch_head_sha)}
-                                </span>
-                                {q.active_batch.batch_pr_url && (
-                                  <a
-                                    href={q.active_batch.batch_pr_url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--app-primary-text)] hover:underline"
-                                  >
-                                    {t.queues.batchPRLink.replace('{pr}', String(q.active_batch.batch_pr_number))}
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                  </a>
-                                )}
-                              </div>
-                              {canOperate && (
-                                <Button
-                                  size="sm"
-                                  variant="danger"
-                                  className="w-full sm:w-auto shrink-0"
-                                  onClick={() => setAbortBatchTarget(q.repo_full_name)}
-                                >
-                                  <XCircle className="h-3.5 w-3.5" />
-                                  <span>{t.queues.batchAbort}</span>
-                                </Button>
-                              )}
-                            </div>
-
-                            <div className="flex items-center flex-wrap gap-1.5 text-xs">
-                              <span className="text-[var(--app-fg-muted)]">{t.queues.batchMembers}:</span>
-                              {q.active_batch.member_prs.map((n) => (
-                                <QueueDiagnosticButton key={n} repo={q.repo_full_name} pr={n} compact />
-                              ))}
-                            </div>
-
-                            <StateStepper state={q.active_batch.state === 'MERGING' ? 'MERGING' : 'WAITING_CI'} />
-
-                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-2 border-t border-[var(--app-border)]/70 text-xs text-[var(--app-fg-muted)] min-w-0">
-                              <span className="min-w-0 max-w-full font-mono break-words line-clamp-2 sm:truncate">
-                                {q.active_batch.last_ci_summary || q.active_batch.batch_branch}
-                              </span>
-                              <div className="flex min-w-0 max-w-full items-center flex-wrap gap-x-3 gap-y-1.5 tabular-nums">
-                                <span className="inline-flex flex-wrap items-center gap-1 min-w-0">
-                                  <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
-                                  <span>{t.queues.stageElapsed}:</span>
-                                  <strong className="text-[var(--app-fg)]">
-                                    {formatElapsedSince(q.active_batch.state_entered_at, nowMs)}
-                                  </strong>
-                                  {q.active_batch.ci_timeout_min && (
-                                    <span className="text-[var(--app-fg-faint)]">
-                                      ({t.queues.timeoutLimit} {q.active_batch.ci_timeout_min}m)
-                                    </span>
-                                  )}
-                                </span>
-                                {q.active_batch.last_ci_url && (
-                                  <a
-                                    href={q.active_batch.last_ci_url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 text-[var(--app-primary-text)] font-medium hover:underline whitespace-nowrap"
-                                  >
-                                    {t.dashboard.viewCI}
-                                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                                  </a>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ) : q.active_head ? (
+                        {/* Active Serial Head & Speculative Train Slots */}
+                        {q.active_head && (
                           <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-3 sm:p-4 space-y-3 shadow-2xs">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
@@ -515,7 +444,98 @@ export function QueuesPage() {
                               </div>
                             </div>
                           </div>
-                        ) : (
+                        )}
+
+                        {getActiveBatches(q).map((batch, idx, list) => (
+                          <div
+                            key={batch.id}
+                            className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-3 sm:p-4 space-y-3 shadow-2xs"
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
+                                <Badge variant="primary">
+                                  <Layers className="h-3 w-3" />
+                                  {t.queues.batchTitle.replace('{id}', String(batch.id))}
+                                </Badge>
+                                {(list.length > 1 || (batch.train_position ?? 0) > 0) && (
+                                  <Badge variant="info">
+                                    {t.queues.trainSlotBadge.replace('{pos}', String(batch.train_position ?? 0))}
+                                  </Badge>
+                                )}
+                                <span className="font-mono text-xs text-[var(--app-fg-muted)]">
+                                  {batch.batch_branch} → {batch.base_branch}
+                                </span>
+                                <span className="font-mono text-xs text-[var(--app-fg-faint)]">
+                                  {shortSha(batch.batch_head_sha)}
+                                </span>
+                                {batch.batch_pr_url && (
+                                  <a
+                                    href={batch.batch_pr_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--app-primary-text)] hover:underline"
+                                  >
+                                    {t.queues.batchPRLink.replace('{pr}', String(batch.batch_pr_number))}
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                )}
+                              </div>
+                              {canOperate && idx === 0 && (
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  className="w-full sm:w-auto shrink-0"
+                                  onClick={() => setAbortBatchTarget(q.repo_full_name)}
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  <span>{t.queues.batchAbort}</span>
+                                </Button>
+                              )}
+                            </div>
+
+                            <div className="flex items-center flex-wrap gap-1.5 text-xs">
+                              <span className="text-[var(--app-fg-muted)]">{t.queues.batchMembers}:</span>
+                              {batch.member_prs.map((n) => (
+                                <QueueDiagnosticButton key={n} repo={q.repo_full_name} pr={n} compact />
+                              ))}
+                            </div>
+
+                            <StateStepper state={batch.state === 'MERGING' ? 'MERGING' : 'WAITING_CI'} />
+
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-2 border-t border-[var(--app-border)]/70 text-xs text-[var(--app-fg-muted)] min-w-0">
+                              <span className="min-w-0 max-w-full font-mono break-words line-clamp-2 sm:truncate">
+                                {batch.last_ci_summary || batch.batch_branch}
+                              </span>
+                              <div className="flex min-w-0 max-w-full items-center flex-wrap gap-x-3 gap-y-1.5 tabular-nums">
+                                <span className="inline-flex flex-wrap items-center gap-1 min-w-0">
+                                  <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+                                  <span>{t.queues.stageElapsed}:</span>
+                                  <strong className="text-[var(--app-fg)]">
+                                    {formatElapsedSince(batch.state_entered_at, nowMs)}
+                                  </strong>
+                                  {batch.ci_timeout_min && (
+                                    <span className="text-[var(--app-fg-faint)]">
+                                      ({t.queues.timeoutLimit} {batch.ci_timeout_min}m)
+                                    </span>
+                                  )}
+                                </span>
+                                {batch.last_ci_url && (
+                                  <a
+                                    href={batch.last_ci_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-[var(--app-primary-text)] font-medium hover:underline whitespace-nowrap"
+                                  >
+                                    {t.dashboard.viewCI}
+                                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        {!q.active_head && getActiveBatches(q).length === 0 && (
                           <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
                               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--app-success-soft)] text-[var(--app-success)]">

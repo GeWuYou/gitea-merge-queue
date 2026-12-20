@@ -44,7 +44,12 @@ export function LiveQueuePreviewCard({
   const t = getMessages(locale)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
-  const busyQueues = queues.filter((q) => Boolean(q.active_batch) || Boolean(q.active_head) || q.items.length > 0)
+  const getActiveBatches = (q: RepoQueueView) =>
+    q.active_batches && q.active_batches.length > 0 ? q.active_batches : q.active_batch ? [q.active_batch] : []
+
+  const busyQueues = queues.filter(
+    (q) => getActiveBatches(q).length > 0 || Boolean(q.active_head) || q.items.length > 0,
+  )
   const hasBusy = busyQueues.length > 0
 
   useEffect(() => {
@@ -126,43 +131,49 @@ export function LiveQueuePreviewCard({
                 )}
               </div>
 
-              {q.active_batch && (
-                <div className="rounded-lg border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)]/35 p-3 space-y-2">
+              {getActiveBatches(q).map((batch, _, list) => (
+                <div
+                  key={batch.id}
+                  className="rounded-lg border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)]/35 p-3 space-y-2"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center flex-wrap gap-1.5">
                       <Badge variant="primary">
                         <Layers className="h-3 w-3" />
-                        {t.queues.batchTitle.replace('{id}', String(q.active_batch.id))}
+                        {t.queues.batchTitle.replace('{id}', String(batch.id))}
                       </Badge>
-                      {q.active_batch.member_prs.map((n) => (
+                      {(list.length > 1 || (batch.train_position ?? 0) > 0) && (
+                        <Badge variant="info">
+                          {t.queues.trainSlotBadge.replace('{pos}', String(batch.train_position ?? 0))}
+                        </Badge>
+                      )}
+                      {batch.member_prs.map((n) => (
                         <Badge key={n} variant="neutral">
                           #{n}
                         </Badge>
                       ))}
                     </div>
-                    {q.active_batch.batch_pr_url && (
+                    {batch.batch_pr_url && (
                       <a
-                        href={q.active_batch.batch_pr_url}
+                        href={batch.batch_pr_url}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-xs text-[var(--app-primary-text)] font-medium hover:underline"
                       >
-                        {t.queues.batchPRLink.replace('{pr}', String(q.active_batch.batch_pr_number))}
+                        {t.queues.batchPRLink.replace('{pr}', String(batch.batch_pr_number))}
                         <ExternalLink className="h-3.5 w-3.5" />
                       </a>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">
-                    <span className="font-mono truncate">
-                      {q.active_batch.last_ci_summary || q.active_batch.batch_branch}
-                    </span>
+                    <span className="font-mono truncate">{batch.last_ci_summary || batch.batch_branch}</span>
                     <span className="inline-flex items-center gap-1 tabular-nums shrink-0">
                       <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)]" />
-                      {formatElapsedSince(q.active_batch.state_entered_at, nowMs)}
+                      {formatElapsedSince(batch.state_entered_at, nowMs)}
                     </span>
                   </div>
                 </div>
-              )}
+              ))}
 
               {q.active_head && (
                 <>

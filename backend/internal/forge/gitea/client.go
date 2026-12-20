@@ -227,8 +227,8 @@ func (c *Client) DeleteBranch(ctx context.Context, owner, repo, branch string) e
 
 func (c *Client) MarkPullManuallyMerged(ctx context.Context, owner, repo string, number int, mergeCommitID string, deleteBranch bool) error {
 	payload := map[string]any{
-		"Do":                        "manually-merged",
-		"MergeCommitID":             mergeCommitID,
+		"do":                        "manually-merged",
+		"merge_commit_id":           mergeCommitID,
 		"delete_branch_after_merge": deleteBranch,
 	}
 	p := fmt.Sprintf("/repos/%s/%s/pulls/%d/merge", url.PathEscape(owner), url.PathEscape(repo), number)

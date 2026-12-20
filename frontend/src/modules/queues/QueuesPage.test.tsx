@@ -144,4 +144,62 @@ describe('QueuesPage segmented status filter', () => {
       expect(screen.getByText('acme/idle-svc')).toBeInTheDocument()
     })
   })
+
+  it('renders multi-slot speculative train batches alongside an active serial head', async () => {
+    vi.spyOn(api, 'listQueues').mockResolvedValue({
+      queues: [
+        {
+          repo_full_name: 'acme/train-svc',
+          pool_name: 'fast-ci',
+          paused: false,
+          dry_run: false,
+          enrollment_mode: 'auto_ready',
+          batch_enabled: true,
+          active_head: {
+            id: 10,
+            repo_full_name: 'acme/train-svc',
+            pr_number: 201,
+            base_branch: 'main',
+            head_branch: 'feat/head',
+            head_sha: 'aaaa11112222',
+            title: 'feat: serial head',
+            state: 'WAITING_CI',
+            priority_weight: 50,
+            enqueued_at: '2026-12-19T09:00:00Z',
+            updated_at: '2026-12-19T09:05:00Z',
+          },
+          active_batches: [
+            {
+              id: 7,
+              repo_full_name: 'acme/train-svc',
+              base_branch: 'main',
+              train_position: 1,
+              batch_branch: 'mq-batch-7',
+              batch_pr_number: 210,
+              batch_head_sha: 'bbbb33334444',
+              state: 'WAITING_CI',
+              member_prs: [202, 203],
+              created_at: '2026-12-19T09:03:00Z',
+              state_entered_at: '2026-12-19T09:03:00Z',
+            },
+          ],
+          items: [],
+        },
+      ],
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/queues']}>
+        <QueryClientProvider client={client}>
+          <QueuesPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('acme/train-svc')).toBeInTheDocument()
+    expect(screen.getByText('feat: serial head')).toBeInTheDocument()
+    expect(screen.getByText('Active Batch #7')).toBeInTheDocument()
+    expect(screen.getByText('Train #1')).toBeInTheDocument()
+  })
 })

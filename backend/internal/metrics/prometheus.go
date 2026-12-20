@@ -147,10 +147,13 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 			string(domain.QueueEventQueuedPRCICancelled),
 			string(domain.QueueEventCandidateCICancelled),
 			string(domain.QueueEventBatchCreated),
+			string(domain.QueueEventBatchMemberDeferred),
 			string(domain.QueueEventBatchConflictEjected),
 			string(domain.QueueEventBatchMerged),
 			string(domain.QueueEventBatchFallback),
 			string(domain.QueueEventBatchAborted),
+			string(domain.QueueEventTrainPromoted),
+			string(domain.QueueEventTrainCascadeAborted),
 		}
 		seenKinds := make(map[string]bool, len(knownKinds))
 		for _, k := range knownKinds {

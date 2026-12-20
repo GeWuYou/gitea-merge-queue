@@ -31,6 +31,8 @@ func TestGlobalPolicyValidationAndOverrides(t *testing.T) {
 		{"batch_min_wait_sec", func(p *GlobalPolicy) { p.BatchMinWaitSec = 301 }},
 		{"batch_fallback_strategy", func(p *GlobalPolicy) { p.BatchFallbackStrategy = "random" }},
 		{"batch_commit_style", func(p *GlobalPolicy) { p.BatchCommitStyle = "rebase" }},
+		{"speculative_depth_high", func(p *GlobalPolicy) { p.SpeculativeDepth = 5 }},
+		{"speculative_depth_neg", func(p *GlobalPolicy) { p.SpeculativeDepth = -1 }},
 		{"empty_queue_label", func(p *GlobalPolicy) { p.Labels.Queue = " " }},
 	}
 	for _, tc := range invalidCases {
@@ -59,6 +61,7 @@ func TestGlobalPolicyValidationAndOverrides(t *testing.T) {
 	batchOn := true
 	batchSize := 4
 	batchWait := 30
+	specDepth := 2
 	ovr := RepoOverride{
 		Paused:                 true,
 		DryRun:                 &dryRun,
@@ -75,6 +78,7 @@ func TestGlobalPolicyValidationAndOverrides(t *testing.T) {
 		BatchMinWaitSec:        &batchWait,
 		BatchFallbackStrategy:  "serial",
 		BatchCommitStyle:       "squash",
+		SpeculativeDepth:       &specDepth,
 	}
 	if err := ovr.Validate(); err != nil {
 		t.Fatalf("valid RepoOverride failed: %v", err)
@@ -83,12 +87,16 @@ func TestGlobalPolicyValidationAndOverrides(t *testing.T) {
 	if err := (RepoOverride{CITimeoutMin: &badTimeout}).Validate(); !errors.Is(err, ErrInvalidPolicy) {
 		t.Fatalf("expected ErrInvalidPolicy for bad override ci_timeout_min")
 	}
+	badDepth := 0
+	if err := (RepoOverride{SpeculativeDepth: &badDepth}).Validate(); !errors.Is(err, ErrInvalidPolicy) {
+		t.Fatalf("expected ErrInvalidPolicy for bad override speculative_depth")
+	}
 
 	eff := EffectivePolicy{GlobalPolicy: DefaultGlobalPolicy()}.ApplyOverride(&ovr)
-	if !eff.Paused || eff.DryRun || eff.MergeMethod != "squash" || eff.CITimeoutMin != 25 || !eff.BatchEnabled || eff.BatchMaxSize != 4 || eff.BatchCommitStyle != "squash" {
+	if !eff.Paused || eff.DryRun || eff.MergeMethod != "squash" || eff.CITimeoutMin != 25 || !eff.BatchEnabled || eff.BatchMaxSize != 4 || eff.BatchCommitStyle != "squash" || eff.SpeculativeDepth != 2 {
 		t.Fatalf("override not applied cleanly: %+v", eff)
 	}
-	if eff.EffectiveEnrollmentMode() != "auto_ready" || eff.EffectiveBatchMaxSize() != 4 || eff.EffectiveBatchFallbackStrategy() != "serial" || eff.EffectiveBatchCommitStyle() != "squash" {
+	if eff.EffectiveEnrollmentMode() != "auto_ready" || eff.EffectiveBatchMaxSize() != 4 || eff.EffectiveBatchFallbackStrategy() != "serial" || eff.EffectiveBatchCommitStyle() != "squash" || eff.EffectiveSpeculativeDepth() != 2 {
 		t.Fatalf("unexpected effective helper outputs")
 	}
 }

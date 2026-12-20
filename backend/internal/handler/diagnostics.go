@@ -215,9 +215,19 @@ func buildDiagnosticRecommendations(
 				Repo:            &repoName,
 				Title:           "Speculative batching is disabled on a compatible repository",
 				Message:         fmt.Sprintf("%s satisfies all speculative batch prerequisites (FF-only, manual merge, autodetect) while batch_enabled=false.", d.FullName),
-				SuggestedAction: "Enable speculative batching via `mergerail policy set --batch-enabled true --batch-max-size 3 --batch-min-wait 15` to coalesce bursts into single CI runs.",
+				SuggestedAction: "Enable speculative batching via `mergerail policy set --batch-enabled true --batch-max-size 3 --batch-min-wait 45` to coalesce bursts into single CI runs.",
 			})
 		}
+	}
+
+	if gp.BatchEnabled && analytics.Summary.MergedByQueue >= 10 && intValPtr(analytics.Summary.BatchesMerged) == 0 {
+		recs = append(recs, generated.DiagnosticRecommendation{
+			Severity:        generated.DiagnosticRecommendationSeverityInfo,
+			Code:            "batch_zero_hits",
+			Title:           "Speculative batching is enabled with zero merged batches",
+			Message:         fmt.Sprintf("%d PR(s) merged in window %s while batches_merged=0; PRs are arriving serially or at depth <= 2 outside batch_min_wait_sec (%ds).", analytics.Summary.MergedByQueue, analytics.Window, gp.BatchMinWaitSec),
+			SuggestedAction: "Increase `batch_min_wait_sec` (e.g. 45s) for rapid bursts, or enable speculative pipelining (`merge_method=fast-forward-only`, `speculative_depth=2`) when your runner pool has spare capacity.",
+		})
 	}
 
 	return recs
