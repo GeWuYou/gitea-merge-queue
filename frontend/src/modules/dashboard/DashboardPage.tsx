@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ArrowRight, Cpu, RefreshCw, ScrollText, Sliders } from 'lucide-react'
 import { api } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
-import { AppSelect, ConfirmDialog, EmptyState, PageHeader, Skeleton } from '@/components/ui/controls'
+import { AppSelect, EmptyState, PageHeader, Skeleton } from '@/components/ui/controls'
+import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { EjectionBreakdownCard } from './EjectionBreakdownCard'
 import { EnginePulseCard } from './EnginePulseCard'
 import { LiveQueuePreviewCard } from './LiveQueuePreviewCard'
@@ -15,6 +16,7 @@ import { RepoImpactCard } from './RepoImpactCard'
 import { ThroughputTrendCard } from './ThroughputTrendCard'
 import { getEventMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -22,13 +24,8 @@ import { useUIStore } from '@/stores/uiStore'
 
 type TimeWindow = '24h' | '7d' | '30d' | 'all'
 
-function splitRepo(full: string): [string, string] {
-  const idx = full.indexOf('/')
-  return idx > 0 ? [full.slice(0, idx), full.slice(idx + 1)] : [full, '']
-}
-
 export function DashboardPage() {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const qc = useQueryClient()
   const { can } = useAuthCapabilities()
@@ -88,37 +85,11 @@ export function DashboardPage() {
     void qc.invalidateQueries({ queryKey: ['dashboard-recent-events'] })
   }
 
-  const reconcileAllMut = useMutation({
-    mutationFn: api.reconcileAll,
-    onSuccess: () => {
-      showToast('success', t.dashboard.reconcileAllDone)
-      refreshAll()
-    },
-    onError: (e: Error) => showToast('error', e.message),
-  })
-
-  const reconcileMut = useMutation({
-    mutationFn: (full: string) => {
-      const [o, r] = splitRepo(full)
-      return api.reconcileRepo(o, r)
-    },
-    onSuccess: () => {
-      showToast('success', t.dashboard.reconcile)
-      refreshAll()
-    },
-    onError: (e: Error) => showToast('error', e.message),
-  })
-
-  const ejectMut = useMutation({
-    mutationFn: ({ full, pr }: { full: string; pr: number }) => {
-      const [o, r] = splitRepo(full)
-      return api.ejectItem(o, r, pr)
-    },
-    onSuccess: () => {
-      setEjectTarget(null)
-      refreshAll()
-    },
-    onError: (e: Error) => showToast('error', e.message),
+  const { reconcileAllMut, reconcileMut, ejectMut } = useQueueControlMutations({
+    reconcileAllDoneLabel: t.dashboard.reconcileAllDone,
+    reconcileRepoDoneLabel: t.dashboard.reconcile,
+    onRefresh: refreshAll,
+    onEjected: () => setEjectTarget(null),
   })
 
   const queues = useMemo(() => queuesData?.queues ?? [], [queuesData?.queues])
@@ -452,22 +423,15 @@ export function DashboardPage() {
       </div>
 
       {/* Safe Eject Confirmation Dialog */}
-      <ConfirmDialog
-        open={Boolean(ejectTarget)}
-        onOpenChange={(open) => !open && setEjectTarget(null)}
+      <EjectConfirmDialog
+        target={ejectTarget}
         title={t.dashboard.ejectConfirmTitle}
-        description={
-          ejectTarget
-            ? `${ejectTarget.full}#${ejectTarget.pr} — ${t.dashboard.ejectConfirmDesc}`
-            : t.dashboard.ejectConfirmDesc
-        }
+        description={t.dashboard.ejectConfirmDesc}
         confirmLabel={t.dashboard.eject}
         cancelLabel={t.status.cancel}
-        danger
         loading={ejectMut.isPending}
-        onConfirm={() => {
-          if (ejectTarget) ejectMut.mutate(ejectTarget)
-        }}
+        onClose={() => setEjectTarget(null)}
+        onConfirm={(target) => ejectMut.mutate(target)}
       />
     </div>
   )

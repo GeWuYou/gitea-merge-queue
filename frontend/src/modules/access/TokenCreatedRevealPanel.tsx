@@ -11,6 +11,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/controls'
+import { useCopyWithFeedback } from '@/lib/useCopyWithFeedback'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -23,24 +24,10 @@ interface TokenCreatedRevealPanelProps {
 }
 
 export function TokenCreatedRevealPanel({ plainToken, origin, onClose }: TokenCreatedRevealPanelProps) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const [revealTab, setRevealTab] = useState<RevealSnippetTab>('bearer')
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
-
-  async function handleCopy(key: string, text: string) {
-    if (!text) return
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopiedKey(key)
-      showToast('success', t.status.copied)
-      window.setTimeout(() => {
-        setCopiedKey((cur) => (cur === key ? null : cur))
-      }, 2000)
-    } catch {
-      showToast('error', t.status.clipboardUnavailable)
-    }
-  }
+  const { copiedKey, handleCopy } = useCopyWithFeedback(t.status.copied, t.status.clipboardUnavailable)
 
   let promHost = 'mergerail.example.com'
   let promScheme = 'https'

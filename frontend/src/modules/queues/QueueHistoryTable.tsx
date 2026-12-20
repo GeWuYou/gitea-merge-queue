@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, History, RotateCcw } from 'lucide-react'
 import { api, type QueueHistoryItem } from '@/api/client'
@@ -119,6 +119,29 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
     return chips
   }, [repoFilter, stateFilter, stateOptions, t.events.repo, t.queues.historyColResult])
 
+  const renderOutcomeBadges = useCallback(
+    (item: QueueHistoryItem) => {
+      const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
+      return (
+        <div className="flex items-center flex-wrap gap-1.5">
+          {item.state === 'MERGED' ? (
+            <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
+              {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
+            </Badge>
+          ) : item.state === 'EJECTED' ? (
+            <>
+              <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
+              {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
+            </>
+          ) : (
+            <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
+          )}
+        </div>
+      )
+    },
+    [locale, t.queues.historyMergedExt, t.queues.historyMergedQueue, t.queues.historyStateEjected, t.queues.historyStateRemoved],
+  )
+
   const columns = useMemo<DataTableColumn<QueueHistoryItem>[]>(
     () => [
       {
@@ -151,32 +174,14 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         key: 'result',
         label: t.queues.historyColResult,
         cellClassName: 'max-w-[260px]',
-        render: (item) => {
-          const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
-          return (
-            <>
-              <div className="flex items-center flex-wrap gap-1.5">
-                {item.state === 'MERGED' ? (
-                  <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
-                    {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
-                  </Badge>
-                ) : item.state === 'EJECTED' ? (
-                  <>
-                    <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
-                    {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
-                  </>
-                ) : (
-                  <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
-                )}
-              </div>
-              {item.last_error && (
-                <p className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words">
-                  {item.last_error}
-                </p>
-              )}
-            </>
-          )
-        },
+        render: (item) => (
+          <>
+            {renderOutcomeBadges(item)}
+            {item.last_error && (
+              <p className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words">{item.last_error}</p>
+            )}
+          </>
+        ),
       },
       {
         key: 'commit_author',
@@ -252,7 +257,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         ),
       },
     ],
-    [canOperate, locale, retryMut.isPending, t.dashboard.viewCI, t.queues],
+    [canOperate, locale, renderOutcomeBadges, retryMut.isPending, t.dashboard.viewCI, t.queues],
   )
 
   const columnSettings = useTableColumnSettings('queue-history', columns)
@@ -300,45 +305,30 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         onRetry={() => void refetch()}
         empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
         mobileCardsTestId="queue-history-mobile-cards"
-        renderMobileCard={(item) => {
-          const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
-          return (
-            <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
-              <div className="space-y-1">
-                <div className="flex items-start gap-2 min-w-0">
-                  <Badge variant="neutral" className="shrink-0 mt-0.5">
-                    #{item.pr_number}
-                  </Badge>
-                  <a
-                    href={item.html_url || '#'}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 min-w-0"
-                  >
-                    {item.title}
-                  </a>
-                </div>
-                <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-fg-faint)] font-mono">
-                  <span className="break-all">{item.repo_full_name}</span>
-                  <span>· {shortSha(item.head_sha)}</span>
-                  {item.author && <span>· @{item.author}</span>}
-                </div>
+        renderMobileCard={(item) => (
+          <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
+            <div className="space-y-1">
+              <div className="flex items-start gap-2 min-w-0">
+                <Badge variant="neutral" className="shrink-0 mt-0.5">
+                  #{item.pr_number}
+                </Badge>
+                <a
+                  href={item.html_url || '#'}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 min-w-0"
+                >
+                  {item.title}
+                </a>
               </div>
+              <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-fg-faint)] font-mono">
+                <span className="break-all">{item.repo_full_name}</span>
+                <span>· {shortSha(item.head_sha)}</span>
+                {item.author && <span>· @{item.author}</span>}
+              </div>
+            </div>
 
-              <div className="flex items-center flex-wrap gap-1.5">
-                {item.state === 'MERGED' ? (
-                  <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
-                    {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
-                  </Badge>
-                ) : item.state === 'EJECTED' ? (
-                  <>
-                    <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
-                    {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
-                  </>
-                ) : (
-                  <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
-                )}
-              </div>
+            {renderOutcomeBadges(item)}
 
               {item.last_error && (
                 <p className="text-xs text-[var(--app-fg-muted)] line-clamp-2 break-words leading-relaxed">
@@ -391,8 +381,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                 )}
               </div>
             </article>
-          )
-        }}
+        )}
         pagination={{
           mode: 'server',
           page,

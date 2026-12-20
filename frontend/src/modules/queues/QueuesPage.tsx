@@ -22,10 +22,12 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { ConfirmDialog, EmptyState, Input, PageHeader, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls'
+import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { QueueHistoryTable } from './QueueHistoryTable'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -129,25 +131,11 @@ export function QueuesPage() {
     void qc.invalidateQueries({ queryKey: ['analytics'] })
   }
 
-  const reconcileAllMut = useMutation({
-    mutationFn: api.reconcileAll,
-    onSuccess: () => {
-      showToast('success', t.dashboard.reconcileAllDone)
-      refreshAll()
-    },
-    onError: (e: Error) => showToast('error', e.message),
-  })
-
-  const reconcileMut = useMutation({
-    mutationFn: (full: string) => {
-      const [o, r] = splitRepo(full)
-      return api.reconcileRepo(o, r)
-    },
-    onSuccess: () => {
-      showToast('success', t.dashboard.reconcile)
-      refreshAll()
-    },
-    onError: (e: Error) => showToast('error', e.message),
+  const { reconcileAllMut, reconcileMut, ejectMut } = useQueueControlMutations({
+    reconcileAllDoneLabel: t.dashboard.reconcileAllDone,
+    reconcileRepoDoneLabel: t.dashboard.reconcile,
+    onRefresh: refreshAll,
+    onEjected: () => setEjectTarget(null),
   })
 
   const pauseToggleMut = useMutation({
@@ -165,18 +153,6 @@ export function QueuesPage() {
       return api.promoteItem(o, r, pr)
     },
     onSuccess: refreshAll,
-    onError: (e: Error) => showToast('error', e.message),
-  })
-
-  const ejectMut = useMutation({
-    mutationFn: ({ full, pr }: { full: string; pr: number }) => {
-      const [o, r] = splitRepo(full)
-      return api.ejectItem(o, r, pr)
-    },
-    onSuccess: () => {
-      setEjectTarget(null)
-      refreshAll()
-    },
     onError: (e: Error) => showToast('error', e.message),
   })
 
@@ -644,22 +620,15 @@ export function QueuesPage() {
         </TabsContent>
       </Tabs>
 
-      <ConfirmDialog
-        open={Boolean(ejectTarget)}
-        onOpenChange={(open) => !open && setEjectTarget(null)}
+      <EjectConfirmDialog
+        target={ejectTarget}
         title={t.dashboard.ejectConfirmTitle}
-        description={
-          ejectTarget
-            ? `${ejectTarget.full}#${ejectTarget.pr} — ${t.dashboard.ejectConfirmDesc}`
-            : t.dashboard.ejectConfirmDesc
-        }
+        description={t.dashboard.ejectConfirmDesc}
         confirmLabel={t.dashboard.eject}
         cancelLabel={t.status.cancel}
-        danger
         loading={ejectMut.isPending}
-        onConfirm={() => {
-          if (ejectTarget) ejectMut.mutate(ejectTarget)
-        }}
+        onClose={() => setEjectTarget(null)}
+        onConfirm={(target) => ejectMut.mutate(target)}
       />
       <ConfirmDialog
         open={Boolean(abortBatchTarget)}

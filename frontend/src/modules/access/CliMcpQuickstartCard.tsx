@@ -3,6 +3,7 @@ import { Check, ChevronDown, Copy, ExternalLink, Laptop, Terminal } from 'lucide
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AppCollapsible } from '@/components/ui/collapsible'
+import { useCopyWithFeedback } from '@/lib/useCopyWithFeedback'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -55,7 +56,7 @@ interface CliMcpQuickstartCardProps {
 }
 
 export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstartCardProps) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
 
   const [collapsed, setCollapsed] = useState<boolean>(readInitialQuickstartCollapsed)
@@ -65,7 +66,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
   const [installOS, setInstallOS] = useState<InstallOS>(() => detectDefaultInstallOS())
   const [authEnv, setAuthEnv] = useState<AuthEnv>('browser')
   const [localClient, setLocalClient] = useState<ClientSnippetTab>('claude')
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const { copiedKey, handleCopy } = useCopyWithFeedback(t.status.copied, t.status.clipboardUnavailable)
 
   const mcpUrl = `${origin}/mcp`
   const remoteSnippets = buildRemoteMcpSnippets(mcpUrl)
@@ -79,20 +80,6 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
       writeQuickstartCollapsed(next)
       return next
     })
-  }
-
-  async function handleCopy(key: string, text: string) {
-    if (!text) return
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopiedKey(key)
-      showToast('success', t.status.copied)
-      window.setTimeout(() => {
-        setCopiedKey((cur) => (cur === key ? null : cur))
-      }, 2000)
-    } catch {
-      showToast('error', t.status.clipboardUnavailable)
-    }
   }
 
   const pillClass = (active: boolean) =>

@@ -1,5 +1,4 @@
-import { useCallback, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useMemo } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ScrollText } from 'lucide-react'
 import { api, type AuditEvent } from '@/api/client'
@@ -16,6 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { AppSelect, EmptyState, Input, PageHeader } from '@/components/ui/controls'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
+import { useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -26,34 +26,16 @@ const DEFAULT_PAGE_SIZE = 50
 export function AuditLogPage() {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
-  const [searchParams, setSearchParams] = useSearchParams()
+  const { searchParams, page, pageSize, updateParams, buildPagination } = useUrlPagination(
+    PAGE_SIZES,
+    DEFAULT_PAGE_SIZE,
+  )
 
   const repoFilter = searchParams.get('repo') ?? ''
   const kindFilter = searchParams.get('kind') ?? ''
   const prParam = searchParams.get('pr') ?? ''
   const prNum = Number.parseInt(prParam, 10)
   const validPR = Number.isFinite(prNum) && prNum > 0 ? prNum : undefined
-  const pageRaw = Number.parseInt(searchParams.get('page') ?? '1', 10)
-  const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1
-  const pageSizeRaw = Number.parseInt(searchParams.get('pageSize') ?? String(DEFAULT_PAGE_SIZE), 10)
-  const pageSize = (PAGE_SIZES as readonly number[]).includes(pageSizeRaw) ? pageSizeRaw : DEFAULT_PAGE_SIZE
-
-  const updateParams = useCallback(
-    (patch: Record<string, string | null>) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev)
-          for (const [k, v] of Object.entries(patch)) {
-            if (!v) next.delete(k)
-            else next.set(k, v)
-          }
-          return next
-        },
-        { replace: true },
-      )
-    },
-    [setSearchParams],
-  )
 
   const eventsPollMs = useAdaptiveRefetchInterval(8000)
   const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
@@ -262,19 +244,7 @@ export function AuditLogPage() {
               </article>
             )
           }}
-          pagination={{
-            mode: 'server',
-            page,
-            pageSize,
-            total,
-            pageSizes: PAGE_SIZES,
-            onPageChange: (p) => updateParams({ page: p <= 1 ? null : String(p) }),
-            onPageSizeChange: (size) =>
-              updateParams({
-                pageSize: size === DEFAULT_PAGE_SIZE ? null : String(size),
-                page: null,
-              }),
-          }}
+          pagination={buildPagination(total)}
         />
         </div>
       </AppListPanel>

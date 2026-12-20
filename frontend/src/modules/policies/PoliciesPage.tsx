@@ -128,24 +128,29 @@ export function PoliciesPage() {
     setPriorityWeightsText(formatPriorityWeights(next.priority_weights))
   }, [])
 
-  const isGlobalDirty = useMemo(() => {
-    if (!form || !syncedGlobal) return false
-    const parsedWeights = parsePriorityWeights(priorityWeightsText)
-    if (!parsedWeights.ok) return true
-    const currentSnapshot = {
-      ...form,
+  const buildGlobalSnapshot = useCallback(
+    (base: NonNullable<typeof form>, priorityWeights: Record<string, number>) => ({
+      ...base,
       repo_allowlist: csvToList(allowText),
       repo_denylist: csvToList(denyText),
       superseded_main_workflows: csvToList(wfText),
       hold_labels: csvToList(holdLabelsText),
       explicit_required_checks: csvToList(explicitChecksText),
-      priority_weights: parsedWeights.value,
+      priority_weights: priorityWeights,
       labels: {
-        queue: form.labels.queue.trim(),
-        failed: form.labels.failed.trim(),
-        paused: form.labels.paused?.trim() || undefined,
+        queue: base.labels.queue.trim(),
+        failed: base.labels.failed.trim(),
+        paused: base.labels.paused?.trim() || undefined,
       },
-    }
+    }),
+    [allowText, denyText, wfText, holdLabelsText, explicitChecksText],
+  )
+
+  const isGlobalDirty = useMemo(() => {
+    if (!form || !syncedGlobal) return false
+    const parsedWeights = parsePriorityWeights(priorityWeightsText)
+    if (!parsedWeights.ok) return true
+    const currentSnapshot = buildGlobalSnapshot(form, parsedWeights.value)
     const baselineSnapshot = {
       ...syncedGlobal,
       hold_labels: syncedGlobal.hold_labels ?? [],
@@ -160,7 +165,7 @@ export function PoliciesPage() {
       },
     }
     return JSON.stringify(currentSnapshot) !== JSON.stringify(baselineSnapshot)
-  }, [form, syncedGlobal, allowText, denyText, wfText, holdLabelsText, explicitChecksText, priorityWeightsText])
+  }, [form, syncedGlobal, buildGlobalSnapshot, priorityWeightsText])
 
   useEffect(() => {
     if (!globalData || globalData === syncedGlobal) return
@@ -252,20 +257,7 @@ export function PoliciesPage() {
       showToast('error', t.policies.priorityWeightsInvalid)
       return
     }
-    saveGlobalMut.mutate({
-      ...form,
-      repo_allowlist: csvToList(allowText),
-      repo_denylist: csvToList(denyText),
-      superseded_main_workflows: csvToList(wfText),
-      hold_labels: csvToList(holdLabelsText),
-      explicit_required_checks: csvToList(explicitChecksText),
-      priority_weights: parsedWeights.value,
-      labels: {
-        queue: form.labels.queue.trim(),
-        failed: form.labels.failed.trim(),
-        paused: form.labels.paused?.trim() || undefined,
-      },
-    })
+    saveGlobalMut.mutate(buildGlobalSnapshot(form, parsedWeights.value))
   }
 
   function handleSavePool(e: React.FormEvent) {
@@ -943,42 +935,41 @@ export function PoliciesPage() {
                   ]}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>{t.policies.overrideCancelMainLabel}</Label>
-                <AppSelect
-                  value={ovCancelMain}
-                  onValueChange={(v) => setOvCancelMain(v as 'inherit' | 'true' | 'false')}
-                  options={[
-                    { value: 'inherit', label: t.policies.inheritGlobal },
-                    { value: 'true', label: t.policies.optionTrue },
-                    { value: 'false', label: t.policies.optionFalse },
-                  ]}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.policies.overrideCancelQueuedLabel}</Label>
-                <AppSelect
-                  value={ovCancelQueued}
-                  onValueChange={(v) => setOvCancelQueued(v as 'inherit' | 'true' | 'false')}
-                  options={[
-                    { value: 'inherit', label: t.policies.inheritGlobal },
-                    { value: 'true', label: t.policies.optionTrue },
-                    { value: 'false', label: t.policies.optionFalse },
-                  ]}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.policies.overrideBatchLabel}</Label>
-                <AppSelect
-                  value={ovBatchEnabled}
-                  onValueChange={(v) => setOvBatchEnabled(v as 'inherit' | 'true' | 'false')}
-                  options={[
-                    { value: 'inherit', label: t.policies.inheritGlobal },
-                    { value: 'true', label: t.policies.optionTrue },
-                    { value: 'false', label: t.policies.optionFalse },
-                  ]}
-                />
-              </div>
+              {(
+                [
+                  {
+                    key: 'cancel-main',
+                    label: t.policies.overrideCancelMainLabel,
+                    value: ovCancelMain,
+                    onChange: setOvCancelMain,
+                  },
+                  {
+                    key: 'cancel-queued',
+                    label: t.policies.overrideCancelQueuedLabel,
+                    value: ovCancelQueued,
+                    onChange: setOvCancelQueued,
+                  },
+                  {
+                    key: 'batch-enabled',
+                    label: t.policies.overrideBatchLabel,
+                    value: ovBatchEnabled,
+                    onChange: setOvBatchEnabled,
+                  },
+                ] as const
+              ).map((field) => (
+                <div key={field.key} className="space-y-1.5">
+                  <Label>{field.label}</Label>
+                  <AppSelect
+                    value={field.value}
+                    onValueChange={(v) => field.onChange(v as 'inherit' | 'true' | 'false')}
+                    options={[
+                      { value: 'inherit', label: t.policies.inheritGlobal },
+                      { value: 'true', label: t.policies.optionTrue },
+                      { value: 'false', label: t.policies.optionFalse },
+                    ]}
+                  />
+                </div>
+              ))}
               <div className="space-y-1.5">
                 <Label>{t.policies.overrideUpdateStyle}</Label>
                 <AppSelect

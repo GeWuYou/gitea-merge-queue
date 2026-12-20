@@ -190,6 +190,44 @@ export function AppShell({ authRequired, user }: AppShellProps) {
     )
   }
 
+  const renderBotStatusCard = (avatarClass: string, spacingClass: string, footerRight?: React.ReactNode) => (
+    <div
+      className={cn(
+        'rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3',
+        spacingClass,
+      )}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span
+          className={cn(
+            avatarClass,
+            'shrink-0 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center',
+          )}
+        >
+          {botInitial}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
+          <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">
+            {overview?.bot_login || '—'}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between pt-2 border-t border-[var(--app-border)]/70">
+        {overview?.global_dry_run ? (
+          <Badge variant="warning" dot>
+            {t.status.dryRun}
+          </Badge>
+        ) : (
+          <Badge variant="success" dot pulse>
+            {t.status.live}
+          </Badge>
+        )}
+        {footerRight}
+      </div>
+    </div>
+  )
+
   return (
     <TooltipProvider>
       <div className="h-dvh w-full overflow-hidden flex app-canvas-bg text-[var(--app-fg)]">
@@ -295,30 +333,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                 </Tooltip>
               </div>
             ) : (
-              <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3 space-y-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="h-8 w-8 shrink-0 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center">
-                    {botInitial}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
-                    <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">
-                      {overview?.bot_login || '—'}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-2 border-t border-[var(--app-border)]/70">
-                  {overview?.global_dry_run ? (
-                    <Badge variant="warning" dot>
-                      {t.status.dryRun}
-                    </Badge>
-                  ) : (
-                    <Badge variant="success" dot pulse>
-                      {t.status.live}
-                    </Badge>
-                  )}
-                </div>
-              </div>
+              renderBotStatusCard('h-8 w-8', 'space-y-2.5')
             )}
           </div>
         </aside>
@@ -440,40 +455,20 @@ export function AppShell({ authRequired, user }: AppShellProps) {
             </DialogHeader>
             {renderNavItems(false, () => setMobileMenuOpen(false))}
             <div className="pt-3 mt-auto border-t border-[var(--app-border)] shrink-0">
-              <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3 space-y-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="h-7 w-7 shrink-0 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center">
-                    {botInitial}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
-                    <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">
-                      {overview?.bot_login || '—'}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-2 border-t border-[var(--app-border)]/70">
-                  {overview?.global_dry_run ? (
-                    <Badge variant="warning" dot>
-                      {t.status.dryRun}
-                    </Badge>
-                  ) : (
-                    <Badge variant="success" dot pulse>
-                      {t.status.live}
-                    </Badge>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false)
-                      setUpdateModalOpen(true)
-                    }}
-                    className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
-                  >
-                    {displayVersion}
-                  </button>
-                </div>
-              </div>
+              {renderBotStatusCard(
+                'h-7 w-7',
+                'space-y-2',
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    setUpdateModalOpen(true)
+                  }}
+                  className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
+                >
+                  {displayVersion}
+                </button>,
+              )}
             </div>
           </DialogContent>
         </Dialog>
