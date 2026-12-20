@@ -134,7 +134,12 @@ func TestPolicyMatchingPriorityAndHoldLabels(t *testing.T) {
 }
 
 func TestStateHelpersEjectClassificationTimingsAndOrdering(t *testing.T) {
-	// QueueState & BatchState transitions.
+	t.Run("state_helpers", testQueueAndBatchStateHelpers)
+	t.Run("eject_classification", testEjectClassification)
+	t.Run("timings_and_ordering", testTimingsOrderingAndAuthMode)
+}
+
+func testQueueAndBatchStateHelpers(t *testing.T) {
 	if !StateWaitingCI.IsActive() || !StateWaitingCI.IsOpen() || StateWaitingCI.IsTerminal() {
 		t.Fatalf("StateWaitingCI helpers incorrect")
 	}
@@ -147,8 +152,9 @@ func TestStateHelpersEjectClassificationTimingsAndOrdering(t *testing.T) {
 	if !BatchWaitingCI.IsActive() || BatchWaitingCI.IsTerminal() || BatchMerged.IsActive() || !BatchMerged.IsTerminal() {
 		t.Fatalf("BatchState helpers incorrect")
 	}
+}
 
-	// ClassifyEjectReason covers all structured categories.
+func testEjectClassification(t *testing.T) {
 	cases := map[string]EjectCategory{
 		"":                                         EjectOther,
 		"PR was manually ejected by operator":      EjectManual,
@@ -166,8 +172,9 @@ func TestStateHelpersEjectClassificationTimingsAndOrdering(t *testing.T) {
 			t.Errorf("ClassifyEjectReason(%q) = %q, want %q", input, got, want)
 		}
 	}
+}
 
-	// Stage timing helpers.
+func testTimingsOrderingAndAuthMode(t *testing.T) {
 	t0 := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 	item := QueueItem{
 		EnqueuedAt:  t0,

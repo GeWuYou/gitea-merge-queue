@@ -19,6 +19,7 @@ const batchSelectCols = `id, repo_full_name, base_branch, base_sha, parent_batch
        last_error, last_ci_summary, last_ci_url,
        created_at, state_entered_at, updated_at, completed_at, ci_observation_json`
 
+// CreateBatch inserts a new speculative queue batch record.
 func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domain.QueueBatch, error) {
 	now := time.Now().UTC()
 	if batch.CreatedAt.IsZero() {
@@ -63,6 +64,7 @@ func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domai
 	return batch, nil
 }
 
+// UpdateBatch persists mutable fields for an existing queue batch.
 func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error {
 	if batch.UpdatedAt.IsZero() {
 		batch.UpdatedAt = time.Now().UTC()
@@ -83,6 +85,7 @@ func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error 
 	return err
 }
 
+// GetActiveBatch returns the lead active batch for a repository and base branch, or nil if none exists.
 func (s *Store) GetActiveBatch(ctx context.Context, repoFullName, baseBranch string) (*domain.QueueBatch, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+batchSelectCols+`
@@ -101,6 +104,7 @@ func (s *Store) GetActiveBatch(ctx context.Context, repoFullName, baseBranch str
 	return &list[0], nil
 }
 
+// ListActiveBatches returns all currently active batches across all repositories.
 func (s *Store) ListActiveBatches(ctx context.Context) ([]domain.QueueBatch, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+batchSelectCols+`
@@ -114,6 +118,7 @@ func (s *Store) ListActiveBatches(ctx context.Context) ([]domain.QueueBatch, err
 	return scanBatches(rows)
 }
 
+// ListActiveBatchesByRepo returns all currently active batches for a single repository.
 func (s *Store) ListActiveBatchesByRepo(ctx context.Context, repoFullName string) ([]domain.QueueBatch, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+batchSelectCols+`
@@ -127,6 +132,7 @@ func (s *Store) ListActiveBatchesByRepo(ctx context.Context, repoFullName string
 	return scanBatches(rows)
 }
 
+// ListBatchesSince returns queue batches created on or after since, optionally filtered by repository.
 func (s *Store) ListBatchesSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueBatch, error) {
 	sinceStr := ""
 	if since != nil && !since.IsZero() {

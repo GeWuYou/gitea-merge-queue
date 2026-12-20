@@ -70,6 +70,7 @@ func newPRStatusPublisher(comments forge.StatusComments, repos []string) *prStat
 	}
 }
 
+// WithPRStatusRepos enables live PR status comments for the listed repositories when the forge supports them.
 func (e *Engine) WithPRStatusRepos(repos []string) *Engine {
 	comments, ok := e.forge.(forge.StatusComments)
 	if !ok {
@@ -294,52 +295,7 @@ func (p *prStatusPublisher) syncComment(ctx context.Context, owner, repo string,
 }
 
 func renderPRStatus(item domain.QueueItem, batch *domain.QueueBatch, now time.Time, reconcileSec int) string {
-	text := "Waiting in the queue"
-	switch item.State {
-	case domain.StateWaitingDep:
-		text = "Waiting for dependencies"
-	case domain.StateCheckingHead, domain.StateUpdating, domain.StateAutoResolve:
-		text = "Preparing checks"
-	case domain.StateWaitingCI:
-		text = "Waiting for CI verification"
-		obs, head, base, stage := item.CIObservation, item.HeadSHA, item.BaseSHA, item.StateEnteredAt
-		if batch != nil {
-			obs, head, base, stage = batch.CIObservation, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt
-		}
-		if head != "" && strings.EqualFold(obs.HeadSHA, head) && strings.EqualFold(obs.BaseSHA, base) &&
-			!obs.ObservedAt.IsZero() && !obs.ObservedAt.Before(stage) && !obs.ObservedAt.After(now) &&
-			now.Sub(obs.ObservedAt) <= max(30*time.Second, 2*time.Duration(reconcileSec)*time.Second) {
-			switch obs.Reason {
-			case "checks_not_seen":
-				text = "Waiting for checks to appear"
-			case "checks_running":
-				text = "Checks are queued or running"
-			}
-		}
-	case domain.StateMerging:
-		text = "Verifying the merge"
-		if item.MergeAttemptMethod != "" || (batch != nil && batch.State == domain.BatchMerging && batch.LastError != "") {
-			text = "Waiting for Forge to confirm the merge"
-		}
-	case domain.StateMerged:
-		text = "Merged"
-	case domain.StateEjected:
-		text = "Ejected from the queue"
-		switch item.EjectCategory {
-		case domain.EjectCIFailed:
-			text = "Ejected because CI failed"
-		case domain.EjectCIMissing:
-			text = "Ejected because required checks did not appear"
-		}
-	case domain.StateRemoved:
-		text = "Removed from the queue"
-	}
-	if !item.State.IsTerminal() && batch != nil && batch.State == domain.BatchBuilding {
-		text = "Preparing a merge candidate"
-		if batch.BatchHeadSHA != "" && batch.LastError != "" {
-			text = "Waiting for Forge to confirm the candidate"
-		}
-	}
+	text := renderPRStatusText(item, batch, now, reconcileSec)
 	out := fmt.Sprintf("%s\n\n**MergeRail queue status:** %s.", prStatusMarker, text)
 	if head := prStatusSHA(item.HeadSHA); head != "" {
 		out += fmt.Sprintf("\n\nHead: `%s`", head)
@@ -350,6 +306,68 @@ func renderPRStatus(item domain.QueueItem, batch *domain.QueueBatch, now time.Ti
 		}
 	}
 	return out + "\n"
+}
+
+func renderPRStatusText(item domain.QueueItem, batch *domain.QueueBatch, now time.Time, reconcileSec int) string {
+	if !item.State.IsTerminal() && batch != nil && batch.State == domain.BatchBuilding {
+		if batch.BatchHeadSHA != "" && batch.LastError != "" {
+			return "Waiting for Forge to confirm the candidate"
+		}
+		return "Preparing a merge candidate"
+	}
+	switch item.State {
+	case domain.StateWaitingDep:
+		return "Waiting for dependencies"
+	case domain.StateCheckingHead, domain.StateUpdating, domain.StateAutoResolve:
+		return "Preparing checks"
+	case domain.StateWaitingCI:
+		return renderWaitingCIStatusText(item, batch, now, reconcileSec)
+	case domain.StateMerging:
+		if item.MergeAttemptMethod != "" || (batch != nil && batch.State == domain.BatchMerging && batch.LastError != "") {
+			return "Waiting for Forge to confirm the merge"
+		}
+		return "Verifying the merge"
+	case domain.StateMerged:
+		return "Merged"
+	case domain.StateEjected:
+		return renderEjectedStatusText(item.EjectCategory)
+	case domain.StateRemoved:
+		return "Removed from the queue"
+	default:
+		return "Waiting in the queue"
+	}
+}
+
+func renderWaitingCIStatusText(item domain.QueueItem, batch *domain.QueueBatch, now time.Time, reconcileSec int) string {
+	obs, head, base, stage := item.CIObservation, item.HeadSHA, item.BaseSHA, item.StateEnteredAt
+	if batch != nil {
+		obs, head, base, stage = batch.CIObservation, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt
+	}
+	fresh := head != "" && strings.EqualFold(obs.HeadSHA, head) && strings.EqualFold(obs.BaseSHA, base) &&
+		!obs.ObservedAt.IsZero() && !obs.ObservedAt.Before(stage) && !obs.ObservedAt.After(now) &&
+		now.Sub(obs.ObservedAt) <= max(30*time.Second, 2*time.Duration(reconcileSec)*time.Second)
+	if !fresh {
+		return "Waiting for CI verification"
+	}
+	switch obs.Reason {
+	case "checks_not_seen":
+		return "Waiting for checks to appear"
+	case "checks_running":
+		return "Checks are queued or running"
+	default:
+		return "Waiting for CI verification"
+	}
+}
+
+func renderEjectedStatusText(category domain.EjectCategory) string {
+	switch category {
+	case domain.EjectCIFailed:
+		return "Ejected because CI failed"
+	case domain.EjectCIMissing:
+		return "Ejected because required checks did not appear"
+	default:
+		return "Ejected from the queue"
+	}
 }
 
 func prStatusSHA(sha string) string {

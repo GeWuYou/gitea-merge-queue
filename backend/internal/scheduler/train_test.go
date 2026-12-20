@@ -66,21 +66,8 @@ func trainTestPolicy(depth int) domain.GlobalPolicy {
 	return gp
 }
 
-func TestSpeculativeTrain_Depth2OutOfOrderGreenAndZeroReCI(t *testing.T) {
-	ctx := context.Background()
-	eng, ff, _, st := newTestHarness(t, trainTestPolicy(2), []domain.RunnerPool{
-		{Name: "ci", Enabled: true, MaxActive: 2, RepoPatterns: []string{"lab/*"}},
-	})
-	protectVerifiedTestRepo(ff)
-	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
-	ff.addPR(testVerifiedRepo, forge.PullRequest{
-		Number: 1, Title: "PR 1", HeadBranch: "f1", HeadSHA: "s0-head", MergeBase: "base", Mergeable: true, Labels: q,
-	})
-	ff.addPR(testVerifiedRepo, forge.PullRequest{
-		Number: 2, Title: "PR 2", HeadBranch: "f2", HeadSHA: "h2", MergeBase: "base", Mergeable: true, Labels: q,
-	})
-
-	gb := &fakeGitBuilder{
+func newTrainTestBuilder(ff *fakeForge) *fakeGitBuilder {
+	return &fakeGitBuilder{
 		firstParent: true,
 		fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
 			sha := "cand-" + req.BatchBranch
@@ -94,17 +81,43 @@ func TestSpeculativeTrain_Depth2OutOfOrderGreenAndZeroReCI(t *testing.T) {
 			return gitops.BuildBatchResult{BatchHeadSHA: sha, Included: inc}, nil
 		},
 	}
+}
+
+func assertMergedHistoryBatchID(ctx context.Context, t *testing.T, st store.Store, prNumber int, wantBatchID string) {
+	t.Helper()
+	hist, _, err := st.ListTerminalQueueItems(ctx, store.HistoryFilter{RepoFullName: testVerifiedRepo, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hist {
+		if h.PRNumber == prNumber && h.State == domain.StateMerged {
+			if h.BatchID != wantBatchID {
+				t.Fatalf("expected merged PR #%d to preserve BatchID=%s, got %s", prNumber, wantBatchID, h.BatchID)
+			}
+			return
+		}
+	}
+	t.Fatalf("expected merged PR #%d in history, got %+v", prNumber, hist)
+}
+
+func TestSpeculativeTrain_Depth2OutOfOrderGreenAndZeroReCI(t *testing.T) {
+	ctx := context.Background()
+	eng, ff, _, st := newTestHarness(t, trainTestPolicy(2), []domain.RunnerPool{
+		{Name: "ci", Enabled: true, MaxActive: 2, RepoPatterns: []string{"lab/*"}},
+	})
+	protectVerifiedTestRepo(ff)
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR(testVerifiedRepo, forge.PullRequest{
+		Number: 1, Title: "PR 1", HeadBranch: "f1", HeadSHA: "s0-head", MergeBase: "base", Mergeable: true, Labels: q,
+	})
+	gb := newTrainTestBuilder(ff)
 	eng.WithGitBuilder(gb)
 
-	// Reconcile 1: PR #1 arrives alone first? Both are open, so with BatchMinWaitSec=0, they batch into 1 batch.
-	// To simulate Depth-2 staggered arrival: remove PR #2 first, enqueue PR #1, then add PR #2.
-	delete(ff.pulls, testVerifiedRepo+"#2")
 	setVerifiedRunState(ff, testVerifiedRepo, 10, 100, 1, "s0-head", "in_progress", "")
 	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
 		t.Fatalf("reconcile 1: %v", err)
 	}
-	it1, _ := st.GetOpenQueueItem(ctx, testVerifiedRepo, 1)
-	if it1 == nil || it1.State != domain.StateWaitingCI || it1.BatchID != "" {
+	if it1, _ := st.GetOpenQueueItem(ctx, testVerifiedRepo, 1); it1 == nil || it1.State != domain.StateWaitingCI || it1.BatchID != "" {
 		t.Fatalf("expected PR #1 direct-FF waiting CI at slot 0, got %+v", it1)
 	}
 
@@ -115,14 +128,7 @@ func TestSpeculativeTrain_Depth2OutOfOrderGreenAndZeroReCI(t *testing.T) {
 	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
 		t.Fatalf("reconcile 2: %v", err)
 	}
-	batches, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
-	if err != nil || len(batches) != 1 || batches[0].TrainPosition != 1 || batches[0].BaseSHA != "s0-head" {
-		t.Fatalf("expected trailing batch at pos=1 on s0-head, got %+v err=%v", batches, err)
-	}
-	if len(gb.calls) != 1 || gb.calls[0].BaseRef != "refs/pull/1/head" || !gb.calls[0].SingleCandidate {
-		t.Fatalf("expected speculative build from refs/pull/1/head, got %+v", gb.calls)
-	}
-	slot1 := batches[0]
+	slot1 := mustSingleTrailingSlot(ctx, t, st, gb)
 
 	// Out-of-order green: Slot 1 finishes CI BEFORE PR #1 -> Slot 1 MUST NOT merge early!
 	setVerifiedRunSuccess(ff, testVerifiedRepo, 11, 101, slot1.BatchPRNumber, slot1.BatchHeadSHA)
@@ -132,8 +138,7 @@ func TestSpeculativeTrain_Depth2OutOfOrderGreenAndZeroReCI(t *testing.T) {
 	if len(ff.mergeCalls) != 0 {
 		t.Fatalf("slot 1 merged before predecessor slot 0! mergeCalls=%v", ff.mergeCalls)
 	}
-	batches, _ = st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
-	if len(batches) != 1 || batches[0].State != domain.BatchWaitingCI || !strings.Contains(batches[0].LastCISummary, "waiting for predecessor") {
+	if batches, _ := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo); len(batches) != 1 || batches[0].State != domain.BatchWaitingCI || !strings.Contains(batches[0].LastCISummary, "waiting for predecessor") {
 		t.Fatalf("expected slot 1 waiting for predecessor, got %+v", batches)
 	}
 
@@ -145,12 +150,10 @@ func TestSpeculativeTrain_Depth2OutOfOrderGreenAndZeroReCI(t *testing.T) {
 	if gotMain := ff.branches[testVerifiedRepo+":main"]; gotMain != "s0-head" {
 		t.Fatalf("expected main fast-forwarded to s0-head, got %s", gotMain)
 	}
-	batches, _ = st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
-	if len(batches) != 1 || batches[0].TrainPosition != 0 {
+	if batches, _ := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo); len(batches) != 1 || batches[0].TrainPosition != 0 {
 		t.Fatalf("expected slot 1 promoted to pos=0, got %+v", batches)
 	}
 
-	// Simulate Gitea autodetect marking PR #2 merged when slot 1 lands via fast-forward-only.
 	ff.mu.Lock()
 	ff.pulls[testVerifiedRepo+"#2"].Merged = true
 	ff.mu.Unlock()
@@ -163,23 +166,19 @@ func TestSpeculativeTrain_Depth2OutOfOrderGreenAndZeroReCI(t *testing.T) {
 	if len(gb.calls) != 1 {
 		t.Fatalf("expected ZERO git rebuilds after promotion, got %d build calls", len(gb.calls))
 	}
-	// Verify BatchID preserved on merged queue item #2.
-	hist, _, err := st.ListTerminalQueueItems(ctx, store.HistoryFilter{RepoFullName: testVerifiedRepo, Limit: 10})
-	if err != nil {
-		t.Fatal(err)
+	assertMergedHistoryBatchID(ctx, t, st, 2, slot1.ID)
+}
+
+func mustSingleTrailingSlot(ctx context.Context, t *testing.T, st store.Store, gb *fakeGitBuilder) domain.QueueBatch {
+	t.Helper()
+	batches, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+	if err != nil || len(batches) != 1 || batches[0].TrainPosition != 1 || batches[0].BaseSHA != "s0-head" {
+		t.Fatalf("expected trailing batch at pos=1 on s0-head, got %+v err=%v", batches, err)
 	}
-	foundPR2 := false
-	for _, h := range hist {
-		if h.PRNumber == 2 && h.State == domain.StateMerged {
-			foundPR2 = true
-			if h.BatchID != slot1.ID {
-				t.Fatalf("expected merged PR #2 to preserve BatchID=%s, got %s", slot1.ID, h.BatchID)
-			}
-		}
+	if len(gb.calls) != 1 || gb.calls[0].BaseRef != "refs/pull/1/head" || !gb.calls[0].SingleCandidate {
+		t.Fatalf("expected speculative build from refs/pull/1/head, got %+v", gb.calls)
 	}
-	if !foundPR2 {
-		t.Fatalf("expected merged PR #2 in history, got %+v", hist)
-	}
+	return batches[0]
 }
 
 func TestSpeculativeTrain_CascadeAbortOnHeadFailureAndNoFalseBlame(t *testing.T) {
@@ -251,7 +250,7 @@ func TestSpeculativeTrain_DeferredConflictCachesAndAvoidsHotLoop(t *testing.T) {
 	})
 	gb := &fakeGitBuilder{
 		firstParent: true,
-		fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+		fn: func(_ context.Context, _ gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
 			return gitops.BuildBatchResult{
 				Deferred: []gitops.DeferredMember{{PRNumber: 2, HeadSHA: "h2", Reason: "CONFLICT in shared.txt"}},
 			}, nil

@@ -100,7 +100,26 @@ func (e *Engine) advanceTrailingBatch(
 		e.logger.Warn("fetch base branch for trailing batch failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return false
 	}
+	if e.abortIfTrailingPredecessorInvalid(ctx, owner, repo, batch, branchBatches, baseBranch, itemByPR) {
+		return true
+	}
+	if e.abortIfTrailingMembersChanged(ctx, owner, repo, batch, prByNum, itemByPR) {
+		return true
+	}
+	if batch.State != domain.BatchWaitingCI {
+		return false
+	}
+	return e.stepTrailingBatchWaitingCI(ctx, owner, repo, eff, batch, itemByPR)
+}
 
+func (e *Engine) abortIfTrailingPredecessorInvalid(
+	ctx context.Context,
+	owner, repo string,
+	batch domain.QueueBatch,
+	branchBatches []domain.QueueBatch,
+	baseBranch forge.Branch,
+	itemByPR map[int]domain.QueueItem,
+) bool {
 	predOK, rootBaseSHA := e.validateTrainPredecessor(batch, branchBatches, itemByPR)
 	if !predOK {
 		e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR,
@@ -112,7 +131,16 @@ func (e *Engine) advanceTrailingBatch(
 			fmt.Sprintf("Base branch %s advanced externally to %s; rebuilding speculative train", batch.BaseBranch, shortSHA(baseBranch.CommitID)))
 		return true
 	}
+	return false
+}
 
+func (e *Engine) abortIfTrailingMembersChanged(
+	ctx context.Context,
+	owner, repo string,
+	batch domain.QueueBatch,
+	prByNum map[int]forge.PullRequest,
+	itemByPR map[int]domain.QueueItem,
+) bool {
 	for _, prNum := range batch.MemberPRs {
 		it, tracked := itemByPR[prNum]
 		pr, open := prByNum[prNum]
@@ -131,10 +159,16 @@ func (e *Engine) advanceTrailingBatch(
 			return true
 		}
 	}
+	return false
+}
 
-	if batch.State != domain.BatchWaitingCI {
-		return false
-	}
+func (e *Engine) stepTrailingBatchWaitingCI(
+	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
+	batch domain.QueueBatch,
+	itemByPR map[int]domain.QueueItem,
+) bool {
 	now := e.now()
 	eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, batch.StateEnteredAt, eff, now)
 	if err != nil {
@@ -143,29 +177,18 @@ func (e *Engine) advanceTrailingBatch(
 		e.logger.Warn("evaluate trailing batch checks failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return false
 	}
-	batch.CIObservation = observeChecks(batch.CIObservation, eval, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt, now)
 	summary := eval.Summary
 	if eval.Outcome == ChecksPassed {
 		summary = fmt.Sprintf("[Train #%d] CI passed; waiting for predecessor", batch.TrainPosition)
 	}
+	batch.CIObservation = observeChecks(batch.CIObservation, eval, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt, now)
 	batch.LastCISummary = summary
 	if eval.URL != "" {
 		batch.LastCIURL = eval.URL
 	}
 	batch.UpdatedAt = now
 	_ = e.store.UpdateBatch(ctx, batch)
-
-	for _, prNum := range batch.MemberPRs {
-		if it, ok := itemByPR[prNum]; ok {
-			it.LastCISummary = fmt.Sprintf("[%s] %s", domain.FormatCandidateRef(batch.ID), summary)
-			if eval.URL != "" {
-				it.LastCIURL = eval.URL
-			}
-			it.UpdatedAt = now
-			_ = e.store.UpdateQueueItem(ctx, it)
-			itemByPR[prNum] = it
-		}
-	}
+	e.mirrorBatchCISummary(ctx, batch, summary, eval.URL, itemByPR, now)
 
 	switch eval.Outcome {
 	case ChecksPassed:
@@ -204,34 +227,46 @@ func (e *Engine) validateTrainPredecessor(
 	branchBatches []domain.QueueBatch,
 	itemByPR map[int]domain.QueueItem,
 ) (bool, string) {
-	var rootBaseSHA string
-	for _, b := range branchBatches {
-		if b.TrainPosition == 0 {
-			rootBaseSHA = b.BaseSHA
-			break
-		}
-	}
+	rootBaseSHA := findTrainRootBaseSHA(branchBatches)
 	if batch.ParentBatchID != "" {
-		for _, b := range branchBatches {
-			if b.ID == batch.ParentBatchID && b.TrainPosition == batch.TrainPosition-1 {
-				if !strings.EqualFold(b.BatchHeadSHA, batch.BaseSHA) {
-					return false, rootBaseSHA
-				}
-				return true, rootBaseSHA
-			}
-		}
-		return false, rootBaseSHA
+		return matchesParentBatch(batch, branchBatches), rootBaseSHA
 	}
 	if batch.TrainPosition == 1 {
-		for _, it := range itemByPR {
-			if it.BaseBranch == batch.BaseBranch && it.BatchID == "" && (it.State == domain.StateWaitingCI || it.State == domain.StateMerging) {
-				if strings.EqualFold(it.HeadSHA, batch.BaseSHA) {
-					return true, it.BaseSHA
-				}
-			}
+		if serialBaseSHA, ok := findSerialTrainPredecessor(batch, itemByPR); ok {
+			return true, serialBaseSHA
 		}
 	}
 	return false, rootBaseSHA
+}
+
+func findTrainRootBaseSHA(branchBatches []domain.QueueBatch) string {
+	for _, b := range branchBatches {
+		if b.TrainPosition == 0 {
+			return b.BaseSHA
+		}
+	}
+	return ""
+}
+
+func matchesParentBatch(batch domain.QueueBatch, branchBatches []domain.QueueBatch) bool {
+	for _, b := range branchBatches {
+		if b.ID == batch.ParentBatchID && b.TrainPosition == batch.TrainPosition-1 {
+			return strings.EqualFold(b.BatchHeadSHA, batch.BaseSHA)
+		}
+	}
+	return false
+}
+
+func findSerialTrainPredecessor(batch domain.QueueBatch, itemByPR map[int]domain.QueueItem) (string, bool) {
+	for _, it := range itemByPR {
+		if it.BaseBranch != batch.BaseBranch || it.BatchID != "" {
+			continue
+		}
+		if (it.State == domain.StateWaitingCI || it.State == domain.StateMerging) && strings.EqualFold(it.HeadSHA, batch.BaseSHA) {
+			return it.BaseSHA, true
+		}
+	}
+	return "", false
 }
 
 // ManualAbortBatch cancels all active speculative batches on owner/repo in reverse train order

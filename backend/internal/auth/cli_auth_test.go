@@ -152,51 +152,51 @@ func TestForgeOAuthReturnToEmbeddedAndSanitized(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runFlow := func(returnToParam string) string {
-		t.Helper()
-		startRec := httptest.NewRecorder()
-		startCtx, _ := gin.CreateTestContext(startRec)
-		startCtx.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/forge/start?return_to="+url.QueryEscape(returnToParam), nil)
-		svc.StartForgeOAuth(startCtx)
-		if startRec.Code != http.StatusFound {
-			t.Fatalf("StartForgeOAuth status=%d", startRec.Code)
-		}
-		loc, err := url.Parse(startRec.Header().Get("Location"))
-		if err != nil {
-			t.Fatalf("parse redirect: %v", err)
-		}
-		state := loc.Query().Get("state")
-		var stateCookie *http.Cookie
-		for _, ck := range startRec.Result().Cookies() {
-			if ck.Name == OAuthStateCookieName {
-				stateCookie = ck
-				break
-			}
-		}
-		if stateCookie == nil || state == "" {
-			t.Fatal("missing oauth state cookie or state param")
-		}
-
-		cbRec := httptest.NewRecorder()
-		cbCtx, _ := gin.CreateTestContext(cbRec)
-		cbCtx.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/forge/callback?code=forge-code&state="+url.QueryEscape(state), nil)
-		cbCtx.Request.AddCookie(stateCookie)
-		svc.HandleForgeCallback(cbCtx)
-		if cbRec.Code != http.StatusFound {
-			t.Fatalf("HandleForgeCallback status=%d", cbRec.Code)
-		}
-		return cbRec.Header().Get("Location")
-	}
-
-	if loc := runFlow("/cli/authorize/req-123"); loc != "/cli/authorize/req-123" {
+	if loc := runForgeOAuthReturnToFlow(t, svc, "/cli/authorize/req-123"); loc != "/cli/authorize/req-123" {
 		t.Fatalf("expected redirect to /cli/authorize/req-123, got %q", loc)
 	}
-	if loc := runFlow("https://evil.attacker.tld/steal"); loc != "/" {
+	if loc := runForgeOAuthReturnToFlow(t, svc, "https://evil.attacker.tld/steal"); loc != "/" {
 		t.Fatalf("expected open redirect sanitized to /, got %q", loc)
 	}
-	if loc := runFlow("//evil.attacker.tld/steal"); loc != "/" {
+	if loc := runForgeOAuthReturnToFlow(t, svc, "//evil.attacker.tld/steal"); loc != "/" {
 		t.Fatalf("expected protocol-relative redirect sanitized to /, got %q", loc)
 	}
+}
+
+func runForgeOAuthReturnToFlow(t *testing.T, svc *Service, returnToParam string) string {
+	t.Helper()
+	startRec := httptest.NewRecorder()
+	startCtx, _ := gin.CreateTestContext(startRec)
+	startCtx.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/forge/start?return_to="+url.QueryEscape(returnToParam), nil)
+	svc.StartForgeOAuth(startCtx)
+	if startRec.Code != http.StatusFound {
+		t.Fatalf("StartForgeOAuth status=%d", startRec.Code)
+	}
+	loc, err := url.Parse(startRec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("parse redirect: %v", err)
+	}
+	state := loc.Query().Get("state")
+	var stateCookie *http.Cookie
+	for _, ck := range startRec.Result().Cookies() {
+		if ck.Name == OAuthStateCookieName {
+			stateCookie = ck
+			break
+		}
+	}
+	if stateCookie == nil || state == "" {
+		t.Fatal("missing oauth state cookie or state param")
+	}
+
+	cbRec := httptest.NewRecorder()
+	cbCtx, _ := gin.CreateTestContext(cbRec)
+	cbCtx.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/forge/callback?code=forge-code&state="+url.QueryEscape(state), nil)
+	cbCtx.Request.AddCookie(stateCookie)
+	svc.HandleForgeCallback(cbCtx)
+	if cbRec.Code != http.StatusFound {
+		t.Fatalf("HandleForgeCallback status=%d", cbRec.Code)
+	}
+	return cbRec.Header().Get("Location")
 }
 
 func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
@@ -237,7 +237,28 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 	adminActor := actorFromUser(adminUser, "jwt", "web-fam-1", nil)
 	viewerActor := actorFromUser(viewerUser, "jwt", "web-fam-2", nil)
 
-	// 1. Start loopback CLI auth.
+	startRes, pair1 := testCLILoopbackFlowAndCaps(ctx, t, svc, adminUser, adminActor, viewerActor)
+	testCLIRefreshIsolationAndRevocation(ctx, t, st, svc, adminUser, pair1)
+	testCLIDeviceFlowAndReplay(ctx, t, svc, adminActor)
+	testCLIDenyAuditsAndPrune(ctx, t, st, svc, adminActor, startRes.RequestID)
+}
+
+func authTestRequestWithJWT(svc *Service, jwtTok string) (*Actor, error) {
+	rec := httptest.NewRecorder()
+	gc, _ := gin.CreateTestContext(rec)
+	gc.Request = httptest.NewRequest(http.MethodGet, "/api/v1/queues", nil)
+	gc.Request.Header.Set("Authorization", "Bearer "+jwtTok)
+	return svc.AuthenticateRequest(gc)
+}
+
+func testCLILoopbackFlowAndCaps(
+	ctx context.Context,
+	t *testing.T,
+	svc *Service,
+	adminUser domain.User,
+	adminActor, viewerActor Actor,
+) (CLIAuthStartResult, TokenPair) {
+	t.Helper()
 	verifier := "cli-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
 	challenge := ComputePKCES256Challenge(verifier)
 	startRes, err := svc.StartCLIAuth(ctx, CLIAuthStartInput{
@@ -256,15 +277,12 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 		t.Fatalf("unexpected authorize_url: %s", startRes.AuthorizeURL)
 	}
 
-	// Anti-privilege-escalation: viewer cannot approve operator/admin.
 	if _, err := svc.ApproveCLIAuthRequest(ctx, startRes.RequestID, viewerActor, RoleOperator, nil, 7); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("viewer must not approve operator session, got %v", err)
 	}
-	// Unknown capability scope rejected.
 	if _, err := svc.ApproveCLIAuthRequest(ctx, startRes.RequestID, adminActor, RoleOperator, []string{"bogus.cap"}, 7); !errors.Is(err, domain.ErrInvalidPolicy) {
 		t.Fatalf("unknown capability scope must return ErrInvalidPolicy, got %v", err)
 	}
-	// Scoped actor cannot grant capabilities it doesn't hold.
 	scopedAdmin := Actor{
 		UserID:       adminUser.ID,
 		Username:     adminUser.Username,
@@ -275,7 +293,6 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 		t.Fatalf("scoped actor must not grant unheld capability, got %v", err)
 	}
 
-	// Approve as admin capped to operator + narrow scopes for 7 days.
 	approveRes, err := svc.ApproveCLIAuthRequest(ctx, startRes.RequestID, adminActor, RoleOperator, []string{"dashboard.read", "queues.read"}, 7)
 	if err != nil {
 		t.Fatalf("ApproveCLIAuthRequest: %v", err)
@@ -290,12 +307,9 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 		t.Fatalf("expected code and state=%s, got code=%q state=%q", startRes.RequestID, code, state)
 	}
 
-	// Exchange with wrong PKCE verifier fails without consuming!
 	if _, err := svc.ExchangeCLIAuthCode(ctx, code, "wrong-verifier-0123456789abcdefghijklmnopqrstuvwxyz", "CLI", "127.0.0.1"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("expected ErrUnauthorized on wrong verifier, got %v", err)
 	}
-
-	// Exchange with valid verifier succeeds.
 	pair1, err := svc.ExchangeCLIAuthCode(ctx, code, verifier, "mergerail-cli/1.0", "127.0.0.1")
 	if err != nil {
 		t.Fatalf("ExchangeCLIAuthCode: %v", err)
@@ -303,21 +317,11 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 	if pair1.Actor.Role != RoleOperator || len(pair1.Actor.Capabilities) != 2 {
 		t.Fatalf("expected capped operator actor with 2 caps, got %+v", pair1.Actor)
 	}
-
-	// Second exchange of same code MUST fail (one-time code).
 	if _, err := svc.ExchangeCLIAuthCode(ctx, code, verifier, "CLI", "127.0.0.1"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("expected second code exchange rejected, got %v", err)
 	}
 
-	// AuthenticateRequest enforces CLI role_cap & scopes on every request!
-	authWithJWT := func(jwtTok string) (*Actor, error) {
-		rec := httptest.NewRecorder()
-		gc, _ := gin.CreateTestContext(rec)
-		gc.Request = httptest.NewRequest(http.MethodGet, "/api/v1/queues", nil)
-		gc.Request.Header.Set("Authorization", "Bearer "+jwtTok)
-		return svc.AuthenticateRequest(gc)
-	}
-	cliActor, err := authWithJWT(pair1.AccessToken)
+	cliActor, err := authTestRequestWithJWT(svc, pair1.AccessToken)
 	if err != nil {
 		t.Fatalf("AuthenticateRequest with CLI JWT failed: %v", err)
 	}
@@ -333,12 +337,21 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 	if err := Authorize(cliActor, CapUsersManage); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("expected users.manage denied by role cap, got %v", err)
 	}
+	return startRes, pair1
+}
 
-	// Web vs CLI refresh isolation: CLI refresh token rejected on web Refresh WITHOUT consuming it!
+func testCLIRefreshIsolationAndRevocation(
+	ctx context.Context,
+	t *testing.T,
+	st store.Store,
+	svc *Service,
+	adminUser domain.User,
+	pair1 TokenPair,
+) {
+	t.Helper()
 	if _, err := svc.Refresh(ctx, pair1.RefreshToken, "WebUA", "127.0.0.1"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("web Refresh must reject CLI refresh token, got %v", err)
 	}
-	// Web refresh token rejected on RefreshCLI WITHOUT consuming it!
 	webPair, err := svc.LoginWithAdminToken(ctx, "admin-secret", "WebUA", "127.0.0.1")
 	if err != nil {
 		t.Fatalf("LoginWithAdminToken: %v", err)
@@ -346,12 +359,10 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 	if _, err := svc.RefreshCLI(ctx, webPair.RefreshToken, "CLI", "127.0.0.1"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("RefreshCLI must reject web refresh token, got %v", err)
 	}
-	// Verify webPair.RefreshToken was NOT consumed by the rejected RefreshCLI call.
 	if _, err := svc.Refresh(ctx, webPair.RefreshToken, "WebUA", "127.0.0.1"); err != nil {
 		t.Fatalf("web refresh token should remain usable after rejected RefreshCLI: %v", err)
 	}
 
-	// Rotate CLI refresh token twice and verify session_kind, client_name, role_cap, scopes survive rotation!
 	pair2, err := svc.RefreshCLI(ctx, pair1.RefreshToken, "mergerail-cli/1.0", "127.0.0.1")
 	if err != nil {
 		t.Fatalf("RefreshCLI #1: %v", err)
@@ -367,7 +378,6 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 		t.Fatalf("expected scopes preserved after 2 rotations, got %+v", pair3.Actor)
 	}
 
-	// Verify active session metadata in SQLite still has session_kind="cli", client_name, role_cap, scopes.
 	sessions, err := st.ListActiveAuthSessions(ctx, adminUser.ID)
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("expected 1 active CLI session for alice, got %d err=%v", len(sessions), err)
@@ -376,15 +386,21 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 		t.Fatalf("rotated session lost CLI metadata: %+v", sessions[0])
 	}
 
-	// Immediate JWT invalidation after session family revocation!
 	if err := st.RevokeAuthSessionFamily(ctx, pair3.Actor.SessionFamilyID); err != nil {
 		t.Fatalf("RevokeAuthSessionFamily: %v", err)
 	}
-	if _, err := authWithJWT(pair3.AccessToken); !errors.Is(err, domain.ErrUnauthorized) {
+	if _, err := authTestRequestWithJWT(svc, pair3.AccessToken); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("expected active Access JWT immediately rejected after family revoke, got %v", err)
 	}
+}
 
-	// 2. Device mode polling flow + replay detection + deny flow.
+func testCLIDeviceFlowAndReplay(
+	ctx context.Context,
+	t *testing.T,
+	svc *Service,
+	adminActor Actor,
+) {
+	t.Helper()
 	devVerifier := "device-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
 	devStart, err := svc.StartCLIAuth(ctx, CLIAuthStartInput{
 		ClientName:    "ssh-box",
@@ -395,27 +411,22 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartCLIAuth device: %v", err)
 	}
-
-	// Wrong verifier on poll -> ErrUnauthorized.
 	if _, err := svc.PollCLIAuth(ctx, devStart.DeviceCode, "bad-verifier-0123456789abcdefghijklmnopqrstuvwxyz", "CLI", "10.0.0.5"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("expected ErrUnauthorized on wrong poll verifier, got %v", err)
 	}
-	// Pending poll -> authorization_pending.
 	p1, err := svc.PollCLIAuth(ctx, devStart.DeviceCode, devVerifier, "CLI", "10.0.0.5")
 	if err != nil || p1.Status != "authorization_pending" {
 		t.Fatalf("expected authorization_pending, got %+v err=%v", p1, err)
 	}
-	// Approve device request.
 	devApprove, err := svc.ApproveCLIAuthRequest(ctx, devStart.RequestID, adminActor, RoleViewer, nil, 0)
 	if err != nil || devApprove.Mode != "device" || devApprove.CallbackURL != "" {
 		t.Fatalf("unexpected device approve result: %+v err=%v", devApprove, err)
 	}
-	// Poll returns approved + token pair.
 	p2, err := svc.PollCLIAuth(ctx, devStart.DeviceCode, devVerifier, "CLI", "10.0.0.5")
 	if err != nil || p2.Status != "approved" || p2.Token == nil || p2.Token.Actor.Role != RoleViewer {
 		t.Fatalf("expected approved device token, got %+v err=%v", p2, err)
 	}
-	// Replay of CLI refresh token triggers ErrTokenReused and revokes family!
+
 	devRot, err := svc.RefreshCLI(ctx, p2.Token.RefreshToken, "CLI", "10.0.0.5")
 	if err != nil {
 		t.Fatalf("device RefreshCLI: %v", err)
@@ -423,11 +434,21 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 	if _, err := svc.RefreshCLI(ctx, p2.Token.RefreshToken, "Attacker", "10.0.0.9"); !errors.Is(err, domain.ErrTokenReused) {
 		t.Fatalf("expected ErrTokenReused on CLI refresh replay, got %v", err)
 	}
-	if _, err := authWithJWT(devRot.AccessToken); !errors.Is(err, domain.ErrUnauthorized) {
+	if _, err := authTestRequestWithJWT(svc, devRot.AccessToken); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("expected devRot Access JWT revoked after replay, got %v", err)
 	}
+}
 
-	// Deny flow.
+func testCLIDenyAuditsAndPrune(
+	ctx context.Context,
+	t *testing.T,
+	st store.Store,
+	svc *Service,
+	adminActor Actor,
+	prunedRequestID string,
+) {
+	t.Helper()
+	devVerifier := "device-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
 	denyStart, err := svc.StartCLIAuth(ctx, CLIAuthStartInput{
 		ClientName:    "untrusted-box",
 		Mode:          "device",
@@ -444,7 +465,6 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 		t.Fatalf("expected access_denied, got %+v err=%v", pDenied, err)
 	}
 
-	// Security audit trail check (isolated from queue audit_events).
 	audits, _, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
@@ -467,11 +487,10 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 		t.Fatalf("expected zero queue audit_events from CLI auth flows, got total=%d err=%v", total, err)
 	}
 
-	// PruneExpiredCLIAuthRequests removes expired records only.
 	if err := st.PruneExpiredCLIAuthRequests(ctx, time.Now().UTC().Add(10*time.Minute)); err != nil {
 		t.Fatalf("PruneExpiredCLIAuthRequests: %v", err)
 	}
-	if got, err := st.GetCLIAuthRequestByID(ctx, startRes.RequestID); err != nil || got != nil {
+	if got, err := st.GetCLIAuthRequestByID(ctx, prunedRequestID); err != nil || got != nil {
 		t.Fatalf("expected pruned request gone, got %+v err=%v", got, err)
 	}
 }

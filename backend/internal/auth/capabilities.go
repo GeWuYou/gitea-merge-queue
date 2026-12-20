@@ -12,6 +12,7 @@ import (
 // Role identifies one of the built-in RBAC roles (R1 capability-backed model).
 type Role string
 
+// Built-in RBAC roles ordered from least to most privileged.
 const (
 	RoleViewer   Role = "viewer"
 	RoleOperator Role = "operator"
@@ -31,6 +32,7 @@ func IsValidRole(r string) bool {
 // Capability identifies a fine-grained authorization action in domain.action format.
 type Capability string
 
+// Supported fine-grained authorization capabilities.
 const (
 	CapDashboardRead Capability = "dashboard.read"
 	CapQueuesRead    Capability = "queues.read"
@@ -89,9 +91,9 @@ var roleCapabilities = map[Role][]Capability{
 	RoleAdmin: allCapabilities,
 }
 
-// IsValidCapability reports whether cap is registered in the capability registry.
-func IsValidCapability(cap string) bool {
-	return knownCapabilitySet[Capability(strings.TrimSpace(cap))]
+// IsValidCapability reports whether capability is registered in the capability registry.
+func IsValidCapability(capability string) bool {
+	return knownCapabilitySet[Capability(strings.TrimSpace(capability))]
 }
 
 // CapabilitiesForRole returns a fresh slice of capabilities granted to role.
@@ -187,22 +189,25 @@ func ActorFromContext(ctx context.Context) *Actor {
 		return nil
 	}
 	if gc, ok := ctx.(*gin.Context); ok {
-		if v, exists := gc.Get(ginActorKey); exists {
-			if a, ok := v.(*Actor); ok {
-				return a
-			}
-		}
-		if gc.Request != nil {
-			if a, ok := gc.Request.Context().Value(actorContextKey{}).(*Actor); ok {
-				return a
-			}
-		}
-		return nil
+		return actorFromGinContext(gc)
 	}
 	if a, ok := ctx.Value(actorContextKey{}).(*Actor); ok {
 		return a
 	}
 	return nil
+}
+
+func actorFromGinContext(gc *gin.Context) *Actor {
+	if v, exists := gc.Get(ginActorKey); exists {
+		if a, ok := v.(*Actor); ok {
+			return a
+		}
+	}
+	if gc.Request == nil {
+		return nil
+	}
+	a, _ := gc.Request.Context().Value(actorContextKey{}).(*Actor)
+	return a
 }
 
 // ActorUsername returns the actor username or empty string if unauthenticated/system.

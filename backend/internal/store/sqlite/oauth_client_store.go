@@ -10,6 +10,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
+// CreateOAuthClient registers a dynamically created OAuth client.
 func (s *Store) CreateOAuthClient(ctx context.Context, client domain.OAuthClient) (domain.OAuthClient, error) {
 	now := time.Now().UTC()
 	if client.CreatedAt.IsZero() {
@@ -38,6 +39,7 @@ func (s *Store) CreateOAuthClient(ctx context.Context, client domain.OAuthClient
 	return client, nil
 }
 
+// GetOAuthClientByID looks up a registered OAuth client by client_id.
 func (s *Store) GetOAuthClientByID(ctx context.Context, clientID string) (*domain.OAuthClient, error) {
 	var c domain.OAuthClient
 	var urisRaw, createdStr, lastUsedStr string
@@ -57,6 +59,7 @@ func (s *Store) GetOAuthClientByID(ctx context.Context, clientID string) (*domai
 	return &c, nil
 }
 
+// TouchOAuthClient updates the last_used_at timestamp for an OAuth client.
 func (s *Store) TouchOAuthClient(ctx context.Context, clientID string, at time.Time) error {
 	if at.IsZero() {
 		at = time.Now().UTC()
@@ -65,6 +68,7 @@ func (s *Store) TouchOAuthClient(ctx context.Context, clientID string, at time.T
 	return err
 }
 
+// PruneOAuthClients deletes stale OAuth clients older than before and enforces the maxKeep cap.
 func (s *Store) PruneOAuthClients(ctx context.Context, before time.Time, maxKeep int) error {
 	if !before.IsZero() {
 		if _, err := s.db.ExecContext(ctx, `DELETE FROM oauth_clients WHERE last_used_at < ?`, formatTime(before.UTC())); err != nil {

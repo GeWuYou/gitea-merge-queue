@@ -1,3 +1,4 @@
+// Package cliupdate implements verified CLI self-updates and background update notifications.
 package cliupdate
 
 import (

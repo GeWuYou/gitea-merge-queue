@@ -1,3 +1,4 @@
+// Package registry constructs forge.Client adapters for configured providers.
 package registry
 
 import (

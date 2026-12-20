@@ -1,3 +1,4 @@
+// Package updater handles upstream release discovery, manifest verification, backups, and self-update dispatch.
 package updater
 
 import (

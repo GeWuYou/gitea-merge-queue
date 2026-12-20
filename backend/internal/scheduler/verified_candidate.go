@@ -230,6 +230,24 @@ func evaluateVerifiedChecks(
 	if err != nil {
 		return CheckEvaluation{}, err
 	}
+	runs = latestMatchingPullRuns(runs, number, sha)
+	byContext, _ := indexLatestCommitStatuses(status.Statuses)
+
+	var successURL string
+	for _, pattern := range required {
+		eval, urlStr, verified, err := evaluateVerifiedContext(ctx, client, owner, repo, pattern, byContext, runs, observedAt, eff, now)
+		if err != nil {
+			return CheckEvaluation{}, err
+		}
+		if !verified {
+			return eval, nil
+		}
+		successURL = urlStr
+	}
+	return CheckEvaluation{Outcome: ChecksPassed, Summary: fmt.Sprintf("All %d required Actions checks verified for PR #%d", len(required), number), URL: successURL}, nil
+}
+
+func latestMatchingPullRuns(runs []forge.ActionRun, number int, sha string) []forge.ActionRun {
 	// Limit latest-per-workflow selection to this PR before comparing attempts.
 	var matching []forge.ActionRun
 	for _, run := range runs {
@@ -237,48 +255,68 @@ func evaluateVerifiedChecks(
 			matching = append(matching, run)
 		}
 	}
-	runs = latestPRRunsByWorkflow(matching, sha)
-	byContext := make(map[string]forge.CommitStatus)
-	for _, st := range status.Statuses {
-		if _, exists := byContext[st.Context]; !exists {
-			byContext[st.Context] = st
+	return latestPRRunsByWorkflow(matching, sha)
+}
+
+func evaluateVerifiedContext(
+	ctx context.Context,
+	client forge.Client,
+	owner, repo, pattern string,
+	byContext map[string]forge.CommitStatus,
+	runs []forge.ActionRun,
+	observedAt time.Time,
+	eff domain.EffectivePolicy,
+	now time.Time,
+) (CheckEvaluation, string, bool, error) {
+	if st, ok := findStatus(byContext, pattern); ok {
+		eval, urlStr, matched, verified, err := verifyStatusAgainstRuns(ctx, client, owner, repo, pattern, st, runs)
+		if err != nil || matched {
+			return eval, urlStr, verified, err
 		}
 	}
-	var successURL string
-	for _, pattern := range required {
-		st, ok := findStatus(byContext, pattern)
-		if ok {
-			for _, run := range runs {
-				jobID, match := actionsJobID(run.HTMLURL, st.TargetURL)
-				if !match || (st.CreatorID != 0 && st.CreatorID != -2) || run.ID <= 0 {
-					continue
-				}
-				if isFailureStatus(st.Status) || isFailedConclusion(run.Conclusion) {
-					return CheckEvaluation{Outcome: ChecksFailed, Summary: fmt.Sprintf("Required Actions check %q failed", pattern), URL: st.TargetURL}, nil
-				}
-				if strings.EqualFold(st.Status, "success") && run.Status == "completed" && run.Conclusion == "success" {
-					jobs, err := client.ListActionRunJobs(ctx, owner, repo, run.ID)
-					if err != nil {
-						return CheckEvaluation{}, err
-					}
-					if slices.ContainsFunc(jobs, func(job forge.ActionJob) bool {
-						return job.ID == jobID && job.Status == "completed" && job.Conclusion == "success" &&
-							strings.HasSuffix(st.Context, " / "+job.Name+" (pull_request)")
-					}) {
-						successURL = run.HTMLURL
-						goto nextContext
-					}
-				}
-				return CheckEvaluation{Outcome: ChecksPending, Summary: fmt.Sprintf("Waiting for verified Actions job for %q", pattern), URL: run.HTMLURL}, nil
+	if now.Sub(observedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
+		return CheckEvaluation{Outcome: ChecksMissing, Summary: fmt.Sprintf("Missing verified Actions run for required check %q", pattern)}, "", false, nil
+	}
+	return CheckEvaluation{Outcome: ChecksPending, AwaitingAppearance: true, Summary: fmt.Sprintf("Waiting for verified Actions run for %q", pattern)}, "", false, nil
+}
+
+func verifyStatusAgainstRuns(
+	ctx context.Context,
+	client forge.Client,
+	owner, repo, pattern string,
+	st forge.CommitStatus,
+	runs []forge.ActionRun,
+) (CheckEvaluation, string, bool, bool, error) {
+	if st.CreatorID != 0 && st.CreatorID != -2 {
+		return CheckEvaluation{}, "", false, false, nil
+	}
+	for _, run := range runs {
+		jobID, match := actionsJobID(run.HTMLURL, st.TargetURL)
+		if !match || run.ID <= 0 {
+			continue
+		}
+		if isFailureStatus(st.Status) || isFailedConclusion(run.Conclusion) {
+			return CheckEvaluation{Outcome: ChecksFailed, Summary: fmt.Sprintf("Required Actions check %q failed", pattern), URL: st.TargetURL}, "", true, false, nil
+		}
+		if strings.EqualFold(st.Status, "success") && run.Status == "completed" && run.Conclusion == "success" {
+			jobs, err := client.ListActionRunJobs(ctx, owner, repo, run.ID)
+			if err != nil {
+				return CheckEvaluation{}, "", false, false, err
+			}
+			if hasVerifiedCompletedJob(jobs, jobID, st.Context) {
+				return CheckEvaluation{}, run.HTMLURL, true, true, nil
 			}
 		}
-		if now.Sub(observedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
-			return CheckEvaluation{Outcome: ChecksMissing, Summary: fmt.Sprintf("Missing verified Actions run for required check %q", pattern)}, nil
-		}
-		return CheckEvaluation{Outcome: ChecksPending, AwaitingAppearance: true, Summary: fmt.Sprintf("Waiting for verified Actions run for %q", pattern)}, nil
-	nextContext:
+		return CheckEvaluation{Outcome: ChecksPending, Summary: fmt.Sprintf("Waiting for verified Actions job for %q", pattern), URL: run.HTMLURL}, "", true, false, nil
 	}
-	return CheckEvaluation{Outcome: ChecksPassed, Summary: fmt.Sprintf("All %d required Actions checks verified for PR #%d", len(required), number), URL: successURL}, nil
+	return CheckEvaluation{}, "", false, false, nil
+}
+
+func hasVerifiedCompletedJob(jobs []forge.ActionJob, jobID int64, statusContext string) bool {
+	return slices.ContainsFunc(jobs, func(job forge.ActionJob) bool {
+		return job.ID == jobID && job.Status == "completed" && job.Conclusion == "success" &&
+			strings.HasSuffix(statusContext, " / "+job.Name+" (pull_request)")
+	})
 }
 
 func actionsJobID(runURL, targetURL string) (int64, bool) {
