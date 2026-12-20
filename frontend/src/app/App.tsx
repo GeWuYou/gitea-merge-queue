@@ -1,19 +1,56 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { api, subscribeAuthChange, type AuthStatusResponse } from '@/api/client'
 import { AppShell } from '@/components/layout/AppShell'
 import { AuthGate } from '@/components/layout/AuthGate'
-import { DashboardPage } from '@/modules/dashboard/DashboardPage'
-import { QueuesPage } from '@/modules/queues/QueuesPage'
-import { PoliciesPage } from '@/modules/policies/PoliciesPage'
-import { ReposPage } from '@/modules/repos/ReposPage'
-import { AuditLogPage } from '@/modules/events/AuditLogPage'
-import { AccessControlPage } from '@/modules/access/AccessControlPage'
-import { CliAuthorizePage } from '@/modules/access/CliAuthorizePage'
-import { SettingsPage } from '@/modules/settings/SettingsPage'
+import { installPressFeedback } from '@/lib/pressFeedback'
+import { useDeferredPending } from '@/lib/useDeferredPending'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+
+const DashboardPage = lazy(() =>
+  import('@/modules/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+)
+const QueuesPage = lazy(() =>
+  import('@/modules/queues/QueuesPage').then((m) => ({ default: m.QueuesPage })),
+)
+const PoliciesPage = lazy(() =>
+  import('@/modules/policies/PoliciesPage').then((m) => ({ default: m.PoliciesPage })),
+)
+const ReposPage = lazy(() =>
+  import('@/modules/repos/ReposPage').then((m) => ({ default: m.ReposPage })),
+)
+const AuditLogPage = lazy(() =>
+  import('@/modules/events/AuditLogPage').then((m) => ({ default: m.AuditLogPage })),
+)
+const AccessControlPage = lazy(() =>
+  import('@/modules/access/AccessControlPage').then((m) => ({ default: m.AccessControlPage })),
+)
+const CliAuthorizePage = lazy(() =>
+  import('@/modules/access/CliAuthorizePage').then((m) => ({ default: m.CliAuthorizePage })),
+)
+const SettingsPage = lazy(() =>
+  import('@/modules/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+)
+
+function RouteFallback() {
+  const locale = useUIStore((s) => s.locale)
+  const t = getMessages(locale)
+  const showFallback = useDeferredPending(true)
+
+  if (!showFallback) return null
+
+  return (
+    <div className="min-h-[16rem] flex items-center justify-center text-sm text-[var(--app-fg-muted)]">
+      {t.status.loadingApp}
+    </div>
+  )
+}
+
+function LazyRoute({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<RouteFallback />}>{children}</Suspense>
+}
 
 function createQueryClient() {
   return new QueryClient({
@@ -37,6 +74,8 @@ function AppContent() {
     queryFn: api.getAuthStatus,
     staleTime: 60_000,
   })
+
+  useEffect(() => installPressFeedback(), [])
 
   useEffect(() => {
     return subscribeAuthChange((event) => {
@@ -91,16 +130,16 @@ function AppContent() {
     <BrowserRouter>
       <Routes>
         <Route element={<AppShell authRequired={Boolean(auth?.auth_required)} user={auth?.user} />}>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/queues" element={<QueuesPage />} />
-          <Route path="/policies" element={<PoliciesPage />} />
-          <Route path="/repos" element={<ReposPage />} />
-          <Route path="/events" element={<AuditLogPage />} />
-          <Route path="/access" element={<AccessControlPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/auth/cli" element={<CliAuthorizePage />} />
-          <Route path="/cli/authorize/:requestId" element={<CliAuthorizePage />} />
-          <Route path="/cli/authorize" element={<CliAuthorizePage />} />
+          <Route path="/" element={<LazyRoute><DashboardPage /></LazyRoute>} />
+          <Route path="/queues" element={<LazyRoute><QueuesPage /></LazyRoute>} />
+          <Route path="/policies" element={<LazyRoute><PoliciesPage /></LazyRoute>} />
+          <Route path="/repos" element={<LazyRoute><ReposPage /></LazyRoute>} />
+          <Route path="/events" element={<LazyRoute><AuditLogPage /></LazyRoute>} />
+          <Route path="/access" element={<LazyRoute><AccessControlPage /></LazyRoute>} />
+          <Route path="/settings" element={<LazyRoute><SettingsPage /></LazyRoute>} />
+          <Route path="/auth/cli" element={<LazyRoute><CliAuthorizePage /></LazyRoute>} />
+          <Route path="/cli/authorize/:requestId" element={<LazyRoute><CliAuthorizePage /></LazyRoute>} />
+          <Route path="/cli/authorize" element={<LazyRoute><CliAuthorizePage /></LazyRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

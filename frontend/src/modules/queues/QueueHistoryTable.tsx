@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, History, RotateCcw } from 'lucide-react'
 import { api, type QueueHistoryItem } from '@/api/client'
 import {
@@ -17,7 +17,7 @@ import { AppSelect, ConfirmDialog, EmptyState } from '@/components/ui/controls'
 import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import { formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
+import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
@@ -46,7 +46,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
   const [retryTarget, setRetryTarget] = useState<QueueHistoryItem | null>(null)
 
   const historyPollMs = useAdaptiveRefetchInterval(10_000)
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
     queryKey: ['queue-history', repoFilter, stateFilter, page, pageSize],
     queryFn: () =>
       api.listQueueHistory({
@@ -55,6 +55,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
+    placeholderData: keepPreviousData,
     refetchInterval: historyPollMs,
   })
 
@@ -288,7 +289,8 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         />
       }
     >
-      <AppDataTable
+      <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
+        <AppDataTable
         columns={columns}
         columnSettings={columnSettings}
         rows={items}
@@ -403,6 +405,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
           },
         }}
       />
+      </div>
 
       <ConfirmDialog
         open={Boolean(retryTarget)}

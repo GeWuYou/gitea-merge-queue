@@ -28,10 +28,10 @@ export interface PerformanceBudgetResult {
 }
 
 export const DEFAULT_PERFORMANCE_BUDGET: PerformanceBudgetConfig = {
-  maxEntryJsGzipKb: 510,
+  maxEntryJsGzipKb: 250,
   maxEntryCssGzipKb: 18,
   maxAsyncChunkGzipKb: 165,
-  forbiddenEntryChunkFragments: ['AuthParticleStage', 'three'],
+  forbiddenEntryChunkFragments: ['AuthParticleStage', 'three', 'echarts'],
   forbiddenEntryCodeTokens: ['WebGLRenderer'],
 }
 

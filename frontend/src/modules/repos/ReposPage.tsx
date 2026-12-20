@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -31,13 +31,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { AppSelect, ConfirmDialog, EmptyState, PageHeader, Tooltip, TooltipProvider } from '@/components/ui/controls'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -71,9 +65,10 @@ export function ReposPage() {
   const [recentlyLinked, setRecentlyLinked] = useState<string | null>(null)
   const onboardingTrigger = useRef<HTMLButtonElement | null>(null)
 
-  const { data, dataUpdatedAt, isLoading, isFetching, isError, refetch } = useQuery({
+  const { data, dataUpdatedAt, isLoading, isFetching, isPlaceholderData, isError, refetch } = useQuery({
     queryKey: ['repos'],
     queryFn: api.listRepos,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: false,
@@ -555,6 +550,7 @@ export function ReposPage() {
         }
       >
         {isError && !data ? null : (
+          <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
           <AppDataTable
             columns={columns}
             columnSettings={columnSettings}
@@ -697,6 +693,7 @@ export function ReposPage() {
               },
             }}
           />
+          </div>
         )}
       </AppListPanel>
 
