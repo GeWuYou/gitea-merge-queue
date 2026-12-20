@@ -164,10 +164,23 @@ export function AppDataTable<T>({
                   return (
                     <tr
                       key={rowKey(row)}
+                      role="row"
+                      tabIndex={onRowClick ? 0 : undefined}
                       onClick={onRowClick ? () => onRowClick(row) : undefined}
+                      onKeyDown={
+                        onRowClick
+                          ? (e) => {
+                              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                e.preventDefault()
+                                onRowClick(row)
+                              }
+                            }
+                          : undefined
+                      }
                       className={cn(
                         'transition-colors',
-                        onRowClick && 'cursor-pointer',
+                        onRowClick &&
+                          'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-ring)]',
                         selected ? 'bg-[var(--app-primary-soft)]/70' : 'hover:bg-[var(--app-surface-hover)]',
                       )}
                     >

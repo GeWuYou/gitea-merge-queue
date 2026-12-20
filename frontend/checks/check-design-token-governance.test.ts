@@ -25,4 +25,22 @@ describe('check-design-token-governance', () => {
     const contractViolations = checkDesignTokenFile('src/stores/uiStore.ts', 'const FAVICON_PALETTE = {}')
     expect(contractViolations.some((v) => v.rule === 'runtime-token-contract')).toBe(true)
   })
+
+  it('catches bare 100vh and magic high arbitrary z-index values while allowing 100dvh/100svh and z-50', () => {
+    const bad = `
+      export function BadLayout() {
+        return <div className="min-h-[100vh] z-[9999] sm:z-[999]" style={{ height: '100vh' }} />
+      }
+    `
+    const violations = checkDesignTokenFile('src/components/layout/BadLayout.tsx', bad)
+    expect(violations.filter((v) => v.rule === 'no-bare-100vh')).toHaveLength(2)
+    expect(violations.filter((v) => v.rule === 'no-magic-z-index')).toHaveLength(2)
+
+    const good = `
+      export function GoodLayout() {
+        return <div className="min-h-dvh h-[100svh] z-50" />
+      }
+    `
+    expect(checkDesignTokenFile('src/components/layout/GoodLayout.tsx', good)).toEqual([])
+  })
 })

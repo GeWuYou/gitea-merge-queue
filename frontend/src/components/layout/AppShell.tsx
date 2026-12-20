@@ -1,39 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  ArrowUpCircle,
-  ChevronRight,
-  FolderGit2,
-  GitMerge,
-  KeyRound,
-  LayoutDashboard,
-  Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  ScrollText,
-  Search,
-  Settings,
-  ShieldCheck,
-  Sliders,
-} from 'lucide-react'
+import { ArrowUpCircle, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
+import { CONSOLE_ROUTES } from '@/app/routeManifest'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, Tooltip, TooltipProvider } from '@/components/ui/controls'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { useAdaptiveRefetchInterval, useRealtimeStream } from '@/lib/useRealtimeStream'
+import { cn } from '@/lib/utils'
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
 import { AppearanceMenu } from './AppearanceMenu'
+import { AppShellBotCard, AppShellNav, CONSOLE_ROUTE_ICONS, type ShellNavGroup } from './AppShellSidebar'
 import { CommandPalette } from './CommandPalette'
 import { LocaleMenu } from './LocaleMenu'
 import { RealtimeStatusBadge } from './RealtimeStatusBadge'
 import { ToastBanner } from './ToastBanner'
 import { UpdateDialog } from './UpdateDialog'
 import { UserAccountMenu } from './UserAccountMenu'
-import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
-import { useAdaptiveRefetchInterval, useRealtimeStream } from '@/lib/useRealtimeStream'
-import { cn } from '@/lib/utils'
-import { getMessages } from '@/locales'
-import { useUIStore } from '@/stores/uiStore'
 
 interface AppShellProps {
   authRequired: boolean
@@ -84,33 +71,30 @@ export function AppShell({ authRequired, user }: AppShellProps) {
 
   const liveQueueCount = (overview?.active_heads ?? 0) + (overview?.total_queued ?? 0)
 
-  const navGroups = useMemo(
-    () => [
+  const navGroups = useMemo<ShellNavGroup[]>(() => {
+    const visible = CONSOLE_ROUTES.filter(
+      (route) => (!route.requiresAuth || authRequired) && (!route.requiresAdmin || isAdmin),
+    ).map((route) => ({
+      id: route.id,
+      to: route.path,
+      label: t.nav[route.navKey],
+      icon: CONSOLE_ROUTE_ICONS[route.id],
+      end: Boolean(route.exact),
+      badge: route.id === 'queues' ? liveQueueCount : 0,
+      group: route.group,
+    }))
+
+    return [
       {
         title: t.nav.groupOps,
-        items: [
-          { to: '/', label: t.nav.dashboard, icon: LayoutDashboard, end: true, badge: 0 },
-          { to: '/queues', label: t.nav.queues, icon: GitMerge, end: false, badge: liveQueueCount },
-        ],
+        items: visible.filter((item) => item.group === 'ops'),
       },
       {
         title: t.nav.groupGov,
-        items: [
-          { to: '/repos', label: t.nav.repos, icon: FolderGit2, end: false, badge: 0 },
-          { to: '/policies', label: t.nav.policies, icon: Sliders, end: false, badge: 0 },
-          { to: '/events', label: t.nav.events, icon: ScrollText, end: false, badge: 0 },
-          ...(authRequired ? [{ to: '/access', label: t.nav.access, icon: KeyRound, end: false, badge: 0 }] : []),
-          ...(isAdmin
-            ? [
-                { to: '/audit', label: t.nav.audit, icon: ShieldCheck, end: false, badge: 0 },
-                { to: '/settings', label: t.nav.settings, icon: Settings, end: false, badge: 0 },
-              ]
-            : []),
-        ],
+        items: visible.filter((item) => item.group === 'gov'),
       },
-    ],
-    [t, liveQueueCount, authRequired, isAdmin],
-  )
+    ]
+  }, [t, liveQueueCount, authRequired, isAdmin])
 
   const currentPageLabel = useMemo(() => {
     if (location.pathname.startsWith('/cli/authorize') || location.pathname.startsWith('/auth/cli')) {
@@ -129,90 +113,6 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const displayVersion = updateInfo?.current_version || overview?.version || 'dev'
   const hasUpdate = Boolean(updateInfo?.update_available)
   const botInitial = (overview?.bot_login || 'M').slice(0, 1).toUpperCase()
-
-  function renderNavItems(collapsed: boolean, onNavigate?: () => void) {
-    return (
-      <nav className="flex-1 overflow-y-auto app-scroll px-2.5 py-3 space-y-5" aria-label={t.nav.mainNavigation}>
-        {navGroups.map((group, gIdx) => (
-          <div key={group.title} className="space-y-1">
-            {!collapsed ? (
-              <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]">
-                {group.title}
-              </div>
-            ) : (
-              gIdx > 0 && <div className="mx-3 my-2 h-px bg-[var(--app-border)]" />
-            )}
-            {group.items.map((item) => {
-              const Icon = item.icon
-              const isActive = item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
-              return (
-                <Tooltip key={item.to} content={item.label} disabled={!collapsed}>
-                  <NavLink
-                    to={item.to}
-                    end={item.end}
-                    onClick={onNavigate}
-                    data-active={isActive ? 'true' : 'false'}
-                    className={cn(
-                      'app-rail-indicator relative flex items-center rounded-xl text-sm font-medium transition-colors',
-                      collapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3.5 h-10',
-                      !isActive &&
-                        'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
-                    )}
-                  >
-                    <Icon className="h-[18px] w-[18px] shrink-0" />
-                    {!collapsed && <span className="truncate flex-1">{item.label}</span>}
-                    {item.badge > 0 &&
-                      (collapsed ? (
-                        <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--app-primary)]" />
-                      ) : (
-                        <span className="inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] text-[11px] font-semibold tabular-nums">
-                          {item.badge}
-                        </span>
-                      ))}
-                  </NavLink>
-                </Tooltip>
-              )
-            })}
-          </div>
-        ))}
-      </nav>
-    )
-  }
-
-  const renderBotStatusCard = (avatarClass: string, spacingClass: string, footerRight?: React.ReactNode) => (
-    <div
-      className={cn('rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3', spacingClass)}
-    >
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span
-          className={cn(
-            avatarClass,
-            'shrink-0 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center',
-          )}
-        >
-          {botInitial}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
-          <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">
-            {overview?.bot_login || '—'}
-          </div>
-        </div>
-      </div>
-      <div className="flex items-center justify-between pt-2 border-t border-[var(--app-border)]/70">
-        {overview?.global_dry_run ? (
-          <Badge variant="warning" dot>
-            {t.status.dryRun}
-          </Badge>
-        ) : (
-          <Badge variant="success" dot pulse>
-            {t.status.live}
-          </Badge>
-        )}
-        {footerRight}
-      </div>
-    </div>
-  )
 
   return (
     <TooltipProvider>
@@ -281,7 +181,12 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           </div>
 
           {/* Grouped Navigation */}
-          {renderNavItems(sidebarCollapsed)}
+          <AppShellNav
+            navGroups={navGroups}
+            pathname={location.pathname}
+            collapsed={sidebarCollapsed}
+            ariaLabel={t.nav.mainNavigation}
+          />
 
           {/* Sidebar Footer: Bot & Live Mode Card */}
           <div className="p-3 border-t border-[var(--app-border)] shrink-0">
@@ -319,7 +224,14 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                 </Tooltip>
               </div>
             ) : (
-              renderBotStatusCard('h-8 w-8', 'space-y-2.5')
+              <AppShellBotCard
+                botInitial={botInitial}
+                botLogin={overview?.bot_login}
+                dryRun={overview?.global_dry_run}
+                labels={t.status}
+                avatarClass="h-8 w-8"
+                spacingClass="space-y-2.5"
+              />
             )}
           </div>
         </aside>
@@ -406,13 +318,8 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                 )}
               </Button>
 
-              {/* Appearance & Theme Popover */}
               <AppearanceMenu />
-
-              {/* Language Dropdown */}
               <LocaleMenu />
-
-              {/* User Account Dropdown (with integrated Sign Out) */}
               {authRequired && <UserAccountMenu user={user} onLogout={handleLogout} />}
             </div>
           </header>
@@ -443,30 +350,40 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                 </Link>
               </DialogTitle>
             </DialogHeader>
-            {renderNavItems(false, () => setMobileMenuOpen(false))}
+            <AppShellNav
+              navGroups={navGroups}
+              pathname={location.pathname}
+              collapsed={false}
+              ariaLabel={t.nav.mainNavigation}
+              onNavigate={() => setMobileMenuOpen(false)}
+            />
             <div className="pt-3 mt-auto border-t border-[var(--app-border)] shrink-0">
-              {renderBotStatusCard(
-                'h-7 w-7',
-                'space-y-2',
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false)
-                    setUpdateModalOpen(true)
-                  }}
-                  className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
-                >
-                  {displayVersion}
-                </button>,
-              )}
+              <AppShellBotCard
+                botInitial={botInitial}
+                botLogin={overview?.bot_login}
+                dryRun={overview?.global_dry_run}
+                labels={t.status}
+                avatarClass="h-7 w-7"
+                spacingClass="space-y-2"
+                footerRight={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false)
+                      setUpdateModalOpen(true)
+                    }}
+                    className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
+                  >
+                    {displayVersion}
+                  </button>
+                }
+              />
             </div>
           </DialogContent>
         </Dialog>
 
         <UpdateDialog />
         <CommandPalette />
-
-        {/* Toast Notification */}
         <ToastBanner toast={toast} onDismiss={clearToast} />
       </div>
     </TooltipProvider>

@@ -23,6 +23,7 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
           <Switch
             checked={Boolean(form.batch_enabled)}
             disabled={!canWritePolicies}
+            aria-label={t.policies.batchEnabled}
             onCheckedChange={(v) => onChange({ ...form, batch_enabled: v })}
           />
         </div>
@@ -67,6 +68,7 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
             <Label>{t.policies.batchFallbackStrategy}</Label>
             <AppSelect
               value={form.batch_fallback_strategy ?? 'bisect'}
+              ariaLabel={t.policies.batchFallbackStrategy}
               onValueChange={(v) =>
                 onChange({
                   ...form,
@@ -83,6 +85,7 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
             <Label>{t.policies.batchCommitStyle}</Label>
             <AppSelect
               value={form.batch_commit_style ?? 'merge'}
+              ariaLabel={t.policies.batchCommitStyle}
               onValueChange={(v) =>
                 onChange({
                   ...form,

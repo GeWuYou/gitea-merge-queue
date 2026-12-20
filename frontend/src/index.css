@@ -399,6 +399,21 @@ body {
   animation: app-toast-out var(--app-motion-ui) var(--app-motion-easing-exit) forwards;
 }
 
+@keyframes app-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.app-status-pulse {
+  animation: app-status-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
 .app-pop-in {
   animation: app-pop-in var(--app-motion-emphasis) var(--app-motion-easing);
 }

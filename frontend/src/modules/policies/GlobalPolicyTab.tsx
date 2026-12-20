@@ -1,0 +1,375 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangle, RefreshCw, Sliders } from 'lucide-react'
+import { api, type GlobalPolicy } from '@/api/client'
+import { Button } from '@/components/ui/button'
+import { DomainCard } from '@/components/ui/card'
+import { AppSelect, Input, Label, Switch } from '@/components/ui/controls'
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
+import { BatchPolicySection } from './BatchPolicySection'
+import { GlobalPolicyAdvancedSection } from './GlobalPolicyAdvancedSection'
+import { csvToList, formatPriorityWeights, normalizeGlobalBaseline, parsePriorityWeights } from './policyHelpers'
+
+export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolean }) {
+  const { locale, showToast } = useUIStore()
+  const t = getMessages(locale)
+  const qc = useQueryClient()
+
+  const { data: globalData } = useQuery({ queryKey: ['policy-global'], queryFn: api.getGlobalPolicy })
+
+  const [syncedGlobal, setSyncedGlobal] = useState<GlobalPolicy | null>(null)
+  const [form, setForm] = useState<GlobalPolicy | null>(null)
+  const [allowText, setAllowText] = useState('')
+  const [denyText, setDenyText] = useState('')
+  const [wfText, setWfText] = useState('')
+  const [holdLabelsText, setHoldLabelsText] = useState('')
+  const [explicitChecksText, setExplicitChecksText] = useState('')
+  const [priorityWeightsText, setPriorityWeightsText] = useState('')
+
+  const applyGlobalSnapshot = useCallback((next: GlobalPolicy) => {
+    setSyncedGlobal(next)
+    setForm(next)
+    setAllowText(next.repo_allowlist.join(', '))
+    setDenyText(next.repo_denylist.join(', '))
+    setWfText(next.superseded_main_workflows.join(', '))
+    setHoldLabelsText((next.hold_labels ?? []).join(', '))
+    setExplicitChecksText((next.explicit_required_checks ?? []).join(', '))
+    setPriorityWeightsText(formatPriorityWeights(next.priority_weights))
+  }, [])
+
+  const buildGlobalSnapshot = useCallback(
+    (base: GlobalPolicy, priorityWeights: Record<string, number>) => ({
+      ...base,
+      repo_allowlist: csvToList(allowText),
+      repo_denylist: csvToList(denyText),
+      superseded_main_workflows: csvToList(wfText),
+      hold_labels: csvToList(holdLabelsText),
+      explicit_required_checks: csvToList(explicitChecksText),
+      priority_weights: priorityWeights,
+      labels: {
+        queue: base.labels.queue.trim(),
+        failed: base.labels.failed.trim(),
+        paused: base.labels.paused?.trim() || undefined,
+      },
+    }),
+    [allowText, denyText, wfText, holdLabelsText, explicitChecksText],
+  )
+
+  const isGlobalDirty = useMemo(() => {
+    if (!form || !syncedGlobal) return false
+    const parsedWeights = parsePriorityWeights(priorityWeightsText)
+    if (!parsedWeights.ok) return true
+    const currentSnapshot = buildGlobalSnapshot(form, parsedWeights.value)
+    const baselineSnapshot = normalizeGlobalBaseline(syncedGlobal)
+    return JSON.stringify(currentSnapshot) !== JSON.stringify(baselineSnapshot)
+  }, [form, syncedGlobal, buildGlobalSnapshot, priorityWeightsText])
+
+  useEffect(() => {
+    if (!globalData || globalData === syncedGlobal) return
+    if (!syncedGlobal || !isGlobalDirty) {
+      applyGlobalSnapshot(globalData)
+    }
+  }, [globalData, syncedGlobal, isGlobalDirty, applyGlobalSnapshot])
+
+  const hasRemoteGlobalUpdate = useMemo(() => {
+    if (!syncedGlobal || !globalData || !isGlobalDirty) return false
+    return JSON.stringify(globalData) !== JSON.stringify(syncedGlobal)
+  }, [globalData, syncedGlobal, isGlobalDirty])
+
+  const saveGlobalMut = useMutation({
+    mutationFn: (next: GlobalPolicy) => api.updateGlobalPolicy(next),
+    onSuccess: (saved) => {
+      applyGlobalSnapshot(saved)
+      qc.setQueryData(['policy-global'], saved)
+      showToast('success', t.policies.saved)
+      void qc.invalidateQueries({ queryKey: ['overview'] })
+    },
+    onError: (e: Error) => showToast('error', e.message),
+  })
+
+  function handleSaveGlobal(e: React.FormEvent) {
+    e.preventDefault()
+    if (!form) return
+    const parsedWeights = parsePriorityWeights(priorityWeightsText)
+    if (!parsedWeights.ok) {
+      showToast('error', t.policies.priorityWeightsInvalid)
+      return
+    }
+    saveGlobalMut.mutate(buildGlobalSnapshot(form, parsedWeights.value))
+  }
+
+  if (!form) return null
+
+  const switchCards = [
+    {
+      key: 'enabled',
+      title: t.policies.enabled,
+      hint: t.policies.enabledHint,
+      checked: form.enabled,
+      onChange: (v: boolean) => setForm({ ...form, enabled: v }),
+    },
+    {
+      key: 'dry_run',
+      title: t.policies.dryRun,
+      hint: t.policies.dryRunHint,
+      checked: form.dry_run,
+      onChange: (v: boolean) => setForm({ ...form, dry_run: v }),
+    },
+    {
+      key: 'cancel_main',
+      title: t.policies.cancelMainCI,
+      hint: t.policies.cancelMainCIHint,
+      checked: form.cancel_superseded_main_ci,
+      onChange: (v: boolean) => setForm({ ...form, cancel_superseded_main_ci: v }),
+    },
+    {
+      key: 'cancel_queued',
+      title: t.policies.cancelQueuedPRCI,
+      hint: t.policies.cancelQueuedPRCIHint,
+      checked: Boolean(form.cancel_queued_pr_ci),
+      onChange: (v: boolean) => setForm({ ...form, cancel_queued_pr_ci: v }),
+    },
+  ]
+
+  return (
+    <form onSubmit={handleSaveGlobal} className="space-y-6">
+      {hasRemoteGlobalUpdate && globalData && (
+        <div
+          role="alert"
+          data-testid="policies-remote-update-banner"
+          className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="h-4 w-4 text-[var(--app-warning)] shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-sm font-semibold text-[var(--app-fg)]">{t.policies.remoteUpdateTitle}</div>
+              <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.remoteUpdateDesc}</p>
+            </div>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={() => applyGlobalSnapshot(globalData)}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>{t.policies.reloadLatest}</span>
+          </Button>
+        </div>
+      )}
+
+      <DomainCard title={t.policies.sectionSwitches} icon={Sliders}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 min-w-0">
+          {switchCards.map((item) => (
+            <div
+              key={item.key}
+              className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0"
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="text-sm font-medium text-[var(--app-fg)]">{item.title}</div>
+                <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{item.hint}</p>
+              </div>
+              <Switch
+                checked={item.checked}
+                disabled={!canWritePolicies}
+                aria-label={item.title}
+                onCheckedChange={item.onChange}
+              />
+            </div>
+          ))}
+        </div>
+      </DomainCard>
+
+      <BatchPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 min-w-0">
+        <DomainCard title={t.policies.sectionMerge}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>{t.policies.enrollmentMode}</Label>
+              <AppSelect
+                value={form.enrollment_mode}
+                ariaLabel={t.policies.enrollmentMode}
+                onValueChange={(v) => setForm({ ...form, enrollment_mode: v as GlobalPolicy['enrollment_mode'] })}
+                options={[
+                  { value: 'label', label: t.policies.enrollmentModeLabel },
+                  { value: 'auto_ready', label: t.policies.enrollmentModeAutoReady },
+                ]}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t.policies.mergeMethod}</Label>
+              <AppSelect
+                value={form.merge_method}
+                ariaLabel={t.policies.mergeMethod}
+                onValueChange={(v) => setForm({ ...form, merge_method: v as GlobalPolicy['merge_method'] })}
+                options={[
+                  { value: 'auto', label: t.policies.mergeMethodAuto },
+                  { value: 'merge', label: t.policies.mergeMethodMerge },
+                  { value: 'squash', label: t.policies.mergeMethodSquash },
+                  { value: 'rebase', label: t.policies.mergeMethodRebase },
+                  { value: 'rebase-merge', label: t.policies.mergeMethodRebaseMerge },
+                  { value: 'fast-forward-only', label: t.policies.mergeMethodFastForward },
+                ]}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t.policies.updateStyle}</Label>
+              <AppSelect
+                value={form.update_style}
+                ariaLabel={t.policies.updateStyle}
+                onValueChange={(v) => setForm({ ...form, update_style: v as GlobalPolicy['update_style'] })}
+                options={[
+                  { value: 'merge', label: t.policies.updateStyleMerge },
+                  { value: 'rebase', label: t.policies.updateStyleRebase },
+                ]}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t.policies.deleteBranch}</Label>
+              <AppSelect
+                value={form.delete_branch_after_merge}
+                ariaLabel={t.policies.deleteBranch}
+                onValueChange={(v) =>
+                  setForm({ ...form, delete_branch_after_merge: v as GlobalPolicy['delete_branch_after_merge'] })
+                }
+                options={[
+                  { value: 'repo_default', label: t.policies.deleteBranchRepoDefault },
+                  { value: 'true', label: t.policies.deleteBranchTrue },
+                  { value: 'false', label: t.policies.deleteBranchFalse },
+                ]}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t.policies.requiredChecksMode}</Label>
+              <AppSelect
+                value={form.required_checks_mode}
+                ariaLabel={t.policies.requiredChecksMode}
+                onValueChange={(v) =>
+                  setForm({ ...form, required_checks_mode: v as GlobalPolicy['required_checks_mode'] })
+                }
+                options={[
+                  { value: 'branch_protection', label: t.policies.checksModeBranchProtection },
+                  { value: 'explicit', label: t.policies.checksModeExplicit },
+                  { value: 'any_success', label: t.policies.checksModeAnySuccess },
+                ]}
+              />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>{t.policies.onActivePush}</Label>
+              <AppSelect
+                value={form.on_active_push}
+                ariaLabel={t.policies.onActivePush}
+                onValueChange={(v) => setForm({ ...form, on_active_push: v as GlobalPolicy['on_active_push'] })}
+                options={[
+                  { value: 'reverify', label: t.policies.onActivePushReverify },
+                  { value: 'requeue_tail', label: t.policies.onActivePushRequeueTail },
+                  { value: 'eject', label: t.policies.onActivePushEject },
+                ]}
+              />
+            </div>
+          </div>
+        </DomainCard>
+
+        <DomainCard title={t.policies.sectionTimeouts}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+            <div className="space-y-1.5">
+              <Label htmlFor="policy-ci-timeout">{t.policies.ciTimeout}</Label>
+              <Input
+                id="policy-ci-timeout"
+                type="number"
+                min={1}
+                max={360}
+                value={form.ci_timeout_min}
+                onChange={(e) => setForm({ ...form, ci_timeout_min: Number(e.target.value) })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="policy-ci-appear-timeout">{t.policies.ciAppearTimeout}</Label>
+              <Input
+                id="policy-ci-appear-timeout"
+                type="number"
+                min={10}
+                max={1800}
+                value={form.ci_appear_timeout_sec}
+                onChange={(e) => setForm({ ...form, ci_appear_timeout_sec: Number(e.target.value) })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="policy-reconcile-active">{t.policies.reconcileActive}</Label>
+              <Input
+                id="policy-reconcile-active"
+                type="number"
+                min={3}
+                max={300}
+                value={form.reconcile_active_sec}
+                onChange={(e) => setForm({ ...form, reconcile_active_sec: Number(e.target.value) })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="policy-reconcile-idle">{t.policies.reconcileIdle}</Label>
+              <Input
+                id="policy-reconcile-idle"
+                type="number"
+                min={15}
+                max={3600}
+                value={form.reconcile_idle_sec}
+                onChange={(e) => setForm({ ...form, reconcile_idle_sec: Number(e.target.value) })}
+              />
+            </div>
+          </div>
+        </DomainCard>
+      </div>
+
+      <DomainCard title={t.policies.sectionScope}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-hold-labels">{t.policies.holdLabels}</Label>
+            <Input
+              id="policy-hold-labels"
+              value={holdLabelsText}
+              onChange={(e) => setHoldLabelsText(e.target.value)}
+              placeholder="do-not-merge, wip, hold"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-main-workflows">{t.policies.mainWorkflows}</Label>
+            <Input
+              id="policy-main-workflows"
+              value={wfText}
+              onChange={(e) => setWfText(e.target.value)}
+              placeholder="ci.yml, ci.yaml"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-allowlist">{t.policies.allowlist}</Label>
+            <Input
+              id="policy-allowlist"
+              value={allowText}
+              onChange={(e) => setAllowText(e.target.value)}
+              placeholder="acme/*"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-denylist">{t.policies.denylist}</Label>
+            <Input
+              id="policy-denylist"
+              value={denyText}
+              onChange={(e) => setDenyText(e.target.value)}
+              placeholder="org/legacy-*"
+            />
+          </div>
+        </div>
+      </DomainCard>
+
+      <GlobalPolicyAdvancedSection
+        form={form}
+        canWritePolicies={canWritePolicies}
+        isDirty={isGlobalDirty}
+        saving={saveGlobalMut.isPending}
+        explicitChecksText={explicitChecksText}
+        priorityWeightsText={priorityWeightsText}
+        t={t}
+        onChangeForm={setForm}
+        onChangeExplicitChecks={setExplicitChecksText}
+        onChangePriorityWeights={setPriorityWeightsText}
+      />
+    </form>
+  )
+}

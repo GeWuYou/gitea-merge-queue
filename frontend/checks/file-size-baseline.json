@@ -1,15 +1,4 @@
 {
   "defaultMaxLines": 450,
-  "ratchetOverrides": {
-    "src/api/client.ts": 622,
-    "src/components/layout/AppShell.tsx": 497,
-    "src/components/layout/UpdateDialog.tsx": 473,
-    "src/modules/access/AccessTokensTab.tsx": 544,
-    "src/modules/access/CliAuthorizePage.tsx": 688,
-    "src/modules/dashboard/DashboardPage.tsx": 494,
-    "src/modules/policies/PoliciesPage.tsx": 1203,
-    "src/modules/queues/QueuesPage.tsx": 707,
-    "src/modules/repos/ReposPage.tsx": 741,
-    "src/modules/settings/SettingsPage.tsx": 801
-  }
+  "ratchetOverrides": {}
 }

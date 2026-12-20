@@ -1,20 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  Globe,
-  Laptop,
-  Link2,
-  Server,
-  ShieldAlert,
-  ShieldCheck,
-  Terminal,
-  XCircle,
-} from 'lucide-react'
+import { Clock, Globe, Laptop, Link2, Server, ShieldCheck, Terminal, XCircle } from 'lucide-react'
 import { api, ApiError, type CLIAuthApproveResponse, type CLIAuthDenyResponse, type UserRole } from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
@@ -36,18 +23,17 @@ import {
   type CapabilityKey,
   type CliConsentPreset,
 } from './cliAuthorizeHelpers'
+import {
+  CliAuthorizeMissingView,
+  CliAuthorizeNotFoundView,
+  CliAuthorizeResolutionView,
+  CliAuthorizeTerminalStatusView,
+  type ConsentResolution,
+} from './CliAuthorizeStatusViews'
 
 interface CliAuthorizePageProps {
   onLoopbackRedirect?: (url: string) => void
 }
-
-type ConsentResolution =
-  | { kind: 'idle' }
-  | { kind: 'loopback_ok'; callbackUrl: string }
-  | { kind: 'oauth_ok'; callbackUrl: string }
-  | { kind: 'loopback_unsafe'; rawUrl: string }
-  | { kind: 'device_ok' }
-  | { kind: 'denied'; callbackUrl?: string }
 
 export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) {
   const { locale, showToast } = useUIStore()
@@ -78,20 +64,17 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
 
   const allowedRoleOptions = useMemo(() => {
     const opts: { value: UserRole; label: string }[] = [{ value: 'viewer', label: t.access.roleViewer }]
-    if (maxRank >= ROLE_RANK.operator) {
-      opts.push({ value: 'operator', label: t.access.roleOperator })
-    }
-    if (maxRank >= ROLE_RANK.admin) {
-      opts.push({ value: 'admin', label: t.access.roleAdmin })
-    }
+    if (maxRank >= ROLE_RANK.operator) opts.push({ value: 'operator', label: t.access.roleOperator })
+    if (maxRank >= ROLE_RANK.admin) opts.push({ value: 'admin', label: t.access.roleAdmin })
     return opts
   }, [maxRank, t.access.roleAdmin, t.access.roleOperator, t.access.roleViewer])
 
   const effectiveRole: UserRole = ROLE_RANK[role] <= maxRank ? role : maxRole
 
-  const availableCapsForRole = useMemo(() => {
-    return ROLE_CAPABILITIES[effectiveRole].filter((cap) => !authRequired || can(cap))
-  }, [authRequired, can, effectiveRole])
+  const availableCapsForRole = useMemo(
+    () => ROLE_CAPABILITIES[effectiveRole].filter((cap) => !authRequired || can(cap)),
+    [authRequired, can, effectiveRole],
+  )
 
   const effectiveScopes = useMemo(() => {
     const allowed = new Set(availableCapsForRole)
@@ -143,6 +126,11 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
     setSelectedScopes((prev) => (prev.includes(cap) ? prev.filter((c) => c !== cap) : [...prev, cap]))
   }
 
+  function redirectToCallback(url: string) {
+    if (onLoopbackRedirect) onLoopbackRedirect(url)
+    else window.location.assign(url)
+  }
+
   const approveMut = useMutation({
     mutationFn: () =>
       api.approveCLIAuthRequest(reqId, {
@@ -156,11 +144,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
       if (res.mode === 'oauth_redirect') {
         if (isSafeOAuthCallbackURL(res.callback_url) && res.callback_url) {
           setResolution({ kind: 'oauth_ok', callbackUrl: res.callback_url })
-          if (onLoopbackRedirect) {
-            onLoopbackRedirect(res.callback_url)
-          } else {
-            window.location.assign(res.callback_url)
-          }
+          redirectToCallback(res.callback_url)
         } else {
           setResolution({ kind: 'loopback_unsafe', rawUrl: res.callback_url ?? '' })
         }
@@ -169,11 +153,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
       if (res.mode === 'loopback') {
         if (isSafeLoopbackCallbackURL(res.callback_url) && res.callback_url) {
           setResolution({ kind: 'loopback_ok', callbackUrl: res.callback_url })
-          if (onLoopbackRedirect) {
-            onLoopbackRedirect(res.callback_url)
-          } else {
-            window.location.assign(res.callback_url)
-          }
+          redirectToCallback(res.callback_url)
         } else {
           setResolution({ kind: 'loopback_unsafe', rawUrl: res.callback_url ?? '' })
         }
@@ -194,11 +174,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
       showToast('success', tc.deniedToast)
       if (res.callback_url && isSafeOAuthCallbackURL(res.callback_url)) {
         setResolution({ kind: 'denied', callbackUrl: res.callback_url })
-        if (onLoopbackRedirect) {
-          onLoopbackRedirect(res.callback_url)
-        } else {
-          window.location.assign(res.callback_url)
-        }
+        redirectToCallback(res.callback_url)
         return
       }
       setResolution({ kind: 'denied' })
@@ -209,212 +185,21 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
     },
   })
 
-  if (!reqId) {
-    return (
-      <div className="max-w-xl mx-auto py-8">
-        <Card>
-          <CardContent className="p-6 text-center space-y-4">
-            <AlertTriangle className="h-10 w-10 mx-auto text-[var(--app-warning)]" />
-            <div className="space-y-1">
-              <h1 className="text-lg font-semibold text-[var(--app-fg)]">{tc.missingTitle}</h1>
-              <p className="text-sm text-[var(--app-fg-muted)]">{tc.missingDesc}</p>
-            </div>
-            <Button asChild variant="outline">
-              <Link to="/access">{tc.backToAccess}</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
+  if (!reqId) return <CliAuthorizeMissingView tc={tc} />
   if (reqQuery.isLoading) {
     return <div className="max-w-xl mx-auto py-12 text-center text-sm text-[var(--app-fg-muted)]">{tc.loading}</div>
   }
-
   if (reqQuery.isError || !reqQuery.data) {
     const errMsg =
       reqQuery.error instanceof ApiError && reqQuery.error.status !== 404 ? reqQuery.error.message : tc.notFoundDesc
-    return (
-      <div className="max-w-xl mx-auto py-8">
-        <Card>
-          <CardContent className="p-6 text-center space-y-4">
-            <ShieldAlert className="h-10 w-10 mx-auto text-[var(--app-danger)]" />
-            <div className="space-y-1">
-              <h1 className="text-lg font-semibold text-[var(--app-fg)]">{tc.notFoundTitle}</h1>
-              <p className="text-sm text-[var(--app-fg-muted)]">{errMsg}</p>
-            </div>
-            <Button asChild variant="outline">
-              <Link to="/access">{tc.backToAccess}</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    )
+    return <CliAuthorizeNotFoundView tc={tc} errorMessage={errMsg} />
   }
 
   const req = reqQuery.data
-
-  if (resolution.kind === 'oauth_ok' || resolution.kind === 'loopback_ok') {
-    const isOAuth = resolution.kind === 'oauth_ok'
-    return (
-      <div className="max-w-xl mx-auto py-8">
-        <Card>
-          <CardContent className="p-6 text-center space-y-4">
-            <CheckCircle2 className="h-10 w-10 mx-auto text-[var(--app-success)]" />
-            <div className="space-y-1.5">
-              <h1 className="text-lg font-semibold text-[var(--app-fg)]">
-                {isOAuth ? tc.oauthDoneTitle : tc.loopbackDoneTitle}
-              </h1>
-              <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">
-                {isOAuth ? tc.oauthDoneDesc : tc.loopbackDoneDesc}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-              <Button asChild>
-                <a href={resolution.callbackUrl}>
-                  <ExternalLink className="h-4 w-4" />
-                  <span>{isOAuth ? tc.oauthFallbackLink : tc.loopbackFallbackLink}</span>
-                </a>
-              </Button>
-              <Button asChild variant="outline">
-                <Link to="/access?tab=sessions">{tc.backToAccess}</Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  if (resolution.kind === 'loopback_unsafe') {
-    return (
-      <div className="max-w-xl mx-auto py-8">
-        <Card>
-          <CardContent className="p-6 text-center space-y-4" role="alert">
-            <ShieldAlert className="h-10 w-10 mx-auto text-[var(--app-danger)]" />
-            <div className="space-y-1.5">
-              <h1 className="text-lg font-semibold text-[var(--app-danger)]">{tc.loopbackUnsafeTitle}</h1>
-              <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">{tc.loopbackUnsafeDesc}</p>
-            </div>
-            <Button asChild variant="outline">
-              <Link to="/access?tab=sessions">{tc.backToAccess}</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  if (resolution.kind === 'device_ok') {
-    return (
-      <div className="max-w-xl mx-auto py-8">
-        <Card>
-          <CardContent className="p-6 text-center space-y-4">
-            <CheckCircle2 className="h-10 w-10 mx-auto text-[var(--app-success)]" />
-            <div className="space-y-1.5">
-              <h1 className="text-lg font-semibold text-[var(--app-fg)]">{tc.deviceDoneTitle}</h1>
-              <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">{tc.deviceDoneDesc}</p>
-            </div>
-            <Button asChild variant="outline">
-              <Link to="/access?tab=sessions">{tc.backToAccess}</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  if (resolution.kind === 'denied') {
-    return (
-      <div className="max-w-xl mx-auto py-8">
-        <Card>
-          <CardContent className="p-6 text-center space-y-4">
-            <XCircle className="h-10 w-10 mx-auto text-[var(--app-danger)]" />
-            <div className="space-y-1.5">
-              <h1 className="text-lg font-semibold text-[var(--app-fg)]">{tc.statusDeniedTitle}</h1>
-              <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">
-                {resolution.callbackUrl ? tc.oauthDeniedRedirectDesc : tc.statusDeniedDesc}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-              {resolution.callbackUrl && (
-                <Button asChild>
-                  <a href={resolution.callbackUrl}>
-                    <ExternalLink className="h-4 w-4" />
-                    <span>{tc.oauthFallbackLink}</span>
-                  </a>
-                </Button>
-              )}
-              <Button asChild variant="outline">
-                <Link to="/access">{tc.backToAccess}</Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  if (req.status !== 'pending') {
-    const statusMap = {
-      approved: {
-        icon: CheckCircle2,
-        tone: 'text-[var(--app-success)]',
-        title: tc.statusApprovedTitle,
-        desc: tc.statusApprovedDesc,
-      },
-      consumed: {
-        icon: CheckCircle2,
-        tone: 'text-[var(--app-info)]',
-        title: tc.statusConsumedTitle,
-        desc: tc.statusConsumedDesc,
-      },
-      denied: {
-        icon: XCircle,
-        tone: 'text-[var(--app-danger)]',
-        title: tc.statusDeniedTitle,
-        desc: tc.statusDeniedDesc,
-      },
-      expired: {
-        icon: Clock,
-        tone: 'text-[var(--app-warning)]',
-        title: tc.statusExpiredTitle,
-        desc: tc.statusExpiredDesc,
-      },
-    } as const
-    const info = statusMap[req.status]
-    const StatusIcon = info.icon
-    return (
-      <div className="max-w-xl mx-auto py-8">
-        <Card>
-          <CardContent className="p-6 text-center space-y-4">
-            <StatusIcon className={`h-10 w-10 mx-auto ${info.tone}`} />
-            <div className="space-y-1.5">
-              <h1 className="text-lg font-semibold text-[var(--app-fg)]">{info.title}</h1>
-              <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">{info.desc}</p>
-            </div>
-            <div className="inline-flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--app-fg-muted)]">
-              {req.mode !== 'oauth_redirect' && req.user_code && (
-                <Badge variant="neutral" className="font-mono">
-                  {req.user_code}
-                </Badge>
-              )}
-              <span>{req.client_name}</span>
-            </div>
-            <div>
-              <Button asChild variant="outline">
-                <Link to="/access?tab=sessions">{tc.backToAccess}</Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
+  if (resolution.kind !== 'idle') return <CliAuthorizeResolutionView resolution={resolution} tc={tc} />
+  if (req.status !== 'pending') return <CliAuthorizeTerminalStatusView req={req} tc={tc} />
 
   const isOAuthRedirect = req.mode === 'oauth_redirect'
-
   const ttlOptions = TTL_DAY_OPTIONS.map((days) => ({
     value: String(days),
     label: days === 1 ? tc.ttlDaySingular : tc.ttlDaysOption.replace('{days}', String(days)),
@@ -446,7 +231,6 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
         </div>
 
         <CardContent className="p-5 sm:p-6 space-y-6">
-          {/* Prominent monospace verification code confirmation (CLI loopback/device only) */}
           {!isOAuthRedirect && (
             <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] px-4 py-4 text-center space-y-1.5">
               <div className="text-xs font-medium text-[var(--app-primary-text)]">{tc.userCodeLabel}</div>
@@ -460,7 +244,6 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             </div>
           )}
 
-          {/* Device / Request metadata */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4 text-xs">
             <div className="space-y-0.5 min-w-0">
               <div className="text-[var(--app-fg-muted)] flex items-center gap-1.5">
@@ -518,7 +301,6 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             )}
           </div>
 
-          {/* Scope Presets */}
           <div className="space-y-2">
             <Label>{tc.presetLabel}</Label>
             <div className="flex flex-wrap gap-2">
@@ -561,7 +343,6 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             </div>
           </div>
 
-          {/* Role Cap + TTL Selectors */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>{tc.roleCapLabel}</Label>
@@ -583,7 +364,6 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             </div>
           </div>
 
-          {/* Capability Scopes Checkboxes */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label>{tc.capabilitiesLabel}</Label>
@@ -629,7 +409,6 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             </div>
           )}
 
-          {/* Action Buttons */}
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2 border-t border-[var(--app-border)]">
             <Button
               type="button"

@@ -32,7 +32,7 @@ export function StateStepper({ state }: { state: QueueState }) {
               {done ? (
                 <Check className="h-3 w-3 shrink-0" />
               ) : current ? (
-                <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse shrink-0" />
+                <span className="h-1.5 w-1.5 rounded-full bg-current app-status-pulse shrink-0" />
               ) : (
                 <span className="h-1.5 w-1.5 rounded-full bg-current opacity-40 shrink-0" />
               )}
