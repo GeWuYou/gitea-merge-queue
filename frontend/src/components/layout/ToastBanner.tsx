@@ -40,7 +40,14 @@ export function ToastBanner({ toast, onDismiss }: ToastBannerProps) {
       key={displayed.id}
       role="status"
       aria-live="polite"
+      tabIndex={0}
       onClick={onDismiss}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+          e.preventDefault()
+          onDismiss()
+        }
+      }}
       onAnimationEnd={() => {
         if (exiting) {
           setDisplayed(null)

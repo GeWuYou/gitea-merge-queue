@@ -13,6 +13,8 @@ export type DesignTokenRuleId =
   | 'no-raw-hex-color'
   | 'no-raw-css-color-fn'
   | 'no-tailwind-raw-color-utility'
+  | 'no-bare-100vh'
+  | 'no-magic-z-index'
   | 'runtime-token-contract'
 
 export interface DesignTokenViolation {
@@ -28,6 +30,8 @@ const TAILWIND_RAW_COLOR_RE = new RegExp(
   `(?<![A-Za-z0-9_-])(?:[a-z0-9-]+:)*(?:${TAILWIND_COLOR_PREFIXES.join('|')})-(?:(?:${TAILWIND_RAW_COLOR_NAMES.filter((n) => n !== 'white' && n !== 'black').join('|')})-(?:50|100|200|300|400|500|600|700|800|900|950)|white|black)(?:/[0-9]{1,3})?(?![A-Za-z0-9_-])`,
   'g',
 )
+const BARE_100VH_RE = /(?<![A-Za-z0-9_-])100vh(?![A-Za-z0-9_-])/g
+const MAGIC_Z_INDEX_RE = /(?<![A-Za-z0-9_-])(?:[a-z0-9-]+:)*z-\[\s*(?:\d{3,}|[6-9]\d)\s*\](?![A-Za-z0-9_-])/g
 
 function collectSourceAndStyleFiles(dir: string): string[] {
   const out: string[] = []
@@ -84,6 +88,16 @@ export function checkDesignTokenFile(relPath: string, content: string): DesignTo
       })
     }
 
+    BARE_100VH_RE.lastIndex = 0
+    while (BARE_100VH_RE.exec(lineText) !== null) {
+      violations.push({
+        rule: 'no-bare-100vh',
+        file: relPath,
+        line: i + 1,
+        message: 'Bare "100vh" forbidden; use "100dvh", "100svh", or a layout token',
+      })
+    }
+
     if (relPath.endsWith('.tsx') || relPath.endsWith('.ts')) {
       TAILWIND_RAW_COLOR_RE.lastIndex = 0
       while ((m = TAILWIND_RAW_COLOR_RE.exec(lineText)) !== null) {
@@ -92,6 +106,16 @@ export function checkDesignTokenFile(relPath: string, content: string): DesignTo
           file: relPath,
           line: i + 1,
           message: `Raw Tailwind color utility "${m[0]}" forbidden; use semantic var(--app-*) token utilities`,
+        })
+      }
+
+      MAGIC_Z_INDEX_RE.lastIndex = 0
+      while ((m = MAGIC_Z_INDEX_RE.exec(lineText)) !== null) {
+        violations.push({
+          rule: 'no-magic-z-index',
+          file: relPath,
+          line: i + 1,
+          message: `Magic high arbitrary z-index "${m[0]}" forbidden; use standard z-scale tokens (z-10..z-50)`,
         })
       }
     }

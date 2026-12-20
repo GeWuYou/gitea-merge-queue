@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { api, subscribeAuthChange, type AuthStatusResponse } from '@/api/client'
@@ -8,6 +8,7 @@ import { installPressFeedback } from '@/lib/pressFeedback'
 import { useDeferredPending } from '@/lib/useDeferredPending'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { CONSOLE_ROUTES, type ConsoleRouteId } from './routeManifest'
 
 const DashboardPage = lazy(() =>
   import('@/modules/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
@@ -26,6 +27,17 @@ const CliAuthorizePage = lazy(() =>
   import('@/modules/access/CliAuthorizePage').then((m) => ({ default: m.CliAuthorizePage })),
 )
 const SettingsPage = lazy(() => import('@/modules/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+
+const CONSOLE_ROUTE_COMPONENTS: Record<ConsoleRouteId, LazyExoticComponent<ComponentType>> = {
+  dashboard: DashboardPage,
+  queues: QueuesPage,
+  repos: ReposPage,
+  policies: PoliciesPage,
+  events: AuditLogPage,
+  access: AccessControlPage,
+  audit: SecurityAuditPage,
+  settings: SettingsPage,
+}
 
 function RouteFallback() {
   const locale = useUIStore((s) => s.locale)
@@ -123,70 +135,20 @@ function AppContent() {
     <BrowserRouter>
       <Routes>
         <Route element={<AppShell authRequired={Boolean(auth?.auth_required)} user={auth?.user} />}>
-          <Route
-            path="/"
-            element={
-              <LazyRoute>
-                <DashboardPage />
-              </LazyRoute>
-            }
-          />
-          <Route
-            path="/queues"
-            element={
-              <LazyRoute>
-                <QueuesPage />
-              </LazyRoute>
-            }
-          />
-          <Route
-            path="/policies"
-            element={
-              <LazyRoute>
-                <PoliciesPage />
-              </LazyRoute>
-            }
-          />
-          <Route
-            path="/repos"
-            element={
-              <LazyRoute>
-                <ReposPage />
-              </LazyRoute>
-            }
-          />
-          <Route
-            path="/events"
-            element={
-              <LazyRoute>
-                <AuditLogPage />
-              </LazyRoute>
-            }
-          />
-          <Route
-            path="/access"
-            element={
-              <LazyRoute>
-                <AccessControlPage />
-              </LazyRoute>
-            }
-          />
-          <Route
-            path="/audit"
-            element={
-              <LazyRoute>
-                <SecurityAuditPage />
-              </LazyRoute>
-            }
-          />
-          <Route
-            path="/settings"
-            element={
-              <LazyRoute>
-                <SettingsPage />
-              </LazyRoute>
-            }
-          />
+          {CONSOLE_ROUTES.map((route) => {
+            const RouteComponent = CONSOLE_ROUTE_COMPONENTS[route.id]
+            return (
+              <Route
+                key={route.id}
+                path={route.path}
+                element={
+                  <LazyRoute>
+                    <RouteComponent />
+                  </LazyRoute>
+                }
+              />
+            )
+          })}
           <Route
             path="/auth/cli"
             element={

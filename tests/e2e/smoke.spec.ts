@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { CONSOLE_ROUTE_PATHS } from '../../frontend/src/app/routeManifest'
 import { startE2EEnvironment, type E2EEnvironment } from './server-harness'
 
 let env: E2EEnvironment
@@ -31,14 +32,27 @@ async function signInAsAdmin(page: Page, baseURL: string, adminToken: string): P
   await expect(page.getByTestId('realtime-status-badge')).toBeVisible()
 }
 
+async function navigateSpa(page: Page, route: string): Promise<void> {
+  await page.evaluate((nextPath) => {
+    window.history.pushState({}, '', nextPath)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, route)
+  await expect.poll(() => new URL(page.url()).pathname).toBe(route)
+}
+
 /**
  * Waits until the current route reaches its final rendered state: authenticated shell mounted,
  * lazy route module rendered its PageHeader, no data-loading skeletons remain, and every finite
  * Web Animation has finished. Use this instead of fixed sleeps before Axe or layout assertions.
  */
-async function waitForUiSettled(page: Page): Promise<void> {
+async function waitForUiSettled(page: Page, route?: string): Promise<void> {
   await expect(page.getByTestId('realtime-status-badge')).toBeVisible()
   await expect(page.locator('main h1').first()).toBeVisible()
+  if (route === '/policies') {
+    await expect(page.locator('main form').first()).toBeVisible()
+  } else if (route === '/settings') {
+    await expect(page.locator('main nav').first()).toBeVisible()
+  }
   await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
   await page.evaluate(async () => {
     const finite = document
@@ -212,12 +226,13 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     }
   })
 
-  test('6. Responsive zero-overflow (360/768/1440) and WCAG 2.2 AA accessibility (Light & Dark themes)', async ({
+  test('6. Responsive zero-overflow (360/768/1440) and WCAG 2.2 AA accessibility (Light & Dark themes) across all 8 console routes', async ({
     page,
   }) => {
     await signInAsAdmin(page, env.baseURL, env.adminToken)
 
-    const routes = ['/', '/queues', '/repos', '/events', '/audit', '/access']
+    const routes = CONSOLE_ROUTE_PATHS
+    expect(routes).toHaveLength(8)
     const viewports = [
       { width: 360, height: 800 },
       { width: 768, height: 1024 },
@@ -227,8 +242,8 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     for (const vp of viewports) {
       await page.setViewportSize(vp)
       for (const route of routes) {
-        await page.goto(`${env.baseURL}${route}`, { waitUntil: 'domcontentloaded' })
-        await waitForUiSettled(page)
+        await navigateSpa(page, route)
+        await waitForUiSettled(page, route)
         const metrics = await page.evaluate(() => ({
           scrollWidth: document.documentElement.scrollWidth,
           innerWidth: window.innerWidth,
@@ -240,18 +255,20 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
       }
     }
 
-    // WCAG 2.2 AA Axe audit in BOTH Light and Dark themes on all 6 main routes.
+    // WCAG 2.2 AA Axe audit in BOTH Light and Dark themes on all 8 main routes.
     await page.setViewportSize({ width: 1440, height: 900 })
     for (const theme of ['light', 'dark'] as const) {
       await page.evaluate((nextTheme) => {
         window.localStorage.setItem('mq_theme', nextTheme)
-        document.documentElement.dataset.theme = nextTheme
-        document.documentElement.classList.toggle('dark', nextTheme === 'dark')
       }, theme)
+      await page.goto(`${env.baseURL}/`, { waitUntil: 'domcontentloaded' })
+      await waitForUiSettled(page, '/')
 
       for (const route of routes) {
-        await page.goto(`${env.baseURL}${route}`, { waitUntil: 'domcontentloaded' })
-        await waitForUiSettled(page)
+        if (route !== '/') {
+          await navigateSpa(page, route)
+          await waitForUiSettled(page, route)
+        }
 
         const results = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])

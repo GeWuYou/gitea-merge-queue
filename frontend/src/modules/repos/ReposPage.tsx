@@ -1,22 +1,7 @@
-import { useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  CheckCircle2,
-  ClipboardCheck,
-  ExternalLink,
-  FolderGit2,
-  History,
-  Layers,
-  Link2,
-  MoreHorizontal,
-  RefreshCw,
-  ScrollText,
-  ShieldAlert,
-  ShieldCheck,
-  Tag,
-  Unlink,
-} from 'lucide-react'
+import { ClipboardCheck, FolderGit2, Link2, RefreshCw } from 'lucide-react'
 import { api, type RepoDiagnostic } from '@/api/client'
 import {
   AppDataTable,
@@ -25,24 +10,17 @@ import {
   AppTableColumnSettings,
   useTableColumnSettings,
   type AppliedFilterChip,
-  type DataTableColumn,
 } from '@/components/data'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { AppSelect, ConfirmDialog, EmptyState, PageHeader, Tooltip, TooltipProvider } from '@/components/ui/controls'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { LinkRepoDialog } from './LinkRepoDialog'
+import { createRepoColumns } from './repoColumns'
+import { RepoMobileCard, RepoSummaryCards } from './RepoDiagnosticsWidgets'
 import { RepoOnboardingDialog } from './RepoOnboardingDialog'
 
 type RepoStatusFilter = 'all' | 'managed' | 'unprotected' | 'batch_pending'
@@ -152,12 +130,7 @@ export function ReposPage() {
       if (isRepoUnprotected(r)) unprotected += 1
       if (!r.batch_compatible) batchPending += 1
     }
-    return {
-      all: searchAndPoolMatched.length,
-      managed,
-      unprotected,
-      batch_pending: batchPending,
-    }
+    return { all: searchAndPoolMatched.length, managed, unprotected, batch_pending: batchPending }
   }, [searchAndPoolMatched])
 
   const filtered = useMemo(() => {
@@ -178,14 +151,12 @@ export function ReposPage() {
   )
 
   const managedCount = repos.filter((r) => r.managed).length
-  const healthyCount = repos.filter(
-    (r) => r.has_branch_protection && r.status_check_enabled && r.block_on_outdated_branch,
-  ).length
+  const healthyCount = repos.filter((r) => !isRepoUnprotected(r)).length
 
-  function openOnboarding(fullName: string, trigger: HTMLButtonElement) {
+  const openOnboarding = useCallback((fullName: string, trigger: HTMLButtonElement) => {
     onboardingTrigger.current = trigger
     setOnboardingTarget(fullName)
-  }
+  }, [])
 
   const appliedFilters = useMemo<AppliedFilterChip[]>(() => {
     const chips: AppliedFilterChip[] = []
@@ -226,171 +197,21 @@ export function ReposPage() {
     return chips
   }, [poolFilter, query, statusChips, statusFilter, t.repos.colEnrollmentStatus, t.repos.pool, t.repos.repo])
 
-  const columns = useMemo<DataTableColumn<RepoDiagnostic>[]>(
-    () => [
-      {
-        key: 'repo',
-        label: t.repos.repo,
-        pinned: true,
-        cellClassName: 'whitespace-nowrap',
-        render: (r) => (
-          <a
-            href={r.html_url || '#'}
-            target="_blank"
-            rel="noreferrer"
-            className="font-mono font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <span>{r.full_name}</span>
-            <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
-          </a>
-        ),
-      },
-      {
-        key: 'enrollment',
-        label: t.repos.colEnrollmentStatus,
-        render: (r) => (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {!r.managed ? (
-              <Badge variant="neutral">{t.repos.unmanaged}</Badge>
-            ) : (
-              <>
-                {r.enrollment_mode && (
-                  <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
-                    {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
-                  </Badge>
-                )}
-                {r.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
-                {r.paused && (
-                  <Badge variant="warning" dot>
-                    {t.status.paused}
-                  </Badge>
-                )}
-              </>
-            )}
-          </div>
-        ),
-      },
-      {
-        key: 'branch',
-        label: t.repos.branch,
-        cellClassName: 'font-mono text-xs text-[var(--app-fg-muted)] whitespace-nowrap',
-        render: (r) => `${r.default_branch} · ${r.default_merge_style || 'merge'}`,
-      },
-      {
-        key: 'pool',
-        label: t.repos.pool,
-        cellClassName: 'whitespace-nowrap',
-        render: (r) => (
-          <Badge variant="neutral" className="font-mono">
-            {r.pool_name || '—'}
-          </Badge>
-        ),
-      },
-      {
-        key: 'protection',
-        label: t.repos.protection,
-        render: (r) => (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {r.has_branch_protection ? (
-              <>
-                <Badge variant={r.status_check_enabled ? 'success' : 'warning'}>
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {t.repos.statusCheck}
-                </Badge>
-                <Badge variant={r.block_on_outdated_branch ? 'success' : 'warning'}>
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {t.repos.outdatedBlock}
-                </Badge>
-                <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>{t.repos.adminBlock}</Badge>
-              </>
-            ) : (
-              <Badge variant="danger">
-                <ShieldAlert className="h-3.5 w-3.5" />
-                {t.repos.noProtection}
-              </Badge>
-            )}
-            <Badge variant={r.batch_compatible ? 'success' : 'neutral'}>
-              <Layers className="h-3 w-3" />
-              {r.batch_compatible ? t.repos.batchReady : t.repos.batchNotReady}
-            </Badge>
-          </div>
-        ),
-      },
-      {
-        key: 'approvals',
-        label: t.repos.colApprovals,
-        defaultHidden: true,
-        align: 'right',
-        cellClassName: 'tabular-nums text-xs text-[var(--app-fg-muted)] whitespace-nowrap',
-        render: (r) => String(r.required_approvals ?? 0),
-      },
-      {
-        key: 'batch_note',
-        label: t.repos.colBatchNote,
-        defaultHidden: true,
-        cellClassName: 'text-xs text-[var(--app-fg-muted)] max-w-[16rem]',
-        render: (r) => r.batch_incompatibility_reason || '—',
-      },
-      {
-        key: 'actions',
-        label: t.repos.actions,
-        pinned: true,
-        align: 'right',
-        cellClassName: 'whitespace-nowrap',
-        render: (r) => (
-          <div className="inline-flex items-center justify-end gap-1.5">
-            <Button size="sm" variant="outline" onClick={(event) => openOnboarding(r.full_name, event.currentTarget)}>
-              <ClipboardCheck className="h-3.5 w-3.5" />
-              {t.repos.onboarding.action}
-            </Button>
-            <Button size="sm" variant="ghost" asChild>
-              <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
-                <History className="h-3.5 w-3.5" />
-                <span>{t.repos.viewHistory}</span>
-              </Link>
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="iconSm" variant="ghost" aria-label={`${t.status.moreActions}: ${r.full_name}`}>
-                  <MoreHorizontal className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onSelect={() => navigate(`/events?repo=${encodeURIComponent(r.full_name)}`)}>
-                  <ScrollText className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
-                  <span>{t.repos.viewEvents}</span>
-                </DropdownMenuItem>
-                {canWriteRepos && (
-                  <DropdownMenuItem disabled={syncMut.isPending} onSelect={() => syncMut.mutate(r.full_name)}>
-                    <Tag className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
-                    <span>{t.repos.syncLabels}</span>
-                  </DropdownMenuItem>
-                )}
-                {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
-                  <DropdownMenuItem
-                    disabled={enableBatchMut.isPending}
-                    onSelect={() => enableBatchMut.mutate(r.full_name)}
-                  >
-                    <Layers className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
-                    <span>{t.repos.enableBatchPrereq}</span>
-                  </DropdownMenuItem>
-                )}
-                {canLinkRepos && r.managed && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem destructive onSelect={() => setUnlinkTarget(r.full_name)}>
-                      <Unlink className="h-3.5 w-3.5" />
-                      <span>{t.repos.unlinkRepo}</span>
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        ),
-      },
-    ],
-    [canLinkRepos, canWriteRepos, enableBatchMut, navigate, syncMut, t],
+  const columns = useMemo(
+    () =>
+      createRepoColumns({
+        locale,
+        canWriteRepos,
+        canLinkRepos,
+        syncPending: syncMut.isPending,
+        enableBatchPending: enableBatchMut.isPending,
+        onOpenOnboarding: openOnboarding,
+        onNavigateEvents: (fullName) => navigate(`/events?repo=${encodeURIComponent(fullName)}`),
+        onSyncLabels: (fullName) => syncMut.mutate(fullName),
+        onEnableBatch: (fullName) => enableBatchMut.mutate(fullName),
+        onUnlink: setUnlinkTarget,
+      }),
+    [canLinkRepos, canWriteRepos, enableBatchMut, locale, navigate, openOnboarding, syncMut],
   )
 
   const columnSettings = useTableColumnSettings('repos', columns)
@@ -448,41 +269,13 @@ export function ReposPage() {
         </Card>
       )}
 
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-        <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryTotal}</div>
-            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-fg)]">
-              {data ? repos.length : '—'}
-            </div>
-          </div>
-          <span className="hidden sm:flex h-9 w-9 shrink-0 rounded-xl bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] items-center justify-center">
-            <FolderGit2 className="h-4.5 w-4.5" />
-          </span>
-        </Card>
-        <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryManaged}</div>
-            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-info)]">
-              {data ? managedCount : '—'}
-            </div>
-          </div>
-          <span className="hidden sm:flex h-9 w-9 shrink-0 rounded-xl bg-[var(--app-info-soft)] text-[var(--app-info)] border border-[var(--app-info-border)] items-center justify-center">
-            <CheckCircle2 className="h-4.5 w-4.5" />
-          </span>
-        </Card>
-        <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryHealthy}</div>
-            <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-success)]">
-              {data ? healthyCount : '—'}
-            </div>
-          </div>
-          <span className="hidden sm:flex h-9 w-9 shrink-0 rounded-xl bg-[var(--app-success-soft)] text-[var(--app-success)] border border-[var(--app-success-border)] items-center justify-center">
-            <ShieldCheck className="h-4.5 w-4.5" />
-          </span>
-        </Card>
-      </div>
+      <RepoSummaryCards
+        hasData={Boolean(data)}
+        totalCount={repos.length}
+        managedCount={managedCount}
+        healthyCount={healthyCount}
+        locale={locale}
+      />
 
       <AppListPanel
         toolbar={
@@ -537,127 +330,18 @@ export function ReposPage() {
               empty={<EmptyState icon={FolderGit2} title={t.repos.empty} />}
               mobileCardsTestId="repos-mobile-cards"
               renderMobileCard={(r) => (
-                <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
-                  <div className="space-y-1.5">
-                    <a
-                      href={r.html_url || '#'}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-mono text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 break-all"
-                    >
-                      <span>{r.full_name}</span>
-                      <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
-                    </a>
-                    <div className="flex items-center flex-wrap gap-1.5 text-xs text-[var(--app-fg-muted)]">
-                      <span className="font-mono">
-                        {r.default_branch} · {r.default_merge_style || 'merge'}
-                      </span>
-                      <Badge variant="neutral" className="font-mono text-[10px] px-1.5 py-0">
-                        {r.pool_name || '—'}
-                      </Badge>
-                      {!r.managed && <Badge variant="neutral">{t.repos.unmanaged}</Badge>}
-                      {r.managed && r.enrollment_mode && (
-                        <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
-                          {r.enrollment_mode === 'auto_ready'
-                            ? t.dashboard.enrollmentAutoReady
-                            : t.dashboard.enrollmentLabel}
-                        </Badge>
-                      )}
-                      {r.managed && r.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
-                      {r.managed && r.paused && (
-                        <Badge variant="warning" dot>
-                          {t.status.paused}
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {r.has_branch_protection ? (
-                      <>
-                        <Badge variant={r.status_check_enabled ? 'success' : 'warning'}>
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          {t.repos.statusCheck}
-                        </Badge>
-                        <Badge variant={r.block_on_outdated_branch ? 'success' : 'warning'}>
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          {t.repos.outdatedBlock}
-                        </Badge>
-                        <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>
-                          {t.repos.adminBlock}
-                        </Badge>
-                      </>
-                    ) : (
-                      <Badge variant="danger">
-                        <ShieldAlert className="h-3.5 w-3.5" />
-                        {t.repos.noProtection}
-                      </Badge>
-                    )}
-                    <Badge variant={r.batch_compatible ? 'success' : 'neutral'}>
-                      <Layers className="h-3 w-3" />
-                      {r.batch_compatible ? t.repos.batchReady : t.repos.batchNotReady}
-                    </Badge>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--app-border)]/70">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="flex-1"
-                      onClick={(event) => openOnboarding(r.full_name, event.currentTarget)}
-                    >
-                      <ClipboardCheck className="h-3.5 w-3.5" />
-                      {t.repos.onboarding.action}
-                    </Button>
-                    <Button size="sm" variant="ghost" className="flex-1" asChild>
-                      <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
-                        <History className="h-3.5 w-3.5" />
-                        <span>{t.repos.viewHistory}</span>
-                      </Link>
-                    </Button>
-                    <Button size="sm" variant="ghost" className="flex-1" asChild>
-                      <Link to={`/events?repo=${encodeURIComponent(r.full_name)}`}>
-                        <ScrollText className="h-3.5 w-3.5" />
-                        <span>{t.repos.viewEvents}</span>
-                      </Link>
-                    </Button>
-                    {canWriteRepos && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="flex-1"
-                        onClick={() => syncMut.mutate(r.full_name)}
-                        disabled={syncMut.isPending}
-                      >
-                        <Tag className="h-3.5 w-3.5" />
-                        <span>{t.repos.syncLabels}</span>
-                      </Button>
-                    )}
-                    {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        className="w-full"
-                        onClick={() => enableBatchMut.mutate(r.full_name)}
-                        disabled={enableBatchMut.isPending}
-                      >
-                        <Layers className="h-3.5 w-3.5" />
-                        <span>{t.repos.enableBatchPrereq}</span>
-                      </Button>
-                    )}
-                    {canLinkRepos && r.managed && (
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        className="w-full"
-                        onClick={() => setUnlinkTarget(r.full_name)}
-                      >
-                        <Unlink className="h-3.5 w-3.5" />
-                        <span>{t.repos.unlinkRepo}</span>
-                      </Button>
-                    )}
-                  </div>
-                </article>
+                <RepoMobileCard
+                  repo={r}
+                  locale={locale}
+                  canWriteRepos={canWriteRepos}
+                  canLinkRepos={canLinkRepos}
+                  syncPending={syncMut.isPending}
+                  enableBatchPending={enableBatchMut.isPending}
+                  onOpenOnboarding={openOnboarding}
+                  onSyncLabels={(fullName) => syncMut.mutate(fullName)}
+                  onEnableBatch={(fullName) => enableBatchMut.mutate(fullName)}
+                  onUnlink={setUnlinkTarget}
+                />
               )}
               pagination={{
                 mode: 'client',
