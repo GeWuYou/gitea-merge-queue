@@ -14,9 +14,10 @@ import {
 } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { EmptyState, PageHeader } from '@/components/ui/controls'
+import { AppScrollArea, EmptyState, PageHeader } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn } from '@/lib/utils'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { SettingsDiagnosticsSection } from './SettingsDiagnosticsSection'
@@ -153,14 +154,14 @@ export function SettingsPage() {
       if (err instanceof ApiError && err.status === 409) {
         setConflictDetected(true)
       }
-      showToast('error', err.message)
+      showToast('error', resolveApiErrorMessage(err, t.apiErrors))
     },
   })
 
   const probeMut = useMutation({
     mutationFn: api.probeForgeConnection,
     onSuccess: setProbeResult,
-    onError: (err: Error) => showToast('error', err.message),
+    onError: (err: Error) => showToast('error', resolveApiErrorMessage(err, t.apiErrors)),
   })
 
   const backupMut = useMutation({
@@ -169,13 +170,13 @@ export function SettingsPage() {
       setBackupResult(res)
       showToast('success', t.settings.maintenance.backupCreatedToast)
     },
-    onError: (err: Error) => showToast('error', err.message),
+    onError: (err: Error) => showToast('error', resolveApiErrorMessage(err, t.apiErrors)),
   })
 
   const notifyTestMut = useMutation({
     mutationFn: api.sendTestNotification,
     onSuccess: setNotifyTestResult,
-    onError: (err: Error) => showToast('error', err.message),
+    onError: (err: Error) => showToast('error', resolveApiErrorMessage(err, t.apiErrors)),
   })
 
   function handleReset() {
@@ -306,30 +307,39 @@ export function SettingsPage() {
         <div className="flex flex-col lg:flex-row gap-6 min-w-0 items-start">
           <nav
             aria-label={t.settings.navLabel}
-            className="w-full lg:w-60 shrink-0 lg:sticky lg:top-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-2 flex flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:overflow-visible lg:flex-col gap-1.5 lg:gap-1"
+            className="w-full lg:w-60 shrink-0 lg:sticky lg:top-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-2"
           >
-            {navItems.map((item) => {
-              const Icon = item.icon
-              const active = activeSection === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-section={item.id}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => handleSectionChange(item.id)}
-                  className={cn(
-                    'flex items-center gap-2 lg:gap-2.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left shrink-0 whitespace-nowrap lg:shrink lg:min-w-0 lg:w-full',
-                    active
-                      ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]'
-                      : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] border border-transparent',
-                  )}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="whitespace-nowrap lg:truncate">{item.label}</span>
-                </button>
-              )
-            })}
+            <AppScrollArea
+              orientation="horizontal"
+              hideScrollbar
+              className="w-full lg:overflow-visible"
+              viewportClassName="lg:overflow-visible"
+            >
+              <div className="flex flex-nowrap lg:flex-col gap-1.5 lg:gap-1">
+                {navItems.map((item) => {
+                  const Icon = item.icon
+                  const active = activeSection === item.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-section={item.id}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => handleSectionChange(item.id)}
+                      className={cn(
+                        'flex items-center gap-2 lg:gap-2.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left shrink-0 whitespace-nowrap lg:shrink lg:min-w-0 lg:w-full',
+                        active
+                          ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]'
+                          : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] border border-transparent',
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="whitespace-nowrap lg:truncate">{item.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </AppScrollArea>
           </nav>
 
           <div className="flex-1 min-w-0 w-full space-y-6">

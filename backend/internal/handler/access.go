@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
@@ -47,12 +48,14 @@ func (s *Server) UpdateUser(ctx context.Context, request generated.UpdateUserReq
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAccess,
-		Action:       domain.AuditActionRoleUpdated,
-		TargetType:   "user",
-		TargetID:     updated.ID,
-		Summary:      fmt.Sprintf("Updated user %s to role=%s, disabled=%v", updated.Username, updated.Role, updated.Disabled),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"username": updated.Username, "role": updated.Role, "disabled": updated.Disabled}),
+		Category:      domain.AuditCategoryAccess,
+		Action:        domain.AuditActionRoleUpdated,
+		TargetType:    "user",
+		TargetID:      updated.ID,
+		Summary:       fmt.Sprintf("Updated user %s to role=%s, disabled=%v", updated.Username, updated.Role, updated.Disabled),
+		SummaryKey:    "audit_summary.role_updated",
+		SummaryParams: map[string]string{"username": updated.Username, "role": updated.Role, "disabled": strconv.FormatBool(updated.Disabled)},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"username": updated.Username, "role": updated.Role, "disabled": updated.Disabled}),
 	})
 	return generated.UpdateUser200JSONResponse(s.toUserProfileDTO(updated)), nil
 }
@@ -142,12 +145,14 @@ func (s *Server) RevokeAuthSession(ctx context.Context, request generated.Revoke
 		famPrefix = famPrefix[:8]
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAccess,
-		Action:       domain.AuditActionSessionRevoked,
-		TargetType:   "session",
-		TargetID:     famPrefix,
-		Summary:      fmt.Sprintf("Revoked session family %s", famPrefix),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"family_prefix": famPrefix, "by_admin": isAdmin}),
+		Category:      domain.AuditCategoryAccess,
+		Action:        domain.AuditActionSessionRevoked,
+		TargetType:    "session",
+		TargetID:      famPrefix,
+		Summary:       fmt.Sprintf("Revoked session family %s", famPrefix),
+		SummaryKey:    "audit_summary.session_revoked",
+		SummaryParams: map[string]string{"family": famPrefix},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"family_prefix": famPrefix, "by_admin": isAdmin}),
 	})
 	return generated.RevokeAuthSession200JSONResponse{Ok: true, Message: "session family revoked"}, nil
 }
@@ -197,12 +202,14 @@ func (s *Server) CreateAPIToken(ctx context.Context, request generated.CreateAPI
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAccess,
-		Action:       domain.AuditActionAPITokenCreated,
-		TargetType:   "api_token",
-		TargetID:     created.ID,
-		Summary:      fmt.Sprintf("Created service API token %q (%s..., role=%s)", created.Name, created.TokenPrefix, created.Role),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"token_id": created.ID, "name": created.Name, "token_prefix": created.TokenPrefix, "role": created.Role, "scopes": created.Scopes}),
+		Category:      domain.AuditCategoryAccess,
+		Action:        domain.AuditActionAPITokenCreated,
+		TargetType:    "api_token",
+		TargetID:      created.ID,
+		Summary:       fmt.Sprintf("Created service API token %q (%s..., role=%s)", created.Name, created.TokenPrefix, created.Role),
+		SummaryKey:    "audit_summary.api_token_created",
+		SummaryParams: map[string]string{"name": created.Name, "prefix": created.TokenPrefix, "role": created.Role},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"token_id": created.ID, "name": created.Name, "token_prefix": created.TokenPrefix, "role": created.Role, "scopes": created.Scopes}),
 	})
 	return generated.CreateAPIToken201JSONResponse{
 		Token:      toAPITokenDTO(created),
@@ -225,12 +232,14 @@ func (s *Server) RevokeAPIToken(ctx context.Context, request generated.RevokeAPI
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAccess,
-		Action:       domain.AuditActionAPITokenRevoked,
-		TargetType:   "api_token",
-		TargetID:     request.ID,
-		Summary:      fmt.Sprintf("Revoked service API token %s", request.ID),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"token_id": request.ID, "by_admin": isAdmin}),
+		Category:      domain.AuditCategoryAccess,
+		Action:        domain.AuditActionAPITokenRevoked,
+		TargetType:    "api_token",
+		TargetID:      request.ID,
+		Summary:       fmt.Sprintf("Revoked service API token %s", request.ID),
+		SummaryKey:    "audit_summary.api_token_revoked",
+		SummaryParams: map[string]string{"id": request.ID},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"token_id": request.ID, "by_admin": isAdmin}),
 	})
 	return generated.RevokeAPIToken200JSONResponse{Ok: true, Message: "api token revoked"}, nil
 }

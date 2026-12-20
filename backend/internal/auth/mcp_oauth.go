@@ -191,13 +191,15 @@ func (s *Service) RegisterOAuthClient(ctx context.Context, req OAuthClientRegist
 	}
 	_ = s.store.PruneOAuthClients(ctx, now.Add(-mcpOAuthPruneAge), mcpOAuthMaxClientsKeep)
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:   domain.AuditCategoryAuth,
-		Action:     domain.AuditActionMCPClientRegistered,
-		Result:     domain.AuditResultSuccess,
-		ActorType:  domain.AuditActorMCP,
-		TargetType: "oauth_client",
-		TargetID:   created.ClientID,
-		Summary:    fmt.Sprintf("Registered MCP OAuth client %q (%s)", created.ClientName, created.ClientID),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionMCPClientRegistered,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     domain.AuditActorMCP,
+		TargetType:    "oauth_client",
+		TargetID:      created.ClientID,
+		Summary:       fmt.Sprintf("Registered MCP OAuth client %q (%s)", created.ClientName, created.ClientID),
+		SummaryKey:    "audit_summary.mcp_client_registered",
+		SummaryParams: map[string]string{"client": created.ClientName, "client_id": created.ClientID},
 		MetadataJSON: MarshalAuditMetadata(map[string]any{
 			"client_name":        created.ClientName,
 			"redirect_uri_count": len(created.RedirectURIs),

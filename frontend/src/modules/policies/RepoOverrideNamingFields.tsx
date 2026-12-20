@@ -5,7 +5,7 @@ import { namingApi, type NamingSlot, type NamingTemplates } from '@/api/naming'
 import { Button } from '@/components/ui/button'
 import { AppCollapsible } from '@/components/ui/collapsible'
 import { cn } from '@/lib/utils'
-import type { getMessages } from '@/locales'
+import type { getMessages, Locale } from '@/locales'
 import { getNamingSlotValue, NamingSlotEditor, setNamingSlotValue } from './NamingSlotEditor'
 
 interface RepoOverrideNamingFieldsProps {
@@ -13,10 +13,18 @@ interface RepoOverrideNamingFieldsProps {
   value: NamingTemplates | undefined
   canWrite: boolean
   t: ReturnType<typeof getMessages>
+  locale: Locale
   onChange: (next: NamingTemplates | undefined) => void
 }
 
-export function RepoOverrideNamingFields({ repo, value, canWrite, t, onChange }: RepoOverrideNamingFieldsProps) {
+export function RepoOverrideNamingFields({
+  repo,
+  value,
+  canWrite,
+  t,
+  locale,
+  onChange,
+}: RepoOverrideNamingFieldsProps) {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const validRepo = /^[^/\s]+\/[^/\s]+$/.test(repo.trim()) ? repo.trim() : undefined
@@ -88,6 +96,7 @@ export function RepoOverrideNamingFields({ repo, value, canWrite, t, onChange }:
               isOverrideMode
               repo={validRepo}
               t={t}
+              locale={locale}
               onChange={(nextVal) => onChange(setNamingSlotValue(value, spec.slot, nextVal))}
             />
           )

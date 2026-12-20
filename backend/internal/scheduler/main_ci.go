@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,11 +82,13 @@ func (e *Engine) cancelMatchingMainRuns(
 		}
 		cancelled[r.ID] = true
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName: owner + "/" + repo,
-			PRNumber:     prNumber,
-			Kind:         string(domain.QueueEventSupersededMainCICancelled),
-			HeadSHA:      mergeCommitSHA,
-			Message:      fmt.Sprintf("Cancelled intermediate %s push run #%d (%s) while queue still has waiting PRs", baseBranch, r.RunNumber, r.Path),
+			RepoFullName:  owner + "/" + repo,
+			PRNumber:      prNumber,
+			Kind:          string(domain.QueueEventSupersededMainCICancelled),
+			HeadSHA:       mergeCommitSHA,
+			Message:       fmt.Sprintf("Cancelled intermediate %s push run #%d (%s) while queue still has waiting PRs", baseBranch, r.RunNumber, r.Path),
+			MessageKey:    "event_msg.main_ci_cancelled",
+			MessageParams: map[string]string{"base": baseBranch, "run": strconv.FormatInt(r.RunNumber, 10), "path": r.Path},
 		})
 	}
 	return matchedAny

@@ -2204,6 +2204,11 @@ components:
     QueueDiagnosticAction:
       type: string
       enum: [review_dependencies, wait_for_slot, inspect_ci, wait_for_confirmation, inspect_events, none]
+    LocalizedParams:
+      type: object
+      additionalProperties:
+        type: string
+      description: Optional key-value interpolation parameters paired with a *_key / *_code localization field.
     QueueDiagnosticEvidence:
       type: object
       required: [kind, message]
@@ -2213,6 +2218,10 @@ components:
           enum: [queue, pool, ci, candidate, event]
         message:
           type: string
+        message_key:
+          type: string
+        message_params:
+          $ref: '#/components/schemas/LocalizedParams'
         observed_at:
           type: string
           format: date-time
@@ -2331,8 +2340,16 @@ components:
           type: integer
         last_error:
           type: string
+        last_error_key:
+          type: string
+        last_error_params:
+          $ref: '#/components/schemas/LocalizedParams'
         last_ci_summary:
           type: string
+        last_ci_summary_key:
+          type: string
+        last_ci_summary_params:
+          $ref: '#/components/schemas/LocalizedParams'
         last_ci_url:
           type: string
         enqueued_at:
@@ -2396,8 +2413,16 @@ components:
           $ref: '#/components/schemas/EjectCategory'
         last_error:
           type: string
+        last_error_key:
+          type: string
+        last_error_params:
+          $ref: '#/components/schemas/LocalizedParams'
         last_ci_summary:
           type: string
+        last_ci_summary_key:
+          type: string
+        last_ci_summary_params:
+          $ref: '#/components/schemas/LocalizedParams'
         last_ci_url:
           type: string
         enqueued_at:
@@ -2469,6 +2494,10 @@ components:
             type: integer
         last_ci_summary:
           type: string
+        last_ci_summary_key:
+          type: string
+        last_ci_summary_params:
+          $ref: '#/components/schemas/LocalizedParams'
         last_ci_url:
           type: string
         ci_timeout_min:
@@ -3089,6 +3118,10 @@ components:
           type: boolean
         batch_incompatibility_reason:
           type: string
+        batch_incompatibility_code:
+          type: string
+        batch_incompatibility_params:
+          $ref: '#/components/schemas/LocalizedParams'
         status_check_contexts:
           type: array
           items:
@@ -3329,6 +3362,10 @@ components:
           type: string
         message:
           type: string
+        message_key:
+          type: string
+        message_params:
+          $ref: '#/components/schemas/LocalizedParams'
         details_json:
           type: string
         created_at:
@@ -3408,6 +3445,10 @@ components:
           x-identifier-reason: Diagnostic request correlation identifier recorded on the audit entry; may be empty for background or backfilled records.
         summary:
           type: string
+        summary_key:
+          type: string
+        summary_params:
+          $ref: '#/components/schemas/LocalizedParams'
         metadata_json:
           type: string
         created_at:

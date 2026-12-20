@@ -7,14 +7,23 @@ export interface SelectOption {
   label: string
 }
 
+export type SelectLayout = 'compact' | 'field' | 'inline'
+
 export interface AppSelectProps {
   value: string
   onValueChange: (value: string) => void
   options: readonly SelectOption[]
+  layout: SelectLayout
   placeholder?: string
   className?: string
   disabled?: boolean
   ariaLabel?: string
+}
+
+const LAYOUT_WIDTH_CLASS: Record<SelectLayout, string> = {
+  compact: 'w-full sm:w-[var(--app-select-compact-w)] max-w-full',
+  field: 'w-full max-w-[var(--app-select-field-max-w)]',
+  inline: 'w-[var(--app-select-inline-w)] max-w-full',
 }
 
 const EMPTY_SENTINEL = '__mq_empty__'
@@ -23,6 +32,7 @@ export function AppSelect({
   value,
   onValueChange,
   options,
+  layout,
   placeholder,
   className,
   disabled,
@@ -37,8 +47,10 @@ export function AppSelect({
     >
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
+        data-select-layout={layout}
         className={cn(
-          'group flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-1.5 text-left text-sm text-[var(--app-fg)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50 cursor-pointer [&>span]:truncate [&>span]:text-left [&>span]:min-w-0',
+          'group flex h-9 min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-1.5 text-left text-sm text-[var(--app-fg)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50 cursor-pointer [&>span]:truncate [&>span]:text-left [&>span]:min-w-0',
+          LAYOUT_WIDTH_CLASS[layout],
           className,
         )}
       >
@@ -51,7 +63,7 @@ export function AppSelect({
         <SelectPrimitive.Content
           position="popper"
           sideOffset={6}
-          className="z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-raised)] text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] p-1 app-popover-motion"
+          className="z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] max-w-[min(28rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-raised)] text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] p-1 app-popover-motion"
         >
           <SelectPrimitive.Viewport className="p-0.5">
             {options.map((opt) => {

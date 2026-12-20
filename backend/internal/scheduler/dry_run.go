@@ -13,6 +13,8 @@ const dryRunSummaryPrefix = "[dry-run] "
 func clearDryRunObservation(item *domain.QueueItem) {
 	if strings.HasPrefix(item.LastCISummary, dryRunSummaryPrefix) {
 		item.LastCISummary = ""
+		item.LastCISummaryKey = ""
+		item.LastCISummaryParams = nil
 		item.LastCIURL = ""
 	}
 }
@@ -58,6 +60,8 @@ func (e *Engine) observeDryRun(ctx context.Context, owner, repo string, eff doma
 	}
 	item.BaseSHA = base.CommitID
 	item.LastCISummary = summary
+	item.LastCISummaryKey = ""
+	item.LastCISummaryParams = nil
 	item.LastCIURL = ciURL
 	item.UpdatedAt = e.now()
 	if err := e.store.UpdateQueueItem(ctx, item); err != nil {

@@ -20,6 +20,7 @@ import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
+import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 
 type TimeWindow = '24h' | '7d' | '30d' | 'all'
@@ -200,11 +201,12 @@ export function DashboardPage() {
         </div>
 
         <AppSelect
+          layout="compact"
           value={selectedRepo}
           onValueChange={setSelectedRepo}
           options={repoOptions}
           ariaLabel={t.dashboard.allRepos}
-          className="w-full sm:w-56 h-9 text-xs"
+          className="h-9 text-xs"
         />
       </div>
 
@@ -403,7 +405,9 @@ export function DashboardPage() {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">{ev.message}</p>
+                        <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">
+                          {resolveLocalizedMessage(ev.message_key, ev.message_params, ev.message, locale)}
+                        </p>
                       </div>
                     </li>
                   )

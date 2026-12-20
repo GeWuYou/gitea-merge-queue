@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bot, Globe, Laptop, Terminal, Trash2 } from 'lucide-react'
 import { api, type AuthSessionView, type UserRole } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
@@ -25,7 +26,7 @@ export function AccessSessionsTab({ sessions, roleLabel }: AccessSessionsTabProp
       showToast('success', t.access.sessionRevoked)
       void qc.invalidateQueries({ queryKey: ['access-sessions'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   return (

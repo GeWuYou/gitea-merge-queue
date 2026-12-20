@@ -90,6 +90,12 @@
   --app-table-column-popover-w: 18rem;
   --app-table-column-popover-max-h: 22rem;
   --app-list-status-min-h: 12rem;
+  --app-select-compact-w: 12.5rem;
+  --app-select-field-max-w: 22rem;
+  --app-select-inline-w: 10rem;
+  --app-scrollbar-size: 8px;
+  --app-scrollbar-thumb: color-mix(in srgb, var(--app-fg-faint) 34%, transparent);
+  --app-scrollbar-thumb-hover: color-mix(in srgb, var(--app-fg-muted) 56%, transparent);
 
   /* Default Accent Preset: Cobalt Ops */
   --app-primary: #2563eb;
@@ -214,6 +220,8 @@
   --app-auth-card-bg: rgb(22 28 44 / 72%);
   --app-auth-card-border: rgb(57 72 107 / 62%);
   --app-auth-card-shadow: 0 28px 72px rgb(0 0 0 / 56%), 0 2px 12px rgb(0 0 0 / 32%);
+  --app-scrollbar-thumb: color-mix(in srgb, var(--app-fg-faint) 38%, transparent);
+  --app-scrollbar-thumb-hover: color-mix(in srgb, var(--app-fg-muted) 62%, transparent);
 
   /* Default Dark Accent: Cobalt Ops */
   --app-primary: #60a5fa;

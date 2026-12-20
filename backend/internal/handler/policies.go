@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
@@ -53,12 +54,14 @@ func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.Updat
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryPolicy,
-		Action:       domain.AuditActionPolicyGlobalUpdated,
-		TargetType:   "policy",
-		TargetID:     "global",
-		Summary:      fmt.Sprintf("Updated global policy to v%d (enabled=%v, dry_run=%v, batch=%v)", saved.Version, saved.Enabled, saved.DryRun, saved.BatchEnabled),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"version": saved.Version, "enabled": saved.Enabled, "dry_run": saved.DryRun, "batch_enabled": saved.BatchEnabled}),
+		Category:      domain.AuditCategoryPolicy,
+		Action:        domain.AuditActionPolicyGlobalUpdated,
+		TargetType:    "policy",
+		TargetID:      "global",
+		Summary:       fmt.Sprintf("Updated global policy to v%d (enabled=%v, dry_run=%v, batch=%v)", saved.Version, saved.Enabled, saved.DryRun, saved.BatchEnabled),
+		SummaryKey:    "audit_summary.global_policy_updated",
+		SummaryParams: map[string]string{"version": strconv.Itoa(saved.Version), "enabled": strconv.FormatBool(saved.Enabled), "dry_run": strconv.FormatBool(saved.DryRun), "batch": strconv.FormatBool(saved.BatchEnabled)},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"version": saved.Version, "enabled": saved.Enabled, "dry_run": saved.DryRun, "batch_enabled": saved.BatchEnabled}),
 	})
 	return generated.UpdateGlobalPolicy200JSONResponse(toGlobalPolicyDTO(saved)), nil
 }
@@ -96,12 +99,14 @@ func (s *Server) UpsertRunnerPool(ctx context.Context, request generated.UpsertR
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryPolicy,
-		Action:       domain.AuditActionPolicyPoolUpdated,
-		TargetType:   "pool",
-		TargetID:     saved.Name,
-		Summary:      fmt.Sprintf("Saved runner pool %q (max_active=%d, enabled=%v)", saved.Name, saved.MaxActive, saved.Enabled),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"pool": saved.Name, "max_active": saved.MaxActive, "enabled": saved.Enabled, "repo_patterns": saved.RepoPatterns}),
+		Category:      domain.AuditCategoryPolicy,
+		Action:        domain.AuditActionPolicyPoolUpdated,
+		TargetType:    "pool",
+		TargetID:      saved.Name,
+		Summary:       fmt.Sprintf("Saved runner pool %q (max_active=%d, enabled=%v)", saved.Name, saved.MaxActive, saved.Enabled),
+		SummaryKey:    "audit_summary.pool_updated",
+		SummaryParams: map[string]string{"pool": saved.Name, "max_active": strconv.Itoa(saved.MaxActive), "enabled": strconv.FormatBool(saved.Enabled)},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"pool": saved.Name, "max_active": saved.MaxActive, "enabled": saved.Enabled, "repo_patterns": saved.RepoPatterns}),
 	})
 	return generated.UpsertRunnerPool200JSONResponse(toRunnerPoolDTO(saved)), nil
 }
@@ -116,12 +121,14 @@ func (s *Server) DeleteRunnerPool(ctx context.Context, request generated.DeleteR
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryPolicy,
-		Action:       domain.AuditActionPolicyPoolDeleted,
-		TargetType:   "pool",
-		TargetID:     request.Name,
-		Summary:      fmt.Sprintf("Deleted runner pool %q", request.Name),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"pool": request.Name}),
+		Category:      domain.AuditCategoryPolicy,
+		Action:        domain.AuditActionPolicyPoolDeleted,
+		TargetType:    "pool",
+		TargetID:      request.Name,
+		Summary:       fmt.Sprintf("Deleted runner pool %q", request.Name),
+		SummaryKey:    "audit_summary.pool_deleted",
+		SummaryParams: map[string]string{"pool": request.Name},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"pool": request.Name}),
 	})
 	return generated.DeleteRunnerPool200JSONResponse{Ok: true, Message: "runner pool deleted"}, nil
 }
@@ -154,12 +161,14 @@ func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.Upser
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryPolicy,
-		Action:       domain.AuditActionPolicyRepoOverrideUpdated,
-		TargetType:   "repo",
-		TargetID:     saved.RepoFullName,
-		Summary:      fmt.Sprintf("Updated repository policy override for %s", saved.RepoFullName),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": saved.RepoFullName, "paused": saved.Paused, "dry_run": saved.DryRun, "batch_enabled": saved.BatchEnabled}),
+		Category:      domain.AuditCategoryPolicy,
+		Action:        domain.AuditActionPolicyRepoOverrideUpdated,
+		TargetType:    "repo",
+		TargetID:      saved.RepoFullName,
+		Summary:       fmt.Sprintf("Updated repository policy override for %s", saved.RepoFullName),
+		SummaryKey:    "audit_summary.repo_override_updated",
+		SummaryParams: map[string]string{"repo": saved.RepoFullName},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"repo": saved.RepoFullName, "paused": saved.Paused, "dry_run": saved.DryRun, "batch_enabled": saved.BatchEnabled}),
 	})
 	return generated.UpsertRepoOverride200JSONResponse(toRepoOverrideDTO(saved)), nil
 }
@@ -175,12 +184,14 @@ func (s *Server) DeleteRepoOverride(ctx context.Context, request generated.Delet
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryPolicy,
-		Action:       domain.AuditActionPolicyRepoOverrideDeleted,
-		TargetType:   "repo",
-		TargetID:     fullName,
-		Summary:      fmt.Sprintf("Deleted repository policy override for %s", fullName),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
+		Category:      domain.AuditCategoryPolicy,
+		Action:        domain.AuditActionPolicyRepoOverrideDeleted,
+		TargetType:    "repo",
+		TargetID:      fullName,
+		Summary:       fmt.Sprintf("Deleted repository policy override for %s", fullName),
+		SummaryKey:    "audit_summary.repo_override_deleted",
+		SummaryParams: map[string]string{"repo": fullName},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
 	})
 	return generated.DeleteRepoOverride200JSONResponse{Ok: true, Message: "repo override deleted"}, nil
 }

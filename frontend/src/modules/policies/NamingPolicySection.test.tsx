@@ -4,7 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { GlobalPolicy } from '@/api/client'
 import { namingApi, type NamingCatalogResponse } from '@/api/naming'
-import { getMessages } from '@/locales'
+import { TooltipProvider } from '@/components/ui/controls'
+import { getMessages, type Locale } from '@/locales'
 import { NamingPolicySection } from './NamingPolicySection'
 
 const SAMPLE_CATALOG: NamingCatalogResponse = {
@@ -168,7 +169,8 @@ const SAMPLE_CATALOG: NamingCatalogResponse = {
     {
       id: 'mergerail_default',
       name: 'MergeRail Default',
-      description: 'Default preset',
+      description:
+        'Clear MergeRail prefix with kind, safe B-N reference, member PRs, Gitea-native merge subjects, and Git trailers.',
       templates: {
         candidate_pr_title: '[MergeRail] {kind} {ref} · {members} → {base}',
         merge_commit_title: "Merge pull request '{title}' ({pr}) from {head} into {base}",
@@ -176,6 +178,27 @@ const SAMPLE_CATALOG: NamingCatalogResponse = {
         squash_commit_title: '{title} ({pr})',
         squash_commit_body: '{trailers}',
       },
+      examples: {},
+    },
+    {
+      id: 'conventional',
+      name: 'Conventional Commits',
+      description: 'Conventional Commit titles.',
+      templates: {},
+      examples: {},
+    },
+    {
+      id: 'passthrough',
+      name: 'Single-PR Passthrough',
+      description: 'Passthrough first title.',
+      templates: {},
+      examples: {},
+    },
+    {
+      id: 'minimal_clean',
+      name: 'Minimal (No Trailers)',
+      description: 'Compact ASCII with no trailers.',
+      templates: {},
       examples: {},
     },
   ],
@@ -219,9 +242,13 @@ function makePolicy(): GlobalPolicy {
   }
 }
 
-function Harness() {
+function Harness({ locale = 'en' }: { locale?: Locale }) {
   const [form, setForm] = useState<GlobalPolicy>(makePolicy)
-  return <NamingPolicySection form={form} canWritePolicies t={getMessages('en')} onChange={setForm} />
+  return (
+    <TooltipProvider>
+      <NamingPolicySection form={form} canWritePolicies t={getMessages(locale)} locale={locale} onChange={setForm} />
+    </TooltipProvider>
+  )
 }
 
 describe('NamingPolicySection', () => {
@@ -281,11 +308,11 @@ describe('NamingPolicySection', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders live preview, inserts variable chips, shows structured errors, and expands registry', async () => {
+  it('renders live preview, structured errors, and registry in English', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={qc}>
-        <Harness />
+        <Harness locale="en" />
       </QueryClientProvider>,
     )
 
@@ -296,7 +323,6 @@ describe('NamingPolicySection', () => {
       )
     })
 
-    // Invalid template surfaces structured validation code + hint.
     fireEvent.change(input, { target: { value: '[Bad] #{ref} {members}' } })
     await waitFor(() => {
       expect(screen.getByTestId('naming-preview-candidate_pr_title')).toHaveTextContent(
@@ -304,9 +330,38 @@ describe('NamingPolicySection', () => {
       )
     })
 
-    // Expand reference registry panel.
     fireEvent.click(screen.getByTestId('toggle-naming-registry'))
     expect(screen.getByTestId('naming-registry-panel')).toHaveTextContent('B- (B-11)')
-    expect(screen.getByTestId('naming-registry-panel')).toHaveTextContent('mq-batch- (branch_prefix)')
+    expect(screen.getByTestId('naming-registry-panel')).toHaveTextContent('mq-batch- (Branch prefix)')
+  })
+
+  it('localizes presets, slots, registry, and errors in zh-CN with preset comparison popover', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <Harness locale="zh-CN" />
+      </QueryClientProvider>,
+    )
+
+    const input = await screen.findByLabelText('候选 PR 标题')
+    expect(screen.queryByText(/Clear MergeRail prefix/)).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '模板预设' })).toHaveAttribute('data-select-layout', 'field')
+
+    fireEvent.click(screen.getByTestId('naming-preset-help'))
+    const popover = await screen.findByTestId('naming-preset-compare-popover')
+    expect(popover).toHaveTextContent('MergeRail 默认')
+    expect(popover).toHaveTextContent('Conventional Commits 规范')
+    expect(popover).toHaveTextContent('单 PR 标题透传')
+    expect(popover).toHaveTextContent('极简（无 Trailer）')
+
+    fireEvent.change(input, { target: { value: '[Bad] #{ref} {members}' } })
+    await waitFor(() => {
+      expect(screen.getByTestId('naming-preview-candidate_pr_title')).toHaveTextContent('禁止在 {ref} 前添加 #。')
+    })
+
+    fireEvent.click(screen.getByTestId('toggle-naming-registry'))
+    const panel = screen.getByTestId('naming-registry-panel')
+    expect(panel).toHaveTextContent('启用中')
+    expect(panel).toHaveTextContent('分支前缀')
   })
 })

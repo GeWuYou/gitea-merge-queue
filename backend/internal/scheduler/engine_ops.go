@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
@@ -12,26 +13,28 @@ import (
 
 // RepoDiagnostic summarizes live Gitea branch protection and queue status for a repository.
 type RepoDiagnostic struct {
-	FullName                  string   `json:"full_name"`
-	DefaultBranch             string   `json:"default_branch"`
-	DefaultMergeStyle         string   `json:"default_merge_style"`
-	Managed                   bool     `json:"managed"`
-	Paused                    bool     `json:"paused"`
-	DryRun                    bool     `json:"dry_run"`
-	PoolName                  string   `json:"pool_name"`
-	EnrollmentMode            string   `json:"enrollment_mode"`
-	HasBranchProtection       bool     `json:"has_branch_protection"`
-	StatusCheckEnabled        bool     `json:"status_check_enabled"`
-	BlockOnOutdatedBranch     bool     `json:"block_on_outdated_branch"`
-	BlockAdminMergeOverride   bool     `json:"block_admin_merge_override"`
-	RequiredApprovals         int      `json:"required_approvals"`
-	AllowFastForwardOnlyMerge bool     `json:"allow_fast_forward_only_merge"`
-	AllowManualMerge          bool     `json:"allow_manual_merge"`
-	AutodetectManualMerge     bool     `json:"autodetect_manual_merge"`
-	BatchCompatible           bool     `json:"batch_compatible"`
-	BatchIncompatibility      string   `json:"batch_incompatibility_reason,omitempty"`
-	StatusCheckContexts       []string `json:"status_check_contexts"`
-	HTMLURL                   string   `json:"html_url"`
+	FullName                   string            `json:"full_name"`
+	DefaultBranch              string            `json:"default_branch"`
+	DefaultMergeStyle          string            `json:"default_merge_style"`
+	Managed                    bool              `json:"managed"`
+	Paused                     bool              `json:"paused"`
+	DryRun                     bool              `json:"dry_run"`
+	PoolName                   string            `json:"pool_name"`
+	EnrollmentMode             string            `json:"enrollment_mode"`
+	HasBranchProtection        bool              `json:"has_branch_protection"`
+	StatusCheckEnabled         bool              `json:"status_check_enabled"`
+	BlockOnOutdatedBranch      bool              `json:"block_on_outdated_branch"`
+	BlockAdminMergeOverride    bool              `json:"block_admin_merge_override"`
+	RequiredApprovals          int               `json:"required_approvals"`
+	AllowFastForwardOnlyMerge  bool              `json:"allow_fast_forward_only_merge"`
+	AllowManualMerge           bool              `json:"allow_manual_merge"`
+	AutodetectManualMerge      bool              `json:"autodetect_manual_merge"`
+	BatchCompatible            bool              `json:"batch_compatible"`
+	BatchIncompatibility       string            `json:"batch_incompatibility_reason,omitempty"`
+	BatchIncompatibilityCode   string            `json:"batch_incompatibility_code,omitempty"`
+	BatchIncompatibilityParams map[string]string `json:"batch_incompatibility_params,omitempty"`
+	StatusCheckContexts        []string          `json:"status_check_contexts"`
+	HTMLURL                    string            `json:"html_url"`
 }
 
 // NotifyAllActive schedules reconciliation for repositories with open items or active batches.
@@ -153,6 +156,10 @@ func (e *Engine) ManualRetry(ctx context.Context, owner, repo string, prNumber i
 		HeadSHA:      pr.HeadSHA,
 		Actor:        auth.ActorUsername(ctx),
 		Message:      fmt.Sprintf("Manually retried PR #%d via console", prNumber),
+		MessageKey:   "event_msg.manual_retry",
+		MessageParams: map[string]string{
+			"pr": strconv.Itoa(prNumber),
+		},
 	})
 	e.NotifyRepo(owner, repo)
 	return nil
@@ -210,6 +217,10 @@ func (e *Engine) ManualPromote(ctx context.Context, owner, repo string, prNumber
 		HeadSHA:      item.HeadSHA,
 		Actor:        auth.ActorUsername(ctx),
 		Message:      fmt.Sprintf("Manually promoted PR #%d to top of waiting queue", prNumber),
+		MessageKey:   "event_msg.manual_promote",
+		MessageParams: map[string]string{
+			"pr": strconv.Itoa(prNumber),
+		},
 	})
 	e.NotifyRepo(owner, repo)
 	return nil
@@ -316,6 +327,7 @@ func (e *Engine) buildRepoDiagnostic(ctx context.Context, gp domain.GlobalPolicy
 	if bpErr != nil {
 		diag.BatchCompatible = false
 		diag.BatchIncompatibility = "unable to inspect branch protections"
+		diag.BatchIncompatibilityCode = domain.BatchIncompatBranchProtUnreadable
 		return diag
 	}
 	applyBranchProtectionDiagnostics(&diag, r, bps)
@@ -346,5 +358,5 @@ func applyBranchProtectionDiagnostics(diag *RepoDiagnostic, r forge.Repository, 
 			diag.RequiredApprovals = bp.RequiredApprovals
 		}
 	}
-	diag.BatchCompatible, diag.BatchIncompatibility, _ = evaluateBatchCompatibility(r, bps, r.DefaultBranch)
+	diag.BatchCompatible, diag.BatchIncompatibility, diag.BatchIncompatibilityCode, diag.BatchIncompatibilityParams, _ = evaluateBatchCompatibilityDetails(r, bps, r.DefaultBranch)
 }

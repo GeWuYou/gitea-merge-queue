@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
+  AppScrollArea,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -90,12 +91,14 @@ export function TokenCreatedRevealPanel({ plainToken, origin, onClose }: TokenCr
       </DialogHeader>
 
       <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)]/45 p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
-        <code
-          data-testid="created-plain-token"
-          className="min-w-0 flex-1 overflow-x-auto font-mono text-xs text-[var(--app-fg)] break-all select-all"
-        >
-          {plainToken}
-        </code>
+        <AppScrollArea orientation="horizontal" className="min-w-0 flex-1">
+          <code
+            data-testid="created-plain-token"
+            className="block font-mono text-xs text-[var(--app-fg)] break-all select-all"
+          >
+            {plainToken}
+          </code>
+        </AppScrollArea>
         <Button
           type="button"
           size="sm"
@@ -131,9 +134,11 @@ export function TokenCreatedRevealPanel({ plainToken, origin, onClose }: TokenCr
                     : 'bg-[var(--app-bg)] border border-[var(--app-border)] rounded-lg p-3 flex items-start gap-2 min-w-0'
                 }
               >
-                <pre className="m-0 min-w-0 flex-1 overflow-x-auto text-xs font-mono text-[var(--app-fg)] leading-5 select-all">
-                  {item.text}
-                </pre>
+                <AppScrollArea orientation="horizontal" className="min-w-0 flex-1">
+                  <pre className="m-0 text-xs font-mono text-[var(--app-fg)] leading-5 select-all whitespace-pre">
+                    {item.text}
+                  </pre>
+                </AppScrollArea>
                 <Button
                   type="button"
                   size="iconSm"

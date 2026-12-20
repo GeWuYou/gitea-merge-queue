@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -672,7 +673,7 @@ func TestQueueDiagnosticTerminalEventBelongsToItsAttempt(t *testing.T) {
 		}
 	}
 	past, err := st.GetQueueDiagnosticSnapshot(ctx, fullName, 1, failed.Item.ID, false)
-	if err != nil || past == nil || len(past.Events) != len(failed.Events) || past.Events[0] != final {
+	if err != nil || past == nil || len(past.Events) != len(failed.Events) || !reflect.DeepEqual(past.Events[0], final) {
 		t.Fatalf("history changed after retry: %+v, %v", past, err)
 	}
 }

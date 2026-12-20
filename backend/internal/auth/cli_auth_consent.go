@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -165,15 +166,17 @@ func (s *Service) auditCLIApproval(
 	actorType, actorID, actorName := ActorAuditIdentity(&actor)
 	if mode == "oauth_redirect" {
 		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-			Category:   domain.AuditCategoryAuth,
-			Action:     domain.AuditActionMCPApproved,
-			Result:     domain.AuditResultSuccess,
-			ActorType:  actorType,
-			ActorID:    actorID,
-			ActorName:  actorName,
-			TargetType: "mcp_oauth",
-			TargetID:   shortID(updated.ID),
-			Summary:    fmt.Sprintf("Approved MCP OAuth session for %q (role=%s, ttl=%dd, scopes=%s)", updated.ClientName, role, expiresInDays, scopeSummary),
+			Category:      domain.AuditCategoryAuth,
+			Action:        domain.AuditActionMCPApproved,
+			Result:        domain.AuditResultSuccess,
+			ActorType:     actorType,
+			ActorID:       actorID,
+			ActorName:     actorName,
+			TargetType:    "mcp_oauth",
+			TargetID:      shortID(updated.ID),
+			Summary:       fmt.Sprintf("Approved MCP OAuth session for %q (role=%s, ttl=%dd, scopes=%s)", updated.ClientName, role, expiresInDays, scopeSummary),
+			SummaryKey:    "audit_summary.mcp_approved",
+			SummaryParams: map[string]string{"client": updated.ClientName, "role": string(role), "ttl_days": strconv.Itoa(expiresInDays), "scopes": scopeSummary},
 			MetadataJSON: MarshalAuditMetadata(map[string]any{
 				"client_name": updated.ClientName,
 				"client_id":   updated.OAuthClientID,
@@ -186,15 +189,17 @@ func (s *Service) auditCLIApproval(
 		return
 	}
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:   domain.AuditCategoryAuth,
-		Action:     domain.AuditActionCLIApproved,
-		Result:     domain.AuditResultSuccess,
-		ActorType:  actorType,
-		ActorID:    actorID,
-		ActorName:  actorName,
-		TargetType: "cli_auth",
-		TargetID:   shortID(updated.ID),
-		Summary:    fmt.Sprintf("Approved CLI session for %q (mode=%s, role=%s, ttl=%dd, scopes=%s)", updated.ClientName, mode, role, expiresInDays, scopeSummary),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionCLIApproved,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     actorType,
+		ActorID:       actorID,
+		ActorName:     actorName,
+		TargetType:    "cli_auth",
+		TargetID:      shortID(updated.ID),
+		Summary:       fmt.Sprintf("Approved CLI session for %q (mode=%s, role=%s, ttl=%dd, scopes=%s)", updated.ClientName, mode, role, expiresInDays, scopeSummary),
+		SummaryKey:    "audit_summary.cli_approved",
+		SummaryParams: map[string]string{"client": updated.ClientName, "mode": mode, "role": string(role), "ttl_days": strconv.Itoa(expiresInDays), "scopes": scopeSummary},
 		MetadataJSON: MarshalAuditMetadata(map[string]any{
 			"client_name": updated.ClientName,
 			"mode":        mode,
@@ -232,29 +237,33 @@ func (s *Service) DenyCLIAuthRequestWithResult(ctx context.Context, id string, a
 	actorType, actorID, actorName := ActorAuditIdentity(&actor)
 	if existing.Mode() == "oauth_redirect" {
 		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-			Category:     domain.AuditCategoryAuth,
-			Action:       domain.AuditActionMCPDenied,
-			Result:       domain.AuditResultDenied,
-			ActorType:    actorType,
-			ActorID:      actorID,
-			ActorName:    actorName,
-			TargetType:   "mcp_oauth",
-			TargetID:     shortID(existing.ID),
-			Summary:      fmt.Sprintf("Denied MCP OAuth authorization request %s for %q", shortID(existing.ID), existing.ClientName),
-			MetadataJSON: MarshalAuditMetadata(map[string]any{"client_name": existing.ClientName, "client_id": existing.OAuthClientID}),
+			Category:      domain.AuditCategoryAuth,
+			Action:        domain.AuditActionMCPDenied,
+			Result:        domain.AuditResultDenied,
+			ActorType:     actorType,
+			ActorID:       actorID,
+			ActorName:     actorName,
+			TargetType:    "mcp_oauth",
+			TargetID:      shortID(existing.ID),
+			Summary:       fmt.Sprintf("Denied MCP OAuth authorization request %s for %q", shortID(existing.ID), existing.ClientName),
+			SummaryKey:    "audit_summary.mcp_denied",
+			SummaryParams: map[string]string{"id": shortID(existing.ID), "client": existing.ClientName},
+			MetadataJSON:  MarshalAuditMetadata(map[string]any{"client_name": existing.ClientName, "client_id": existing.OAuthClientID}),
 		})
 	} else {
 		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-			Category:     domain.AuditCategoryAuth,
-			Action:       domain.AuditActionCLIDenied,
-			Result:       domain.AuditResultDenied,
-			ActorType:    actorType,
-			ActorID:      actorID,
-			ActorName:    actorName,
-			TargetType:   "cli_auth",
-			TargetID:     shortID(existing.ID),
-			Summary:      fmt.Sprintf("Denied CLI authorization request %s for %q", shortID(existing.ID), existing.ClientName),
-			MetadataJSON: MarshalAuditMetadata(map[string]any{"client_name": existing.ClientName, "mode": existing.Mode()}),
+			Category:      domain.AuditCategoryAuth,
+			Action:        domain.AuditActionCLIDenied,
+			Result:        domain.AuditResultDenied,
+			ActorType:     actorType,
+			ActorID:       actorID,
+			ActorName:     actorName,
+			TargetType:    "cli_auth",
+			TargetID:      shortID(existing.ID),
+			Summary:       fmt.Sprintf("Denied CLI authorization request %s for %q", shortID(existing.ID), existing.ClientName),
+			SummaryKey:    "audit_summary.cli_denied",
+			SummaryParams: map[string]string{"id": shortID(existing.ID), "client": existing.ClientName},
+			MetadataJSON:  MarshalAuditMetadata(map[string]any{"client_name": existing.ClientName, "mode": existing.Mode()}),
 		})
 	}
 	var res CLIAuthDenyResult

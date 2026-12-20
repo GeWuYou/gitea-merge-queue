@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,11 +73,11 @@ func (s *Server) explainQueueItem(
 		batch != nil && batch.State == domain.BatchMerging && batch.LastError != "":
 		out.Reason = generated.QueueDiagnosticReasonMergeConfirmationPending
 		out.NextAction = generated.WaitForConfirmation
-		out.Evidence = append(out.Evidence, queueEvidence("queue", "A merge attempt remains recorded for Forge readback.", snapshot.ObservedAt, ""))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "A merge attempt remains recorded for Forge readback.", "diag.merge_confirmation_pending", nil, snapshot.ObservedAt, ""))
 	case batch != nil && batch.State == domain.BatchBuilding && batch.BatchHeadSHA != "" && batch.LastError != "":
 		out.Reason = generated.QueueDiagnosticReasonCandidateConfirmationPending
 		out.NextAction = generated.WaitForConfirmation
-		out.Evidence = append(out.Evidence, queueEvidence("candidate", "Candidate creation or cleanup remains recorded for Forge readback.", snapshot.ObservedAt, s.diagnosticURL(batch.BatchPRURL)))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("candidate", "Candidate creation or cleanup remains recorded for Forge readback.", "diag.candidate_confirmation_pending", nil, snapshot.ObservedAt, s.diagnosticURL(batch.BatchPRURL)))
 	case item.State == domain.StateWaitingDep && len(item.DependsOn) > 0:
 		out.Reason = generated.QueueDiagnosticReasonWaitingDependencies
 		out.NextAction = generated.ReviewDependencies
@@ -85,17 +86,17 @@ func (s *Server) explainQueueItem(
 		if !item.StateEnteredAt.IsZero() {
 			out.ObservedAt = item.StateEnteredAt
 		}
-		out.Evidence = append(out.Evidence, queueEvidence("queue", "The recorded attempt is waiting for dependencies.", item.StateEnteredAt, ""))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "The recorded attempt is waiting for dependencies.", "diag.waiting_dependencies", nil, item.StateEnteredAt, ""))
 	case item.State == domain.StateQueued && pool != nil && batch == nil:
 		explainRunnerCapacity(snapshot, eff, pool, pools, &out)
 	case item.State == domain.StateWaitingCI && eff.Enabled && !eff.Paused && !eff.DryRun && eff.IsRepoAllowed(item.RepoFullName):
 		s.explainCI(item, batch, snapshot.ObservedAt, eff.ReconcileActiveSec, &out)
 	}
 	if out.Reason == generated.QueueDiagnosticReasonUnknown {
-		out.Evidence = append(out.Evidence, queueEvidence("queue", "The local scheduler snapshot does not establish a current blocker.", snapshot.ObservedAt, ""))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("queue", "The local scheduler snapshot does not establish a current blocker.", "diag.unknown_blocker", nil, snapshot.ObservedAt, ""))
 	}
 	for _, event := range snapshot.Events {
-		out.Evidence = append(out.Evidence, queueEvidence("event", event.Kind+" · "+event.ToState, event.CreatedAt, ""))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("event", event.Kind+" · "+event.ToState, "diag.event_transition", map[string]string{"event_kind": event.Kind, "queue_state": event.ToState}, event.CreatedAt, ""))
 	}
 	return out
 }
@@ -106,6 +107,8 @@ func (s *Server) explainTerminal(item domain.QueueItem, out *generated.QueueItem
 		out.ObservedAt = item.CompletedAt
 	}
 	msg := "The recorded attempt reached " + string(item.State) + "."
+	msgKey := "diag.terminal_state_reached"
+	msgParams := map[string]string{"queue_state": string(item.State)}
 	link := ""
 	kind := generated.QueueDiagnosticEvidenceKind("queue")
 	switch item.State {
@@ -126,13 +129,17 @@ func (s *Server) explainTerminal(item domain.QueueItem, out *generated.QueueItem
 			out.NextAction = generated.InspectCi
 			if obs := item.CIObservation; strings.EqualFold(obs.HeadSHA, item.HeadSHA) && obs.Reason == string(out.Reason) {
 				msg = obs.Summary
+				msgKey = obs.SummaryKey
+				msgParams = domain.CloneMessageParams(obs.SummaryParams)
 				link = s.diagnosticURL(obs.URL)
 			} else {
 				msg = "The recorded ejection was classified as " + string(item.EjectCategory) + "."
+				msgKey = "diag.ejection_classified"
+				msgParams = map[string]string{"eject_category": string(item.EjectCategory)}
 			}
 		}
 	}
-	out.Evidence = append(out.Evidence, queueEvidence(kind, msg, out.ObservedAt, link))
+	out.Evidence = append(out.Evidence, queueEvidenceLocalized(kind, msg, msgKey, msgParams, out.ObservedAt, link))
 }
 
 func explainRunnerCapacity(snapshot store.QueueDiagnosticSnapshot, eff domain.EffectivePolicy, pool *domain.RunnerPool, pools []domain.RunnerPool, out *generated.QueueItemDiagnostics) {
@@ -151,7 +158,11 @@ func explainRunnerCapacity(snapshot store.QueueDiagnosticSnapshot, eff domain.Ef
 		out.Reason = generated.QueueDiagnosticReasonRunnerPoolFull
 		out.NextAction = generated.WaitForSlot
 		out.Pool = &generated.QueueDiagnosticPool{Name: pool.Name, Active: active, MaxActive: pool.MaxActive}
-		out.Evidence = append(out.Evidence, queueEvidence("pool", fmt.Sprintf("%s: %d/%d active slots", pool.Name, active, pool.MaxActive), snapshot.ObservedAt, ""))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("pool", fmt.Sprintf("%s: %d/%d active slots", pool.Name, active, pool.MaxActive), "diag.runner_pool_full", map[string]string{
+			"pool":   pool.Name,
+			"active": strconv.Itoa(active),
+			"max":    strconv.Itoa(pool.MaxActive),
+		}, snapshot.ObservedAt, ""))
 	}
 }
 
@@ -179,13 +190,18 @@ func (s *Server) explainCI(
 		out.NextAction = generated.InspectCi
 		out.ObservedAt = obs.ObservedAt
 		out.Since = timePtrOrNil(obs.Since)
-		out.Evidence = append(out.Evidence, queueEvidence("ci", obs.Summary, obs.ObservedAt, s.diagnosticURL(obs.URL)))
+		out.Evidence = append(out.Evidence, queueEvidenceLocalized("ci", obs.Summary, obs.SummaryKey, obs.SummaryParams, obs.ObservedAt, s.diagnosticURL(obs.URL)))
 	}
 }
 
-func queueEvidence(kind generated.QueueDiagnosticEvidenceKind, message string, observedAt time.Time, link string) generated.QueueDiagnosticEvidence {
+func queueEvidenceLocalized(kind generated.QueueDiagnosticEvidenceKind, message, messageKey string, messageParams map[string]string, observedAt time.Time, link string) generated.QueueDiagnosticEvidence {
 	return generated.QueueDiagnosticEvidence{
-		Kind: kind, Message: message, ObservedAt: timePtrOrNil(observedAt), URL: strPtrOrNil(link),
+		Kind:          kind,
+		Message:       message,
+		MessageKey:    strPtrOrNil(messageKey),
+		MessageParams: localizedParamsPtr(messageParams),
+		ObservedAt:    timePtrOrNil(observedAt),
+		URL:           strPtrOrNil(link),
 	}
 }
 

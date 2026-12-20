@@ -1,7 +1,14 @@
 import { ArrowDown, ArrowUp, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AppCheckbox } from '@/components/ui/checkbox'
-import { Popover, PopoverContent, PopoverTrigger, Tooltip, TooltipProvider } from '@/components/ui/controls'
+import {
+  AppScrollArea,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Tooltip,
+  TooltipProvider,
+} from '@/components/ui/controls'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import type { TableColumnSettingsController } from './useTableColumnSettings'
@@ -55,54 +62,56 @@ export function AppTableColumnSettings<T>({ controller, align = 'end' }: AppTabl
             )}
           </div>
 
-          <ul className="max-h-[var(--app-table-column-popover-max-h)] overflow-y-auto app-scroll space-y-1 m-0 p-0 list-none">
-            {controller.settingsItems.map((item) => (
-              <li
-                key={item.key}
-                className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--app-surface-hover)] transition-colors"
-              >
-                <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer select-none">
-                  <AppCheckbox
-                    checked={item.visible}
-                    disabled={item.pinned}
-                    ariaLabel={item.label}
-                    onCheckedChange={(checked) => controller.setVisible(item.key, checked)}
-                  />
-                  <span className="text-xs text-[var(--app-fg)] truncate">{item.label}</span>
-                  {item.pinned && (
-                    <span className="text-[10px] text-[var(--app-fg-faint)] shrink-0">{t.columnsPinned}</span>
-                  )}
-                </label>
+          <AppScrollArea className="max-h-[var(--app-table-column-popover-max-h)]">
+            <ul className="space-y-1 m-0 p-0 list-none pr-1">
+              {controller.settingsItems.map((item) => (
+                <li
+                  key={item.key}
+                  className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--app-surface-hover)] transition-colors"
+                >
+                  <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer select-none">
+                    <AppCheckbox
+                      checked={item.visible}
+                      disabled={item.pinned}
+                      ariaLabel={item.label}
+                      onCheckedChange={(checked) => controller.setVisible(item.key, checked)}
+                    />
+                    <span className="text-xs text-[var(--app-fg)] truncate">{item.label}</span>
+                    {item.pinned && (
+                      <span className="text-[10px] text-[var(--app-fg-faint)] shrink-0">{t.columnsPinned}</span>
+                    )}
+                  </label>
 
-                {!item.pinned && (
-                  <div className="inline-flex items-center gap-0.5 shrink-0">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="iconSm"
-                      className="h-6 w-6"
-                      disabled={!item.canMoveUp}
-                      aria-label={t.columnsMoveUp.replace('{column}', item.label)}
-                      onClick={() => controller.move(item.key, -1)}
-                    >
-                      <ArrowUp className="h-3 w-3" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="iconSm"
-                      className="h-6 w-6"
-                      disabled={!item.canMoveDown}
-                      aria-label={t.columnsMoveDown.replace('{column}', item.label)}
-                      onClick={() => controller.move(item.key, 1)}
-                    >
-                      <ArrowDown className="h-3 w-3" />
-                    </Button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
+                  {!item.pinned && (
+                    <div className="inline-flex items-center gap-0.5 shrink-0">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="iconSm"
+                        className="h-6 w-6"
+                        disabled={!item.canMoveUp}
+                        aria-label={t.columnsMoveUp.replace('{column}', item.label)}
+                        onClick={() => controller.move(item.key, -1)}
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="iconSm"
+                        className="h-6 w-6"
+                        disabled={!item.canMoveDown}
+                        aria-label={t.columnsMoveDown.replace('{column}', item.label)}
+                        onClick={() => controller.move(item.key, 1)}
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </AppScrollArea>
         </PopoverContent>
       </Popover>
     </TooltipProvider>

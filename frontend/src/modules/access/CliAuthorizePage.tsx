@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Clock, Globe, Laptop, Link2, Server, ShieldCheck, Terminal, XCircle } from 'lucide-react'
 import { api, ApiError, type CLIAuthApproveResponse, type CLIAuthDenyResponse, type UserRole } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -163,7 +164,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
     },
     onError: (err: Error) => {
       setActionError(err.message)
-      showToast('error', err.message)
+      showToast('error', resolveApiErrorMessage(err, t.apiErrors))
     },
   })
 
@@ -181,7 +182,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
     },
     onError: (err: Error) => {
       setActionError(err.message)
-      showToast('error', err.message)
+      showToast('error', resolveApiErrorMessage(err, t.apiErrors))
     },
   })
 
@@ -347,6 +348,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             <div className="space-y-1.5">
               <Label>{tc.roleCapLabel}</Label>
               <AppSelect
+                layout="field"
                 value={effectiveRole}
                 ariaLabel={tc.roleCapLabel}
                 onValueChange={handleRoleChange}
@@ -356,6 +358,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             <div className="space-y-1.5">
               <Label>{tc.ttlLabel}</Label>
               <AppSelect
+                layout="field"
                 value={String(ttlDays)}
                 ariaLabel={tc.ttlLabel}
                 onValueChange={(v) => setTtlDays(Number(v) || 30)}

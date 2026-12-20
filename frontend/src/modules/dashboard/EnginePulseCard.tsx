@@ -13,7 +13,9 @@ import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { ConfirmDialog } from '@/components/ui/controls'
 import { formatDuration, formatNumber, formatRelativeTime } from '@/lib/utils'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
+import { formatWebhookOutcome } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 
 interface EnginePulseCardProps {
@@ -45,7 +47,7 @@ export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: Engi
     },
     onError: (e: Error) => {
       setConfirmToggleOpen(false)
-      showToast('error', e.message)
+      showToast('error', resolveApiErrorMessage(e, t.apiErrors))
     },
   })
 
@@ -124,7 +126,7 @@ export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: Engi
             <div className="font-mono text-[11px] text-[var(--app-fg-faint)] truncate">
               {webhook.last_event}
               {webhook.last_repo ? ` · ${webhook.last_repo}` : ''}
-              {webhook.last_outcome ? ` (${webhook.last_outcome})` : ''}
+              {webhook.last_outcome ? ` (${formatWebhookOutcome(webhook.last_outcome, t)})` : ''}
             </div>
           )}
           {(webhook?.invalid_sig_24h ?? 0) > 0 && (

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,7 +91,7 @@ func (e *Engine) validateActiveHeadPR(
 			return false
 		}
 		item.BaseBranch = pr.BaseBranch
-		e.transition(ctx, item, domain.StateQueued, domain.QueueEventBaseRetargeted, "PR target changed; returning to the queue")
+		e.transitionLocalized(ctx, item, domain.StateQueued, domain.QueueEventBaseRetargeted, "PR target changed; returning to the queue", "event_msg.base_retargeted", nil)
 		e.NotifyRepo(owner, repo)
 		return false
 	}
@@ -105,7 +106,7 @@ func (e *Engine) reconcileMergedActiveHead(
 	pr forge.PullRequest,
 ) {
 	if item.State != domain.StateMerging || item.MergeAttemptMethod == "" {
-		e.transition(ctx, item, domain.StateMerged, domain.QueueEventMergedExternally, "PR was merged outside the merge queue")
+		e.transitionLocalized(ctx, item, domain.StateMerged, domain.QueueEventMergedExternally, "PR was merged outside the merge queue", "event_msg.merged_externally", nil)
 		return
 	}
 	if item.MergeAttemptMethod == verifiedMergeMethod &&
@@ -155,19 +156,19 @@ func (e *Engine) stepCheckingHead(
 				e.scheduleDelayedWake(owner, repo, 5*time.Second)
 				return
 			case preemptedRetriggered:
-				e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDateCIRetriggered, "PR is already up to date with "+pr.BaseBranch+"; retriggered previously preempted CI")
+				e.transitionLocalized(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDateCIRetriggered, "PR is already up to date with "+pr.BaseBranch+"; retriggered previously preempted CI", "event_msg.up_to_date_ci_retriggered", map[string]string{"base": pr.BaseBranch})
 				e.scheduleDelayedWake(owner, repo, 5*time.Second)
 				return
 			}
 		}
-		e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDate, "PR is already up to date with "+pr.BaseBranch+"; evaluating CI")
+		e.transitionLocalized(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDate, "PR is already up to date with "+pr.BaseBranch+"; evaluating CI", "event_msg.up_to_date", map[string]string{"base": pr.BaseBranch})
 		e.stepWaitingCI(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
 		return
 	}
 
 	// Branch is behind base -> move to UPDATING.
 	item.ConflictCheckCount = 0
-	e.transition(ctx, &item, domain.StateUpdating, domain.QueueEventBehindBase, fmt.Sprintf("PR is behind %s (%s); updating branch", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
+	e.transitionLocalized(ctx, &item, domain.StateUpdating, domain.QueueEventBehindBase, fmt.Sprintf("PR is behind %s (%s); updating branch", pr.BaseBranch, shortSHA(baseBranch.CommitID)), "event_msg.behind_base", map[string]string{"base": pr.BaseBranch, "sha": shortSHA(baseBranch.CommitID)})
 	e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
 }
 
@@ -202,7 +203,7 @@ func (e *Engine) stepUpdating(
 	item.BaseSHA = baseBranch.CommitID
 	item.BranchUpdateCount++
 	item.CIStartedAt = e.now()
-	e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventBranchUpdated, fmt.Sprintf("Updated PR branch with %s (%s); waiting for CI", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
+	e.transitionLocalized(ctx, &item, domain.StateWaitingCI, domain.QueueEventBranchUpdated, fmt.Sprintf("Updated PR branch with %s (%s); waiting for CI", pr.BaseBranch, shortSHA(baseBranch.CommitID)), "event_msg.branch_updated", map[string]string{"base": pr.BaseBranch, "sha": shortSHA(baseBranch.CommitID)})
 }
 
 func (e *Engine) handleConflict(
@@ -224,7 +225,7 @@ func (e *Engine) handleConflict(
 	}
 	if e.resolver != nil {
 		if ok, _ := e.resolver.CanResolve(ctx, req); ok {
-			e.transition(ctx, &item, domain.StateAutoResolve, domain.QueueEventConflictAutoResolve, "Attempting automated conflict resolution via "+e.resolver.Name())
+			e.transitionLocalized(ctx, &item, domain.StateAutoResolve, domain.QueueEventConflictAutoResolve, "Attempting automated conflict resolution via "+e.resolver.Name(), "event_msg.conflict_auto_resolve", map[string]string{"resolver": e.resolver.Name()})
 			e.stepAutoResolve(ctx, owner, repo, eff, item, pr, baseBranch)
 			return
 		}
@@ -302,6 +303,8 @@ func (e *Engine) stepWaitingCI(
 	}
 	item.CIObservation = observeChecks(item.CIObservation, eval, item.HeadSHA, item.BaseSHA, item.StateEnteredAt, now)
 	item.LastCISummary = eval.Summary
+	item.LastCISummaryKey = eval.SummaryKey
+	item.LastCISummaryParams = domain.CloneMessageParams(eval.SummaryParams)
 	if eval.URL != "" {
 		item.LastCIURL = eval.URL
 	}
@@ -321,7 +324,7 @@ func (e *Engine) stepWaitingCI(
 		e.eject(ctx, owner, repo, eff, item, domain.EjectCIMissing, eval.Summary, eval.URL)
 	case ChecksPassed:
 		item.LastError = ""
-		if !e.transition(ctx, &item, domain.StateMerging, domain.QueueEventCIPassed, eval.Summary) {
+		if !e.transitionLocalized(ctx, &item, domain.StateMerging, domain.QueueEventCIPassed, eval.Summary, eval.SummaryKey, eval.SummaryParams) {
 			return
 		}
 		e.stepMerging(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
@@ -343,7 +346,7 @@ func (e *Engine) handleWaitingCIDrift(
 			return false
 		}
 		if !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
-			e.transition(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base changed; verifying the new candidate")
+			e.transitionLocalized(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base changed; verifying the new candidate", "event_msg.verified_candidate_drifted", nil)
 			e.NotifyRepo(owner, repo)
 			return false
 		}
@@ -378,15 +381,16 @@ func (e *Engine) handleActiveHeadAuthorPush(
 	case "requeue_tail":
 		item.HeadSHA = pr.HeadSHA
 		item.EnqueuedAt = now
-		e.transition(ctx, item, domain.StateQueued, domain.QueueEventAuthorPushRequeued, "Author pushed new commit "+shortSHA(pr.HeadSHA)+"; moved to queue tail")
+		e.transitionLocalized(ctx, item, domain.StateQueued, domain.QueueEventAuthorPushRequeued, "Author pushed new commit "+shortSHA(pr.HeadSHA)+"; moved to queue tail", "event_msg.author_push_requeued", map[string]string{"sha": shortSHA(pr.HeadSHA)})
 		return false
 	default: // "reverify"
 		item.AuthorPushCount++
 		item.HeadSHA = pr.HeadSHA
 		if item.AuthorPushCount > eff.MaxActivePushRetries {
 			item.EnqueuedAt = now
-			e.transition(ctx, item, domain.StateQueued, domain.QueueEventAuthorPushLimitRequeued,
-				fmt.Sprintf("Author pushed %d times while active (limit %d); moved to queue tail", item.AuthorPushCount, eff.MaxActivePushRetries))
+			e.transitionLocalized(ctx, item, domain.StateQueued, domain.QueueEventAuthorPushLimitRequeued,
+				fmt.Sprintf("Author pushed %d times while active (limit %d); moved to queue tail", item.AuthorPushCount, eff.MaxActivePushRetries),
+				"event_msg.author_push_limit_requeued", map[string]string{"count": strconv.Itoa(item.AuthorPushCount), "limit": strconv.Itoa(eff.MaxActivePushRetries)})
 			return false
 		}
 		item.CIStartedAt = now
@@ -394,13 +398,15 @@ func (e *Engine) handleActiveHeadAuthorPush(
 		item.UpdatedAt = now
 		_ = e.store.UpdateQueueItem(ctx, *item)
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName: item.RepoFullName,
-			PRNumber:     item.PRNumber,
-			Kind:         string(domain.QueueEventAuthorPushReverify),
-			FromState:    string(domain.StateWaitingCI),
-			ToState:      string(domain.StateWaitingCI),
-			HeadSHA:      pr.HeadSHA,
-			Message:      fmt.Sprintf("Detected new commit %s (%d/%d); resetting CI wait", shortSHA(pr.HeadSHA), item.AuthorPushCount, eff.MaxActivePushRetries),
+			RepoFullName:  item.RepoFullName,
+			PRNumber:      item.PRNumber,
+			Kind:          string(domain.QueueEventAuthorPushReverify),
+			FromState:     string(domain.StateWaitingCI),
+			ToState:       string(domain.StateWaitingCI),
+			HeadSHA:       pr.HeadSHA,
+			Message:       fmt.Sprintf("Detected new commit %s (%d/%d); resetting CI wait", shortSHA(pr.HeadSHA), item.AuthorPushCount, eff.MaxActivePushRetries),
+			MessageKey:    "event_msg.author_push_reverify",
+			MessageParams: map[string]string{"sha": shortSHA(pr.HeadSHA), "count": strconv.Itoa(item.AuthorPushCount), "limit": strconv.Itoa(eff.MaxActivePushRetries)},
 		})
 		return true
 	}

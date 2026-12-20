@@ -15,15 +15,17 @@ import (
 func (s *Service) LoginWithAdminToken(ctx context.Context, token, userAgent, ip string) (TokenPair, error) {
 	if !s.ValidateAdminToken(token) {
 		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-			Category:     domain.AuditCategoryAuth,
-			Action:       domain.AuditActionLoginFailed,
-			Result:       domain.AuditResultFailed,
-			ActorType:    domain.AuditActorSystem,
-			TargetType:   "auth",
-			TargetID:     "admin_token",
-			IPAddress:    ip,
-			Summary:      "Rejected sign-in attempt with invalid MERGERAIL_ADMIN_TOKEN",
-			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "admin_token", "reason": "invalid_token"}),
+			Category:      domain.AuditCategoryAuth,
+			Action:        domain.AuditActionLoginFailed,
+			Result:        domain.AuditResultFailed,
+			ActorType:     domain.AuditActorSystem,
+			TargetType:    "auth",
+			TargetID:      "admin_token",
+			IPAddress:     ip,
+			Summary:       "Rejected sign-in attempt with invalid MERGERAIL_ADMIN_TOKEN",
+			SummaryKey:    "audit_summary.login_failed",
+			SummaryParams: map[string]string{"method": "admin_token", "reason": "invalid_token"},
+			MetadataJSON:  MarshalAuditMetadata(map[string]any{"method": "admin_token", "reason": "invalid_token"}),
 		})
 		return TokenPair{}, domain.ErrUnauthorized
 	}
@@ -46,6 +48,7 @@ func (s *Service) LoginWithAdminToken(ctx context.Context, token, userAgent, ip 
 		TargetID:     shortID(pair.Actor.SessionFamilyID),
 		IPAddress:    ip,
 		Summary:      "Signed in via MERGERAIL_ADMIN_TOKEN (dual-token session issued)",
+		SummaryKey:   "audit_summary.admin_token_login",
 		MetadataJSON: MarshalAuditMetadata(map[string]any{"role": user.Role, "auth_method": "admin_token"}),
 	})
 	return pair, nil
@@ -77,15 +80,17 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 	if err != nil {
 		if errors.Is(err, domain.ErrTokenReused) {
 			s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-				Category:     domain.AuditCategoryAuth,
-				Action:       domain.AuditActionTokenReplayRevoked,
-				Result:       domain.AuditResultDenied,
-				ActorType:    domain.AuditActorSystem,
-				TargetType:   "session",
-				TargetID:     shortID(reusedFamilyID),
-				IPAddress:    ip,
-				Summary:      fmt.Sprintf("Revoked session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
-				MetadataJSON: MarshalAuditMetadata(map[string]any{"session_kind": "web", "family_prefix": shortID(reusedFamilyID)}),
+				Category:      domain.AuditCategoryAuth,
+				Action:        domain.AuditActionTokenReplayRevoked,
+				Result:        domain.AuditResultDenied,
+				ActorType:     domain.AuditActorSystem,
+				TargetType:    "session",
+				TargetID:      shortID(reusedFamilyID),
+				IPAddress:     ip,
+				Summary:       fmt.Sprintf("Revoked session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+				SummaryKey:    "audit_summary.token_replay_revoked",
+				SummaryParams: map[string]string{"kind": "web", "family": shortID(reusedFamilyID), "ip": ip},
+				MetadataJSON:  MarshalAuditMetadata(map[string]any{"session_kind": "web", "family_prefix": shortID(reusedFamilyID)}),
 			})
 		}
 		return TokenPair{}, err
@@ -133,16 +138,18 @@ func (s *Service) logoutByActorFamily(ctx context.Context, actor *Actor) error {
 	}
 	actorType, actorID, actorName := ActorAuditIdentity(actor)
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionLogout,
-		Result:       domain.AuditResultSuccess,
-		ActorType:    actorType,
-		ActorID:      actorID,
-		ActorName:    actorName,
-		TargetType:   "session",
-		TargetID:     shortID(actor.SessionFamilyID),
-		Summary:      fmt.Sprintf("Signed out and revoked session family %s", shortID(actor.SessionFamilyID)),
-		MetadataJSON: MarshalAuditMetadata(map[string]any{"session_kind": actor.SessionKind}),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionLogout,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     actorType,
+		ActorID:       actorID,
+		ActorName:     actorName,
+		TargetType:    "session",
+		TargetID:      shortID(actor.SessionFamilyID),
+		Summary:       fmt.Sprintf("Signed out and revoked session family %s", shortID(actor.SessionFamilyID)),
+		SummaryKey:    "audit_summary.logout",
+		SummaryParams: map[string]string{"family": shortID(actor.SessionFamilyID)},
+		MetadataJSON:  MarshalAuditMetadata(map[string]any{"session_kind": actor.SessionKind}),
 	})
 	return nil
 }
@@ -165,15 +172,17 @@ func (s *Service) logoutByRefreshToken(ctx context.Context, rawRefreshToken stri
 	}
 	actorType, actorID, actorName := s.resolveLogoutAuditActor(ctx, actor, uid)
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:   domain.AuditCategoryAuth,
-		Action:     domain.AuditActionLogout,
-		Result:     domain.AuditResultSuccess,
-		ActorType:  actorType,
-		ActorID:    actorID,
-		ActorName:  actorName,
-		TargetType: "session",
-		TargetID:   shortID(famID),
-		Summary:    fmt.Sprintf("Signed out and revoked session family %s", shortID(famID)),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionLogout,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     actorType,
+		ActorID:       actorID,
+		ActorName:     actorName,
+		TargetType:    "session",
+		TargetID:      shortID(famID),
+		Summary:       fmt.Sprintf("Signed out and revoked session family %s", shortID(famID)),
+		SummaryKey:    "audit_summary.logout",
+		SummaryParams: map[string]string{"family": shortID(famID)},
 	})
 	return nil
 }

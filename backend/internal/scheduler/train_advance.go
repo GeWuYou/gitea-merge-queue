@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,13 +65,15 @@ func (e *Engine) recordDeferredMembers(
 			continue
 		}
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName: fullName,
-			PRNumber:     d.PRNumber,
-			Kind:         string(domain.QueueEventBatchMemberDeferred),
-			FromState:    string(domain.StateQueued),
-			ToState:      string(domain.StateQueued),
-			HeadSHA:      d.HeadSHA,
-			Message:      fmt.Sprintf("Deferred PR #%d from %s due to conflict with unmerged predecessor (%s); keeping in queue", d.PRNumber, domain.FormatCandidateRef(batchID), d.Reason),
+			RepoFullName:  fullName,
+			PRNumber:      d.PRNumber,
+			Kind:          string(domain.QueueEventBatchMemberDeferred),
+			FromState:     string(domain.StateQueued),
+			ToState:       string(domain.StateQueued),
+			HeadSHA:       d.HeadSHA,
+			Message:       fmt.Sprintf("Deferred PR #%d from %s due to conflict with unmerged predecessor (%s); keeping in queue", d.PRNumber, domain.FormatCandidateRef(batchID), d.Reason),
+			MessageKey:    "event_msg.batch_member_deferred",
+			MessageParams: map[string]string{"pr": strconv.Itoa(d.PRNumber), "ref": domain.FormatCandidateRef(batchID), "reason": d.Reason},
 		})
 	}
 }
@@ -177,18 +180,21 @@ func (e *Engine) stepTrailingBatchWaitingCI(
 		e.logger.Warn("evaluate trailing batch checks failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return false
 	}
-	summary := eval.Summary
 	if eval.Outcome == ChecksPassed {
-		summary = fmt.Sprintf("[Train #%d] CI passed; waiting for predecessor", batch.TrainPosition)
+		eval.Summary = fmt.Sprintf("[Train #%d] CI passed; waiting for predecessor", batch.TrainPosition)
+		eval.SummaryKey = "ci.train_waiting_predecessor"
+		eval.SummaryParams = map[string]string{"position": strconv.Itoa(batch.TrainPosition)}
 	}
 	batch.CIObservation = observeChecks(batch.CIObservation, eval, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt, now)
-	batch.LastCISummary = summary
+	batch.LastCISummary = eval.Summary
+	batch.LastCISummaryKey = eval.SummaryKey
+	batch.LastCISummaryParams = domain.CloneMessageParams(eval.SummaryParams)
 	if eval.URL != "" {
 		batch.LastCIURL = eval.URL
 	}
 	batch.UpdatedAt = now
 	_ = e.store.UpdateBatch(ctx, batch)
-	e.mirrorBatchCISummary(ctx, batch, summary, eval.URL, itemByPR, now)
+	e.mirrorBatchCISummary(ctx, batch, eval, itemByPR, now)
 
 	switch eval.Outcome {
 	case ChecksPassed:
@@ -322,17 +328,19 @@ func (e *Engine) EnableBatchPrerequisites(ctx context.Context, owner, repo strin
 	actorType, actorID, actorName := auth.ActorAuditIdentity(auth.ActorFromContext(ctx))
 	reqID, ip := auth.RequestAuditMeta(ctx)
 	_ = e.store.AppendSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:   domain.AuditCategoryRepo,
-		Action:     domain.AuditActionRepoBatchPrereqsEnabled,
-		Result:     domain.AuditResultSuccess,
-		ActorType:  actorType,
-		ActorID:    actorID,
-		ActorName:  actorName,
-		TargetType: "repo",
-		TargetID:   fullName,
-		IPAddress:  ip,
-		RequestID:  reqID,
-		Summary:    "Enabled allow_fast_forward_only_merge, allow_manual_merge, and autodetect_manual_merge for batch mode",
+		Category:      domain.AuditCategoryRepo,
+		Action:        domain.AuditActionRepoBatchPrereqsEnabled,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     actorType,
+		ActorID:       actorID,
+		ActorName:     actorName,
+		TargetType:    "repo",
+		TargetID:      fullName,
+		IPAddress:     ip,
+		RequestID:     reqID,
+		Summary:       "Enabled allow_fast_forward_only_merge, allow_manual_merge, and autodetect_manual_merge for batch mode",
+		SummaryKey:    "audit_summary.batch_prereqs_enabled",
+		SummaryParams: map[string]string{"repo": fullName},
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
 			"repo": fullName,
 		}),

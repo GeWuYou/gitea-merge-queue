@@ -90,11 +90,13 @@ func (e *Engine) cancelCandidateRunsOnce(ctx context.Context, owner, repo string
 			}
 			cancelled[run.ID] = true
 			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-				RepoFullName: batch.RepoFullName,
-				PRNumber:     batch.BatchPRNumber,
-				Kind:         string(domain.QueueEventCandidateCICancelled),
-				HeadSHA:      batch.BatchHeadSHA,
-				Message:      fmt.Sprintf("Cancelled obsolete candidate Actions run #%d", run.RunNumber),
+				RepoFullName:  batch.RepoFullName,
+				PRNumber:      batch.BatchPRNumber,
+				Kind:          string(domain.QueueEventCandidateCICancelled),
+				HeadSHA:       batch.BatchHeadSHA,
+				Message:       fmt.Sprintf("Cancelled obsolete candidate Actions run #%d", run.RunNumber),
+				MessageKey:    "event_msg.candidate_ci_cancelled",
+				MessageParams: map[string]string{"run": strconv.FormatInt(run.RunNumber, 10)},
 			})
 		}
 	}
@@ -137,11 +139,11 @@ func (e *Engine) handleVerifiedHead(
 			e.scheduleDelayedWake(owner, repo, 5*time.Second)
 			return
 		case preemptedRetriggered:
-			e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDateCIRetriggered, "Restarted previously preempted CI of the verified PR head")
+			e.transitionLocalized(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDateCIRetriggered, "Restarted previously preempted CI of the verified PR head", "event_msg.up_to_date_ci_retriggered", map[string]string{"base": pr.BaseBranch})
 			e.scheduleDelayedWake(owner, repo, 5*time.Second)
 			return
 		}
-		e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDate, "Verifying CI of the original PR head")
+		e.transitionLocalized(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDate, "Verifying CI of the original PR head", "event_msg.up_to_date", map[string]string{"base": pr.BaseBranch})
 		e.stepWaitingCI(ctx, owner, repo, repoInfo, eff, item, pr, base)
 		return
 	}
@@ -172,9 +174,9 @@ func (e *Engine) handleVerifiedPush(
 	item.AuthorPushCount++
 	if eff.OnActivePush == "requeue_tail" || item.AuthorPushCount > eff.MaxActivePushRetries {
 		item.EnqueuedAt = e.now()
-		e.transition(ctx, &item, domain.StateQueued, domain.QueueEventAuthorPushRequeued, "PR head changed; moved to the queue tail")
+		e.transitionLocalized(ctx, &item, domain.StateQueued, domain.QueueEventAuthorPushRequeued, "PR head changed; moved to the queue tail", "event_msg.author_push_requeued", map[string]string{"sha": shortSHA(pr.HeadSHA)})
 	} else {
-		e.transition(ctx, &item, reverifyState, domain.QueueEventAuthorPushReverify, "PR head changed; validating the new SHA")
+		e.transitionLocalized(ctx, &item, reverifyState, domain.QueueEventAuthorPushReverify, "PR head changed; validating the new SHA", "event_msg.author_push_reverify", map[string]string{"sha": shortSHA(pr.HeadSHA), "count": strconv.Itoa(item.AuthorPushCount), "limit": strconv.Itoa(eff.MaxActivePushRetries)})
 	}
 	if e.usesVerifiedFastForward(eff) {
 		e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
@@ -244,7 +246,13 @@ func evaluateVerifiedChecks(
 		}
 		successURL = urlStr
 	}
-	return CheckEvaluation{Outcome: ChecksPassed, Summary: fmt.Sprintf("All %d required Actions checks verified for PR #%d", len(required), number), URL: successURL}, nil
+	return CheckEvaluation{
+		Outcome:       ChecksPassed,
+		Summary:       fmt.Sprintf("All %d required Actions checks verified for PR #%d", len(required), number),
+		SummaryKey:    "ci.all_required_actions_verified",
+		SummaryParams: map[string]string{"count": strconv.Itoa(len(required)), "pr": strconv.Itoa(number)},
+		URL:           successURL,
+	}, nil
 }
 
 func latestMatchingPullRuns(runs []forge.ActionRun, number int, sha string) []forge.ActionRun {
@@ -275,9 +283,20 @@ func evaluateVerifiedContext(
 		}
 	}
 	if now.Sub(observedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
-		return CheckEvaluation{Outcome: ChecksMissing, Summary: fmt.Sprintf("Missing verified Actions run for required check %q", pattern)}, "", false, nil
+		return CheckEvaluation{
+			Outcome:       ChecksMissing,
+			Summary:       fmt.Sprintf("Missing verified Actions run for required check %q", pattern),
+			SummaryKey:    "ci.missing_verified_actions_run",
+			SummaryParams: map[string]string{"check": pattern},
+		}, "", false, nil
 	}
-	return CheckEvaluation{Outcome: ChecksPending, AwaitingAppearance: true, Summary: fmt.Sprintf("Waiting for verified Actions run for %q", pattern)}, "", false, nil
+	return CheckEvaluation{
+		Outcome:            ChecksPending,
+		AwaitingAppearance: true,
+		Summary:            fmt.Sprintf("Waiting for verified Actions run for %q", pattern),
+		SummaryKey:         "ci.waiting_verified_actions_run",
+		SummaryParams:      map[string]string{"check": pattern},
+	}, "", false, nil
 }
 
 func verifyStatusAgainstRuns(
@@ -296,7 +315,13 @@ func verifyStatusAgainstRuns(
 			continue
 		}
 		if isFailureStatus(st.Status) || isFailedConclusion(run.Conclusion) {
-			return CheckEvaluation{Outcome: ChecksFailed, Summary: fmt.Sprintf("Required Actions check %q failed", pattern), URL: st.TargetURL}, "", true, false, nil
+			return CheckEvaluation{
+				Outcome:       ChecksFailed,
+				Summary:       fmt.Sprintf("Required Actions check %q failed", pattern),
+				SummaryKey:    "ci.required_check_failed",
+				SummaryParams: map[string]string{"check": pattern},
+				URL:           st.TargetURL,
+			}, "", true, false, nil
 		}
 		if strings.EqualFold(st.Status, "success") && run.Status == "completed" && run.Conclusion == "success" {
 			jobs, err := client.ListActionRunJobs(ctx, owner, repo, run.ID)
@@ -307,7 +332,13 @@ func verifyStatusAgainstRuns(
 				return CheckEvaluation{}, run.HTMLURL, true, true, nil
 			}
 		}
-		return CheckEvaluation{Outcome: ChecksPending, Summary: fmt.Sprintf("Waiting for verified Actions job for %q", pattern), URL: run.HTMLURL}, "", true, false, nil
+		return CheckEvaluation{
+			Outcome:       ChecksPending,
+			Summary:       fmt.Sprintf("Waiting for verified Actions job for %q", pattern),
+			SummaryKey:    "ci.waiting_verified_actions_run",
+			SummaryParams: map[string]string{"check": pattern},
+			URL:           run.HTMLURL,
+		}, "", true, false, nil
 	}
 	return CheckEvaluation{}, "", false, false, nil
 }

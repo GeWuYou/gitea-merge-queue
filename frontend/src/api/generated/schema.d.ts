@@ -1347,10 +1347,16 @@ export interface components {
         QueueDiagnosticReason: "waiting_dependencies" | "runner_pool_full" | "checks_not_seen" | "checks_running" | "ci_failed" | "merge_confirmation_pending" | "candidate_confirmation_pending" | "merged" | "ejected" | "removed" | "unknown";
         /** @enum {string} */
         QueueDiagnosticAction: "review_dependencies" | "wait_for_slot" | "inspect_ci" | "wait_for_confirmation" | "inspect_events" | "none";
+        /** @description Optional key-value interpolation parameters paired with a *_key / *_code localization field. */
+        LocalizedParams: {
+            [key: string]: string;
+        };
         QueueDiagnosticEvidence: {
             /** @enum {string} */
             kind: "queue" | "pool" | "ci" | "candidate" | "event";
             message: string;
+            message_key?: string;
+            message_params?: components["schemas"]["LocalizedParams"];
             /** Format: date-time */
             observed_at?: string;
             url?: string;
@@ -1409,7 +1415,11 @@ export interface components {
             eject_category?: components["schemas"]["EjectCategory"];
             ci_timeout_min?: number;
             last_error?: string;
+            last_error_key?: string;
+            last_error_params?: components["schemas"]["LocalizedParams"];
             last_ci_summary?: string;
+            last_ci_summary_key?: string;
+            last_ci_summary_params?: components["schemas"]["LocalizedParams"];
             last_ci_url?: string;
             /** Format: date-time */
             enqueued_at: string;
@@ -1438,7 +1448,11 @@ export interface components {
             merged_by_queue: boolean;
             eject_category?: components["schemas"]["EjectCategory"];
             last_error?: string;
+            last_error_key?: string;
+            last_error_params?: components["schemas"]["LocalizedParams"];
             last_ci_summary?: string;
+            last_ci_summary_key?: string;
+            last_ci_summary_params?: components["schemas"]["LocalizedParams"];
             last_ci_url?: string;
             /** Format: date-time */
             enqueued_at: string;
@@ -1473,6 +1487,8 @@ export interface components {
             state: "BUILDING" | "WAITING_CI" | "MERGING" | "MERGED" | "FALLBACK" | "ABORTED";
             member_prs: number[];
             last_ci_summary?: string;
+            last_ci_summary_key?: string;
+            last_ci_summary_params?: components["schemas"]["LocalizedParams"];
             last_ci_url?: string;
             ci_timeout_min?: number;
             /** Format: date-time */
@@ -1718,6 +1734,8 @@ export interface components {
             autodetect_manual_merge?: boolean;
             batch_compatible?: boolean;
             batch_incompatibility_reason?: string;
+            batch_incompatibility_code?: string;
+            batch_incompatibility_params?: components["schemas"]["LocalizedParams"];
             status_check_contexts: string[];
             html_url?: string;
         };
@@ -1817,6 +1835,8 @@ export interface components {
             head_sha?: string;
             actor?: string;
             message: string;
+            message_key?: string;
+            message_params?: components["schemas"]["LocalizedParams"];
             details_json?: string;
             /** Format: date-time */
             created_at: string;
@@ -1846,6 +1866,8 @@ export interface components {
             ip_address?: string;
             request_id?: string;
             summary: string;
+            summary_key?: string;
+            summary_params?: components["schemas"]["LocalizedParams"];
             metadata_json?: string;
             /** Format: date-time */
             created_at: string;

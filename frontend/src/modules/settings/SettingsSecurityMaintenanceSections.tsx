@@ -57,6 +57,7 @@ export function SettingsSecuritySection({
           <div className="space-y-1.5">
             <Label>{t.settings.security.defaultOAuthRole}</Label>
             <AppSelect
+              layout="field"
               value={form.default_oauth_role}
               ariaLabel={t.settings.security.defaultOAuthRole}
               onValueChange={(v) => onChange({ ...form, default_oauth_role: v as UserRole })}
@@ -109,9 +110,10 @@ export function SettingsMaintenanceSection({
         icon={Wrench}
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
-          <div className="space-y-1.5 sm:col-span-2">
+          <div className="space-y-1.5">
             <Label>{t.settings.maintenance.logLevel}</Label>
             <AppSelect
+              layout="field"
               value={form.log_level}
               ariaLabel={t.settings.maintenance.logLevel}
               onValueChange={(v) => onChange({ ...form, log_level: v as SystemLogLevel })}

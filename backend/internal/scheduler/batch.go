@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,7 +23,7 @@ func isInternalBatchPR(pr forge.PullRequest) bool {
 	return pr.HasLabel(batchInternalLabel)
 }
 
-func evaluateBatchCompatibility(repoInfo forge.Repository, bps []forge.BranchProtection, baseBranch string) (bool, string, int) {
+func evaluateBatchCompatibilityDetails(repoInfo forge.Repository, bps []forge.BranchProtection, baseBranch string) (bool, string, string, map[string]string, int) {
 	maxApprovals := 0
 	for _, bp := range bps {
 		pattern := bp.RuleName
@@ -34,15 +35,24 @@ func evaluateBatchCompatibility(repoInfo forge.Repository, bps []forge.BranchPro
 		}
 	}
 	if maxApprovals > 0 {
-		return false, fmt.Sprintf("branch protection requires %d approval(s); ephemeral batch PR cannot self-approve", maxApprovals), maxApprovals
+		return false,
+			fmt.Sprintf("branch protection requires %d approval(s); ephemeral batch PR cannot self-approve", maxApprovals),
+			domain.BatchIncompatApprovalsRequired,
+			map[string]string{"count": strconv.Itoa(maxApprovals)},
+			maxApprovals
 	}
 	if !repoInfo.AllowFastForwardOnlyMerge {
-		return false, "repository has allow_fast_forward_only_merge disabled", maxApprovals
+		return false, "repository has allow_fast_forward_only_merge disabled", domain.BatchIncompatFastForwardDisabled, nil, maxApprovals
 	}
 	if !repoInfo.AllowManualMerge && !repoInfo.AutodetectManualMerge {
-		return false, "repository has allow_manual_merge and autodetect_manual_merge disabled", maxApprovals
+		return false, "repository has allow_manual_merge and autodetect_manual_merge disabled", domain.BatchIncompatManualMergeDisabled, nil, maxApprovals
 	}
-	return true, "", maxApprovals
+	return true, "", "", nil, maxApprovals
+}
+
+func evaluateBatchCompatibility(repoInfo forge.Repository, bps []forge.BranchProtection, baseBranch string) (bool, string, int) {
+	ok, reason, _, _, maxApprovals := evaluateBatchCompatibilityDetails(repoInfo, bps, baseBranch)
+	return ok, reason, maxApprovals
 }
 
 func (e *Engine) checkBatchCompatibility(ctx context.Context, owner, repo string, repoInfo forge.Repository, baseBranch string) (bool, string, int) {
@@ -299,12 +309,14 @@ func (e *Engine) stepBatchWaitingCI(
 	}
 	batch.CIObservation = observeChecks(batch.CIObservation, eval, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt, now)
 	batch.LastCISummary = eval.Summary
+	batch.LastCISummaryKey = eval.SummaryKey
+	batch.LastCISummaryParams = domain.CloneMessageParams(eval.SummaryParams)
 	if eval.URL != "" {
 		batch.LastCIURL = eval.URL
 	}
 	batch.UpdatedAt = now
 	_ = e.store.UpdateBatch(ctx, batch)
-	e.mirrorBatchCISummary(ctx, batch, eval.Summary, eval.URL, itemByPR, now)
+	e.mirrorBatchCISummary(ctx, batch, eval, itemByPR, now)
 
 	switch eval.Outcome {
 	case ChecksPending:
@@ -323,15 +335,30 @@ func (e *Engine) evaluateBatchChecks(ctx context.Context, owner, repo string, ef
 	return EvaluateChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.StateEnteredAt, eff, now)
 }
 
-func (e *Engine) mirrorBatchCISummary(ctx context.Context, batch domain.QueueBatch, summary, ciURL string, itemByPR map[int]domain.QueueItem, now time.Time) {
+func (e *Engine) mirrorBatchCISummary(ctx context.Context, batch domain.QueueBatch, eval CheckEvaluation, itemByPR map[int]domain.QueueItem, now time.Time) {
+	ref := domain.FormatCandidateRef(batch.ID)
 	for _, prNum := range batch.MemberPRs {
 		it, ok := itemByPR[prNum]
 		if !ok {
 			continue
 		}
-		it.LastCISummary = fmt.Sprintf("[%s] %s", domain.FormatCandidateRef(batch.ID), summary)
-		if ciURL != "" {
-			it.LastCIURL = ciURL
+		it.LastCISummary = fmt.Sprintf("[%s] %s", ref, eval.Summary)
+		if eval.SummaryKey != "" {
+			it.LastCISummaryKey = "ci.prefixed_summary"
+			it.LastCISummaryParams = map[string]string{
+				"ref":         ref,
+				"summary_key": eval.SummaryKey,
+				"summary":     eval.Summary,
+			}
+			for k, v := range eval.SummaryParams {
+				it.LastCISummaryParams[k] = v
+			}
+		} else {
+			it.LastCISummaryKey = ""
+			it.LastCISummaryParams = nil
+		}
+		if eval.URL != "" {
+			it.LastCIURL = eval.URL
 		}
 		it.UpdatedAt = now
 		_ = e.store.UpdateQueueItem(ctx, it)
@@ -357,7 +384,9 @@ func (e *Engine) transitionBatchToMerging(
 	}
 	for _, prNum := range batch.MemberPRs {
 		if it, ok := itemByPR[prNum]; ok {
-			if !e.transition(ctx, &it, domain.StateMerging, domain.QueueEventBatchCIPassed, fmt.Sprintf("Candidate %s passed CI: %s", domain.FormatCandidateRef(batch.ID), summary)) {
+			if !e.transitionLocalized(ctx, &it, domain.StateMerging, domain.QueueEventBatchCIPassed,
+				fmt.Sprintf("Candidate %s passed CI: %s", domain.FormatCandidateRef(batch.ID), summary),
+				"event_msg.batch_ci_passed", map[string]string{"ref": domain.FormatCandidateRef(batch.ID), "summary": summary}) {
 				return
 			}
 			itemByPR[prNum] = it

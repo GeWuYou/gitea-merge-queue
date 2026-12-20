@@ -5,6 +5,7 @@ import { api, type GlobalPolicy } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { AppSelect, Input, Label, Switch } from '@/components/ui/controls'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { BatchPolicySection } from './BatchPolicySection'
@@ -94,7 +95,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       void qc.invalidateQueries({ queryKey: ['overview'] })
       void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   function handleSaveGlobal(e: React.FormEvent) {
@@ -187,14 +188,15 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
 
       <BatchPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
 
-      <NamingPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
+      <NamingPolicySection form={form} canWritePolicies={canWritePolicies} t={t} locale={locale} onChange={setForm} />
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 min-w-0">
         <DomainCard title={t.policies.sectionMerge}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className="space-y-1.5">
               <Label>{t.policies.enrollmentMode}</Label>
               <AppSelect
+                layout="field"
                 value={form.enrollment_mode}
                 ariaLabel={t.policies.enrollmentMode}
                 onValueChange={(v) => setForm({ ...form, enrollment_mode: v as GlobalPolicy['enrollment_mode'] })}
@@ -207,6 +209,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
             <div className="space-y-1.5">
               <Label>{t.policies.mergeMethod}</Label>
               <AppSelect
+                layout="field"
                 value={form.merge_method}
                 ariaLabel={t.policies.mergeMethod}
                 onValueChange={(v) => setForm({ ...form, merge_method: v as GlobalPolicy['merge_method'] })}
@@ -223,6 +226,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
             <div className="space-y-1.5">
               <Label>{t.policies.updateStyle}</Label>
               <AppSelect
+                layout="field"
                 value={form.update_style}
                 ariaLabel={t.policies.updateStyle}
                 onValueChange={(v) => setForm({ ...form, update_style: v as GlobalPolicy['update_style'] })}
@@ -235,6 +239,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
             <div className="space-y-1.5">
               <Label>{t.policies.deleteBranch}</Label>
               <AppSelect
+                layout="field"
                 value={form.delete_branch_after_merge}
                 ariaLabel={t.policies.deleteBranch}
                 onValueChange={(v) =>
@@ -250,6 +255,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
             <div className="space-y-1.5">
               <Label>{t.policies.requiredChecksMode}</Label>
               <AppSelect
+                layout="field"
                 value={form.required_checks_mode}
                 ariaLabel={t.policies.requiredChecksMode}
                 onValueChange={(v) =>
@@ -262,9 +268,10 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
                 ]}
               />
             </div>
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className="space-y-1.5">
               <Label>{t.policies.onActivePush}</Label>
               <AppSelect
+                layout="field"
                 value={form.on_active_push}
                 ariaLabel={t.policies.onActivePush}
                 onValueChange={(v) => setForm({ ...form, on_active_push: v as GlobalPolicy['on_active_push'] })}

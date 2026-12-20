@@ -17,7 +17,7 @@ const terminalStatesSQL = `('MERGED', 'EJECTED', 'REMOVED')`
 const queueItemSelectCols = `id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
        title, author, html_url, state, priority_weight, priority_label, depends_on_json,
        author_push_count, conflict_check_count, branch_update_count, batch_id, force_serial, eject_category, merged_by_queue,
-       last_error, last_ci_summary, last_ci_url, merge_attempt_method,
+       last_error, last_error_key, last_error_params_json, last_ci_summary, last_ci_summary_key, last_ci_summary_params_json, last_ci_url, merge_attempt_method,
        enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at, ci_observation_json`
 
 // ListOpenQueueItems returns all non-terminal queue items ordered by priority and enqueue time.
@@ -111,13 +111,13 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 			id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
 			title, author, html_url, state, priority_weight, priority_label, depends_on_json,
 			author_push_count, conflict_check_count, branch_update_count, batch_id, force_serial, eject_category, merged_by_queue,
-			last_error, last_ci_summary, last_ci_url, merge_attempt_method,
+			last_error, last_error_key, last_error_params_json, last_ci_summary, last_ci_summary_key, last_ci_summary_params_json, last_ci_url, merge_attempt_method,
 			enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at, ci_observation_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		item.ID, item.RepoFullName, item.PRNumber, item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel, depsJSON,
 		item.AuthorPushCount, item.ConflictCheckCount, item.BranchUpdateCount, nullIfEmpty(item.BatchID), boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
-		item.LastError, item.LastCISummary, item.LastCIURL, item.MergeAttemptMethod,
+		item.LastError, item.LastErrorKey, domain.EncodeMessageParamsJSON(item.LastErrorParams), item.LastCISummary, item.LastCISummaryKey, domain.EncodeMessageParamsJSON(item.LastCISummaryParams), item.LastCIURL, item.MergeAttemptMethod,
 		formatTime(item.EnqueuedAt), formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), marshalCIObservation(item.CIObservation))
 	if err != nil {
 		if strings.Contains(err.Error(), "idx_queue_items_single_active") ||
@@ -141,7 +141,7 @@ func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) erro
 			title = ?, author = ?, html_url = ?, state = ?, priority_weight = ?, priority_label = ?,
 			depends_on_json = ?, author_push_count = ?, conflict_check_count = ?,
 			branch_update_count = ?, batch_id = ?, force_serial = ?, eject_category = ?, merged_by_queue = ?,
-			last_error = ?, last_ci_summary = ?, last_ci_url = ?, merge_attempt_method = ?,
+			last_error = ?, last_error_key = ?, last_error_params_json = ?, last_ci_summary = ?, last_ci_summary_key = ?, last_ci_summary_params_json = ?, last_ci_url = ?, merge_attempt_method = ?,
 			promoted_at = ?, ci_started_at = ?, completed_at = ?,
 			state_entered_at = ?, updated_at = ?, ci_observation_json = ?
 		WHERE id = ?`,
@@ -149,7 +149,7 @@ func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) erro
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel,
 		depsJSON, item.AuthorPushCount, item.ConflictCheckCount,
 		item.BranchUpdateCount, nullIfEmpty(item.BatchID), boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
-		item.LastError, item.LastCISummary, item.LastCIURL, item.MergeAttemptMethod,
+		item.LastError, item.LastErrorKey, domain.EncodeMessageParamsJSON(item.LastErrorParams), item.LastCISummary, item.LastCISummaryKey, domain.EncodeMessageParamsJSON(item.LastCISummaryParams), item.LastCIURL, item.MergeAttemptMethod,
 		formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt),
 		formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), marshalCIObservation(item.CIObservation), item.ID)
 	if err != nil && (strings.Contains(err.Error(), "idx_queue_items_single_active") ||
@@ -227,17 +227,19 @@ func scanQueueItems(rows *sql.Rows) ([]domain.QueueItem, error) {
 	for rows.Next() {
 		var it domain.QueueItem
 		var batchID sql.NullString
-		var stateStr, depsRaw, ejectCat, enqAt, promAt, ciAt, compAt, stateAt, updAt, ciRaw string
+		var stateStr, depsRaw, ejectCat, errParamsRaw, ciSumParamsRaw, enqAt, promAt, ciAt, compAt, stateAt, updAt, ciRaw string
 		var forceSerialInt, mergedByQueueInt int
 		if err := rows.Scan(
 			&it.ID, &it.RepoFullName, &it.PRNumber, &it.BaseBranch, &it.HeadBranch, &it.HeadSHA, &it.BaseSHA, &it.BotUpdatedSHA,
 			&it.Title, &it.Author, &it.HTMLURL, &stateStr, &it.PriorityWeight, &it.PriorityLabel, &depsRaw,
 			&it.AuthorPushCount, &it.ConflictCheckCount, &it.BranchUpdateCount, &batchID, &forceSerialInt, &ejectCat, &mergedByQueueInt,
-			&it.LastError, &it.LastCISummary, &it.LastCIURL, &it.MergeAttemptMethod,
+			&it.LastError, &it.LastErrorKey, &errParamsRaw, &it.LastCISummary, &it.LastCISummaryKey, &ciSumParamsRaw, &it.LastCIURL, &it.MergeAttemptMethod,
 			&enqAt, &promAt, &ciAt, &compAt, &stateAt, &updAt, &ciRaw,
 		); err != nil {
 			return nil, err
 		}
+		it.LastErrorParams = domain.DecodeMessageParamsJSON(errParamsRaw)
+		it.LastCISummaryParams = domain.DecodeMessageParamsJSON(ciSumParamsRaw)
 		it.BatchID = batchID.String
 		it.State = domain.QueueState(stateStr)
 		it.ForceSerial = forceSerialInt != 0

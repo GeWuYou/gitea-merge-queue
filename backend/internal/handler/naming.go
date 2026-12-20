@@ -251,6 +251,11 @@ func (s *Server) recordNamingAudit(ctx context.Context, actor *auth.Actor, scope
 		TargetType: "naming",
 		TargetID:   targetID,
 		Summary:    fmt.Sprintf("Updated %s naming templates (%s)", targetID, strings.Join(slotNames, ", ")),
+		SummaryKey: "audit_summary.naming_updated",
+		SummaryParams: map[string]string{
+			"target": targetID,
+			"slots":  strings.Join(slotNames, ", "),
+		},
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
 			"scope":   scope,
 			"repo":    repo,

@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { AppCollapsible } from '@/components/ui/collapsible'
+import { AppScrollArea } from '@/components/ui/controls'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -56,9 +57,14 @@ export function AuditMetadataCell({ id, summary, metadataJson }: AuditMetadataCe
             testId={`audit-meta-collapsible-${id}`}
             innerClassName="pt-1.5"
           >
-            <pre className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-2.5 font-mono text-[11px] leading-relaxed text-[var(--app-fg-muted)] overflow-x-auto max-w-full whitespace-pre-wrap break-all">
-              {formatted}
-            </pre>
+            <AppScrollArea
+              orientation="horizontal"
+              className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 max-w-full"
+            >
+              <pre className="p-2.5 font-mono text-[11px] leading-relaxed text-[var(--app-fg-muted)] whitespace-pre-wrap break-all m-0">
+                {formatted}
+              </pre>
+            </AppScrollArea>
           </AppCollapsible>
         </div>
       )}

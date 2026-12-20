@@ -58,6 +58,8 @@ export const REQUIRED_LIGHT_AND_DARK_TOKENS = [
   '--app-auth-card-bg',
   '--app-auth-card-border',
   '--app-auth-card-shadow',
+  '--app-scrollbar-thumb',
+  '--app-scrollbar-thumb-hover',
 ] as const
 
 export const REQUIRED_ACCENT_OVERRIDE_TOKENS = [

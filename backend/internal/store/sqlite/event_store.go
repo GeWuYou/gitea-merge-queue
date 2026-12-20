@@ -36,9 +36,9 @@ func (s *Store) AppendEvent(ctx context.Context, ev domain.AuditEvent) error {
 		ev.ID = newID
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO audit_events (id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, details_json, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ev.ID, ev.RepoFullName, ev.PRNumber, ev.Kind, ev.FromState, ev.ToState, ev.HeadSHA, ev.Actor, ev.Message, ev.DetailsJSON, formatTime(ev.CreatedAt))
+		INSERT INTO audit_events (id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ev.ID, ev.RepoFullName, ev.PRNumber, ev.Kind, ev.FromState, ev.ToState, ev.HeadSHA, ev.Actor, ev.Message, ev.MessageKey, domain.EncodeMessageParamsJSON(ev.MessageParams), ev.DetailsJSON, formatTime(ev.CreatedAt))
 	return err
 }
 
@@ -88,14 +88,14 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 		pageArgs = append(pageArgs, filter.CursorCreatedAt, filter.CursorCreatedAt, filter.CursorID, fetchLimit)
 		//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
 		rows, err = s.db.QueryContext(ctx, `
-			SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, details_json, created_at
+			SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at
 			FROM audit_events WHERE `+strings.Join(pageConds, " AND ")+`
 			ORDER BY created_at DESC, id DESC
 			LIMIT ?`, pageArgs...)
 	} else {
 		pageArgs = append(pageArgs, fetchLimit, max(filter.Offset, 0))
 		rows, err = s.db.QueryContext(ctx, `
-			SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, details_json, created_at
+			SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, message_key, message_params_json, details_json, created_at
 			FROM audit_events `+where+`
 			ORDER BY created_at DESC, id DESC
 			LIMIT ? OFFSET ?`, pageArgs...)
@@ -122,10 +122,11 @@ func scanAuditEvents(rows *sql.Rows) ([]domain.AuditEvent, error) {
 	events := make([]domain.AuditEvent, 0)
 	for rows.Next() {
 		var ev domain.AuditEvent
-		var createdAt string
-		if err := rows.Scan(&ev.ID, &ev.RepoFullName, &ev.PRNumber, &ev.Kind, &ev.FromState, &ev.ToState, &ev.HeadSHA, &ev.Actor, &ev.Message, &ev.DetailsJSON, &createdAt); err != nil {
+		var paramsRaw, createdAt string
+		if err := rows.Scan(&ev.ID, &ev.RepoFullName, &ev.PRNumber, &ev.Kind, &ev.FromState, &ev.ToState, &ev.HeadSHA, &ev.Actor, &ev.Message, &ev.MessageKey, &paramsRaw, &ev.DetailsJSON, &createdAt); err != nil {
 			return nil, err
 		}
+		ev.MessageParams = domain.DecodeMessageParamsJSON(paramsRaw)
 		ev.CreatedAt = parseTime(createdAt)
 		events = append(events, ev)
 	}

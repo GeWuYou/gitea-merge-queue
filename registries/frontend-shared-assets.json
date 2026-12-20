@@ -52,7 +52,7 @@
       "type": "frontend-component",
       "path": "frontend/src/components/ui/select.tsx",
       "owner": "frontend",
-      "purpose": "Radix-backed accessible dropdown select with left-aligned single-line ellipsis truncation and semantic design-token styling.",
+      "purpose": "Radix-backed accessible dropdown select with required semantic layout sizing (compact | field | inline), left-aligned single-line ellipsis truncation, and semantic design-token styling.",
       "use_when": [
         "Rendering any single-option selector instead of native HTML <select>"
       ],
@@ -64,6 +64,53 @@
       ],
       "related_assets": [
         "AppCheckbox",
+        "tokens.css"
+      ],
+      "validation_commands": [
+        "just check-frontend",
+        "bun --cwd frontend run select-layout:check"
+      ]
+    },
+    {
+      "name": "AppScrollArea",
+      "type": "frontend-component",
+      "path": "frontend/src/components/ui/scroll-area.tsx",
+      "owner": "frontend",
+      "purpose": "Unified Radix ScrollArea primitive (default type=\"hover\") replacing native overflow scrollbars under the locked root viewport.",
+      "use_when": [
+        "Any scrollable page, sidebar, dialog, list, table, or code viewport in frontend/src/"
+      ],
+      "do_not_use_when": [
+        "Using raw overflow-y-auto, overflow-x-auto, .app-scroll, or ::-webkit-scrollbar rules"
+      ],
+      "examples": [
+        "frontend/src/components/layout/AppShell.tsx"
+      ],
+      "related_assets": [
+        "tokens.css"
+      ],
+      "validation_commands": [
+        "just check-frontend",
+        "bun --cwd frontend run scrollbar:check"
+      ]
+    },
+    {
+      "name": "AppHoverPopover",
+      "type": "frontend-component",
+      "path": "frontend/src/components/ui/hover-popover.tsx",
+      "owner": "frontend",
+      "purpose": "WCAG 1.4.13 accessible hover/focus/click popover built on Radix Popover with delayed open and hoverable content grace period.",
+      "use_when": [
+        "Progressive disclosure for KPI metric breakdowns, preset comparisons, and structured contextual details"
+      ],
+      "do_not_use_when": [
+        "Short one-line icon labels (use Tooltip) or full editing flows (use Dialog)"
+      ],
+      "examples": [
+        "frontend/src/modules/dashboard/PlatformImpactCard.tsx",
+        "frontend/src/modules/policies/NamingPolicySection.tsx"
+      ],
+      "related_assets": [
         "tokens.css"
       ],
       "validation_commands": [
@@ -140,9 +187,9 @@
       "type": "frontend-contract",
       "path": "frontend/src/styles/tokens.css",
       "owner": "frontend",
-      "purpose": "Sole authority for semantic colors, surfaces, borders, motion, and accent-independent --app-chart-* visualization tokens.",
+      "purpose": "Sole authority for semantic colors, surfaces, borders, motion, scrollbar/select-width tokens, and accent-independent --app-chart-* visualization tokens.",
       "use_when": [
-        "Defining or referencing any color, elevation, motion, or chart palette token in frontend/src/"
+        "Defining or referencing any color, elevation, motion, scrollbar, select-width, or chart palette token in frontend/src/"
       ],
       "do_not_use_when": [
         "Overriding --app-chart-* per accent theme (data-viz palette must stay accent-independent)"
@@ -150,6 +197,8 @@
       "related_assets": [
         "EChart",
         "AppSelect",
+        "AppScrollArea",
+        "AppHoverPopover",
         "AppCheckbox"
       ],
       "validation_commands": [

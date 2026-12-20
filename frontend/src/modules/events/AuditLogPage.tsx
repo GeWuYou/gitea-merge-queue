@@ -18,6 +18,7 @@ import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
+import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 
 const PAGE_SIZES = [10, 20, 50, 100] as const
@@ -140,7 +141,7 @@ export function AuditLogPage() {
         key: 'message',
         label: t.events.message,
         cellClassName: 'text-sm text-[var(--app-fg)]',
-        render: (ev) => ev.message,
+        render: (ev) => resolveLocalizedMessage(ev.message_key, ev.message_params, ev.message, locale),
       },
     ],
     [locale, t.events, t.status.bot],
@@ -165,9 +166,9 @@ export function AuditLogPage() {
             filters={
               <>
                 <AppSelect
+                  layout="compact"
                   value={kindFilter}
                   onValueChange={(v) => updateParams({ kind: v, page: null })}
-                  className="w-full sm:w-52"
                   ariaLabel={t.events.filterKind}
                   options={kindOptions}
                 />
@@ -236,7 +237,9 @@ export function AuditLogPage() {
                       </div>
                     )}
                   </div>
-                  <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">{ev.message}</p>
+                  <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">
+                    {resolveLocalizedMessage(ev.message_key, ev.message_params, ev.message, locale)}
+                  </p>
                 </article>
               )
             }}

@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/gitops"
@@ -97,14 +97,15 @@ func (e *Engine) checkSerialPreMergeDrift(
 				e.recordUnconfirmedMerge(ctx, item, "PR head or base changed while the previous write is unconfirmed")
 				return false
 			}
-			e.transition(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base or PR head changed before merge")
+			e.transitionLocalized(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base or PR head changed before merge", "event_msg.verified_candidate_drifted", nil)
 			e.NotifyRepo(owner, repo)
 			return false
 		}
 	}
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
-		e.transition(ctx, item, domain.StateUpdating, domain.QueueEventBaseDriftedBeforeMerge,
-			fmt.Sprintf("Base branch %s advanced before merge; re-syncing", pr.BaseBranch))
+		e.transitionLocalized(ctx, item, domain.StateUpdating, domain.QueueEventBaseDriftedBeforeMerge,
+			fmt.Sprintf("Base branch %s advanced before merge; re-syncing", pr.BaseBranch),
+			"event_msg.base_drifted_before_merge", map[string]string{"base": pr.BaseBranch})
 		e.stepUpdating(ctx, owner, repo, eff, *item, pr, baseBranch)
 		return false
 	}
@@ -115,8 +116,8 @@ func (e *Engine) checkSerialPreMergeDrift(
 		}
 		item.HeadSHA = pr.HeadSHA
 		item.CIStartedAt = e.now()
-		e.transition(ctx, item, domain.StateWaitingCI, domain.QueueEventHeadDriftedBeforeMerge,
-			"PR head SHA changed before merge; returning to CI verification")
+		e.transitionLocalized(ctx, item, domain.StateWaitingCI, domain.QueueEventHeadDriftedBeforeMerge,
+			"PR head SHA changed before merge; returning to CI verification", "event_msg.head_drifted_before_merge", nil)
 		return false
 	}
 	return true
@@ -148,7 +149,7 @@ func (e *Engine) verifySerialFastForwardReady(
 			e.recordUnconfirmedMerge(ctx, item, "Fast-forward ancestry could not be confirmed for the previous merge write")
 			return false
 		}
-		e.transition(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateRequiresBuild, "PR does not descend from the base on its first-parent chain")
+		e.transitionLocalized(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateRequiresBuild, "PR does not descend from the base on its first-parent chain", "event_msg.verified_candidate_requires_build", nil)
 		e.NotifyRepo(owner, repo)
 		return false
 	}
@@ -167,7 +168,7 @@ func (e *Engine) verifySerialFastForwardReady(
 
 func (e *Engine) recordPendingSerialMergeIntent(ctx context.Context, item *domain.QueueItem, mergeMethod string) bool {
 	item.MergeAttemptMethod = mergeMethod
-	item.LastError = "Merge write pending PR readback"
+	setItemLastError(item, "Merge write pending PR readback", "queue_err.merge_write_pending_readback", nil)
 	item.UpdatedAt = e.now()
 	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
 		e.logger.Warn("persist serial merge attempt failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
@@ -191,10 +192,10 @@ func (e *Engine) handleSerialMergeError(
 		return
 	}
 	item.MergeAttemptMethod = ""
-	item.LastError = ""
+	clearItemLastError(&item)
 	if e.usesVerifiedFastForward(eff) &&
 		(errors.Is(err, domain.ErrHeadDrift) || errors.Is(err, domain.ErrMergeConflict)) {
-		e.transition(ctx, &item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Gitea rejected fast-forward against the previous candidate")
+		e.transitionLocalized(ctx, &item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Gitea rejected fast-forward against the previous candidate", "event_msg.verified_candidate_drifted", nil)
 		e.scheduleDelayedWake(owner, repo, 5*time.Second)
 		return
 	}
@@ -204,14 +205,15 @@ func (e *Engine) handleSerialMergeError(
 			item.HeadSHA = freshPR.HeadSHA
 		}
 		item.CIStartedAt = e.now()
-		e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventMergeHeadDrift, "Optimistic head_commit_id check rejected stale merge; re-verifying new commit")
+		e.transitionLocalized(ctx, &item, domain.StateWaitingCI, domain.QueueEventMergeHeadDrift, "Optimistic head_commit_id check rejected stale merge; re-verifying new commit", "event_msg.merge_head_drift", nil)
 		return
 	}
 	if errors.Is(err, domain.ErrMergeConflict) {
 		e.handleConflict(ctx, owner, repo, eff, item, pr, baseBranch, err.Error())
 		return
 	}
-	e.eject(ctx, owner, repo, eff, item, domain.EjectMergeRejected, fmt.Sprintf("Merge rejected by Gitea: %v", err), item.LastCIURL)
+	e.ejectLocalized(ctx, owner, repo, eff, item, domain.EjectMergeRejected,
+		fmt.Sprintf("Merge rejected by Gitea: %v", err), "queue_err.merge_rejected", rawDetailParams(err.Error()), item.LastCIURL)
 }
 
 // confirmSerialCandidate narrows the interval between CI lookup and merge.
@@ -220,7 +222,7 @@ func (e *Engine) waitForSerialCheck(ctx context.Context, item domain.QueueItem) 
 	if item.MergeAttemptMethod != "" {
 		return
 	}
-	e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventVerifiedChecksChanged, "Waiting for current verification evidence")
+	e.transitionLocalized(ctx, &item, domain.StateWaitingCI, domain.QueueEventVerifiedChecksChanged, "Waiting for current verification evidence", "event_msg.verified_checks_changed", nil)
 }
 
 func (e *Engine) confirmSerialCandidate(ctx context.Context, owner, repo string, repoInfo forge.Repository, eff domain.EffectivePolicy, item *domain.QueueItem) bool {
@@ -245,7 +247,7 @@ func (e *Engine) confirmSerialCandidate(ctx context.Context, owner, repo string,
 	if !e.allDepsMerged(ctx, owner, repo, dependencies, nil) {
 		if item.MergeAttemptMethod == "" {
 			item.DependsOn = dependencies
-			e.transition(ctx, item, domain.StateWaitingDep, domain.QueueEventDependenciesChanged, "PR dependencies changed during verification")
+			e.transitionLocalized(ctx, item, domain.StateWaitingDep, domain.QueueEventDependenciesChanged, "PR dependencies changed during verification", "event_msg.dependencies_changed", nil)
 		}
 		return false
 	}
@@ -264,28 +266,23 @@ func (e *Engine) confirmSerialCandidate(ctx context.Context, owner, repo string,
 			e.handleVerifiedPush(ctx, owner, repo, eff, *item, pr, domain.StateCheckingHead)
 			return false
 		}
-		e.transition(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base or PR head moved during the final CI check")
+		e.transitionLocalized(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base or PR head moved during the final CI check", "event_msg.verified_candidate_drifted", nil)
 		e.NotifyRepo(owner, repo)
 	}
 	return false
 }
 
 func (e *Engine) recordUnconfirmedMerge(ctx context.Context, item *domain.QueueItem, reason string) {
-	if item.LastError == reason {
-		return
-	}
-	item.LastError = reason
-	item.UpdatedAt = e.now()
-	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
-		e.logger.Warn("record unconfirmed merge failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
-	}
+	e.recordUnconfirmedMergeLocalized(ctx, item, reason, "queue_err.raw_detail", rawDetailParams(reason))
 }
 
 func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, mergeSHA string, kind domain.QueueEventKind) {
 	item.MergedByQueue = true
 	item.MergeAttemptMethod = ""
-	item.LastError = ""
-	if !e.transition(ctx, &item, domain.StateMerged, kind, fmt.Sprintf("Merged PR #%d (merge_sha=%s)", item.PRNumber, shortSHA(mergeSHA))) {
+	clearItemLastError(&item)
+	if !e.transitionLocalized(ctx, &item, domain.StateMerged, kind,
+		fmt.Sprintf("Merged PR #%d (merge_sha=%s)", item.PRNumber, shortSHA(mergeSHA)),
+		"event_msg.merged", map[string]string{"pr": strconv.Itoa(item.PRNumber), "sha": shortSHA(mergeSHA)}) {
 		return
 	}
 	e.promoteSpeculativeTrain(ctx, owner, repo, item.BaseBranch, mergeSHA, nil)
@@ -303,7 +300,10 @@ func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff 
 }
 
 func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, category domain.EjectCategory, reason, ciURL string) bool {
-	item.LastError = reason
+	return e.ejectLocalized(ctx, owner, repo, eff, item, category, reason, "queue_err.raw_detail", rawDetailParams(reason), ciURL)
+}
+
+func (e *Engine) ejectWithPreparedError(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, category domain.EjectCategory, reason, ciURL string) bool {
 	if category == "" {
 		category = domain.ClassifyEjectReason(reason)
 	}
@@ -324,7 +324,7 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 		}
 	}
 	wasActiveSerial := item.State.IsActive() && item.BatchID == ""
-	if !e.transition(ctx, &item, domain.StateEjected, domain.QueueEventEjected, reason) {
+	if !e.transitionLocalized(ctx, &item, domain.StateEjected, domain.QueueEventEjected, reason, item.LastErrorKey, item.LastErrorParams) {
 		return false
 	}
 	if wasActiveSerial {
@@ -365,36 +365,5 @@ func (e *Engine) removeItem(ctx context.Context, item domain.QueueItem, reason s
 }
 
 func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next domain.QueueState, kind domain.QueueEventKind, msg string) bool {
-	prev := item.State
-	now := e.now()
-	item.State = next
-	item.StateEnteredAt = now
-	item.UpdatedAt = now
-	if next.IsTerminal() {
-		item.CompletedAt = now
-	}
-	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
-		e.logger.Error("update queue item transition failed", "repo", item.RepoFullName, "pr", item.PRNumber, "next", next, "error", err)
-		return false
-	}
-	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: item.RepoFullName,
-		PRNumber:     item.PRNumber,
-		Kind:         string(kind),
-		FromState:    string(prev),
-		ToState:      string(next),
-		HeadSHA:      item.HeadSHA,
-		Actor:        auth.ActorUsername(ctx),
-		Message:      msg,
-		CreatedAt:    now,
-	})
-	if next.IsTerminal() && e.prStatuses != nil {
-		if owner, repo, ok := splitRepoFullName(item.RepoFullName); ok {
-			eff := e.policy.EffectiveLocal(owner, repo, item.BaseBranch)
-			if e.prStatusEnabledForRepo(eff, item.RepoFullName) {
-				e.prStatuses.submit(*item, nil, "", now, 0)
-			}
-		}
-	}
-	return true
+	return e.transitionLocalized(ctx, item, next, kind, msg, "", nil)
 }

@@ -99,6 +99,12 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 		TargetType: "system_update",
 		TargetID:   op.TargetVersion,
 		Summary:    fmt.Sprintf("Initiated self-update from %s to %s (operation=%s)", op.FromVersion, op.TargetVersion, op.OperationID),
+		SummaryKey: "audit_summary.system_update_applied",
+		SummaryParams: map[string]string{
+			"from":      op.FromVersion,
+			"to":        op.TargetVersion,
+			"operation": op.OperationID,
+		},
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
 			"operation_id":    op.OperationID,
 			"from_version":    op.FromVersion,

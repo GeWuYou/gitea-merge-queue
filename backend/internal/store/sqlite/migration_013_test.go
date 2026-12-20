@@ -64,7 +64,7 @@ func seedLegacy012Database(ctx context.Context, t *testing.T, dbPath string) {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") || entry.Name() == migration013Version {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") || entry.Name() >= migration013Version {
 			continue
 		}
 		sqlBytes, rErr := migrationsFS.ReadFile("migrations/" + entry.Name())

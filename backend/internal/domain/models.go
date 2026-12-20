@@ -77,27 +77,31 @@ func (s BatchState) IsTerminal() bool {
 
 // QueueBatch tracks a group of PRs tested together on an ephemeral batch PR.
 type QueueBatch struct {
-	ID             string         `json:"id"`
-	RepoFullName   string         `json:"repo_full_name"`
-	BaseBranch     string         `json:"base_branch"`
-	BaseSHA        string         `json:"base_sha"`
-	ParentBatchID  string         `json:"parent_batch_id,omitempty"`
-	TrainPosition  int            `json:"train_position,omitempty"`
-	BatchBranch    string         `json:"batch_branch"`
-	BatchPRNumber  int            `json:"batch_pr_number"`
-	BatchPRURL     string         `json:"batch_pr_url,omitempty"`
-	BatchHeadSHA   string         `json:"batch_head_sha"`
-	State          BatchState     `json:"state"`
-	MemberPRs      []int          `json:"member_prs"`
-	MemberCommits  map[int]string `json:"member_commits,omitempty"`
-	LastError      string         `json:"last_error,omitempty"`
-	LastCISummary  string         `json:"last_ci_summary,omitempty"`
-	LastCIURL      string         `json:"last_ci_url,omitempty"`
-	CIObservation  CIObservation  `json:"-"`
-	CreatedAt      time.Time      `json:"created_at"`
-	StateEnteredAt time.Time      `json:"state_entered_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
-	CompletedAt    time.Time      `json:"completed_at,omitempty"`
+	ID                  string            `json:"id"`
+	RepoFullName        string            `json:"repo_full_name"`
+	BaseBranch          string            `json:"base_branch"`
+	BaseSHA             string            `json:"base_sha"`
+	ParentBatchID       string            `json:"parent_batch_id,omitempty"`
+	TrainPosition       int               `json:"train_position,omitempty"`
+	BatchBranch         string            `json:"batch_branch"`
+	BatchPRNumber       int               `json:"batch_pr_number"`
+	BatchPRURL          string            `json:"batch_pr_url,omitempty"`
+	BatchHeadSHA        string            `json:"batch_head_sha"`
+	State               BatchState        `json:"state"`
+	MemberPRs           []int             `json:"member_prs"`
+	MemberCommits       map[int]string    `json:"member_commits,omitempty"`
+	LastError           string            `json:"last_error,omitempty"`
+	LastErrorKey        string            `json:"last_error_key,omitempty"`
+	LastErrorParams     map[string]string `json:"last_error_params,omitempty"`
+	LastCISummary       string            `json:"last_ci_summary,omitempty"`
+	LastCISummaryKey    string            `json:"last_ci_summary_key,omitempty"`
+	LastCISummaryParams map[string]string `json:"last_ci_summary_params,omitempty"`
+	LastCIURL           string            `json:"last_ci_url,omitempty"`
+	CIObservation       CIObservation     `json:"-"`
+	CreatedAt           time.Time         `json:"created_at"`
+	StateEnteredAt      time.Time         `json:"state_entered_at"`
+	UpdatedAt           time.Time         `json:"updated_at"`
+	CompletedAt         time.Time         `json:"completed_at,omitempty"`
 }
 
 // EjectCategory classifies why a PR was ejected from the merge queue.
@@ -146,39 +150,43 @@ func ClassifyEjectReason(reason string) EjectCategory {
 
 // QueueItem represents a single PR tracked by the merge queue.
 type QueueItem struct {
-	ID                 string        `json:"id"`
-	RepoFullName       string        `json:"repo_full_name"`
-	PRNumber           int           `json:"pr_number"`
-	BaseBranch         string        `json:"base_branch"`
-	HeadBranch         string        `json:"head_branch"`
-	HeadSHA            string        `json:"head_sha"`
-	BaseSHA            string        `json:"base_sha"`
-	BotUpdatedSHA      string        `json:"-"`
-	MergeAttemptMethod string        `json:"-"`
-	Title              string        `json:"title"`
-	Author             string        `json:"author"`
-	HTMLURL            string        `json:"html_url"`
-	State              QueueState    `json:"state"`
-	PriorityWeight     int           `json:"priority_weight"`
-	PriorityLabel      string        `json:"priority_label"`
-	DependsOn          []int         `json:"depends_on"`
-	AuthorPushCount    int           `json:"author_push_count"`
-	ConflictCheckCount int           `json:"conflict_check_count"`
-	BranchUpdateCount  int           `json:"branch_update_count"`
-	BatchID            string        `json:"batch_id,omitempty"`
-	ForceSerial        bool          `json:"force_serial,omitempty"`
-	EjectCategory      EjectCategory `json:"eject_category,omitempty"`
-	MergedByQueue      bool          `json:"merged_by_queue"`
-	LastError          string        `json:"last_error"`
-	LastCISummary      string        `json:"last_ci_summary"`
-	LastCIURL          string        `json:"last_ci_url"`
-	CIObservation      CIObservation `json:"-"`
-	EnqueuedAt         time.Time     `json:"enqueued_at"`
-	PromotedAt         time.Time     `json:"promoted_at,omitempty"`
-	CIStartedAt        time.Time     `json:"ci_started_at,omitempty"`
-	CompletedAt        time.Time     `json:"completed_at,omitempty"`
-	StateEnteredAt     time.Time     `json:"state_entered_at"`
-	UpdatedAt          time.Time     `json:"updated_at"`
+	ID                  string            `json:"id"`
+	RepoFullName        string            `json:"repo_full_name"`
+	PRNumber            int               `json:"pr_number"`
+	BaseBranch          string            `json:"base_branch"`
+	HeadBranch          string            `json:"head_branch"`
+	HeadSHA             string            `json:"head_sha"`
+	BaseSHA             string            `json:"base_sha"`
+	BotUpdatedSHA       string            `json:"-"`
+	MergeAttemptMethod  string            `json:"-"`
+	Title               string            `json:"title"`
+	Author              string            `json:"author"`
+	HTMLURL             string            `json:"html_url"`
+	State               QueueState        `json:"state"`
+	PriorityWeight      int               `json:"priority_weight"`
+	PriorityLabel       string            `json:"priority_label"`
+	DependsOn           []int             `json:"depends_on"`
+	AuthorPushCount     int               `json:"author_push_count"`
+	ConflictCheckCount  int               `json:"conflict_check_count"`
+	BranchUpdateCount   int               `json:"branch_update_count"`
+	BatchID             string            `json:"batch_id,omitempty"`
+	ForceSerial         bool              `json:"force_serial,omitempty"`
+	EjectCategory       EjectCategory     `json:"eject_category,omitempty"`
+	MergedByQueue       bool              `json:"merged_by_queue"`
+	LastError           string            `json:"last_error"`
+	LastErrorKey        string            `json:"last_error_key,omitempty"`
+	LastErrorParams     map[string]string `json:"last_error_params,omitempty"`
+	LastCISummary       string            `json:"last_ci_summary"`
+	LastCISummaryKey    string            `json:"last_ci_summary_key,omitempty"`
+	LastCISummaryParams map[string]string `json:"last_ci_summary_params,omitempty"`
+	LastCIURL           string            `json:"last_ci_url"`
+	CIObservation       CIObservation     `json:"-"`
+	EnqueuedAt          time.Time         `json:"enqueued_at"`
+	PromotedAt          time.Time         `json:"promoted_at,omitempty"`
+	CIStartedAt         time.Time         `json:"ci_started_at,omitempty"`
+	CompletedAt         time.Time         `json:"completed_at,omitempty"`
+	StateEnteredAt      time.Time         `json:"state_entered_at"`
+	UpdatedAt           time.Time         `json:"updated_at"`
 }
 
 // LeadTimeSec returns total elapsed seconds from enqueue to completion when available.
@@ -242,35 +250,39 @@ type RepoKindCount struct {
 
 // AuditEvent captures an immutable queue state transition event.
 type AuditEvent struct {
-	ID           string    `json:"id"`
-	RepoFullName string    `json:"repo_full_name"`
-	PRNumber     int       `json:"pr_number"`
-	Kind         string    `json:"kind"`
-	FromState    string    `json:"from_state"`
-	ToState      string    `json:"to_state"`
-	HeadSHA      string    `json:"head_sha"`
-	Actor        string    `json:"actor,omitempty"`
-	Message      string    `json:"message"`
-	DetailsJSON  string    `json:"details_json"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID            string            `json:"id"`
+	RepoFullName  string            `json:"repo_full_name"`
+	PRNumber      int               `json:"pr_number"`
+	Kind          string            `json:"kind"`
+	FromState     string            `json:"from_state"`
+	ToState       string            `json:"to_state"`
+	HeadSHA       string            `json:"head_sha"`
+	Actor         string            `json:"actor,omitempty"`
+	Message       string            `json:"message"`
+	MessageKey    string            `json:"message_key,omitempty"`
+	MessageParams map[string]string `json:"message_params,omitempty"`
+	DetailsJSON   string            `json:"details_json"`
+	CreatedAt     time.Time         `json:"created_at"`
 }
 
 // SecurityAuditLog captures an append-only security or administrative audit record.
 type SecurityAuditLog struct {
-	ID           string                 `json:"id"`
-	Category     SecurityAuditCategory  `json:"category"`
-	Action       SecurityAuditAction    `json:"action"`
-	Result       SecurityAuditResult    `json:"result"`
-	ActorType    SecurityAuditActorType `json:"actor_type"`
-	ActorID      string                 `json:"actor_id,omitempty"`
-	ActorName    string                 `json:"actor_name,omitempty"`
-	TargetType   string                 `json:"target_type,omitempty"`
-	TargetID     string                 `json:"target_id,omitempty"`
-	IPAddress    string                 `json:"ip_address,omitempty"`
-	RequestID    string                 `json:"request_id,omitempty"`
-	Summary      string                 `json:"summary"`
-	MetadataJSON string                 `json:"metadata_json"`
-	CreatedAt    time.Time              `json:"created_at"`
+	ID            string                 `json:"id"`
+	Category      SecurityAuditCategory  `json:"category"`
+	Action        SecurityAuditAction    `json:"action"`
+	Result        SecurityAuditResult    `json:"result"`
+	ActorType     SecurityAuditActorType `json:"actor_type"`
+	ActorID       string                 `json:"actor_id,omitempty"`
+	ActorName     string                 `json:"actor_name,omitempty"`
+	TargetType    string                 `json:"target_type,omitempty"`
+	TargetID      string                 `json:"target_id,omitempty"`
+	IPAddress     string                 `json:"ip_address,omitempty"`
+	RequestID     string                 `json:"request_id,omitempty"`
+	Summary       string                 `json:"summary"`
+	SummaryKey    string                 `json:"summary_key,omitempty"`
+	SummaryParams map[string]string      `json:"summary_params,omitempty"`
+	MetadataJSON  string                 `json:"metadata_json"`
+	CreatedAt     time.Time              `json:"created_at"`
 }
 
 // SecurityAuditFilter filters paginated security audit log queries.

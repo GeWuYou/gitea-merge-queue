@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { getMessages, type Locale } from '@/locales'
+import { formatBatchIncompatibility } from '@/locales/runtimeMessages'
 import { RepoEnrollmentBadges, RepoProtectionBadges } from './RepoDiagnosticsWidgets'
 
 interface CreateRepoColumnsOptions {
@@ -101,7 +102,7 @@ export function createRepoColumns({
       label: t.repos.colBatchNote,
       defaultHidden: true,
       cellClassName: 'text-xs text-[var(--app-fg-muted)] max-w-[16rem]',
-      render: (r) => r.batch_incompatibility_reason || '—',
+      render: (r) => formatBatchIncompatibility(r.batch_incompatibility_code, r.batch_incompatibility_reason, t) || '—',
     },
     {
       key: 'actions',

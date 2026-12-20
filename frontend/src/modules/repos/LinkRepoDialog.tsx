@@ -5,6 +5,7 @@ import { api, type AvailableRepo, type LinkRepoRequest } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
+  AppScrollArea,
   AppSelect,
   Dialog,
   DialogContent,
@@ -18,6 +19,7 @@ import {
   Switch,
 } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -70,7 +72,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
       void qc.invalidateQueries({ queryKey: ['analytics'] })
       void qc.invalidateQueries({ queryKey: ['policy-global'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const availableRepos = useMemo(() => {
@@ -114,7 +116,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(94vw,42rem)] max-h-[88dvh] overflow-y-auto">
+      <DialogContent className="w-[min(94vw,42rem)]">
         <DialogHeader>
           <DialogTitle>{t.repos.linkDialogTitle}</DialogTitle>
           <DialogDescription>{t.repos.linkDialogDesc}</DialogDescription>
@@ -137,47 +139,49 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
             />
           </div>
 
-          <div className="max-h-52 overflow-y-auto rounded-xl border border-[var(--app-border)] divide-y divide-[var(--app-border)]">
-            {availLoading ? (
-              <div className="p-3 space-y-2">
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
-              </div>
-            ) : availableRepos.length === 0 ? (
-              <div className="p-4 text-xs text-[var(--app-fg-muted)] text-center">{t.repos.empty}</div>
-            ) : (
-              availableRepos.map((r) => {
-                const active = selectedRepo.toLowerCase() === r.full_name.toLowerCase()
-                return (
-                  <button
-                    key={r.full_name}
-                    type="button"
-                    onClick={() => selectAvailableRepo(r)}
-                    className={cn(
-                      'w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors',
-                      active ? 'bg-[var(--app-primary-soft)]' : 'hover:bg-[var(--app-surface-hover)]',
-                    )}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-mono text-xs font-semibold text-[var(--app-fg)] truncate flex items-center gap-1.5">
-                        <span>{r.full_name}</span>
-                        {r.private && <Lock className="h-3 w-3 text-[var(--app-fg-faint)] shrink-0" />}
-                      </div>
-                      {r.description && (
-                        <div className="text-[11px] text-[var(--app-fg-muted)] truncate mt-0.5">{r.description}</div>
+          <AppScrollArea className="max-h-52 rounded-xl border border-[var(--app-border)]">
+            <div className="divide-y divide-[var(--app-border)]">
+              {availLoading ? (
+                <div className="p-3 space-y-2">
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                </div>
+              ) : availableRepos.length === 0 ? (
+                <div className="p-4 text-xs text-[var(--app-fg-muted)] text-center">{t.repos.empty}</div>
+              ) : (
+                availableRepos.map((r) => {
+                  const active = selectedRepo.toLowerCase() === r.full_name.toLowerCase()
+                  return (
+                    <button
+                      key={r.full_name}
+                      type="button"
+                      onClick={() => selectAvailableRepo(r)}
+                      className={cn(
+                        'w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors',
+                        active ? 'bg-[var(--app-primary-soft)]' : 'hover:bg-[var(--app-surface-hover)]',
                       )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {r.managed && <Badge variant="success">{t.repos.linkAlreadyManaged}</Badge>}
-                      <Badge variant={r.bot_accessible ? 'info' : 'warning'}>
-                        {r.bot_accessible ? t.repos.linkBotAccessible : t.repos.linkNeedsBotGrant}
-                      </Badge>
-                    </div>
-                  </button>
-                )
-              })
-            )}
-          </div>
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono text-xs font-semibold text-[var(--app-fg)] truncate flex items-center gap-1.5">
+                          <span>{r.full_name}</span>
+                          {r.private && <Lock className="h-3 w-3 text-[var(--app-fg-faint)] shrink-0" />}
+                        </div>
+                        {r.description && (
+                          <div className="text-[11px] text-[var(--app-fg-muted)] truncate mt-0.5">{r.description}</div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {r.managed && <Badge variant="success">{t.repos.linkAlreadyManaged}</Badge>}
+                        <Badge variant={r.bot_accessible ? 'info' : 'warning'}>
+                          {r.bot_accessible ? t.repos.linkBotAccessible : t.repos.linkNeedsBotGrant}
+                        </Badge>
+                      </div>
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </AppScrollArea>
 
           <div className="space-y-1.5">
             <Label>{t.repos.linkManualLabel}</Label>
@@ -193,6 +197,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
             <div className="space-y-1.5">
               <Label>{t.repos.linkEnrollmentOverride}</Label>
               <AppSelect
+                layout="field"
                 value={enrollOverride}
                 onValueChange={(v) => setEnrollOverride(v as 'inherit' | 'auto_ready' | 'label')}
                 options={[
@@ -204,7 +209,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
             </div>
             <div className="space-y-1.5">
               <Label>{t.repos.linkPoolAttach}</Label>
-              <AppSelect value={poolName} onValueChange={setPoolName} options={poolOptions} />
+              <AppSelect layout="field" value={poolName} onValueChange={setPoolName} options={poolOptions} />
             </div>
           </div>
 
@@ -216,13 +221,14 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
               </label>
               {grantBot && (
                 <AppSelect
+                  layout="inline"
                   value={botPermission}
                   onValueChange={(v) => setBotPermission(v as 'admin' | 'write')}
                   options={[
                     { value: 'admin', label: t.repos.botPermAdmin },
                     { value: 'write', label: t.repos.botPermWrite },
                   ]}
-                  className="w-36 h-8 text-xs"
+                  className="h-8 text-xs"
                 />
               )}
             </div>
