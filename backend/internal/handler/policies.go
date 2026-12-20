@@ -8,6 +8,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 )
 
 func (s *Server) GetGlobalPolicy(ctx context.Context, _ generated.GetGlobalPolicyRequestObject) (generated.GetGlobalPolicyResponseObject, error) {
@@ -40,9 +41,10 @@ func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.Updat
 			}, nil
 		}
 		if isErr(err, domain.ErrInvalidPolicy) {
+			httpresponse.RecordRejection(ctx, "invalid_policy", err)
 			return generated.UpdateGlobalPolicy400JSONResponse{
 				Code:      "invalid_policy",
-				Message:   err.Error(),
+				Message:   "invalid global policy configuration",
 				RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
 			}, nil
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/updater"
 )
 
@@ -54,27 +55,35 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 		reqID := strPtrOrNil(diagnostics.RequestID(ctx))
 		switch {
 		case errors.Is(err, updater.ErrExecutorDisabled):
+			httpresponse.RecordRejection(ctx, "executor_disabled", err)
 			return generated.ApplySystemUpdate501JSONResponse{
 				Code:      "executor_disabled",
-				Message:   err.Error(),
+				Message:   "automatic update executor is not configured",
 				RequestID: reqID,
 			}, nil
 		case errors.Is(err, updater.ErrManifestUnverified), errors.Is(err, updater.ErrInvalidTarget):
+			httpresponse.RecordRejection(ctx, "invalid_update_target", err)
+			msg := "requested target version does not match a verified upstream release"
+			if errors.Is(err, updater.ErrManifestUnverified) {
+				msg = "target release does not have a verified release manifest"
+			}
 			return generated.ApplySystemUpdate400JSONResponse{
 				Code:      "invalid_update_target",
-				Message:   err.Error(),
+				Message:   msg,
 				RequestID: reqID,
 			}, nil
 		case errors.Is(err, updater.ErrQueueBusy):
+			httpresponse.RecordRejection(ctx, "queue_busy", err)
 			return generated.ApplySystemUpdate409JSONResponse{
 				Code:      "queue_busy",
-				Message:   err.Error(),
+				Message:   "merge queue currently has active head PRs; wait for idle or pass force_when_busy=true",
 				RequestID: reqID,
 			}, nil
 		case errors.Is(err, updater.ErrUpdateInProgress):
+			httpresponse.RecordRejection(ctx, "update_in_progress", err)
 			return generated.ApplySystemUpdate409JSONResponse{
 				Code:      "update_in_progress",
-				Message:   err.Error(),
+				Message:   "another update operation is already in progress",
 				RequestID: reqID,
 			}, nil
 		default:

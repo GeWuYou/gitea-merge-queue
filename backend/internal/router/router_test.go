@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,12 +17,15 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/diagnosticid"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/handler"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/realtime"
+	"github.com/GeWuYou/mergerail/internal/requestid"
 	"github.com/GeWuYou/mergerail/internal/router"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/store"
@@ -240,5 +244,94 @@ func TestRouterWebhookRawBodyAndSPAFallbackVsAPI404(t *testing.T) {
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /api/v1/health, got %d", rec.Code)
+	}
+}
+
+func TestRouterRequestIDTrustBoundaryOperationDiagnosticAndErrorSanitization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "router_diag.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	fc := stubForge{}
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatalf("new policy manager: %v", err)
+	}
+	var logBuf bytes.Buffer
+	logger, _ := diagnostics.NewDynamicLogger(&logBuf, "debug")
+	eng := scheduler.NewEngine(st, fc, pm, nil, logger)
+	srv := handler.NewServer("test", "http://gitea.local", "router-admin-secret", st, pm, eng, nil)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
+
+	// 1. Forged inbound X-Request-Id is ignored and StrictMiddlewareFunc records operationId in single completion log.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	req.Header.Set("X-Request-Id", "forged-client-id")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on health, got %d", rec.Code)
+	}
+	gotID := rec.Header().Get(requestid.HeaderName)
+	if !diagnosticid.Valid(gotID) || gotID == "forged-client-id" {
+		t.Fatalf("expected fresh UUIDv7 replacing forged header, got %q", gotID)
+	}
+	var event map[string]any
+	if err := json.Unmarshal(logBuf.Bytes(), &event); err != nil {
+		t.Fatalf("decode completion log: %v (raw=%s)", err, logBuf.String())
+	}
+	if event["operation"] != "GetHealth" || event["request_id"] != gotID || event["diagnostic_id"] != gotID || event["outcome"] != "succeeded" {
+		t.Fatalf("unexpected health completion log: %+v", event)
+	}
+
+	// 2. Malformed JSON hitting RequestErrorHandlerFunc returns sanitized message (no raw Go json parse details).
+	logBuf.Reset()
+	badReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/cli/start", strings.NewReader(`{"client_name": 12345`))
+	badReq.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, badReq)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on malformed JSON, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	bodyStr := rec.Body.String()
+	for _, leaked := range []string{"unexpected EOF", "cannot unmarshal", "invalid character"} {
+		if strings.Contains(bodyStr, leaked) {
+			t.Fatalf("RequestErrorHandlerFunc leaked raw parse error %q: %s", leaked, bodyStr)
+		}
+	}
+	if !strings.Contains(bodyStr, `"invalid request parameters or body"`) {
+		t.Fatalf("expected sanitized bad_request message, got: %s", bodyStr)
+	}
+	if strings.Count(logBuf.String(), "HTTP request completed") != 1 {
+		t.Fatalf("expected single completion log for 400 parse failure, got: %s", logBuf.String())
+	}
+	event = map[string]any{}
+	if err := json.Unmarshal(logBuf.Bytes(), &event); err != nil {
+		t.Fatalf("decode 400 completion log: %v", err)
+	}
+	if event["outcome"] != "rejected" || event["error_code"] != "bad_request" || event["level"] != "INFO" {
+		t.Fatalf("unexpected 400 completion event: %+v", event)
+	}
+
+	// 3. Domain ErrInvalidPolicy in handler returns explicit safe message (never raw err.Error()).
+	logBuf.Reset()
+	badLoopback := httptest.NewRequest(http.MethodPost, "/api/v1/auth/cli/start", strings.NewReader(`{"client_name":"evil","mode":"loopback","loopback_uri":"https://evil.example.com/cb","code_challenge":"0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"}`))
+	badLoopback.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, badLoopback)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid loopback URI, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "evil.example.com") {
+		t.Fatalf("handler leaked user URL or raw error detail: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"invalid CLI authorization request parameters"`) {
+		t.Fatalf("expected explicit safe public message, got: %s", rec.Body.String())
+	}
+	if !strings.Contains(logBuf.String(), `"operation":"StartCLIAuth"`) || !strings.Contains(logBuf.String(), `"error_code":"invalid_policy"`) {
+		t.Fatalf("expected StartCLIAuth diagnostic log with error_code=invalid_policy, got: %s", logBuf.String())
 	}
 }
