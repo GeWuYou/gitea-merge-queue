@@ -206,5 +206,7 @@ export function EmptyState({
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-lg bg-[var(--app-surface-muted)]', className)} />
+  return (
+    <div data-slot="skeleton" className={cn('animate-pulse rounded-lg bg-[var(--app-surface-muted)]', className)} />
+  )
 }

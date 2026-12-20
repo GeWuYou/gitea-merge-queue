@@ -15,6 +15,9 @@ export default defineConfig({
   },
   reporter: [['list']],
   use: {
+    // Collapse CSS motion (see the prefers-reduced-motion rule in frontend/src/index.css) so
+    // Axe and layout assertions always observe final styles instead of mid-animation frames.
+    reducedMotion: 'reduce',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'off',

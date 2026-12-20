@@ -31,6 +31,23 @@ async function signInAsAdmin(page: Page, baseURL: string, adminToken: string): P
   await expect(page.getByTestId('realtime-status-badge')).toBeVisible()
 }
 
+/**
+ * Waits until the current route reaches its final rendered state: authenticated shell mounted,
+ * lazy route module rendered its PageHeader, no data-loading skeletons remain, and every finite
+ * Web Animation has finished. Use this instead of fixed sleeps before Axe or layout assertions.
+ */
+async function waitForUiSettled(page: Page): Promise<void> {
+  await expect(page.getByTestId('realtime-status-badge')).toBeVisible()
+  await expect(page.locator('main h1').first()).toBeVisible()
+  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
+  await page.evaluate(async () => {
+    const finite = document
+      .getAnimations()
+      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)))
+  })
+}
+
 test.describe('MergeRail real-backend Chromium smoke suite', () => {
   test('1. AuthGate collapsible token form toggles cleanly and admin login succeeds with zero errors', async ({
     page,
@@ -211,7 +228,7 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
       await page.setViewportSize(vp)
       for (const route of routes) {
         await page.goto(`${env.baseURL}${route}`, { waitUntil: 'domcontentloaded' })
-        await expect(page.getByTestId('realtime-status-badge')).toBeVisible()
+        await waitForUiSettled(page)
         const metrics = await page.evaluate(() => ({
           scrollWidth: document.documentElement.scrollWidth,
           innerWidth: window.innerWidth,
@@ -234,8 +251,7 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
 
       for (const route of routes) {
         await page.goto(`${env.baseURL}${route}`, { waitUntil: 'domcontentloaded' })
-        await expect(page.getByTestId('realtime-status-badge')).toBeVisible()
-        await page.waitForTimeout(200)
+        await waitForUiSettled(page)
 
         const results = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
