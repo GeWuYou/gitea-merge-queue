@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Standard MergeRail pre-commit hook: runs light checks plus staged gofmt and frontend ESLint.
+
+repo_root="$(git rev-parse --show-toplevel)"
+
+# 1. Always enforce the immutable-index lightweight checks first.
+"${repo_root}/.githooks-light/pre-commit"
+
+# 2. Check staged non-generated Go files with gofmt against the staged index.
+staged_go=()
+while IFS= read -r -d '' path; do
+  if [[ "$path" == *"/generated/"* ]]; then
+    continue
+  fi
+  staged_go+=("$path")
+done < <(git diff --cached --name-only -z --diff-filter=ACMR -- 'backend/*.go' 'backend/**/*.go')
+
+if (( ${#staged_go[@]} > 0 )); then
+  if command -v gofmt >/dev/null 2>&1; then
+    unformatted=()
+    for path in "${staged_go[@]}"; do
+      if [[ -n "$(git show ":$path" | gofmt -l)" ]]; then
+        unformatted+=("$path")
+      fi
+    done
+    if (( ${#unformatted[@]} > 0 )); then
+      echo "ERROR: Staged Go files are not gofmt-formatted:" >&2
+      printf '  - %s\n' "${unformatted[@]}" >&2
+      echo "Run: gofmt -w ${unformatted[*]}" >&2
+      exit 1
+    fi
+  else
+    echo "WARN: gofmt not found on PATH; skipping staged Go format check." >&2
+  fi
+fi
+
+# 3. Check staged frontend TypeScript/JavaScript files with ESLint if installed.
+staged_fe=()
+while IFS= read -r -d '' path; do
+  case "$path" in
+    frontend/src/*.ts|frontend/src/*.tsx|frontend/src/**/*.ts|frontend/src/**/*.tsx|frontend/checks/*.ts|frontend/scripts/*.ts)
+      [[ "$path" == *"/generated/"* ]] && continue
+      staged_fe+=("$path")
+      ;;
+  esac
+done < <(git diff --cached --name-only -z --diff-filter=ACMR -- 'frontend/')
+
+if (( ${#staged_fe[@]} > 0 )); then
+  eslint_bin="${repo_root}/frontend/node_modules/.bin/eslint"
+  if [[ -x "$eslint_bin" ]]; then
+    fe_failed=0
+    for path in "${staged_fe[@]}"; do
+      rel="${path#frontend/}"
+      if ! (cd "${repo_root}/frontend" && git -C "${repo_root}" show ":$path" | "${eslint_bin}" --max-warnings=0 --stdin --stdin-filename "$rel"); then
+        fe_failed=1
+      fi
+    done
+    if (( fe_failed != 0 )); then
+      echo "ERROR: Staged frontend files failed ESLint (--max-warnings=0)." >&2
+      exit 1
+    fi
+  else
+    echo "WARN: frontend/node_modules/.bin/eslint not installed; skipping staged ESLint check (run 'just setup')." >&2
+  fi
+fi

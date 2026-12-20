@@ -25,6 +25,16 @@ Contributor and AI agent guide for `mergerail` (aligned with the Aruhaia full-st
   - `backend/internal/webui/`: `go:embed` SPA serving built React assets (keep the tracked placeholder `backend/internal/webui/dist/index.html` clean in Git).
 - **Frontend (`frontend/`)**: React 19, TypeScript, Vite, Tailwind CSS v4, Radix UI Primitives (`shadcn/ui` architecture), Apache ECharts (`echarts/core` + `SVGRenderer`), TanStack Query, React Router v7, Zustand, Lucide React, Vitest, managed with Bun.
   - Layout mirrors Aruhaia: `src/{app,api,components,modules,stores,locales}`. Keep handwritten API adapters outside `src/api/generated/`.
+- **Documentation & Shared-Asset Registries**:
+  - Every tracked Markdown document under `docs/` MUST be indexed from [docs/README.md](docs/README.md), and every ADR under `docs/architecture/adr/` from [docs/architecture/adr/README.md](docs/architecture/adr/README.md) (enforced by `checks/docs/validate_docs_indexes.py` and `checks/docs/check_doc_links.py`).
+  - Curated reusable primitives live in `registries/frontend-shared-assets.json` and `registries/backend-shared-assets.json` (enforced by `checks/repository/validate_shared_asset_registries.py`); check existing shared assets before introducing new abstractions.
+
+## AI-Native Parity (Hard Invariant)
+
+MergeRail is **AI-native by design**:
+
+- Every new or modified operational `/api/v1/*` HTTP capability MUST be exposed to AI agents via **both** the `mergerail` CLI (`backend/cmd/mergerail`) and `mcpserver` MCP tools (`backend/internal/mcpserver`, shared across stdio and Streamable HTTP transports) in the **same change**, unless the endpoint is genuinely browser/ceremony-only (for example interactive OAuth2 redirects, Passkey/WebAuthn browser ceremonies, or SSE UI push streams) and explicitly documented with a reasoned exemption in the parity manifest.
+- Never let HTTP/UI capabilities drift ahead of agent tools. Update `openapi/openapi.yaml`, `backend/internal/handler/`, `backend/internal/railclient/`, `backend/cmd/mergerail/`, and `backend/internal/mcpserver/` together so human operators and AI agents share the exact same operational surface.
 
 ## Frontend, Charts & Responsive Rules
 
@@ -57,6 +67,12 @@ Aligned with `GFramework` repository governance:
 
 ## Validation
 
+- **Repository Governance & Local DevX Entrypoints**:
+  - `just check-governance` — unified governance suite (`check_suite.py --group governance`: doc links, docs indexes, shared-asset registries, backend file-size budget, SQL migration immutability, container image vulnerability allowlist schema, and Python governance unit tests).
+  - `just check-compose` — validates `deployments/docker-compose.standalone.yml` and `deployments/docker-compose.forge-sidecar.yml` (including `--profile self-update`).
+  - `just check-local-plan [--json]` / `just check-local` — bounded working-tree validation planner and runner selecting targeted Go tests, frontend companion tests/lint, and governance checks while reporting explicit coverage gaps and deferred CI gates.
+  - `just install-git-hooks [light|standard]` / `just check-git-hooks` — opt-in dual-profile Git hooks (`.githooks-light` default; `.githooks-standard` adds staged `gofmt` and frontend ESLint).
+  - Container image security gate: `checks/repository/check_image_security.py` enforces `deployments/security/image-vulnerability-allowlist.json` (reviewed, expiring `HIGH`-only exceptions; fails closed on `CRITICAL`, secrets, or scanner errors) on PR `server`/`updater` builds and scheduled GHCR scans.
 - Run `just check` (`go vet`, `go test -race ./...`, frontend `typecheck` + `test` + `build`, static Go binary build), `cd backend && golangci-lint run ./...`, `bun install --frozen-lockfile`, and `just check-api-generated` before committing.
 - After `just check` / `just build-web`, restore the tracked placeholder `git checkout -- backend/internal/webui/dist/index.html` before staging so hashed Vite output never leaks into Git history.
 - Never log, echo, or commit PATs, webhook secrets, or admin tokens.

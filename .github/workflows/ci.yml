@@ -89,15 +89,11 @@ jobs:
               fh.write(f"docs_only={'true' if docs_only else 'false'}\n")
           PY
 
-      - name: Run SemVer calculator unit tests
-        run: python3 -m unittest scripts/test_calc_next_version.py
+      - name: Run unified repository governance suite
+        run: python3 -B checks/repository/check_suite.py --group governance
 
-      - name: Run doc links, backend size budget, SQL migration & governance unit tests
-        run: |
-          python3 checks/docs/check_doc_links.py
-          python3 checks/backend/check_file_size_budget.py
-          python3 checks/backend/check_sql_migrations.py
-          python3 -m unittest checks/backend/test_checks.py
+      - name: Validate Docker Compose manifests
+        run: python3 -B checks/repository/check_suite.py --group compose
 
       - name: Verify embedded webui dist placeholder is clean
         run: |
@@ -306,9 +302,28 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           push: false
+          load: true
           tags: ${{ matrix.tag }}
           cache-from: type=gha,scope=${{ matrix.scope }}
           cache-to: type=gha,mode=max,scope=${{ matrix.scope }}
+      - name: Install Trivy CLI
+        run: |
+          set -euo pipefail
+          version="0.74.0"
+          sha256="2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a"
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          tarball="${tmp_dir}/trivy_${version}_Linux-64bit.tar.gz"
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${version}/trivy_${version}_Linux-64bit.tar.gz" -o "$tarball"
+          echo "${sha256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" -C "$tmp_dir" trivy
+          install -m 0755 "${tmp_dir}/trivy" "${RUNNER_TEMP}/trivy"
+          echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
+      - name: Scan built image against vulnerability allowlist
+        env:
+          IMAGE_COMPONENT: ${{ matrix.target }}
+          IMAGE_TAG: ${{ matrix.tag }}
+        run: python3 -B checks/repository/check_image_security.py --component "${IMAGE_COMPONENT}" "${IMAGE_TAG}"
 
   required-checks:
     name: CI Result

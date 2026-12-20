@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-20",
+  "assets": [
+    {
+      "name": "requestid",
+      "type": "backend-runtime-helper",
+      "path": "backend/internal/requestid/middleware.go",
+      "owner": "backend",
+      "purpose": "Canonical UUIDv7 request-ID extraction, generation, context propagation, and X-Request-ID response header middleware.",
+      "use_when": [
+        "Correlating HTTP requests, structured logs, audit events, and error responses across Gin routes"
+      ],
+      "do_not_use_when": [
+        "Generating domain entity IDs unrelated to HTTP request correlation"
+      ],
+      "examples": [
+        "backend/internal/requestid/requestid_test.go"
+      ],
+      "related_assets": [
+        "httpresponse",
+        "diagnostics"
+      ],
+      "validation_commands": [
+        "just test-backend"
+      ]
+    },
+    {
+      "name": "httpresponse",
+      "type": "backend-runtime-helper",
+      "path": "backend/internal/httpresponse/writer.go",
+      "owner": "backend",
+      "purpose": "Canonical JSON error envelope writer, structured RequestLog middleware, and panic Recovery middleware.",
+      "use_when": [
+        "Returning safe, sanitized JSON API errors or mounting standard HTTP middleware in internal/router"
+      ],
+      "do_not_use_when": [
+        "Writing raw Server-Sent Events frames on GET /api/v1/stream or Prometheus text payloads on GET /metrics"
+      ],
+      "examples": [
+        "backend/internal/httpresponse/response_test.go"
+      ],
+      "related_assets": [
+        "requestid",
+        "diagnostics"
+      ],
+      "validation_commands": [
+        "just test-backend"
+      ]
+    },
+    {
+      "name": "diagnostics",
+      "type": "backend-runtime-helper",
+      "path": "backend/internal/diagnostics/logger.go",
+      "owner": "backend",
+      "purpose": "Structured slog logger factory with live-updatable slog.LevelVar for runtime log-level tuning.",
+      "use_when": [
+        "Initializing process-wide structured logging and live log-level subscriptions in cmd/mergeraild"
+      ],
+      "do_not_use_when": [
+        "Logging raw secrets, PATs, webhook secrets, or auth tokens"
+      ],
+      "related_assets": [
+        "requestid",
+        "httpresponse"
+      ],
+      "validation_commands": [
+        "just test-backend"
+      ]
+    },
+    {
+      "name": "domain",
+      "type": "backend-contract",
+      "path": "backend/internal/domain/models.go",
+      "owner": "backend",
+      "purpose": "Pure domain models, queue and batch state machine enums, sentinel errors, EjectCategory, and policy validation rules with zero HTTP/SQL imports.",
+      "use_when": [
+        "Sharing core queue, batch, policy, and sentinel error types between scheduler, store, handler, and policy packages"
+      ],
+      "do_not_use_when": [
+        "Introducing Gin, oapi-codegen DTOs, or database/sql driver dependencies into internal/domain"
+      ],
+      "examples": [
+        "backend/internal/domain/policy.go",
+        "backend/internal/domain/errors.go"
+      ],
+      "related_assets": [
+        "auth",
+        "realtime"
+      ],
+      "validation_commands": [
+        "just test-backend"
+      ]
+    },
+    {
+      "name": "realtime",
+      "type": "backend-runtime-helper",
+      "path": "backend/internal/realtime/broker.go",
+      "owner": "backend",
+      "purpose": "In-process coalescing SSE invalidation topic broker and ObserveStore persistence decorator.",
+      "use_when": [
+        "Publishing or subscribing to capability-filterable invalidation topics (overview, queues, events, analytics, repos, policies, settings)"
+      ],
+      "do_not_use_when": [
+        "Streaming full domain DTO snapshots over SSE instead of triggering query invalidation"
+      ],
+      "examples": [
+        "backend/internal/realtime/store_observer.go",
+        "backend/internal/realtime/broker_test.go"
+      ],
+      "related_assets": [
+        "domain",
+        "auth"
+      ],
+      "validation_commands": [
+        "just test-backend"
+      ]
+    },
+    {
+      "name": "auth",
+      "type": "backend-contract",
+      "path": "backend/internal/auth/service.go",
+      "owner": "backend",
+      "purpose": "Dual-token HS256 Access JWT + rotating HttpOnly refresh session service, Gitea OAuth2 + PKCE, Passkeys, Service API Tokens, and R1 11-capability RBAC.",
+      "use_when": [
+        "Authenticating API/MCP/CLI callers, enforcing capability authorization, or adding CSRF/rate-limit middleware"
+      ],
+      "do_not_use_when": [
+        "Bypassing capability checks on mutating /api/v1/* routes or logging credentials"
+      ],
+      "examples": [
+        "backend/internal/auth/capabilities.go",
+        "backend/internal/auth/security_http.go"
+      ],
+      "related_assets": [
+        "domain",
+        "httpresponse"
+      ],
+      "validation_commands": [
+        "just test-backend"
+      ]
+    }
+  ]
+}

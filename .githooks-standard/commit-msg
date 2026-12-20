@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Standard MergeRail commit-msg hook delegates to the canonical Conventional Commits check.
+
+repo_root="$(git rev-parse --show-toplevel)"
+exec "${repo_root}/.githooks-light/commit-msg" "$@"
