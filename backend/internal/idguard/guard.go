@@ -1,3 +1,4 @@
+// Package idguard audits SQLite schemas and Go sources for MergeRail UUIDv7 identifier rules.
 package idguard
 
 import (
@@ -13,6 +14,7 @@ import (
 // TableKind classifies the identifier ownership policy of a SQLite table.
 type TableKind string
 
+// Supported table identifier ownership classifications.
 const (
 	KindEntity    TableKind = "entity"
 	KindInternal  TableKind = "internal"
@@ -69,6 +71,13 @@ func InspectSQLiteDB(ctx context.Context, db *sql.DB, policies map[string]TableP
 		return nil, err
 	}
 
+	findings := inspectSQLiteTables(tables, policies)
+	findings = append(findings, inspectStalePolicies(tables, policies)...)
+	sortFindings(findings)
+	return findings, nil
+}
+
+func inspectSQLiteTables(tables map[string]tableMeta, policies map[string]TablePolicy) []Finding {
 	var findings []Finding
 	tableNames := make([]string, 0, len(tables))
 	for name := range tables {
@@ -103,19 +112,23 @@ func InspectSQLiteDB(ctx context.Context, db *sql.DB, policies map[string]TableP
 				Message: fmt.Sprintf("non-entity table (%s) must declare a non-empty Reason", pol.Kind),
 			})
 		}
-
 		if pol.Kind == KindEntity {
 			findings = append(findings, inspectEntityTable(meta)...)
 		}
 		findings = append(findings, inspectTableReferences(meta, pol, tables)...)
 	}
+	return findings
+}
 
-	// ID010: detect stale table or column entries in policies.
+func inspectStalePolicies(tables map[string]tableMeta, policies map[string]TablePolicy) []Finding {
+	var findings []Finding
 	policyNames := make([]string, 0, len(policies))
 	for name := range policies {
 		policyNames = append(policyNames, name)
 	}
 	sort.Strings(policyNames)
+
+	// ID010: detect stale table or column entries in policies.
 	for _, name := range policyNames {
 		meta, exists := tables[name]
 		if !exists {
@@ -127,28 +140,24 @@ func InspectSQLiteDB(ctx context.Context, db *sql.DB, policies map[string]TableP
 			continue
 		}
 		pol := policies[name]
-		for col := range pol.References {
-			if _, ok := meta.Columns[col]; !ok {
-				findings = append(findings, Finding{
-					Rule:    "ID010",
-					Subject: name + "." + col,
-					Message: "stale References entry: column does not exist on table",
-				})
-			}
-		}
-		for col := range pol.TextReferences {
-			if _, ok := meta.Columns[col]; !ok {
-				findings = append(findings, Finding{
-					Rule:    "ID010",
-					Subject: name + "." + col,
-					Message: "stale TextReferences entry: column does not exist on table",
-				})
-			}
+		findings = append(findings, inspectStalePolicyColumns(name, meta, pol.References, "References")...)
+		findings = append(findings, inspectStalePolicyColumns(name, meta, pol.TextReferences, "TextReferences")...)
+	}
+	return findings
+}
+
+func inspectStalePolicyColumns(tableName string, meta tableMeta, cols map[string]string, fieldName string) []Finding {
+	var findings []Finding
+	for col := range cols {
+		if _, ok := meta.Columns[col]; !ok {
+			findings = append(findings, Finding{
+				Rule:    "ID010",
+				Subject: tableName + "." + col,
+				Message: fmt.Sprintf("stale %s entry: column does not exist on table", fieldName),
+			})
 		}
 	}
-
-	sortFindings(findings)
-	return findings, nil
+	return findings
 }
 
 func inspectEntityTable(meta tableMeta) []Finding {
@@ -179,8 +188,12 @@ func inspectEntityTable(meta tableMeta) []Finding {
 }
 
 func inspectTableReferences(meta tableMeta, pol TablePolicy, tables map[string]tableMeta) []Finding {
-	var findings []Finding
+	findings := inspectForeignKeys(meta, tables)
+	return append(findings, inspectIDColumns(meta, pol, tables)...)
+}
 
+func inspectForeignKeys(meta tableMeta, tables map[string]tableMeta) []Finding {
+	var findings []Finding
 	// ID005: declared SQLite foreign keys must match target column storage type.
 	fkCols := make([]string, 0, len(meta.ForeignKeys))
 	for col := range meta.ForeignKeys {
@@ -190,37 +203,46 @@ func inspectTableReferences(meta tableMeta, pol TablePolicy, tables map[string]t
 	for _, colName := range fkCols {
 		fk := meta.ForeignKeys[colName]
 		col := meta.Columns[colName]
-		targetTbl, ok := tables[fk.TargetTbl]
-		if !ok {
-			findings = append(findings, Finding{
-				Rule:    "ID005",
-				Subject: meta.Name + "." + colName,
-				Message: fmt.Sprintf("foreign key references unknown table %q", fk.TargetTbl),
-			})
-			continue
-		}
-		targetColName := fk.TargetCol
-		if targetColName == "" && len(targetTbl.PKColumns) == 1 {
-			targetColName = targetTbl.PKColumns[0].Name
-		}
-		targetCol, ok := targetTbl.Columns[targetColName]
-		if !ok {
-			findings = append(findings, Finding{
-				Rule:    "ID005",
-				Subject: meta.Name + "." + colName,
-				Message: fmt.Sprintf("foreign key references missing column %s.%s", fk.TargetTbl, targetColName),
-			})
-			continue
-		}
-		if normalizeSQLiteType(col.Type) != normalizeSQLiteType(targetCol.Type) {
-			findings = append(findings, Finding{
-				Rule:    "ID005",
-				Subject: meta.Name + "." + colName,
-				Message: fmt.Sprintf("foreign key type %s does not match target %s.%s (%s)", col.Type, fk.TargetTbl, targetColName, targetCol.Type),
-			})
+		if f := inspectForeignKeyColumn(meta.Name, colName, col, fk, tables); f != nil {
+			findings = append(findings, *f)
 		}
 	}
+	return findings
+}
 
+func inspectForeignKeyColumn(tableName, colName string, col tableColumn, fk foreignKey, tables map[string]tableMeta) *Finding {
+	targetTbl, ok := tables[fk.TargetTbl]
+	if !ok {
+		return &Finding{
+			Rule:    "ID005",
+			Subject: tableName + "." + colName,
+			Message: fmt.Sprintf("foreign key references unknown table %q", fk.TargetTbl),
+		}
+	}
+	targetColName := fk.TargetCol
+	if targetColName == "" && len(targetTbl.PKColumns) == 1 {
+		targetColName = targetTbl.PKColumns[0].Name
+	}
+	targetCol, ok := targetTbl.Columns[targetColName]
+	if !ok {
+		return &Finding{
+			Rule:    "ID005",
+			Subject: tableName + "." + colName,
+			Message: fmt.Sprintf("foreign key references missing column %s.%s", fk.TargetTbl, targetColName),
+		}
+	}
+	if normalizeSQLiteType(col.Type) != normalizeSQLiteType(targetCol.Type) {
+		return &Finding{
+			Rule:    "ID005",
+			Subject: tableName + "." + colName,
+			Message: fmt.Sprintf("foreign key type %s does not match target %s.%s (%s)", col.Type, fk.TargetTbl, targetColName, targetCol.Type),
+		}
+	}
+	return nil
+}
+
+func inspectIDColumns(meta tableMeta, pol TablePolicy, tables map[string]tableMeta) []Finding {
+	var findings []Finding
 	// ID006: every non-PK *_id column must be backed by a FK, declared Reference, or reasoned TextReference.
 	for _, colName := range meta.ColumnOrder {
 		col := meta.Columns[colName]
@@ -231,39 +253,11 @@ func inspectTableReferences(meta tableMeta, pol TablePolicy, tables map[string]t
 			continue
 		}
 		if refTable, hasRef := pol.References[colName]; hasRef {
-			targetTbl, exists := tables[refTable]
-			if !exists {
-				findings = append(findings, Finding{
-					Rule:    "ID006",
-					Subject: meta.Name + "." + colName,
-					Message: fmt.Sprintf("declared reference target table %q does not exist", refTable),
-				})
-				continue
-			}
-			if len(targetTbl.PKColumns) == 1 && normalizeSQLiteType(col.Type) != normalizeSQLiteType(targetTbl.PKColumns[0].Type) {
-				findings = append(findings, Finding{
-					Rule:    "ID006",
-					Subject: meta.Name + "." + colName,
-					Message: fmt.Sprintf("column type %s does not match referenced table %s PK type %s", col.Type, refTable, targetTbl.PKColumns[0].Type),
-				})
-			}
+			findings = append(findings, inspectDeclaredReference(meta.Name, colName, col, refTable, tables)...)
 			continue
 		}
 		if reason, hasTextRef := pol.TextReferences[colName]; hasTextRef {
-			if strings.TrimSpace(reason) == "" {
-				findings = append(findings, Finding{
-					Rule:    "ID006",
-					Subject: meta.Name + "." + colName,
-					Message: "TextReferences exception must include a non-empty reason",
-				})
-			}
-			if normalizeSQLiteType(col.Type) != "TEXT" {
-				findings = append(findings, Finding{
-					Rule:    "ID006",
-					Subject: meta.Name + "." + colName,
-					Message: fmt.Sprintf("TextReferences column must use TEXT storage, got %s", col.Type),
-				})
-			}
+			findings = append(findings, inspectTextReference(meta.Name, colName, col, reason)...)
 			continue
 		}
 		findings = append(findings, Finding{
@@ -272,7 +266,44 @@ func inspectTableReferences(meta tableMeta, pol TablePolicy, tables map[string]t
 			Message: "non-FK *_id column must declare a FOREIGN KEY, References target, or reasoned TextReferences exception",
 		})
 	}
+	return findings
+}
 
+func inspectDeclaredReference(tableName, colName string, col tableColumn, refTable string, tables map[string]tableMeta) []Finding {
+	targetTbl, exists := tables[refTable]
+	if !exists {
+		return []Finding{{
+			Rule:    "ID006",
+			Subject: tableName + "." + colName,
+			Message: fmt.Sprintf("declared reference target table %q does not exist", refTable),
+		}}
+	}
+	if len(targetTbl.PKColumns) == 1 && normalizeSQLiteType(col.Type) != normalizeSQLiteType(targetTbl.PKColumns[0].Type) {
+		return []Finding{{
+			Rule:    "ID006",
+			Subject: tableName + "." + colName,
+			Message: fmt.Sprintf("column type %s does not match referenced table %s PK type %s", col.Type, refTable, targetTbl.PKColumns[0].Type),
+		}}
+	}
+	return nil
+}
+
+func inspectTextReference(tableName, colName string, col tableColumn, reason string) []Finding {
+	var findings []Finding
+	if strings.TrimSpace(reason) == "" {
+		findings = append(findings, Finding{
+			Rule:    "ID006",
+			Subject: tableName + "." + colName,
+			Message: "TextReferences exception must include a non-empty reason",
+		})
+	}
+	if normalizeSQLiteType(col.Type) != "TEXT" {
+		findings = append(findings, Finding{
+			Rule:    "ID006",
+			Subject: tableName + "." + colName,
+			Message: fmt.Sprintf("TextReferences column must use TEXT storage, got %s", col.Type),
+		})
+	}
 	return findings
 }
 

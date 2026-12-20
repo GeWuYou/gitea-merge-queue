@@ -1,3 +1,4 @@
+// Package settings manages thread-safe, CAS-backed runtime system settings.
 package settings
 
 import (
@@ -30,24 +31,33 @@ func NewManager(ctx context.Context, st store.Store, defaults domain.SystemSetti
 	if err != nil {
 		return nil, err
 	}
-	var rec domain.SystemSettingsRecord
-	if existing == nil {
-		rec, err = st.UpsertSystemSettings(ctx, seeded, 0)
-		if err != nil {
-			// Handle benign race where another startup seeded simultaneously.
-			if loaded, loadErr := st.GetSystemSettings(ctx); loadErr == nil && loaded != nil {
-				rec = *loaded
-			} else {
-				return nil, err
-			}
-		}
-	} else {
-		rec = existing.Clone()
+	if existing != nil {
+		return &Manager{
+			store:  st,
+			record: existing.Clone(),
+		}, nil
+	}
+	rec, err := seedSystemSettings(ctx, st, seeded)
+	if err != nil {
+		return nil, err
 	}
 	return &Manager{
 		store:  st,
 		record: rec,
 	}, nil
+}
+
+func seedSystemSettings(ctx context.Context, st store.Store, seeded domain.SystemSettings) (domain.SystemSettingsRecord, error) {
+	rec, err := st.UpsertSystemSettings(ctx, seeded, 0)
+	if err == nil {
+		return rec, nil
+	}
+	// Handle benign race where another startup seeded simultaneously.
+	loaded, loadErr := st.GetSystemSettings(ctx)
+	if loadErr == nil && loaded != nil {
+		return *loaded, nil
+	}
+	return domain.SystemSettingsRecord{}, err
 }
 
 // Get returns a defensive copy of the current SystemSettingsRecord.

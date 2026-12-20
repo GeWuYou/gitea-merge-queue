@@ -1,3 +1,4 @@
+// Package notify delivers asynchronous outbound operational webhook notifications.
 package notify
 
 import (
@@ -21,7 +22,8 @@ import (
 const (
 	defaultQueueSize   = 64
 	defaultHTTPTimeout = 5 * time.Second
-	SignatureHeader    = "X-MergeRail-Signature-256"
+	// SignatureHeader is the HTTP header carrying the HMAC-SHA256 payload signature.
+	SignatureHeader = "X-MergeRail-Signature-256"
 )
 
 // Payload is the JSON body posted to the configured notification webhook endpoint.

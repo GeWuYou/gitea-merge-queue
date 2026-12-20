@@ -267,6 +267,13 @@ func TestRouterRequestIDTrustBoundaryOperationDiagnosticAndErrorSanitization(t *
 	srv := handler.NewServer("test", "http://gitea.local", "router-admin-secret", st, pm, eng, nil)
 	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
 
+	assertHealthRequestIDLog(t, r, &logBuf)
+	assertMalformedJSONSanitization(t, r, &logBuf)
+	assertInvalidPolicySanitization(t, r, &logBuf)
+}
+
+func assertHealthRequestIDLog(t *testing.T, r *gin.Engine, logBuf *bytes.Buffer) {
+	t.Helper()
 	// 1. Forged inbound X-Request-Id is ignored and StrictMiddlewareFunc records operationId in single completion log.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
 	req.Header.Set("X-Request-Id", "forged-client-id")
@@ -286,12 +293,15 @@ func TestRouterRequestIDTrustBoundaryOperationDiagnosticAndErrorSanitization(t *
 	if event["operation"] != "GetHealth" || event["request_id"] != gotID || event["diagnostic_id"] != gotID || event["outcome"] != "succeeded" {
 		t.Fatalf("unexpected health completion log: %+v", event)
 	}
+}
 
+func assertMalformedJSONSanitization(t *testing.T, r *gin.Engine, logBuf *bytes.Buffer) {
+	t.Helper()
 	// 2. Malformed JSON hitting RequestErrorHandlerFunc returns sanitized message (no raw Go json parse details).
 	logBuf.Reset()
 	badReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/cli/start", strings.NewReader(`{"client_name": 12345`))
 	badReq.Header.Set("Content-Type", "application/json")
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, badReq)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on malformed JSON, got %d body=%s", rec.Code, rec.Body.String())
@@ -308,19 +318,22 @@ func TestRouterRequestIDTrustBoundaryOperationDiagnosticAndErrorSanitization(t *
 	if strings.Count(logBuf.String(), "HTTP request completed") != 1 {
 		t.Fatalf("expected single completion log for 400 parse failure, got: %s", logBuf.String())
 	}
-	event = map[string]any{}
+	var event map[string]any
 	if err := json.Unmarshal(logBuf.Bytes(), &event); err != nil {
 		t.Fatalf("decode 400 completion log: %v", err)
 	}
 	if event["outcome"] != "rejected" || event["error_code"] != "bad_request" || event["level"] != "INFO" {
 		t.Fatalf("unexpected 400 completion event: %+v", event)
 	}
+}
 
+func assertInvalidPolicySanitization(t *testing.T, r *gin.Engine, logBuf *bytes.Buffer) {
+	t.Helper()
 	// 3. Domain ErrInvalidPolicy in handler returns explicit safe message (never raw err.Error()).
 	logBuf.Reset()
 	badLoopback := httptest.NewRequest(http.MethodPost, "/api/v1/auth/cli/start", strings.NewReader(`{"client_name":"evil","mode":"loopback","loopback_uri":"https://evil.example.com/cb","code_challenge":"0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"}`))
 	badLoopback.Header.Set("Content-Type", "application/json")
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, badLoopback)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on invalid loopback URI, got %d body=%s", rec.Code, rec.Body.String())

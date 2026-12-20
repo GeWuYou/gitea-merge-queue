@@ -1,3 +1,4 @@
+// Package store defines the persistence port and query filter types.
 package store
 
 import (
@@ -29,7 +30,6 @@ type HistoryFilter struct {
 	Offset       int
 }
 
-// Store defines the persistence port (default: pure-Go SQLite WAL; pluggable for Postgres).
 // QueueDiagnosticSnapshot combines local facts for one queue item at one SQLite read point.
 type QueueDiagnosticSnapshot struct {
 	ObservedAt    time.Time
@@ -40,12 +40,14 @@ type QueueDiagnosticSnapshot struct {
 	Events        []domain.AuditEvent
 }
 
+// ActiveQueueSlot identifies an active queue processing slot for a repository and base branch.
 type ActiveQueueSlot struct {
 	RepoFullName string
 	BaseBranch   string
 	BatchID      string
 }
 
+// Store defines the persistence port (default: pure-Go SQLite WAL; pluggable for Postgres).
 type Store interface {
 	GetQueueDiagnosticSnapshot(ctx context.Context, repoFullName string, prNumber int, attemptID string, includeSlots bool) (*QueueDiagnosticSnapshot, error)
 

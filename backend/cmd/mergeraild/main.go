@@ -70,19 +70,7 @@ func main() {
 	rtBroker := realtime.NewBroker()
 	observedStore := realtime.ObserveStore(st, rtBroker)
 
-	settingsDefaults := domain.DefaultSystemSettings()
-	settingsDefaults.AccessTokenTTLMin = cfg.AccessTokenTTLMin
-	settingsDefaults.RefreshTokenTTLDays = cfg.RefreshTokenTTLDays
-	settingsDefaults.WebAuthnEnabled = cfg.WebAuthnEnabled
-	settingsDefaults.LogLevel = cfg.LogLevel
-	settingsDefaults.UpdateCheckEnabled = cfg.UpdateCheckEnabled
-	settingsDefaults.UpdateCleanupOldArtifacts = cfg.UpdateCleanupEnabled
-	if cfg.UpdateChannel == "beta" {
-		settingsDefaults.UpdateChannel = "prerelease"
-	} else {
-		settingsDefaults.UpdateChannel = "stable"
-	}
-	settingsMgr, err := settings.NewManager(ctx, observedStore, settingsDefaults)
+	settingsMgr, err := settings.NewManager(ctx, observedStore, buildSettingsDefaults(cfg))
 	if err != nil {
 		logger.Error("initialize system settings failed", "error", err)
 		os.Exit(1)
@@ -110,6 +98,32 @@ func main() {
 	eng.Start(ctx)
 
 	httpSrv := assembleHTTP(cfg, observedStore, pm, eng, settingsMgr, notifier, rtBroker, errWriter, logger)
+	runHTTPServer(ctx, httpSrv, cfg, rtBroker, logger)
+}
+
+func buildSettingsDefaults(cfg config.Config) domain.SystemSettings {
+	defaults := domain.DefaultSystemSettings()
+	defaults.AccessTokenTTLMin = cfg.AccessTokenTTLMin
+	defaults.RefreshTokenTTLDays = cfg.RefreshTokenTTLDays
+	defaults.WebAuthnEnabled = cfg.WebAuthnEnabled
+	defaults.LogLevel = cfg.LogLevel
+	defaults.UpdateCheckEnabled = cfg.UpdateCheckEnabled
+	defaults.UpdateCleanupOldArtifacts = cfg.UpdateCleanupEnabled
+	if cfg.UpdateChannel == "beta" {
+		defaults.UpdateChannel = "prerelease"
+	} else {
+		defaults.UpdateChannel = "stable"
+	}
+	return defaults
+}
+
+func runHTTPServer(
+	ctx context.Context,
+	httpSrv *http.Server,
+	cfg config.Config,
+	rtBroker *realtime.Broker,
+	logger *slog.Logger,
+) {
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("mergeraild listening",

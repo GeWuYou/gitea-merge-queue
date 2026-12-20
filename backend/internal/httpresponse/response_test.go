@@ -43,6 +43,24 @@ func TestWriterSingleCompletionLogAndSanitization(t *testing.T) {
 		c.String(http.StatusOK, "pong")
 	})
 
+	assertWriteErrorSanitization(t, r, &logBuf)
+	assertInternalErrorSanitization(t, r, &logBuf)
+	assertPanicRecoverySanitization(t, r, &logBuf)
+
+	// 4. RequestLog records 200 outcome=succeeded and NewWriter(nil) works safely.
+	logBuf.Reset()
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ok", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(logBuf.String(), `"outcome":"succeeded"`) {
+		t.Fatalf("expected 200 succeeded request log, status=%d log=%s", rec.Code, logBuf.String())
+	}
+	if NewWriter(nil).logger == nil {
+		t.Fatalf("expected NewWriter(nil) to initialize default logger")
+	}
+}
+
+func assertWriteErrorSanitization(t *testing.T, r *gin.Engine, logBuf *bytes.Buffer) {
+	t.Helper()
 	// 1. WriteError preserves status, code, message, and server-generated UUIDv7 request_id.
 	logBuf.Reset()
 	req := httptest.NewRequest(http.MethodGet, "/bad", nil)
@@ -67,12 +85,14 @@ func TestWriterSingleCompletionLogAndSanitization(t *testing.T) {
 		event["request_id"] != env.RequestID || event["diagnostic_id"] != env.RequestID || event["diagnostic_origin"] != "backend" {
 		t.Fatalf("unexpected 400 log event: %+v", event)
 	}
+}
 
+func assertInternalErrorSanitization(t *testing.T, r *gin.Engine, logBuf *bytes.Buffer) {
+	t.Helper()
 	// 2. InternalError emits ONE completion event (no duplicate error log) and scrubs secrets.
 	logBuf.Reset()
-	req = httptest.NewRequest(http.MethodGet, "/boom", nil)
-	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/boom", nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d", rec.Code)
 	}
@@ -85,23 +105,25 @@ func TestWriterSingleCompletionLogAndSanitization(t *testing.T) {
 	if strings.Contains(logBuf.String(), "secret-db-password-leak") {
 		t.Fatalf("expected password to be redacted in log, got: %s", logBuf.String())
 	}
-	event = map[string]any{}
+	var event map[string]any
 	if err := json.Unmarshal(logBuf.Bytes(), &event); err != nil {
 		t.Fatalf("unmarshal 500 log: %v", err)
 	}
 	if event["level"] != "ERROR" || event["outcome"] != "failed" || event["category"] != "unexpected" || event["error_code"] != "internal_error" {
 		t.Fatalf("unexpected 500 event: %+v", event)
 	}
+}
 
+func assertPanicRecoverySanitization(t *testing.T, r *gin.Engine, logBuf *bytes.Buffer) {
+	t.Helper()
 	// 3. Recovery catches panics, emits ONE completion event with sanitized symbol:line stack (no debug.Stack paths).
 	logBuf.Reset()
-	req = httptest.NewRequest(http.MethodGet, "/panic", nil)
-	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/panic", nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500 on panic, got %d", rec.Code)
 	}
-	env = ErrorEnvelope{}
+	var env ErrorEnvelope
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("decode panic envelope: %v", err)
 	}
@@ -117,18 +139,6 @@ func TestWriterSingleCompletionLogAndSanitization(t *testing.T) {
 	}
 	if !strings.Contains(logStr, `"stack"`) || !strings.Contains(logStr, `"outcome":"failed"`) {
 		t.Fatalf("expected stack and failed outcome in panic log: %s", logStr)
-	}
-
-	// 4. RequestLog records 200 outcome=succeeded and NewWriter(nil) works safely.
-	logBuf.Reset()
-	req = httptest.NewRequest(http.MethodGet, "/ok", nil)
-	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(logBuf.String(), `"outcome":"succeeded"`) {
-		t.Fatalf("expected 200 succeeded request log, status=%d log=%s", rec.Code, logBuf.String())
-	}
-	if NewWriter(nil).logger == nil {
-		t.Fatalf("expected NewWriter(nil) to initialize default logger")
 	}
 }
 

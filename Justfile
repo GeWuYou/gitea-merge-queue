@@ -43,6 +43,11 @@ check-ai-native-parity:
 check-sql-migrations:
     python3 checks/backend/check_sql_migrations.py
 
+# Run Go AST SQL safety guard (SQL001/SQL002) and unit tests.
+check-sql:
+    cd backend && go run ./cmd/sql-check
+    cd backend && go test -count=1 ./internal/sqlguard/...
+
 # Enforce UUIDv7 identifier standard across SQLite, Go AST, OpenAPI, frontend, and E2E (ID001-ID010, ID101-ID104).
 check-identifiers:
     python3 -B checks/repository/check_suite.py --group identifiers
@@ -144,6 +149,19 @@ install-cli dir="$HOME/.local/bin": build-cli
     mkdir -p "{{dir}}"
     install -m 0755 backend/bin/mergerail "{{dir}}/mergerail"
     "{{dir}}/mergerail" version
+
+# Run pinned golangci-lint formatting check and strict static analysis on backend.
+lint-backend:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd backend
+    bin="$(go -C tools tool -n golangci-lint)"
+    diff_out="$("$bin" fmt --diff)"
+    if [ -n "$diff_out" ]; then
+      printf '%s\n' "$diff_out" >&2
+      exit 1
+    fi
+    "$bin" run ./...
 
 # Run Go unit and race tests.
 test-backend:

@@ -1,3 +1,4 @@
+// Package webhook receives and verifies inbound Forge (Gitea/Forgejo) webhooks.
 package webhook
 
 import (
@@ -115,19 +116,7 @@ func (h *Handler) Handle(c *gin.Context) {
 	}
 	sig := firstHeader(c, "X-Forgejo-Signature", "X-Gitea-Signature", "X-Hub-Signature-256")
 	if !VerifySignature(h.secret, body, sig) {
-		h.record(event, eventType, "", "", "invalid_signature", "webhook signature verification failed")
-		if h.eventNotifier != nil {
-			h.eventNotifier.Notify(
-				domain.NotifyEventWebhookSignatureError,
-				"Inbound Forge webhook failed HMAC signature verification",
-				map[string]any{
-					"event":      event,
-					"event_type": eventType,
-					"remote_ip":  c.ClientIP(),
-				},
-			)
-		}
-		h.writer.WriteError(c, http.StatusUnauthorized, "invalid_signature", "webhook signature verification failed")
+		h.handleInvalidSignature(c, event, eventType)
 		return
 	}
 
@@ -144,30 +133,11 @@ func (h *Handler) Handle(c *gin.Context) {
 		return
 	}
 
-	repoName := ""
-	owner, repo := "", ""
-	if payload.Repository != nil {
-		owner, repo = extractOwnerRepo(payload.Repository.FullName, payload.Repository.Name, payload.Repository.Owner)
-		if owner != "" && repo != "" {
-			repoName = owner + "/" + repo
-		}
-	}
-
-	// Ignore comment or label events authored by the bot itself to prevent self-loops.
-	sender := ""
-	if payload.Sender != nil {
-		sender = payload.Sender.Login
-		if sender == "" {
-			sender = payload.Sender.Username
-		}
-	}
-	botLogin := h.notifier.BotLogin()
-	if botLogin != "" && strings.EqualFold(sender, botLogin) {
-		if event == "issue_comment" || eventType == "pull_request_label" || payload.Action == "label_updated" || payload.Action == "label_cleared" {
-			h.record(event, eventType, payload.Action, repoName, "ignored", "ignored bot self-event")
-			c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored bot self-event"})
-			return
-		}
+	owner, repo, repoName := extractPayloadRepo(payload)
+	if h.isBotSelfEvent(event, eventType, payload) {
+		h.record(event, eventType, payload.Action, repoName, "ignored", "ignored bot self-event")
+		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored bot self-event"})
+		return
 	}
 
 	if owner != "" && repo != "" {
@@ -184,6 +154,52 @@ func (h *Handler) Handle(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
+}
+
+func (h *Handler) handleInvalidSignature(c *gin.Context, event, eventType string) {
+	h.record(event, eventType, "", "", "invalid_signature", "webhook signature verification failed")
+	if h.eventNotifier != nil {
+		h.eventNotifier.Notify(
+			domain.NotifyEventWebhookSignatureError,
+			"Inbound Forge webhook failed HMAC signature verification",
+			map[string]any{
+				"event":      event,
+				"event_type": eventType,
+				"remote_ip":  c.ClientIP(),
+			},
+		)
+	}
+	h.writer.WriteError(c, http.StatusUnauthorized, "invalid_signature", "webhook signature verification failed")
+}
+
+func extractPayloadRepo(payload giteaWebhookPayload) (string, string, string) {
+	if payload.Repository == nil {
+		return "", "", ""
+	}
+	owner, repo := extractOwnerRepo(payload.Repository.FullName, payload.Repository.Name, payload.Repository.Owner)
+	if owner == "" || repo == "" {
+		return owner, repo, ""
+	}
+	return owner, repo, owner + "/" + repo
+}
+
+// isBotSelfEvent ignores comment or label events authored by the bot itself to prevent self-loops.
+func (h *Handler) isBotSelfEvent(event, eventType string, payload giteaWebhookPayload) bool {
+	botLogin := h.notifier.BotLogin()
+	if botLogin == "" || payload.Sender == nil {
+		return false
+	}
+	sender := payload.Sender.Login
+	if sender == "" {
+		sender = payload.Sender.Username
+	}
+	if !strings.EqualFold(sender, botLogin) {
+		return false
+	}
+	return event == "issue_comment" ||
+		eventType == "pull_request_label" ||
+		payload.Action == "label_updated" ||
+		payload.Action == "label_cleared"
 }
 
 func firstHeader(c *gin.Context, names ...string) string {

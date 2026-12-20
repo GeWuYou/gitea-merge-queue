@@ -1,3 +1,4 @@
+// Command id-check audits SQLite schemas and Go sources for identifier governance rules.
 package main
 
 import (

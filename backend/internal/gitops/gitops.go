@@ -1,3 +1,4 @@
+// Package gitops executes isolated Git workspace operations for speculative merge batches.
 package gitops
 
 import (
@@ -178,76 +179,26 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 		return BuildBatchResult{}, err
 	}
 
-	authorName := strings.TrimSpace(req.AuthorName)
-	if authorName == "" {
-		authorName = "Merge Queue Bot"
-	}
-	authorEmail := strings.TrimSpace(req.AuthorEmail)
-	if authorEmail == "" {
-		authorEmail = "merge-queue-bot@noreply.localhost"
-	}
-	_, _ = b.runGit(ctx, repoDir, false, "config", "user.name", authorName)
-	_, _ = b.runGit(ctx, repoDir, false, "config", "user.email", authorEmail)
+	b.configureBatchAuthor(ctx, repoDir, req.AuthorName, req.AuthorEmail)
 
 	if _, err := b.runGit(ctx, repoDir, false, "checkout", "-B", req.BatchBranch, req.BaseSHA); err != nil {
 		return BuildBatchResult{}, fmt.Errorf("git checkout batch branch: %w", err)
 	}
 
 	var result BuildBatchResult
-	recordConflict := func(prNum int, headSHA, reason string) {
-		if len(result.Included) == 0 && !req.AllowBaseConflictDefer {
-			result.Conflicted = append(result.Conflicted, ConflictedMember{
-				PRNumber: prNum,
-				HeadSHA:  headSHA,
-				Reason:   reason,
-			})
-			return
-		}
-		result.Deferred = append(result.Deferred, DeferredMember{
-			PRNumber: prNum,
-			HeadSHA:  headSHA,
-			Reason:   reason,
-		})
-	}
-
-	var style = strings.ToLower(strings.TrimSpace(req.CommitStyle))
+	style := strings.ToLower(strings.TrimSpace(req.CommitStyle))
 	for _, it := range req.Items {
-		resolvedSHA := it.HeadSHA
-
-		if style == "squash" {
-			if out, mErr := b.runGit(ctx, repoDir, false, "merge", "--squash", resolvedSHA); mErr != nil {
-				_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
-				_, _ = b.runGit(ctx, repoDir, false, "clean", "-fd")
-				recordConflict(it.PRNumber, resolvedSHA, summarizeGitConflict(out, mErr))
-				continue
-			}
-			// Check if anything is staged before committing (in case changes are already on base).
-			if _, diffErr := b.runGit(ctx, repoDir, false, "diff", "--cached", "--quiet"); diffErr != nil {
-				msg := resolveCommitMessage(req, it, "squash")
-				if _, cErr := b.runGit(ctx, repoDir, false, "commit", "--no-verify", "-m", msg); cErr != nil {
-					_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
-					recordConflict(it.PRNumber, resolvedSHA, fmt.Sprintf("squash commit failed: %v", cErr))
-					continue
-				}
-			}
-		} else {
-			msg := resolveCommitMessage(req, it, "merge")
-			if out, mErr := b.runGit(ctx, repoDir, false, "merge", "--no-ff", "--no-edit", "--no-verify", "-m", msg, resolvedSHA); mErr != nil {
-				_, _ = b.runGit(ctx, repoDir, false, "merge", "--abort")
-				_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
-				_, _ = b.runGit(ctx, repoDir, false, "clean", "-fd")
-				recordConflict(it.PRNumber, resolvedSHA, summarizeGitConflict(out, mErr))
-				continue
-			}
+		if reason, ok := b.mergeBatchItem(ctx, repoDir, style, req, it); !ok {
+			recordBatchConflict(&result, req.AllowBaseConflictDefer, it.PRNumber, it.HeadSHA, reason)
+			continue
 		}
-
 		commitSHA, err := b.runGit(ctx, repoDir, false, "rev-parse", "HEAD")
 		if err != nil {
 			return BuildBatchResult{}, fmt.Errorf("rev-parse HEAD after PR #%d: %w", it.PRNumber, err)
 		}
 		result.Included = append(result.Included, BuiltMember{
 			PRNumber:  it.PRNumber,
-			HeadSHA:   resolvedSHA,
+			HeadSHA:   it.HeadSHA,
 			CommitSHA: strings.TrimSpace(commitSHA),
 		})
 	}
@@ -264,16 +215,84 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 
 	// Only push when >=2 PRs remain; caller may fall back to serial when 1 PR remains.
 	if len(result.Included) >= 2 || (req.SingleCandidate && len(result.Included) == 1) {
-		if req.BeforePush != nil {
-			if err := req.BeforePush(result); err != nil {
-				return BuildBatchResult{}, fmt.Errorf("record candidate before push: %w", err)
-			}
-		}
-		if _, err := b.runGit(ctx, repoDir, true, "push", "--force-with-lease=refs/heads/"+req.BatchBranch+":", "origin", fmt.Sprintf("HEAD:refs/heads/%s", req.BatchBranch)); err != nil {
-			return BuildBatchResult{}, fmt.Errorf("git push batch branch %s: %w", req.BatchBranch, err)
+		if err := b.pushBatchBranch(ctx, repoDir, req, result); err != nil {
+			return BuildBatchResult{}, err
 		}
 	}
 	return result, nil
+}
+
+func (b *ExecBuilder) configureBatchAuthor(ctx context.Context, repoDir, name, email string) {
+	authorName := strings.TrimSpace(name)
+	if authorName == "" {
+		authorName = "Merge Queue Bot"
+	}
+	authorEmail := strings.TrimSpace(email)
+	if authorEmail == "" {
+		authorEmail = "merge-queue-bot@noreply.localhost"
+	}
+	_, _ = b.runGit(ctx, repoDir, false, "config", "user.name", authorName)
+	_, _ = b.runGit(ctx, repoDir, false, "config", "user.email", authorEmail)
+}
+
+func recordBatchConflict(result *BuildBatchResult, allowBaseDefer bool, prNum int, headSHA, reason string) {
+	if len(result.Included) == 0 && !allowBaseDefer {
+		result.Conflicted = append(result.Conflicted, ConflictedMember{
+			PRNumber: prNum,
+			HeadSHA:  headSHA,
+			Reason:   reason,
+		})
+		return
+	}
+	result.Deferred = append(result.Deferred, DeferredMember{
+		PRNumber: prNum,
+		HeadSHA:  headSHA,
+		Reason:   reason,
+	})
+}
+
+func (b *ExecBuilder) mergeBatchItem(ctx context.Context, repoDir, style string, req BuildBatchRequest, it BatchPRInput) (string, bool) {
+	if style == "squash" {
+		return b.squashMergeItem(ctx, repoDir, req, it)
+	}
+	msg := resolveCommitMessage(req, it, "merge")
+	if out, mErr := b.runGit(ctx, repoDir, false, "merge", "--no-ff", "--no-edit", "--no-verify", "-m", msg, it.HeadSHA); mErr != nil {
+		_, _ = b.runGit(ctx, repoDir, false, "merge", "--abort")
+		_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
+		_, _ = b.runGit(ctx, repoDir, false, "clean", "-fd")
+		return summarizeGitConflict(out, mErr), false
+	}
+	return "", true
+}
+
+func (b *ExecBuilder) squashMergeItem(ctx context.Context, repoDir string, req BuildBatchRequest, it BatchPRInput) (string, bool) {
+	if out, mErr := b.runGit(ctx, repoDir, false, "merge", "--squash", it.HeadSHA); mErr != nil {
+		_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
+		_, _ = b.runGit(ctx, repoDir, false, "clean", "-fd")
+		return summarizeGitConflict(out, mErr), false
+	}
+	// Check if anything is staged before committing (in case changes are already on base).
+	if _, diffErr := b.runGit(ctx, repoDir, false, "diff", "--cached", "--quiet"); diffErr == nil {
+		return "", true
+	}
+	msg := resolveCommitMessage(req, it, "squash")
+	if _, cErr := b.runGit(ctx, repoDir, false, "commit", "--no-verify", "-m", msg); cErr != nil {
+		_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
+		return fmt.Sprintf("squash commit failed: %v", cErr), false
+	}
+	return "", true
+}
+
+func (b *ExecBuilder) pushBatchBranch(ctx context.Context, repoDir string, req BuildBatchRequest, result BuildBatchResult) error {
+	if req.BeforePush != nil {
+		if err := req.BeforePush(result); err != nil {
+			return fmt.Errorf("record candidate before push: %w", err)
+		}
+	}
+	if _, err := b.runGit(ctx, repoDir, true, "push", "--force-with-lease=refs/heads/"+req.BatchBranch+":", "origin", fmt.Sprintf("HEAD:refs/heads/%s", req.BatchBranch)); err != nil {
+		return fmt.Errorf("git push batch branch %s: %w", req.BatchBranch, err)
+	}
+	return nil
 }
 
 // HasFirstParent checks the exact PR history used by snapshot versioning.
@@ -303,6 +322,7 @@ func (b *ExecBuilder) HasFirstParent(ctx context.Context, owner, repo, baseBranc
 	return len(fields) > 1 && strings.EqualFold(fields[1], baseSHA), nil
 }
 
+// DeleteCandidateBranch deletes an ephemeral candidate branch only if it still points to sha.
 func (b *ExecBuilder) DeleteCandidateBranch(ctx context.Context, owner, repo, branch, sha string) error {
 	dir, err := b.prepareRepo(ctx, owner, repo)
 	if err != nil {

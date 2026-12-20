@@ -1,3 +1,4 @@
+// Package config loads and validates static MergeRail deployment configuration.
 package config
 
 import (
@@ -161,55 +162,33 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// Validate checks required static deployment settings.
 var explicitStatusRepo = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 
+// Validate checks required static deployment settings.
 func (c Config) Validate() error {
 	if _, err := forge.ParseType(c.ForgeType); err != nil {
 		return fmt.Errorf("MERGERAIL_FORGE_TYPE: %w", err)
 	}
-	if c.ForgeURL == "" {
-		return errors.New("MERGERAIL_FORGE_URL is required")
-	}
-	parsed, err := url.Parse(c.ForgeURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return fmt.Errorf("MERGERAIL_FORGE_URL must be a valid http(s) URL: %q", c.ForgeURL)
+	if err := validateHTTPURL("MERGERAIL_FORGE_URL", c.ForgeURL, true); err != nil {
+		return err
 	}
 	if c.ForgeToken == "" {
 		return errors.New("MERGERAIL_FORGE_TOKEN is required")
 	}
-	for _, repo := range c.PRStatusRepos {
-		owner, name, _ := strings.Cut(repo, "/")
-		if !explicitStatusRepo.MatchString(repo) || owner == "." || owner == ".." || name == "." || name == ".." {
-			return errors.New("MERGERAIL_PR_STATUS_REPOS must contain explicit owner/repo names")
-		}
+	if err := validatePRStatusRepos(c.PRStatusRepos); err != nil {
+		return err
 	}
 	if strings.TrimSpace(c.SQLitePath) == "" {
 		return errors.New("MERGERAIL_SQLITE_PATH is required")
 	}
-	if c.UpdateChannel != "stable" && c.UpdateChannel != "beta" {
-		return fmt.Errorf("MERGERAIL_UPDATE_CHANNEL must be stable or beta: %q", c.UpdateChannel)
+	if err := c.validateUpdateSettings(); err != nil {
+		return err
 	}
-	if c.UpdateExecutorMode != "disabled" && c.UpdateExecutorMode != "sidecar" && c.UpdateExecutorMode != "webhook" {
-		return fmt.Errorf("MERGERAIL_UPDATE_EXECUTOR_MODE must be disabled, sidecar, or webhook: %q", c.UpdateExecutorMode)
+	if err := validateHTTPURL("MERGERAIL_PUBLIC_URL", c.PublicURL, false); err != nil {
+		return err
 	}
-	if c.UpdateExecutorURL != "" {
-		u, err := url.Parse(c.UpdateExecutorURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("MERGERAIL_UPDATE_EXECUTOR_URL must be a valid http(s) URL: %q", c.UpdateExecutorURL)
-		}
-	}
-	if c.PublicURL != "" {
-		u, err := url.Parse(c.PublicURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("MERGERAIL_PUBLIC_URL must be a valid http(s) URL: %q", c.PublicURL)
-		}
-	}
-	if c.ForgePublicURL != "" {
-		u, err := url.Parse(c.ForgePublicURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("MERGERAIL_FORGE_PUBLIC_URL must be a valid http(s) URL: %q", c.ForgePublicURL)
-		}
+	if err := validateHTTPURL("MERGERAIL_FORGE_PUBLIC_URL", c.ForgePublicURL, false); err != nil {
+		return err
 	}
 	if c.AccessTokenTTLMin < 1 || c.AccessTokenTTLMin > 1440 {
 		return fmt.Errorf("MERGERAIL_ACCESS_TOKEN_TTL_MIN must be in 1..1440: %d", c.AccessTokenTTLMin)
@@ -219,6 +198,40 @@ func (c Config) Validate() error {
 	}
 	if _, ok := diagnostics.ParseLevel(c.LogLevel); !ok {
 		return fmt.Errorf("MERGERAIL_LOG_LEVEL must be debug, info, warn, or error: %q", c.LogLevel)
+	}
+	return nil
+}
+
+func (c Config) validateUpdateSettings() error {
+	if c.UpdateChannel != "stable" && c.UpdateChannel != "beta" {
+		return fmt.Errorf("MERGERAIL_UPDATE_CHANNEL must be stable or beta: %q", c.UpdateChannel)
+	}
+	if c.UpdateExecutorMode != "disabled" && c.UpdateExecutorMode != "sidecar" && c.UpdateExecutorMode != "webhook" {
+		return fmt.Errorf("MERGERAIL_UPDATE_EXECUTOR_MODE must be disabled, sidecar, or webhook: %q", c.UpdateExecutorMode)
+	}
+	return validateHTTPURL("MERGERAIL_UPDATE_EXECUTOR_URL", c.UpdateExecutorURL, false)
+}
+
+func validateHTTPURL(envName, raw string, required bool) error {
+	if raw == "" {
+		if required {
+			return fmt.Errorf("%s is required", envName)
+		}
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%s must be a valid http(s) URL: %q", envName, raw)
+	}
+	return nil
+}
+
+func validatePRStatusRepos(repos []string) error {
+	for _, repo := range repos {
+		owner, name, _ := strings.Cut(repo, "/")
+		if !explicitStatusRepo.MatchString(repo) || owner == "." || owner == ".." || name == "." || name == ".." {
+			return errors.New("MERGERAIL_PR_STATUS_REPOS must contain explicit owner/repo names")
+		}
 	}
 	return nil
 }

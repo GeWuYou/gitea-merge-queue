@@ -74,6 +74,27 @@ func (s *stubStore) CreateOAuthClient(_ context.Context, c domain.OAuthClient) (
 }
 func (s *stubStore) TouchUserLastLogin(_ context.Context, _ string, _ time.Time) error { return s.err }
 
+func assertNoPublish(t *testing.T, sub *Subscriber, label string) {
+	t.Helper()
+	select {
+	case got := <-sub.Events():
+		t.Fatalf("expected no publish on %s, got %v", label, got)
+	case <-time.After(30 * time.Millisecond):
+	}
+}
+
+func assertPublishedTopics(t *testing.T, sub *Subscriber, label string, want []Topic) {
+	t.Helper()
+	select {
+	case got := <-sub.Events():
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s topics = %v, want %v", label, got, want)
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatalf("timed out waiting for %s topics", label)
+	}
+}
+
 func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 	broker := NewBroker(WithCoalesceWindow(0))
 	defer broker.Close()
@@ -94,125 +115,73 @@ func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 	if _, err := obs.UpsertQueueItem(context.Background(), domain.QueueItem{}); err == nil {
 		t.Fatal("expected error from failing inner store")
 	}
-	select {
-	case got := <-sub.Events():
-		t.Fatalf("expected no publish on failed write, got %v", got)
-	case <-time.After(30 * time.Millisecond):
-	}
+	assertNoPublish(t, sub, "failed write")
 
 	inner.err = nil
 	if err := obs.AppendEvent(context.Background(), domain.AuditEvent{Kind: "test"}); err != nil {
 		t.Fatalf("AppendEvent failed: %v", err)
 	}
-	select {
-	case got := <-sub.Events():
-		want := []Topic{TopicAnalytics, TopicEvents, TopicOverview}
-		if !slices.Equal(got, want) {
-			t.Fatalf("got topics %v, want %v", got, want)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("timed out waiting for AppendEvent topics")
-	}
+	assertPublishedTopics(t, sub, "AppendEvent", []Topic{TopicAnalytics, TopicEvents, TopicOverview})
 
 	if _, err := obs.UpsertSystemSettings(context.Background(), domain.SystemSettings{}, 0); err != nil {
 		t.Fatalf("UpsertSystemSettings failed: %v", err)
 	}
-	select {
-	case got := <-sub.Events():
-		want := []Topic{TopicOverview, TopicSettings}
-		if !slices.Equal(got, want) {
-			t.Fatalf("got topics %v, want %v", got, want)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("timed out waiting for UpsertSystemSettings topics")
-	}
+	assertPublishedTopics(t, sub, "UpsertSystemSettings", []Topic{TopicOverview, TopicSettings})
 
 	// UpsertKnownRepo with changed=false must emit zero events (prevents /repos SSE loop).
 	inner.repoChanged = false
 	if err := obs.UpsertKnownRepo(context.Background(), domain.KnownRepo{FullName: "acme/app"}); err != nil {
 		t.Fatalf("UpsertKnownRepo unchanged failed: %v", err)
 	}
-	select {
-	case got := <-sub.Events():
-		t.Fatalf("expected no publish when known_repo metadata unchanged, got %v", got)
-	case <-time.After(30 * time.Millisecond):
-	}
+	assertNoPublish(t, sub, "known_repo metadata unchanged")
 
 	// UpsertKnownRepo with changed=true must emit TopicOverview + TopicRepos.
 	inner.repoChanged = true
 	if err := obs.UpsertKnownRepo(context.Background(), domain.KnownRepo{FullName: "acme/app", DefaultBranch: "trunk"}); err != nil {
 		t.Fatalf("UpsertKnownRepo changed failed: %v", err)
 	}
-	select {
-	case got := <-sub.Events():
-		want := []Topic{TopicOverview, TopicRepos}
-		if !slices.Equal(got, want) {
-			t.Fatalf("got topics %v, want %v", got, want)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("timed out waiting for UpsertKnownRepo topics")
-	}
+	assertPublishedTopics(t, sub, "UpsertKnownRepo", []Topic{TopicOverview, TopicRepos})
 
+	assertAuditAndPrunePublishes(t, obs, sub)
+	assertAccessOpsPublishes(t, obs, sub)
+}
+
+func assertAuditAndPrunePublishes(t *testing.T, obs store.Store, sub *Subscriber) {
+	t.Helper()
 	// AppendSecurityAudit and PruneSecurityAudits publish ONLY TopicAudit (never TopicEvents).
 	if err := obs.AppendSecurityAudit(context.Background(), domain.SecurityAuditLog{Action: domain.AuditActionAdminTokenLogin}); err != nil {
 		t.Fatalf("AppendSecurityAudit failed: %v", err)
 	}
-	select {
-	case got := <-sub.Events():
-		want := []Topic{TopicAudit}
-		if !slices.Equal(got, want) {
-			t.Fatalf("AppendSecurityAudit topics = %v, want %v", got, want)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("timed out waiting for AppendSecurityAudit topics")
-	}
+	assertPublishedTopics(t, sub, "AppendSecurityAudit", []Topic{TopicAudit})
 
 	if err := obs.PruneSecurityAudits(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("PruneSecurityAudits failed: %v", err)
 	}
-	select {
-	case got := <-sub.Events():
-		want := []Topic{TopicAudit}
-		if !slices.Equal(got, want) {
-			t.Fatalf("PruneSecurityAudits topics = %v, want %v", got, want)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("timed out waiting for PruneSecurityAudits topics")
-	}
+	assertPublishedTopics(t, sub, "PruneSecurityAudits", []Topic{TopicAudit})
 
 	// Prune operations publish Events/Analytics and Analytics respectively.
 	if err := obs.PruneAuditEvents(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("PruneAuditEvents failed: %v", err)
 	}
-	select {
-	case got := <-sub.Events():
-		want := []Topic{TopicAnalytics, TopicEvents}
-		if !slices.Equal(got, want) {
-			t.Fatalf("PruneAuditEvents topics = %v, want %v", got, want)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("timed out waiting for PruneAuditEvents topics")
-	}
+	assertPublishedTopics(t, sub, "PruneAuditEvents", []Topic{TopicAnalytics, TopicEvents})
 
 	if err := obs.PruneWebhookDeliveries(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatalf("PruneWebhookDeliveries failed: %v", err)
 	}
-	select {
-	case got := <-sub.Events():
-		want := []Topic{TopicAnalytics}
-		if !slices.Equal(got, want) {
-			t.Fatalf("PruneWebhookDeliveries topics = %v, want %v", got, want)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("timed out waiting for PruneWebhookDeliveries topics")
-	}
+	assertPublishedTopics(t, sub, "PruneWebhookDeliveries", []Topic{TopicAnalytics})
+}
 
+func assertAccessOpsPublishes(t *testing.T, obs store.Store, sub *Subscriber) {
+	t.Helper()
 	// Auth/access mutators publish TopicAccess; RotateAuthSession and TouchUserLastLogin do not.
 	accessOps := []struct {
 		name string
 		fn   func() error
 	}{
-		{"UpsertUserByExternal", func() error { _, e := obs.UpsertUserByExternal(context.Background(), domain.User{Username: "a"}, "viewer"); return e }},
+		{"UpsertUserByExternal", func() error {
+			_, e := obs.UpsertUserByExternal(context.Background(), domain.User{Username: "a"}, "viewer")
+			return e
+		}},
 		{"UpdateUserRoleAndStatus", func() error {
 			_, e := obs.UpdateUserRoleAndStatus(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001", "admin", false)
 			return e
@@ -243,14 +212,7 @@ func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 		if err := op.fn(); err != nil {
 			t.Fatalf("%s failed: %v", op.name, err)
 		}
-		select {
-		case got := <-sub.Events():
-			if !slices.Equal(got, []Topic{TopicAccess}) {
-				t.Fatalf("%s topics = %v, want [access]", op.name, got)
-			}
-		case <-time.After(200 * time.Millisecond):
-			t.Fatalf("timed out waiting for TopicAccess on %s", op.name)
-		}
+		assertPublishedTopics(t, sub, op.name, []Topic{TopicAccess})
 	}
 
 	if _, _, err := obs.RotateAuthSession(context.Background(), "old", "new", time.Now(), "ua", "127.0.0.1"); err != nil {
@@ -259,9 +221,5 @@ func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 	if err := obs.TouchUserLastLogin(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001", time.Now()); err != nil {
 		t.Fatalf("TouchUserLastLogin failed: %v", err)
 	}
-	select {
-	case got := <-sub.Events():
-		t.Fatalf("expected no publish on RotateAuthSession/TouchUserLastLogin, got %v", got)
-	case <-time.After(30 * time.Millisecond):
-	}
+	assertNoPublish(t, sub, "RotateAuthSession/TouchUserLastLogin")
 }
