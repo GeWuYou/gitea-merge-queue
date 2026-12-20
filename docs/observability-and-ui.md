@@ -72,8 +72,8 @@ All `/api/v1/*` routes are defined in `openapi/openapi.yaml`:
 - `POST /api/v1/queues/{owner}/{repo}/items/{pr}/retry`
   - Re-enrolls an ejected PR back into the queue (clears `merge-queue:failed` / adds queue label as appropriate); returns `409 Conflict` if the PR is already queued or no longer open.
 - `GET /api/v1/stream` (Server-Sent Events, `text/event-stream; charset=utf-8`)
-  - Authenticated invalidation stream (`Authorization: Bearer` only, R1 per-topic capability filtering) emitting `connected`, 120ms-coalesced `invalidate` (`{topics, ts}`), and 25s `heartbeat` frames.
-  - The frontend connects via native `fetch` + `ReadableStream` (`frontend/src/api/eventStream.ts` + `useRealtimeStream.ts`), debounces TanStack Query invalidations over 150ms, surfaces live connection state on `/queues` via `<RealtimeStatusBadge />`, relaxes fallback polling (`useAdaptiveRefetchInterval`) to `60s` while connected, and automatically falls back to standard polling intervals (`5s`–`10s`) when disconnected or unavailable.
+  - Authenticated invalidation stream (`Authorization: Bearer` only, R1 per-topic capability filtering across `overview`, `queues`, `events`, `analytics`, `repos`, `policies`, `settings`, `access`, `update`) emitting `connected`, 120ms-coalesced `invalidate` (`{topics, ts}`), and 25s `heartbeat` frames.
+  - The frontend connects via native `fetch` + `ReadableStream` (`frontend/src/api/eventStream.ts` + `useRealtimeStream.ts`), debounces TanStack Query invalidations over 150ms, surfaces interactive live connection state in the global `AppShell` header via `<RealtimeStatusBadge />` (clicking when degraded triggers immediate reconnect + active query catch-up), relaxes fallback polling (`useAdaptiveRefetchInterval`) to `60s` while connected, and automatically falls back to standard polling intervals (`5s`–`10s`) when disconnected or unavailable.
 
 ---
 

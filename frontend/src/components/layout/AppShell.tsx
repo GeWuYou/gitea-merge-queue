@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, Tooltip, TooltipProvi
 import { AppearanceMenu } from './AppearanceMenu'
 import { CommandPalette } from './CommandPalette'
 import { LocaleMenu } from './LocaleMenu'
+import { RealtimeStatusBadge } from './RealtimeStatusBadge'
 import { UpdateDialog } from './UpdateDialog'
 import { UserAccountMenu } from './UserAccountMenu'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
@@ -366,6 +367,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
 
             {/* Right Utility Controls */}
             <div className="flex items-center gap-1.5 shrink-0">
+              <RealtimeStatusBadge />
               {/* Command Palette Trigger */}
               <Button
                 variant="outline"

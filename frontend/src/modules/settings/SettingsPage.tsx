@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -86,6 +86,7 @@ export function SettingsPage() {
     refetchOnReconnect: false,
   })
 
+  const [syncedData, setSyncedData] = useState<SystemSettingsResponse | null>(null)
   const [form, setForm] = useState<SystemSettings | null>(null)
   const [secretInput, setSecretInput] = useState('')
   const [clearSecret, setClearSecret] = useState(false)
@@ -95,17 +96,33 @@ export function SettingsPage() {
   const [backupResult, setBackupResult] = useState<SystemBackupResponse | null>(null)
   const [notifyTestResult, setNotifyTestResult] = useState<NotifyTestResponse | null>(null)
 
+  const applyServerSnapshot = useCallback((next: SystemSettingsResponse) => {
+    setSyncedData(next)
+    setForm({ ...next.settings, notify_events: normalizeEvents(next.settings.notify_events ?? []) })
+    setSecretInput('')
+    setClearSecret(false)
+    setConflictDetected(false)
+  }, [])
+
+  const isDirty = useMemo(() => {
+    if (!form || !syncedData) return false
+    if (secretInput.trim() !== '' || clearSecret) return true
+    const currentNorm = { ...form, notify_events: normalizeEvents(form.notify_events ?? []) }
+    const baseNorm = { ...syncedData.settings, notify_events: normalizeEvents(syncedData.settings.notify_events ?? []) }
+    return JSON.stringify(currentNorm) !== JSON.stringify(baseNorm)
+  }, [form, syncedData, secretInput, clearSecret])
+
   useEffect(() => {
-    if (data) {
-      setForm({
-        ...data.settings,
-        notify_events: normalizeEvents(data.settings.notify_events ?? []),
-      })
-      setSecretInput('')
-      setClearSecret(false)
-      setConflictDetected(false)
+    if (!data || data === syncedData) return
+    if (!syncedData || !isDirty) {
+      applyServerSnapshot(data)
     }
-  }, [data])
+  }, [data, syncedData, isDirty, applyServerSnapshot])
+
+  const hasRemoteUpdate = useMemo(() => {
+    if (!syncedData || !data || !isDirty) return false
+    return JSON.stringify(data) !== JSON.stringify(syncedData)
+  }, [data, syncedData, isDirty])
 
   function handleSectionChange(next: SettingsSection) {
     setSearchParams(
@@ -134,25 +151,11 @@ export function SettingsPage() {
     }
   }
 
-  const isDirty = useMemo(() => {
-    if (!form || !data) return false
-    if (secretInput.trim() !== '' || clearSecret) return true
-    const currentNorm = {
-      ...form,
-      notify_events: normalizeEvents(form.notify_events ?? []),
-    }
-    const baseNorm = {
-      ...data.settings,
-      notify_events: normalizeEvents(data.settings.notify_events ?? []),
-    }
-    return JSON.stringify(currentNorm) !== JSON.stringify(baseNorm)
-  }, [form, data, secretInput, clearSecret])
-
   const saveMut = useMutation({
     mutationFn: async () => {
       if (!form || !data) throw new Error('settings not loaded')
       return api.updateSystemSettings({
-        expected_version: data.version,
+        expected_version: (syncedData ?? data).version,
         clear_notify_webhook_secret: clearSecret,
         settings: {
           ...form,
@@ -162,7 +165,7 @@ export function SettingsPage() {
       })
     },
     onSuccess: (updated: SystemSettingsResponse) => {
-      setConflictDetected(false)
+      applyServerSnapshot(updated)
       qc.setQueryData(['system-settings'], updated)
       void qc.invalidateQueries({ queryKey: ['system-update'] })
       void qc.invalidateQueries({ queryKey: ['auth'] })
@@ -202,14 +205,7 @@ export function SettingsPage() {
   })
 
   function handleReset() {
-    if (!data) return
-    setForm({
-      ...data.settings,
-      notify_events: normalizeEvents(data.settings.notify_events ?? []),
-    })
-    setSecretInput('')
-    setClearSecret(false)
-    setConflictDetected(false)
+    if (data) applyServerSnapshot(data)
   }
 
   function toggleNotifyEvent(ev: NotifyEventType) {
@@ -311,9 +307,31 @@ export function SettingsPage() {
             variant="outline"
             onClick={() => {
               setConflictDetected(false)
-              void refetch()
+              void refetch().then((res) => {
+                if (res.data) applyServerSnapshot(res.data)
+              })
             }}
           >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>{t.settings.reloadLatest}</span>
+          </Button>
+        </div>
+      )}
+
+      {!conflictDetected && hasRemoteUpdate && data && (
+        <div
+          role="alert"
+          data-testid="settings-remote-update-banner"
+          className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="h-4.5 w-4.5 text-[var(--app-warning)] shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-sm font-semibold text-[var(--app-fg)]">{t.settings.remoteUpdateTitle}</div>
+              <p className="text-xs text-[var(--app-fg-muted)]">{t.settings.remoteUpdateDesc}</p>
+            </div>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={() => applyServerSnapshot(data)}>
             <RefreshCw className="h-3.5 w-3.5" />
             <span>{t.settings.reloadLatest}</span>
           </Button>

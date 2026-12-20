@@ -31,7 +31,7 @@ describe('connectEventStream', () => {
         'event: conne',
         'cted\ndata: {"topics":["overview","queues"]}\n\n',
         'event: heartbeat\ndata: {"ts":"2026-12-20T00:00:00Z"}\n\n',
-        'event: invalidate\ndata: {"topics":["queues","events","unknown"]}\n\n',
+        'event: invalidate\ndata: {"topics":["queues","events","access","update","unknown"]}\n\n',
       ]),
     )
 
@@ -47,7 +47,7 @@ describe('connectEventStream', () => {
     })
 
     await vi.waitFor(() => {
-      expect(invalidated).toEqual([['queues', 'events']])
+      expect(invalidated).toEqual([['queues', 'events', 'access', 'update']])
     })
     stop()
 

@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { RefreshCw, ScrollText } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { ScrollText } from 'lucide-react'
 import { api, type AuditEvent } from '@/api/client'
 import {
   AppDataTable,
@@ -13,11 +13,10 @@ import {
   type DataTableColumn,
 } from '@/components/data'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { AppSelect, EmptyState, Input, PageHeader } from '@/components/ui/controls'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
+import { formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -27,7 +26,6 @@ const DEFAULT_PAGE_SIZE = 50
 export function AuditLogPage() {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
-  const qc = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const repoFilter = searchParams.get('repo') ?? ''
@@ -58,7 +56,7 @@ export function AuditLogPage() {
   )
 
   const eventsPollMs = useAdaptiveRefetchInterval(8000)
-  const { data, isLoading, isFetching, isError, refetch } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['events', repoFilter, kindFilter, validPR ?? 0, page, pageSize],
     queryFn: () =>
       api.listEvents({
@@ -172,20 +170,7 @@ export function AuditLogPage() {
       <PageHeader
         title={t.events.title}
         description={t.events.subtitle}
-        actions={
-          <>
-            <Badge variant="neutral">{t.events.totalCount.replace('{count}', String(total))}</Badge>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void qc.invalidateQueries({ queryKey: ['events'] })}
-              disabled={isFetching}
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
-              <span>{t.status.refresh}</span>
-            </Button>
-          </>
-        }
+        actions={<Badge variant="neutral">{t.events.totalCount.replace('{count}', String(total))}</Badge>}
       />
 
       <AppListPanel

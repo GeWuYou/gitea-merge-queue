@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { api, getAccessToken, setAccessToken } from '@/api/client'
+import * as eventStream from '@/api/eventStream'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { useUIStore } from '@/stores/uiStore'
 import { App } from './App'
@@ -668,6 +669,96 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     fireEvent.click(mcpTab)
     await waitFor(() => {
       expect(screen.getByText(/"mcpServers"/)).toBeInTheDocument()
+    })
+  })
+
+  it('mounts interactive RealtimeStatusBadge in AppShell header, hides Dashboard Refresh, renames Repos sync, and protects dirty PoliciesPage edits', async () => {
+    useUIStore.getState().setLocale('en')
+    const streamRef: { onStatus?: (s: eventStream.RealtimeConnectionStatus) => void } = {}
+    const connectSpy = vi.spyOn(eventStream, 'connectEventStream').mockImplementation((opts) => {
+      streamRef.onStatus = opts.onStatus
+      opts.onStatus('reconnecting')
+      return () => {}
+    })
+
+    const fetchMock = createFetchMock()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<App client={client} />)
+
+    // Header RealtimeStatusBadge renders and clicking while reconnecting restarts SSE stream.
+    const badge = await screen.findByTestId('realtime-status-badge')
+    expect(badge.tagName).toBe('BUTTON')
+    expect(badge).toHaveAttribute('data-status', 'reconnecting')
+    expect(screen.queryByRole('button', { name: /^Refresh$/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Reconcile All/i })).toBeInTheDocument()
+
+    fireEvent.click(badge)
+    expect(connectSpy).toHaveBeenCalledTimes(2)
+
+    // When connected, badge becomes a non-clickable status pill.
+    streamRef.onStatus?.('connected')
+    await waitFor(() => {
+      const liveBadge = screen.getByTestId('realtime-status-badge')
+      expect(liveBadge.tagName).toBe('SPAN')
+      expect(liveBadge).toHaveAttribute('data-status', 'connected')
+    })
+
+    // Navigate to /repos -> Sync from Forge button replaces generic Refresh.
+    fireEvent.click(screen.getByRole('link', { name: /Repositories/i }))
+    expect(await screen.findByRole('button', { name: /Sync from Forge/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Refresh$/i })).not.toBeInTheDocument()
+
+    // Navigate to /policies -> verify dirty-form protection against remote SSE policy updates.
+    const basePolicy = {
+      version: 2,
+      enabled: true,
+      dry_run: false,
+      enrollment_mode: 'label' as const,
+      merge_method: 'auto' as const,
+      update_style: 'merge' as const,
+      delete_branch_after_merge: 'repo_default' as const,
+      required_checks_mode: 'branch_protection' as const,
+      on_active_push: 'reverify' as const,
+      max_active_push_retries: 3,
+      ci_timeout_min: 30,
+      ci_appear_timeout_sec: 120,
+      reconcile_active_sec: 10,
+      reconcile_idle_sec: 60,
+      cancel_superseded_main_ci: true,
+      cancel_queued_pr_ci: false,
+      batch_enabled: false,
+      batch_max_size: 3,
+      batch_min_wait_sec: 15,
+      batch_fallback_strategy: 'bisect' as const,
+      batch_commit_style: 'merge' as const,
+      labels: { queue: 'merge-queue', failed: 'merge-queue:failed' },
+      priority_weights: {},
+      repo_allowlist: ['acme/*'],
+      repo_denylist: [],
+      superseded_main_workflows: ['ci.yml'],
+      hold_labels: ['wip'],
+    }
+    vi.spyOn(api, 'getGlobalPolicy')
+      .mockResolvedValueOnce(basePolicy)
+      .mockResolvedValueOnce({ ...basePolicy, version: 3, repo_allowlist: ['remote/*'] })
+    vi.spyOn(api, 'listPools').mockResolvedValue({ pools: [] })
+    vi.spyOn(api, 'listRepoOverrides').mockResolvedValue({ overrides: [] })
+
+    fireEvent.click(screen.getByRole('link', { name: /Policies & Pools/i }))
+    const allowInput = (await screen.findByDisplayValue('acme/*')) as HTMLInputElement
+    fireEvent.change(allowInput, { target: { value: 'acme/*, local/*' } })
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+
+    await client.invalidateQueries({ queryKey: ['policy-global'] })
+    expect(await screen.findByTestId('policies-remote-update-banner')).toBeInTheDocument()
+    expect(allowInput.value).toBe('acme/*, local/*')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload latest' }))
+    await waitFor(() => {
+      expect(allowInput.value).toBe('remote/*')
+      expect(screen.queryByTestId('policies-remote-update-banner')).not.toBeInTheDocument()
     })
   })
 })

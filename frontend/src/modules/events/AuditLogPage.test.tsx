@@ -48,6 +48,7 @@ describe('AuditLogPage URL-synced AppPagination', () => {
 
     // Wait for events & pagination to load, then open Items per page selector and pick 20 / page
     const pageSizeTrigger = await screen.findByRole('combobox', { name: 'Items per page' })
+    expect(screen.queryByRole('button', { name: /^Refresh$/i })).not.toBeInTheDocument()
     expect(listEventsSpy).toHaveBeenCalledWith(expect.objectContaining({ limit: 50, offset: 50 }))
     expect(screen.getByTestId('audit-loc')).toHaveTextContent('/events?page=2')
 
