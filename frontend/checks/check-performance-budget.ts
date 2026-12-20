@@ -121,15 +121,21 @@ export function checkPerformanceBudget(
     const kb = gzipKb(abs)
     if (kb > largestAsyncChunkGzipKb) largestAsyncChunkGzipKb = kb
     if (kb > config.maxAsyncChunkGzipKb) {
-      violations.push(`Async chunk ${entry.file} is ${kb.toFixed(2)} KB gzip (budget ${config.maxAsyncChunkGzipKb} KB)`)
+      violations.push(
+        `Async chunk ${entry.file} is ${kb.toFixed(2)} KB gzip (budget ${config.maxAsyncChunkGzipKb} KB)`,
+      )
     }
   }
 
   if (entryJsGzipKb > config.maxEntryJsGzipKb) {
-    violations.push(`Entry JS gzip size is ${entryJsGzipKb.toFixed(2)} KB (budget ${config.maxEntryJsGzipKb} KB)`)
+    violations.push(
+      `Entry JS gzip size is ${entryJsGzipKb.toFixed(2)} KB (budget ${config.maxEntryJsGzipKb} KB)`,
+    )
   }
   if (entryCssGzipKb > config.maxEntryCssGzipKb) {
-    violations.push(`Entry CSS gzip size is ${entryCssGzipKb.toFixed(2)} KB (budget ${config.maxEntryCssGzipKb} KB)`)
+    violations.push(
+      `Entry CSS gzip size is ${entryCssGzipKb.toFixed(2)} KB (budget ${config.maxEntryCssGzipKb} KB)`,
+    )
   }
 
   return {

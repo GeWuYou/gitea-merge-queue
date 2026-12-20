@@ -5,7 +5,10 @@ import * as csstree from 'css-tree'
 
 export interface ThemeTokenViolation {
   rule:
-    'missing-required-token' | 'chart-token-accent-override' | 'incomplete-accent-preset' | 'undefined-token-reference'
+    | 'missing-required-token'
+    | 'chart-token-accent-override'
+    | 'incomplete-accent-preset'
+    | 'undefined-token-reference'
   file: string
   message: string
 }
