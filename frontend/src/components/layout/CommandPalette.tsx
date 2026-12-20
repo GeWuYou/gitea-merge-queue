@@ -23,16 +23,8 @@ import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
 export function CommandPalette() {
-  const {
-    locale,
-    theme,
-    commandOpen,
-    setCommandOpen,
-    toggleTheme,
-    toggleLocale,
-    setUpdateModalOpen,
-    showToast,
-  } = useUIStore()
+  const { locale, theme, commandOpen, setCommandOpen, toggleTheme, toggleLocale, setUpdateModalOpen, showToast } =
+    useUIStore()
   const t = getMessages(locale)
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -147,9 +139,7 @@ export function CommandPalette() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return commands
-    return commands.filter(
-      (c) => c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q),
-    )
+    return commands.filter((c) => c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q))
   }, [commands, query])
 
   function runItem(fn: () => void) {

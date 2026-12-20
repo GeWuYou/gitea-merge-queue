@@ -240,9 +240,7 @@ describe('SettingsPage admin workspace', () => {
 
   it('shows 409 conflict reload notice when concurrent update fails', async () => {
     vi.spyOn(api, 'getSystemSettings').mockResolvedValue(makeSettingsResponse())
-    vi.spyOn(api, 'updateSystemSettings').mockRejectedValue(
-      new ApiError(409, 'version_conflict', 'version conflict'),
-    )
+    vi.spyOn(api, 'updateSystemSettings').mockRejectedValue(new ApiError(409, 'version_conflict', 'version conflict'))
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(

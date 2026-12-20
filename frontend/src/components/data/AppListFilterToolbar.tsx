@@ -58,10 +58,7 @@ export function AppListFilterToolbar({
 
   return (
     <div
-      className={cn(
-        'px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--app-border)] flex flex-col gap-3',
-        className,
-      )}
+      className={cn('px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--app-border)] flex flex-col gap-3', className)}
     >
       <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 sm:gap-3 min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
@@ -88,9 +85,7 @@ export function AppListFilterToolbar({
             </div>
           )}
           {filters && (
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 min-w-0">
-              {filters}
-            </div>
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 min-w-0">{filters}</div>
           )}
         </div>
 
@@ -103,13 +98,7 @@ export function AppListFilterToolbar({
             )}
             <div className="flex items-center gap-2">
               {appliedFilters.length > 0 && onResetAll && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="lg:hidden"
-                  onClick={onResetAll}
-                >
+                <Button type="button" variant="ghost" size="sm" className="lg:hidden" onClick={onResetAll}>
                   <X className="h-3.5 w-3.5" />
                   <span>{t.resetFilters}</span>
                 </Button>
@@ -121,11 +110,7 @@ export function AppListFilterToolbar({
       </div>
 
       {quickFilters && quickFilters.length > 0 && onQuickFilterChange && (
-        <div
-          role="group"
-          aria-label={quickFilterAriaLabel}
-          className="flex flex-wrap items-center gap-1.5"
-        >
+        <div role="group" aria-label={quickFilterAriaLabel} className="flex flex-wrap items-center gap-1.5">
           {quickFilters.map((chip) => {
             const active = activeQuickFilter === chip.id
             return (

@@ -45,10 +45,7 @@ export function DashboardPage() {
     queryFn: api.getOverview,
     refetchInterval: fastPollMs,
   })
-  const {
-    data: analytics,
-    isLoading: loadingAnalytics,
-  } = useQuery({
+  const { data: analytics, isLoading: loadingAnalytics } = useQuery({
     queryKey: ['analytics', timeWindow, selectedRepo, tzOffsetMin],
     queryFn: () =>
       api.getAnalytics({
@@ -105,10 +102,7 @@ export function DashboardPage() {
     for (const q of queues) names.add(q.repo_full_name)
     for (const r of analytics?.repos ?? []) names.add(r.repo_full_name)
     if (selectedRepo) names.add(selectedRepo)
-    return [
-      { value: '', label: t.dashboard.allRepos },
-      ...[...names].sort().map((n) => ({ value: n, label: n })),
-    ]
+    return [{ value: '', label: t.dashboard.allRepos }, ...[...names].sort().map((n) => ({ value: n, label: n }))]
   }, [queues, analytics?.repos, selectedRepo, t.dashboard.allRepos])
 
   const windowTabs: { id: TimeWindow; label: string }[] = [
@@ -409,9 +403,7 @@ export function DashboardPage() {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">
-                          {ev.message}
-                        </p>
+                        <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">{ev.message}</p>
                       </div>
                     </li>
                   )

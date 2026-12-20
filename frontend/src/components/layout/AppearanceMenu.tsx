@@ -25,12 +25,7 @@ export function AppearanceMenu({ triggerClassName, align = 'end' }: AppearanceMe
     <Popover>
       <Tooltip content={t.appearance.title} side="bottom">
         <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t.appearance.title}
-            className={triggerClassName}
-          >
+          <Button variant="ghost" size="icon" aria-label={t.appearance.title} className={triggerClassName}>
             <Palette className="h-4.5 w-4.5" />
           </Button>
         </PopoverTrigger>

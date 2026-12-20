@@ -1,12 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Check, Copy, Lock, ShieldCheck } from 'lucide-react'
-import {
-  api,
-  type SecurityAuditCategory,
-  type SecurityAuditLog,
-  type SecurityAuditResult,
-} from '@/api/client'
+import { api, type SecurityAuditCategory, type SecurityAuditLog, type SecurityAuditResult } from '@/api/client'
 import {
   AppDataTable,
   AppListFilterToolbar,

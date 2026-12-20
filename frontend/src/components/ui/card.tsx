@@ -64,9 +64,7 @@ export function DomainCard({
             <h2 className="text-[15px] sm:text-base font-semibold tracking-tight text-[var(--app-fg)] leading-snug break-words">
               {title}
             </h2>
-            {description && (
-              <p className="text-xs text-[var(--app-fg-muted)] mt-0.5 leading-relaxed">{description}</p>
-            )}
+            {description && <p className="text-xs text-[var(--app-fg-muted)] mt-0.5 leading-relaxed">{description}</p>}
           </div>
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full sm:shrink-0">{actions}</div>}

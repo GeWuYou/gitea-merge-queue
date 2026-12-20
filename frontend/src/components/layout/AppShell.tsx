@@ -41,15 +41,8 @@ interface AppShellProps {
 }
 
 export function AppShell({ authRequired, user }: AppShellProps) {
-  const {
-    locale,
-    sidebarCollapsed,
-    toggleSidebar,
-    setUpdateModalOpen,
-    setCommandOpen,
-    toast,
-    clearToast,
-  } = useUIStore()
+  const { locale, sidebarCollapsed, toggleSidebar, setUpdateModalOpen, setCommandOpen, toast, clearToast } =
+    useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()
@@ -106,9 +99,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           { to: '/repos', label: t.nav.repos, icon: FolderGit2, end: false, badge: 0 },
           { to: '/policies', label: t.nav.policies, icon: Sliders, end: false, badge: 0 },
           { to: '/events', label: t.nav.events, icon: ScrollText, end: false, badge: 0 },
-          ...(authRequired
-            ? [{ to: '/access', label: t.nav.access, icon: KeyRound, end: false, badge: 0 }]
-            : []),
+          ...(authRequired ? [{ to: '/access', label: t.nav.access, icon: KeyRound, end: false, badge: 0 }] : []),
           ...(isAdmin
             ? [
                 { to: '/audit', label: t.nav.audit, icon: ShieldCheck, end: false, badge: 0 },
@@ -153,9 +144,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
             )}
             {group.items.map((item) => {
               const Icon = item.icon
-              const isActive = item.end
-                ? location.pathname === item.to
-                : location.pathname.startsWith(item.to)
+              const isActive = item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
               return (
                 <Tooltip key={item.to} content={item.label} disabled={!collapsed}>
                   <NavLink
@@ -192,10 +181,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
 
   const renderBotStatusCard = (avatarClass: string, spacingClass: string, footerRight?: React.ReactNode) => (
     <div
-      className={cn(
-        'rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3',
-        spacingClass,
-      )}
+      className={cn('rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3', spacingClass)}
     >
       <div className="flex items-center gap-2.5 min-w-0">
         <span
@@ -277,9 +263,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                     aria-label={t.update.title}
                     className="mt-0.5 inline-flex items-center gap-1.5 max-w-full rounded-md px-1 -ml-1 py-0.5 text-left hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                   >
-                    <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">
-                      {displayVersion}
-                    </span>
+                    <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">{displayVersion}</span>
                     {hasUpdate ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-[10px] font-semibold">
                         <ArrowUpCircle className="h-2.5 w-2.5" />
@@ -320,7 +304,9 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                     )}
                   </Button>
                 </Tooltip>
-                <Tooltip content={`${overview?.bot_login || 'bot'} · ${overview?.global_dry_run ? t.status.dryRun : t.status.live}`}>
+                <Tooltip
+                  content={`${overview?.bot_login || 'bot'} · ${overview?.global_dry_run ? t.status.dryRun : t.status.live}`}
+                >
                   <div className="mx-auto h-10 w-10 rounded-xl bg-[var(--app-surface-muted)] border border-[var(--app-border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--app-fg)] relative">
                     {botInitial}
                     <span
@@ -363,7 +349,11 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                   aria-label={sidebarCollapsed ? t.nav.expand : t.nav.collapse}
                   onClick={toggleSidebar}
                 >
-                  {sidebarCollapsed ? <PanelLeftOpen className="h-4.5 w-4.5" /> : <PanelLeftClose className="h-4.5 w-4.5" />}
+                  {sidebarCollapsed ? (
+                    <PanelLeftOpen className="h-4.5 w-4.5" />
+                  ) : (
+                    <PanelLeftClose className="h-4.5 w-4.5" />
+                  )}
                 </Button>
               </Tooltip>
 

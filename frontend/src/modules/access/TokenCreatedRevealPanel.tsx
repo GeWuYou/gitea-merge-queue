@@ -112,11 +112,7 @@ export function TokenCreatedRevealPanel({ plainToken, origin, onClose }: TokenCr
         </Button>
       </div>
 
-      <Tabs
-        value={revealTab}
-        onValueChange={(v) => setRevealTab(v as RevealSnippetTab)}
-        className="space-y-3"
-      >
+      <Tabs value={revealTab} onValueChange={(v) => setRevealTab(v as RevealSnippetTab)} className="space-y-3">
         <TabsList className="w-full justify-start">
           <TabsTrigger value="bearer">{t.access.tokenTabBearer}</TabsTrigger>
           <TabsTrigger value="prometheus">{t.access.tokenTabPrometheus}</TabsTrigger>

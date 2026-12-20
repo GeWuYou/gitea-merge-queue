@@ -14,12 +14,7 @@ interface AccessTokensTabProps {
   onOpenSessions: () => void
 }
 
-export function AccessTokensTab({
-  tokens,
-  isAdmin,
-  isOperatorOrAbove,
-  onOpenSessions,
-}: AccessTokensTabProps) {
+export function AccessTokensTab({ tokens, isAdmin, isOperatorOrAbove, onOpenSessions }: AccessTokensTabProps) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()

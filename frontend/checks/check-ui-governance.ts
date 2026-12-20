@@ -128,7 +128,7 @@ function findSingleArgFormatRelativeTimeCalls(content: string): number[] {
           continue
         }
         if (ch === quote) quote = null
-      } else if (ch === '\'' || ch === '"' || ch === '`') {
+      } else if (ch === "'" || ch === '"' || ch === '`') {
         quote = ch
         hasContent = true
       } else if (ch === '(' || ch === '[' || ch === '{') {
@@ -246,7 +246,8 @@ export function checkSourceFile(relPath: string, content: string): GovernanceVio
         rule: 'no-native-controls',
         file: relPath,
         line: lineNumberAt(content, m.index),
-        message: 'Forbidden native browser control <input type="...">; use shared design-system controls (e.g. <AppCheckbox />)',
+        message:
+          'Forbidden native browser control <input type="...">; use shared design-system controls (e.g. <AppCheckbox />)',
       })
     }
   }

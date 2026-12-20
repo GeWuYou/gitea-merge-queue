@@ -31,9 +31,7 @@ describe('AppListFilterToolbar', () => {
         onQuickFilterChange={onQuick}
         quickFilterAriaLabel="Status filters"
         countBadge="2 / 3"
-        appliedFilters={[
-          { key: 'pool', label: 'Pool', value: 'default', onRemove: onRemovePool },
-        ]}
+        appliedFilters={[{ key: 'pool', label: 'Pool', value: 'default', onRemove: onRemovePool }]}
         onResetAll={onResetAll}
       />,
     )

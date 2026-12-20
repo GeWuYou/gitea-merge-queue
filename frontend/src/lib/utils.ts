@@ -24,10 +24,7 @@ function toValidDate(input?: string | number | Date | null): Date | null {
 const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>()
 const numberFormatters = new Map<string, Intl.NumberFormat>()
 
-function getCachedDateTimeFormatter(
-  kind: 'datetime' | 'date' | 'time',
-  locale: Locale,
-): Intl.DateTimeFormat {
+function getCachedDateTimeFormatter(kind: 'datetime' | 'date' | 'time', locale: Locale): Intl.DateTimeFormat {
   const intlLocale = toIntlLocale(locale)
   const key = `${kind}:${intlLocale}`
   let fmt = dateTimeFormatters.get(key)

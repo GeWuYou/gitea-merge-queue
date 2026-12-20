@@ -177,9 +177,7 @@ export function PageHeader({
           <p className="text-xs sm:text-sm text-[var(--app-fg-muted)] max-w-3xl leading-relaxed">{description}</p>
         )}
       </div>
-      {actions && (
-        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full sm:justify-end">{actions}</div>
-      )}
+      {actions && <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full sm:justify-end">{actions}</div>}
     </div>
   )
 }

@@ -46,9 +46,7 @@ function isPinnedColumn<T>(col: DataTableColumn<T>, index: number): boolean {
 
 function buildDefaultState<T>(columns: readonly DataTableColumn<T>[]): StoredColumnState {
   const order = columns.map((c) => c.key)
-  const visibleKeys = columns
-    .filter((c, i) => isPinnedColumn(c, i) || !c.defaultHidden)
-    .map((c) => c.key)
+  const visibleKeys = columns.filter((c, i) => isPinnedColumn(c, i) || !c.defaultHidden).map((c) => c.key)
   return { visibleKeys, order }
 }
 

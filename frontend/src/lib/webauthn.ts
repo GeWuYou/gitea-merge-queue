@@ -46,9 +46,7 @@ export function base64urlToBuffer(raw: string): ArrayBuffer {
 
 export function bufferToBase64url(buf: ArrayBuffer | ArrayBufferView): string {
   const bytes =
-    buf instanceof ArrayBuffer
-      ? new Uint8Array(buf)
-      : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+    buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
   let binary = ''
   for (let i = 0; i < bytes.byteLength; i += 1) {
     binary += String.fromCharCode(bytes[i])

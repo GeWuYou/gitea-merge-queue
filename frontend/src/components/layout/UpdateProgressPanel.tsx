@@ -19,12 +19,7 @@ interface UpdateProgressPanelProps {
   upgradedReady: boolean
 }
 
-export function UpdateProgressPanel({
-  activeOp,
-  isSucceeded,
-  reconnecting,
-  upgradedReady,
-}: UpdateProgressPanelProps) {
+export function UpdateProgressPanel({ activeOp, isSucceeded, reconnecting, upgradedReady }: UpdateProgressPanelProps) {
   const { locale } = useUIStore()
   const t = getMessages(locale)
   const currentStageIdx = STAGES.findIndex((s) => s.key === activeOp?.state)
@@ -76,7 +71,11 @@ export function UpdateProgressPanel({
                     : 'border-[var(--app-border)] bg-[var(--app-surface)]/50 text-[var(--app-fg-faint)]'
               }`}
             >
-              {done ? <Check className="h-3.5 w-3.5 shrink-0" /> : <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />}
+              {done ? (
+                <Check className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
+              )}
               <span className="truncate">{t.update.stages[st.labelKey]}</span>
             </div>
           )

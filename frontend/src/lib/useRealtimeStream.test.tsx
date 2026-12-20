@@ -90,7 +90,9 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
       capturedOnInvalidate?.(['settings'])
       vi.advanceTimersByTime(160)
     })
-    expect(invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0])).toEqual(['system-settings'])
+    expect(invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0])).toEqual([
+      'system-settings',
+    ])
 
     // Reconnect from reconnecting -> connected invalidates all domain prefixes with refetchType: 'active'.
     invalidateSpy.mockClear()
@@ -99,7 +101,9 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
       capturedOnStatus?.('connected')
     })
     expect(useUIStore.getState().realtimeStatus).toBe('connected')
-    expect(invalidateSpy.mock.calls.every((c) => (c[0] as { refetchType?: string }).refetchType === 'active')).toBe(true)
+    expect(invalidateSpy.mock.calls.every((c) => (c[0] as { refetchType?: string }).refetchType === 'active')).toBe(
+      true,
+    )
     const recoveryKeys = invalidateSpy.mock.calls.map((c) => (c[0] as { queryKey: string[] }).queryKey[0])
     expect(recoveryKeys).toEqual(
       expect.arrayContaining([

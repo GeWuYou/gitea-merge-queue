@@ -12,18 +12,10 @@ import { useUIStore } from '@/stores/uiStore'
 const DashboardPage = lazy(() =>
   import('@/modules/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
 )
-const QueuesPage = lazy(() =>
-  import('@/modules/queues/QueuesPage').then((m) => ({ default: m.QueuesPage })),
-)
-const PoliciesPage = lazy(() =>
-  import('@/modules/policies/PoliciesPage').then((m) => ({ default: m.PoliciesPage })),
-)
-const ReposPage = lazy(() =>
-  import('@/modules/repos/ReposPage').then((m) => ({ default: m.ReposPage })),
-)
-const AuditLogPage = lazy(() =>
-  import('@/modules/events/AuditLogPage').then((m) => ({ default: m.AuditLogPage })),
-)
+const QueuesPage = lazy(() => import('@/modules/queues/QueuesPage').then((m) => ({ default: m.QueuesPage })))
+const PoliciesPage = lazy(() => import('@/modules/policies/PoliciesPage').then((m) => ({ default: m.PoliciesPage })))
+const ReposPage = lazy(() => import('@/modules/repos/ReposPage').then((m) => ({ default: m.ReposPage })))
+const AuditLogPage = lazy(() => import('@/modules/events/AuditLogPage').then((m) => ({ default: m.AuditLogPage })))
 const SecurityAuditPage = lazy(() =>
   import('@/modules/audit/SecurityAuditPage').then((m) => ({ default: m.SecurityAuditPage })),
 )
@@ -33,9 +25,7 @@ const AccessControlPage = lazy(() =>
 const CliAuthorizePage = lazy(() =>
   import('@/modules/access/CliAuthorizePage').then((m) => ({ default: m.CliAuthorizePage })),
 )
-const SettingsPage = lazy(() =>
-  import('@/modules/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
-)
+const SettingsPage = lazy(() => import('@/modules/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 function RouteFallback() {
   const locale = useUIStore((s) => s.locale)
@@ -133,17 +123,94 @@ function AppContent() {
     <BrowserRouter>
       <Routes>
         <Route element={<AppShell authRequired={Boolean(auth?.auth_required)} user={auth?.user} />}>
-          <Route path="/" element={<LazyRoute><DashboardPage /></LazyRoute>} />
-          <Route path="/queues" element={<LazyRoute><QueuesPage /></LazyRoute>} />
-          <Route path="/policies" element={<LazyRoute><PoliciesPage /></LazyRoute>} />
-          <Route path="/repos" element={<LazyRoute><ReposPage /></LazyRoute>} />
-          <Route path="/events" element={<LazyRoute><AuditLogPage /></LazyRoute>} />
-          <Route path="/access" element={<LazyRoute><AccessControlPage /></LazyRoute>} />
-          <Route path="/audit" element={<LazyRoute><SecurityAuditPage /></LazyRoute>} />
-          <Route path="/settings" element={<LazyRoute><SettingsPage /></LazyRoute>} />
-          <Route path="/auth/cli" element={<LazyRoute><CliAuthorizePage /></LazyRoute>} />
-          <Route path="/cli/authorize/:requestId" element={<LazyRoute><CliAuthorizePage /></LazyRoute>} />
-          <Route path="/cli/authorize" element={<LazyRoute><CliAuthorizePage /></LazyRoute>} />
+          <Route
+            path="/"
+            element={
+              <LazyRoute>
+                <DashboardPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/queues"
+            element={
+              <LazyRoute>
+                <QueuesPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/policies"
+            element={
+              <LazyRoute>
+                <PoliciesPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/repos"
+            element={
+              <LazyRoute>
+                <ReposPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/events"
+            element={
+              <LazyRoute>
+                <AuditLogPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/access"
+            element={
+              <LazyRoute>
+                <AccessControlPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/audit"
+            element={
+              <LazyRoute>
+                <SecurityAuditPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <LazyRoute>
+                <SettingsPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/auth/cli"
+            element={
+              <LazyRoute>
+                <CliAuthorizePage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/cli/authorize/:requestId"
+            element={
+              <LazyRoute>
+                <CliAuthorizePage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/cli/authorize"
+            element={
+              <LazyRoute>
+                <CliAuthorizePage />
+              </LazyRoute>
+            }
+          />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

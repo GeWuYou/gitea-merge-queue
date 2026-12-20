@@ -232,11 +232,7 @@ export function SettingsPage() {
     return (
       <div className="min-w-0 space-y-6" data-testid="settings-access-denied">
         <PageHeader title={t.settings.title} description={t.settings.subtitle} />
-        <EmptyState
-          icon={ShieldAlert}
-          title={t.settings.accessDeniedTitle}
-          description={t.settings.accessDeniedDesc}
-        />
+        <EmptyState icon={ShieldAlert} title={t.settings.accessDeniedTitle} description={t.settings.accessDeniedDesc} />
       </div>
     )
   }
@@ -274,12 +270,7 @@ export function SettingsPage() {
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>{t.settings.reset}</span>
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!isDirty || saveMut.isPending}
-                onClick={() => saveMut.mutate()}
-              >
+              <Button type="button" size="sm" disabled={!isDirty || saveMut.isPending} onClick={() => saveMut.mutate()}>
                 <Save className="h-3.5 w-3.5" />
                 <span>{saveMut.isPending ? t.settings.saving : t.settings.save}</span>
               </Button>
@@ -465,7 +456,9 @@ export function SettingsPage() {
                       onClick={() => probeMut.mutate()}
                     >
                       <Activity className="h-3.5 w-3.5" />
-                      <span>{probeMut.isPending ? t.settings.diagnostics.probing : t.settings.diagnostics.probeBtn}</span>
+                      <span>
+                        {probeMut.isPending ? t.settings.diagnostics.probing : t.settings.diagnostics.probeBtn}
+                      </span>
                     </Button>
                   }
                 >
@@ -615,7 +608,9 @@ export function SettingsPage() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="settings-sec-audit-retention">{t.settings.maintenance.securityAuditRetentionDays}</Label>
+                      <Label htmlFor="settings-sec-audit-retention">
+                        {t.settings.maintenance.securityAuditRetentionDays}
+                      </Label>
                       <Input
                         id="settings-sec-audit-retention"
                         type="number"

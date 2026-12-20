@@ -3,7 +3,15 @@ import { useQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import { api, type QueueItemDiagnostics } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Skeleton } from '@/components/ui/controls'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  Skeleton,
+} from '@/components/ui/controls'
 import { formatDateTime } from '@/lib/utils'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import type { Locale } from '@/locales'
@@ -76,10 +84,13 @@ const messages = {
       none: '',
     },
   },
-} satisfies Record<Locale, {
-  reasons: Record<QueueItemDiagnostics['reason'], string>
-  actions: Record<QueueItemDiagnostics['next_action'], string>
-} & Record<string, unknown>>
+} satisfies Record<
+  Locale,
+  {
+    reasons: Record<QueueItemDiagnostics['reason'], string>
+    actions: Record<QueueItemDiagnostics['next_action'], string>
+  } & Record<string, unknown>
+>
 
 type DiagnosticProps = {
   repo: string
@@ -102,7 +113,9 @@ export function QueueDiagnosticButton({ repo, pr, attemptId, compact }: Diagnost
       <DialogContent data-testid="queue-diagnostics-dialog">
         <DialogHeader>
           <DialogTitle>{t.button}</DialogTitle>
-          <DialogDescription className="break-words">{repo} #{pr}</DialogDescription>
+          <DialogDescription className="break-words">
+            {repo} #{pr}
+          </DialogDescription>
         </DialogHeader>
         {open && <DiagnosticDetails repo={repo} pr={pr} attemptId={attemptId} locale={locale} />}
       </DialogContent>
@@ -123,8 +136,12 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
   if (error) {
     return (
       <div className="mt-4 space-y-3">
-        <p role="alert" className="text-sm">{t.failure}</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>{t.refresh}</Button>
+        <p role="alert" className="text-sm">
+          {t.failure}
+        </p>
+        <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
+          {t.refresh}
+        </Button>
       </div>
     )
   }
@@ -139,21 +156,32 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
       <p className="font-semibold">{t.reasons[data.reason] ?? t.reasons.unknown}</p>
       <dl className="space-y-1 text-[var(--app-fg-muted)]">
         <div className="flex flex-wrap gap-x-2">
-          <dt>{t.observed}</dt><dd><time dateTime={data.observed_at}>{formatDate(data.observed_at)}</time></dd>
+          <dt>{t.observed}</dt>
+          <dd>
+            <time dateTime={data.observed_at}>{formatDate(data.observed_at)}</time>
+          </dd>
         </div>
         {data.since && (
           <div className="flex flex-wrap gap-x-2">
-            <dt>{t.since}</dt><dd><time dateTime={data.since}>{formatDate(data.since)}</time></dd>
+            <dt>{t.since}</dt>
+            <dd>
+              <time dateTime={data.since}>{formatDate(data.since)}</time>
+            </dd>
           </div>
         )}
         {data.dependencies && (
           <div className="flex flex-wrap gap-x-2">
-            <dt>{t.dependencies}</dt><dd>{data.dependencies.map((n) => `#${n}`).join(', ')}</dd>
+            <dt>{t.dependencies}</dt>
+            <dd>{data.dependencies.map((n) => `#${n}`).join(', ')}</dd>
           </div>
         )}
         {data.candidate_sha && (
           <div className="flex flex-wrap gap-x-2">
-            <dt>{t.candidate}</dt><dd className="font-mono break-all">{data.candidate_pr_number ? `#${data.candidate_pr_number} ` : ''}{data.candidate_sha}</dd>
+            <dt>{t.candidate}</dt>
+            <dd className="font-mono break-all">
+              {data.candidate_pr_number ? `#${data.candidate_pr_number} ` : ''}
+              {data.candidate_sha}
+            </dd>
           </div>
         )}
       </dl>
@@ -162,12 +190,25 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
           <h3 className="font-medium">{t.evidence}</h3>
           <ul className="space-y-2">
             {data.evidence.map((entry, index) => (
-              <li key={`${entry.kind}-${entry.observed_at ?? ''}-${index}`} className="space-y-0.5 text-[var(--app-fg-muted)]">
+              <li
+                key={`${entry.kind}-${entry.observed_at ?? ''}-${index}`}
+                className="space-y-0.5 text-[var(--app-fg-muted)]"
+              >
                 <p className="break-words">{entry.message}</p>
-                {entry.observed_at && <time className="block text-xs" dateTime={entry.observed_at}>{formatDate(entry.observed_at)}</time>}
+                {entry.observed_at && (
+                  <time className="block text-xs" dateTime={entry.observed_at}>
+                    {formatDate(entry.observed_at)}
+                  </time>
+                )}
                 {entry.url && (
-                  <a href={entry.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[var(--app-primary-text)] hover:underline">
-                    {t.open}<ExternalLink className="h-3.5 w-3.5" />
+                  <a
+                    href={entry.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--app-primary-text)] hover:underline"
+                  >
+                    {t.open}
+                    <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
               </li>

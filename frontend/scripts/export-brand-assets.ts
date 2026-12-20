@@ -36,9 +36,7 @@ function readVar(block: string, name: string): string {
 
 function readThemePalette(css: string, mode: 'light' | 'dark'): BrandMarkPalette {
   const block =
-    mode === 'light'
-      ? extractBlock(css, /:root\s*\{/)
-      : extractBlock(css, /:root\[data-theme=['"]dark['"]\]/)
+    mode === 'light' ? extractBlock(css, /:root\s*\{/) : extractBlock(css, /:root\[data-theme=['"]dark['"]\]/)
   return {
     primary: readVar(block, '--app-primary'),
     secondary: readVar(block, '--app-accent-secondary'),
@@ -133,7 +131,11 @@ async function rasterizeWithChromium(
     let msgId = 0
     const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
     ws.addEventListener('message', (ev) => {
-      const data = JSON.parse(String(ev.data)) as { id?: number; result?: Record<string, unknown>; error?: { message: string } }
+      const data = JSON.parse(String(ev.data)) as {
+        id?: number
+        result?: Record<string, unknown>
+        error?: { message: string }
+      }
       if (typeof data.id === 'number' && pending.has(data.id)) {
         const entry = pending.get(data.id)!
         pending.delete(data.id)

@@ -14,9 +14,7 @@ const ITEMS: Item[] = Array.from({ length: 15 }, (_, idx) => ({
   name: `repo-${idx + 1}`,
 }))
 
-const COLUMNS: DataTableColumn<Item>[] = [
-  { key: 'name', label: 'Name', render: (r) => r.name },
-]
+const COLUMNS: DataTableColumn<Item>[] = [{ key: 'name', label: 'Name', render: (r) => r.name }]
 
 describe('AppDataTable', () => {
   beforeEach(() => {

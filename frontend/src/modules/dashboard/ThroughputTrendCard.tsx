@@ -22,10 +22,7 @@ export function ThroughputTrendCard({ trends, isLoading }: ThroughputTrendCardPr
   const isCompact = chartWidth > 0 && chartWidth < 480
 
   const hasData = useMemo(
-    () =>
-      trends.some(
-        (p) => p.merged > 0 || p.branch_updates > 0 || p.ejected > 0 || p.cancelled_main_ci > 0,
-      ),
+    () => trends.some((p) => p.merged > 0 || p.branch_updates > 0 || p.ejected > 0 || p.cancelled_main_ci > 0),
     [trends],
   )
 

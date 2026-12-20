@@ -26,20 +26,12 @@ export function UpdatesSettingsCard({
   const t = getMessages(locale)
 
   return (
-    <DomainCard
-      title={t.settings.sections.updates}
-      description={t.settings.sections.updatesDesc}
-      icon={Bell}
-    >
+    <DomainCard title={t.settings.sections.updates} description={t.settings.sections.updatesDesc} icon={Bell}>
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4 min-w-0">
           <div className="min-w-0 space-y-1">
-            <div className="text-sm font-medium text-[var(--app-fg)]">
-              {t.settings.updates.updateCheckEnabled}
-            </div>
-            <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
-              {t.settings.updates.updateCheckHint}
-            </p>
+            <div className="text-sm font-medium text-[var(--app-fg)]">{t.settings.updates.updateCheckEnabled}</div>
+            <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.settings.updates.updateCheckHint}</p>
           </div>
           <Switch
             checked={updateCheckEnabled}
@@ -49,9 +41,7 @@ export function UpdatesSettingsCard({
         </div>
         <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4 min-w-0">
           <div className="min-w-0 space-y-1">
-            <div className="text-sm font-medium text-[var(--app-fg)]">
-              {t.settings.updates.cleanupOldArtifacts}
-            </div>
+            <div className="text-sm font-medium text-[var(--app-fg)]">{t.settings.updates.cleanupOldArtifacts}</div>
             <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
               {t.settings.updates.cleanupOldArtifactsHint}
             </p>

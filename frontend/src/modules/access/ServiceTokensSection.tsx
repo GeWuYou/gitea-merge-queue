@@ -198,13 +198,7 @@ export function ServiceTokensSection({
         tok.revoked_at ? (
           <span className="text-xs text-[var(--app-fg-faint)]">—</span>
         ) : (
-          <Button
-            type="button"
-            size="sm"
-            variant="danger"
-            onClick={() => setPendingRevoke(tok)}
-            disabled={isRevoking}
-          >
+          <Button type="button" size="sm" variant="danger" onClick={() => setPendingRevoke(tok)} disabled={isRevoking}>
             <Trash2 className="h-3.5 w-3.5" />
             <span>{t.access.tokenRevoke}</span>
           </Button>

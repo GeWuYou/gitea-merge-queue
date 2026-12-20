@@ -69,12 +69,8 @@ function wanderPosition(state: ElasticFieldState, pathT: number): [number, numbe
   const ampX = state.width * (state.width <= 640 ? 0.14 : 0.12)
   const ampY = state.height * 0.08
   return [
-    state.cardCenter.x +
-      Math.sin(pathT * 0.31 + 0.35) * ampX * 0.74 +
-      Math.cos(pathT * 0.18 - 0.5) * ampX * 0.26,
-    state.cardCenter.y +
-      Math.cos(pathT * 0.26 + 0.4) * ampY * 0.72 +
-      Math.sin(pathT * 0.41) * ampY * 0.28,
+    state.cardCenter.x + Math.sin(pathT * 0.31 + 0.35) * ampX * 0.74 + Math.cos(pathT * 0.18 - 0.5) * ampX * 0.26,
+    state.cardCenter.y + Math.cos(pathT * 0.26 + 0.4) * ampY * 0.72 + Math.sin(pathT * 0.41) * ampY * 0.28,
   ]
 }
 
@@ -179,8 +175,7 @@ export function stepElasticField(
     }
 
     const want = state.pointerIn ? state.attention : 0
-    state.follow +=
-      (want - state.follow) * (1 - Math.exp(-dt / (want > state.follow ? FOLLOW_IN_S : FOLLOW_OUT_S)))
+    state.follow += (want - state.follow) * (1 - Math.exp(-dt / (want > state.follow ? FOLLOW_IN_S : FOLLOW_OUT_S)))
 
     const [wx, wy] = wanderPosition(state, state.pathClock)
     let tx = wx

@@ -29,11 +29,7 @@ export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
   const role: UserRole = user?.role ?? 'admin'
 
   const roleLabel =
-    role === 'admin'
-      ? t.access.roleAdmin
-      : role === 'operator'
-        ? t.access.roleOperator
-        : t.access.roleViewer
+    role === 'admin' ? t.access.roleAdmin : role === 'operator' ? t.access.roleOperator : t.access.roleViewer
 
   const roleVariant = role === 'admin' ? 'primary' : role === 'operator' ? 'info' : 'neutral'
 
@@ -49,18 +45,8 @@ export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={t.nav.accountMenu}
-          className="h-9 gap-2 px-1.5 sm:px-2"
-        >
-          <UserAvatar
-            size="sm"
-            avatarUrl={user?.avatar_url}
-            displayName={user?.display_name}
-            username={username}
-          />
+        <Button variant="ghost" size="sm" aria-label={t.nav.accountMenu} className="h-9 gap-2 px-1.5 sm:px-2">
+          <UserAvatar size="sm" avatarUrl={user?.avatar_url} displayName={user?.display_name} username={username} />
           <span className="hidden sm:inline max-w-[120px] truncate text-xs font-medium text-[var(--app-fg)]">
             {displayName}
           </span>
@@ -69,12 +55,7 @@ export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64 p-1.5">
         <div className="flex items-center gap-2.5 px-2 py-2">
-          <UserAvatar
-            size="md"
-            avatarUrl={user?.avatar_url}
-            displayName={user?.display_name}
-            username={username}
-          />
+          <UserAvatar size="md" avatarUrl={user?.avatar_url} displayName={user?.display_name} username={username} />
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="text-sm font-semibold text-[var(--app-fg)] truncate">{displayName}</div>
             <div className="text-xs font-mono text-[var(--app-fg-muted)] truncate">@{username}</div>

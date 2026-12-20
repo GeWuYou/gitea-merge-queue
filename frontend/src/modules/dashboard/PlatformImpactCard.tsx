@@ -1,14 +1,4 @@
-import {
-  Activity,
-  Clock,
-  GitBranch,
-  GitMerge,
-  LayoutGrid,
-  ShieldAlert,
-  Sparkles,
-  Timer,
-  Zap,
-} from 'lucide-react'
+import { Activity, Clock, GitBranch, GitMerge, LayoutGrid, ShieldAlert, Sparkles, Timer, Zap } from 'lucide-react'
 import type { AnalyticsResponse, OverviewResponse } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { DomainCard } from '@/components/ui/card'
@@ -24,12 +14,7 @@ interface PlatformImpactCardProps {
   windowLabel: string
 }
 
-export function PlatformImpactCard({
-  analytics,
-  overview,
-  isLoading,
-  windowLabel,
-}: PlatformImpactCardProps) {
+export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel }: PlatformImpactCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const summary = analytics?.summary
@@ -136,9 +121,7 @@ export function PlatformImpactCard({
       title={t.dashboard.impactTitle}
       description={t.dashboard.impactDesc}
       icon={LayoutGrid}
-      actions={
-        <Badge variant="primary">{windowLabel}</Badge>
-      }
+      actions={<Badge variant="primary">{windowLabel}</Badge>}
     >
       {isLoading && !analytics ? (
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
@@ -191,9 +174,7 @@ export function PlatformImpactCard({
 
           {(generatedTimeText || observingSinceText) && (
             <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--app-fg-faint)]">
-              <span>
-                {observingSinceText ? `${t.dashboard.observingSince} ${observingSinceText}` : ''}
-              </span>
+              <span>{observingSinceText ? `${t.dashboard.observingSince} ${observingSinceText}` : ''}</span>
               {generatedTimeText && (
                 <span className="tabular-nums">
                   {t.dashboard.generatedAt} {generatedTimeText}

@@ -43,7 +43,14 @@ function CopySnippetRow({ text, copied, ariaLabel, alignStart = false, onCopy }:
       <pre className="m-0 min-w-0 flex-1 overflow-x-auto font-mono text-xs text-[var(--app-fg)] leading-5 select-all">
         {text}
       </pre>
-      <Button type="button" size="iconSm" variant="ghost" className="h-7 w-7 shrink-0" aria-label={ariaLabel} onClick={onCopy}>
+      <Button
+        type="button"
+        size="iconSm"
+        variant="ghost"
+        className="h-7 w-7 shrink-0"
+        aria-label={ariaLabel}
+        onClick={onCopy}
+      >
         {copied ? <Check className="h-3.5 w-3.5 text-[var(--app-success)]" /> : <Copy className="h-3.5 w-3.5" />}
       </Button>
     </div>
@@ -322,9 +329,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                   </span>
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[var(--app-fg)]">
-                        {t.access.quickstartStepLogin}
-                      </span>
+                      <span className="text-xs font-semibold text-[var(--app-fg)]">{t.access.quickstartStepLogin}</span>
                       <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70">
                         <button
                           type="button"
@@ -418,7 +423,9 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                       <CopySnippetRow
                         text={localSnippets[localClient]}
                         copied={copiedKey === `local-${localClient}`}
-                        ariaLabel={localClient === 'json' ? t.access.quickstartCopyJson : t.access.quickstartCopyCommand}
+                        ariaLabel={
+                          localClient === 'json' ? t.access.quickstartCopyJson : t.access.quickstartCopyCommand
+                        }
                         alignStart
                         onCopy={() => void handleCopy(`local-${localClient}`, localSnippets[localClient])}
                       />

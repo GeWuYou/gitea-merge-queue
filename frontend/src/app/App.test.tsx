@@ -360,10 +360,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     const btn24h = screen.getByRole('button', { name: /24 小时|24 Hours/ })
     fireEvent.click(btn24h)
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/api/v1/analytics?window=24h'),
-        expect.anything(),
-      )
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/analytics?window=24h'), expect.anything())
     })
   })
 
@@ -427,7 +424,14 @@ describe('App workbench, dashboard analytics & auth gate', () => {
               access_token: 'fresh.jwt.token',
               token_type: 'Bearer',
               expires_in: 900,
-              user: { id: 1, username: 'alice', display_name: 'Alice', role: 'admin', source: 'gitea_oauth', disabled: false },
+              user: {
+                id: 1,
+                username: 'alice',
+                display_name: 'Alice',
+                role: 'admin',
+                source: 'gitea_oauth',
+                disabled: false,
+              },
               capabilities: ['dashboard.read', 'repos.read'],
             }),
         })
@@ -523,7 +527,11 @@ describe('App workbench, dashboard analytics & auth gate', () => {
                 }),
             })
           }
-          return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true, message: 'unlinked' }) })
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ ok: true, message: 'unlinked' }),
+          })
         }
         if (url.includes('/api/v1/auth/me')) {
           return Promise.resolve({
@@ -533,8 +541,22 @@ describe('App workbench, dashboard analytics & auth gate', () => {
               JSON.stringify({
                 auth_required: true,
                 authenticated: true,
-                user: { id: 1, username: 'admin', display_name: 'Admin', role: 'admin', source: 'gitea_oauth', disabled: false },
-                capabilities: ['dashboard.read', 'repos.read', 'repos.write', 'policies.read', 'policies.write', 'users.manage'],
+                user: {
+                  id: 1,
+                  username: 'admin',
+                  display_name: 'Admin',
+                  role: 'admin',
+                  source: 'gitea_oauth',
+                  disabled: false,
+                },
+                capabilities: [
+                  'dashboard.read',
+                  'repos.read',
+                  'repos.write',
+                  'policies.read',
+                  'policies.write',
+                  'users.manage',
+                ],
               }),
           })
         }
@@ -605,7 +627,9 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     fireEvent.click(screen.getByText('acme/private-svc'))
     fireEvent.click(screen.getByRole('button', { name: /Link Repository/i }))
     await waitFor(() => {
-      expect(linkCalls.some((c) => c.method === 'POST' && c.url.includes('/api/v1/repos/acme/private-svc/link'))).toBe(true)
+      expect(linkCalls.some((c) => c.method === 'POST' && c.url.includes('/api/v1/repos/acme/private-svc/link'))).toBe(
+        true,
+      )
     })
 
     // Unlink existing managed repo.
@@ -639,7 +663,14 @@ describe('App workbench, dashboard analytics & auth gate', () => {
               JSON.stringify({
                 auth_required: true,
                 authenticated: true,
-                user: { id: 1, username: 'admin', display_name: 'Admin', role: 'admin', source: 'gitea_oauth', disabled: false },
+                user: {
+                  id: 1,
+                  username: 'admin',
+                  display_name: 'Admin',
+                  role: 'admin',
+                  source: 'gitea_oauth',
+                  disabled: false,
+                },
                 capabilities: ['dashboard.read', 'users.manage'],
               }),
           })

@@ -139,7 +139,13 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         </div>
       )
     },
-    [locale, t.queues.historyMergedExt, t.queues.historyMergedQueue, t.queues.historyStateEjected, t.queues.historyStateRemoved],
+    [
+      locale,
+      t.queues.historyMergedExt,
+      t.queues.historyMergedQueue,
+      t.queues.historyStateEjected,
+      t.queues.historyStateRemoved,
+    ],
   )
 
   const columns = useMemo<DataTableColumn<QueueHistoryItem>[]>(
@@ -243,12 +249,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
               </Button>
             )}
             {canOperate && item.state === 'EJECTED' && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setRetryTarget(item)}
-                disabled={retryMut.isPending}
-              >
+              <Button variant="outline" size="sm" onClick={() => setRetryTarget(item)} disabled={retryMut.isPending}>
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>{t.queues.retry}</span>
               </Button>
@@ -296,39 +297,39 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
     >
       <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
         <AppDataTable
-        columns={columns}
-        columnSettings={columnSettings}
-        rows={items}
-        rowKey={(item) => item.id}
-        loading={isLoading}
-        error={isError ? t.dataTable.errorTitle : undefined}
-        onRetry={() => void refetch()}
-        empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
-        mobileCardsTestId="queue-history-mobile-cards"
-        renderMobileCard={(item) => (
-          <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
-            <div className="space-y-1">
-              <div className="flex items-start gap-2 min-w-0">
-                <Badge variant="neutral" className="shrink-0 mt-0.5">
-                  #{item.pr_number}
-                </Badge>
-                <a
-                  href={item.html_url || '#'}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 min-w-0"
-                >
-                  {item.title}
-                </a>
+          columns={columns}
+          columnSettings={columnSettings}
+          rows={items}
+          rowKey={(item) => item.id}
+          loading={isLoading}
+          error={isError ? t.dataTable.errorTitle : undefined}
+          onRetry={() => void refetch()}
+          empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
+          mobileCardsTestId="queue-history-mobile-cards"
+          renderMobileCard={(item) => (
+            <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
+              <div className="space-y-1">
+                <div className="flex items-start gap-2 min-w-0">
+                  <Badge variant="neutral" className="shrink-0 mt-0.5">
+                    #{item.pr_number}
+                  </Badge>
+                  <a
+                    href={item.html_url || '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 min-w-0"
+                  >
+                    {item.title}
+                  </a>
+                </div>
+                <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-fg-faint)] font-mono">
+                  <span className="break-all">{item.repo_full_name}</span>
+                  <span>· {shortSha(item.head_sha)}</span>
+                  {item.author && <span>· @{item.author}</span>}
+                </div>
               </div>
-              <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-fg-faint)] font-mono">
-                <span className="break-all">{item.repo_full_name}</span>
-                <span>· {shortSha(item.head_sha)}</span>
-                {item.author && <span>· @{item.author}</span>}
-              </div>
-            </div>
 
-            {renderOutcomeBadges(item)}
+              {renderOutcomeBadges(item)}
 
               {item.last_error && (
                 <p className="text-xs text-[var(--app-fg-muted)] line-clamp-2 break-words leading-relaxed">
@@ -345,9 +346,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                 </div>
                 <div>
                   <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColUpdates}</div>
-                  <div className="font-semibold tabular-nums text-[var(--app-fg)]">
-                    {item.branch_update_count}
-                  </div>
+                  <div className="font-semibold tabular-nums text-[var(--app-fg)]">{item.branch_update_count}</div>
                 </div>
                 <div>
                   <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColCompleted}</div>
@@ -381,19 +380,19 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                 )}
               </div>
             </article>
-        )}
-        pagination={{
-          mode: 'server',
-          page,
-          pageSize,
-          total,
-          onPageChange: setPage,
-          onPageSizeChange: (nextSize) => {
-            setPageSize(nextSize)
-            setPage(1)
-          },
-        }}
-      />
+          )}
+          pagination={{
+            mode: 'server',
+            page,
+            pageSize,
+            total,
+            onPageChange: setPage,
+            onPageSizeChange: (nextSize) => {
+              setPageSize(nextSize)
+              setPage(1)
+            },
+          }}
+        />
       </div>
 
       <ConfirmDialog

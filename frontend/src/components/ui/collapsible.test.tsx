@@ -8,12 +8,7 @@ function DemoCollapsible({ initialOpen = false }: { initialOpen?: boolean }) {
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   return (
     <div>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
+      <button ref={triggerRef} type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         Toggle
       </button>
       <AppCollapsible open={open} triggerRef={triggerRef} id="demo-panel" testId="demo-collapsible">

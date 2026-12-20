@@ -77,11 +77,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
     const list = availData?.repos ?? []
     const q = availSearch.trim().toLowerCase()
     if (!q) return list
-    return list.filter(
-      (r) =>
-        r.full_name.toLowerCase().includes(q) ||
-        (r.description || '').toLowerCase().includes(q),
-    )
+    return list.filter((r) => r.full_name.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q))
   }, [availData?.repos, availSearch])
 
   const poolOptions = [
@@ -159,9 +155,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
                     onClick={() => selectAvailableRepo(r)}
                     className={cn(
                       'w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors',
-                      active
-                        ? 'bg-[var(--app-primary-soft)]'
-                        : 'hover:bg-[var(--app-surface-hover)]',
+                      active ? 'bg-[var(--app-primary-soft)]' : 'hover:bg-[var(--app-surface-hover)]',
                     )}
                   >
                     <div className="min-w-0">

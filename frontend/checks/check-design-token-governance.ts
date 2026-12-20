@@ -10,10 +10,7 @@ import {
 import { DESIGN_TOKEN_RUNTIME_CONTRACTS } from './design-token-runtime-contracts.ts'
 
 export type DesignTokenRuleId =
-  | 'no-raw-hex-color'
-  | 'no-raw-css-color-fn'
-  | 'no-tailwind-raw-color-utility'
-  | 'runtime-token-contract'
+  'no-raw-hex-color' | 'no-raw-css-color-fn' | 'no-tailwind-raw-color-utility' | 'runtime-token-contract'
 
 export interface DesignTokenViolation {
   rule: DesignTokenRuleId
@@ -44,9 +41,7 @@ function collectSourceAndStyleFiles(dir: string): string[] {
 }
 
 function isLineExempt(relPath: string, lineText: string): boolean {
-  return NON_CSS_COLOR_EXEMPT_PATTERNS.some(
-    (entry) => entry.file === relPath && entry.linePattern.test(lineText),
-  )
+  return NON_CSS_COLOR_EXEMPT_PATTERNS.some((entry) => entry.file === relPath && entry.linePattern.test(lineText))
 }
 
 export function checkDesignTokenFile(relPath: string, content: string): DesignTokenViolation[] {

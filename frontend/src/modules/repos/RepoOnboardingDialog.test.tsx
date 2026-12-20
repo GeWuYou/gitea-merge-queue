@@ -50,26 +50,30 @@ function brief(enqueuedAt = '2026-12-19T09:00:00Z'): DiagnosticBriefResponse {
     ejection_reasons: [],
     recommendations: [],
     repos: [repo],
-    live_queues: [{
-      repo_full_name: fullName,
-      pool_name: 'shared',
-      paused: false,
-      dry_run: true,
-      enrollment_mode: 'label',
-      items: [{
-        id: 42,
+    live_queues: [
+      {
         repo_full_name: fullName,
-        pr_number: 17,
-        base_branch: 'main',
-        head_branch: 'pilot',
-        head_sha: head,
-        title: 'Pilot',
-        state: 'QUEUED',
-        priority_weight: 0,
-        enqueued_at: enqueuedAt,
-        updated_at: observation.created_at,
-      }],
-    }],
+        pool_name: 'shared',
+        paused: false,
+        dry_run: true,
+        enrollment_mode: 'label',
+        items: [
+          {
+            id: 42,
+            repo_full_name: fullName,
+            pr_number: 17,
+            base_branch: 'main',
+            head_branch: 'pilot',
+            head_sha: head,
+            title: 'Pilot',
+            state: 'QUEUED',
+            priority_weight: 0,
+            enqueued_at: enqueuedAt,
+            updated_at: observation.created_at,
+          },
+        ],
+      },
+    ],
   }
 }
 
@@ -112,7 +116,8 @@ describe('repository setup check', () => {
     const webhook = screen.getByRole('heading', { name: 'Webhook delivery' }).closest('li')!
     expect(within(webhook).getByText('To verify')).toBeVisible()
     expect(screen.getByRole('link', { name: 'View audit evidence' })).toHaveAttribute(
-      'href', '/events?repo=example%2Fsample&pr=17&kind=dry_run_merge_ready',
+      'href',
+      '/events?repo=example%2Fsample&pr=17&kind=dry_run_merge_ready',
     )
     expect(screen.getByRole('link', { name: 'Open policies' })).toHaveAttribute('href', '/policies')
     expect(check).toHaveBeenCalledWith({ repo: fullName, window: '24h' })
@@ -134,30 +139,33 @@ describe('repository setup check', () => {
     { repoName: fullName, stale: false, label: 'Acceptance recorded' },
     { repoName: fullName, stale: true, label: 'Past receipt' },
     { repoName: 'example/other', stale: false, label: 'To verify' },
-  ])('renders the webhook receipt as $label and keeps the Forge verification step', async ({ repoName, stale, label }) => {
-    vi.spyOn(api, 'getDiagnosticBrief').mockResolvedValue({
-      ...brief(),
-      repo_webhook_evidence: {
-        repo_full_name: repoName,
-        event: 'pull_request',
-        received_at: '2026-12-19T09:05:00Z',
-        stale,
-      },
-    })
-    vi.spyOn(api, 'listEvents').mockResolvedValue({ events: [], total: 0 })
-    renderWithProviders(<RepoOnboardingDialog initialRepo={fullName} onClose={vi.fn()} onRestoreFocus={vi.fn()} />)
+  ])(
+    'renders the webhook receipt as $label and keeps the Forge verification step',
+    async ({ repoName, stale, label }) => {
+      vi.spyOn(api, 'getDiagnosticBrief').mockResolvedValue({
+        ...brief(),
+        repo_webhook_evidence: {
+          repo_full_name: repoName,
+          event: 'pull_request',
+          received_at: '2026-12-19T09:05:00Z',
+          stale,
+        },
+      })
+      vi.spyOn(api, 'listEvents').mockResolvedValue({ events: [], total: 0 })
+      renderWithProviders(<RepoOnboardingDialog initialRepo={fullName} onClose={vi.fn()} onRestoreFocus={vi.fn()} />)
 
-    const webhook = within((await screen.findByRole('heading', { name: 'Webhook delivery' })).closest('li')!)
-    expect(webhook.getByText(label)).toBeVisible()
-    expect(webhook.getByText(/verify the current hook/)).toBeVisible()
-    expect(webhook.getByRole('link', { name: 'Open repository in Forge' })).toHaveAttribute('href', repo.html_url)
-    if (repoName === fullName) {
-      expect(webhook.getByText('pull_request')).toBeVisible()
-      expect(webhook.getByText(formatDateTime('2026-12-19T09:05:00Z', 'en'))).toBeVisible()
-    } else {
-      expect(webhook.queryByText('pull_request')).not.toBeInTheDocument()
-    }
-  })
+      const webhook = within((await screen.findByRole('heading', { name: 'Webhook delivery' })).closest('li')!)
+      expect(webhook.getByText(label)).toBeVisible()
+      expect(webhook.getByText(/verify the current hook/)).toBeVisible()
+      expect(webhook.getByRole('link', { name: 'Open repository in Forge' })).toHaveAttribute('href', repo.html_url)
+      if (repoName === fullName) {
+        expect(webhook.getByText('pull_request')).toBeVisible()
+        expect(webhook.getByText(formatDateTime('2026-12-19T09:05:00Z', 'en'))).toBeVisible()
+      } else {
+        expect(webhook.queryByText('pull_request')).not.toBeInTheDocument()
+      }
+    },
+  )
 
   it('keeps manual checks bound to one repository and skips audit requests without permission', async () => {
     vi.mocked(api.getAuthStatus).mockResolvedValue({
@@ -187,7 +195,11 @@ describe('repository setup check', () => {
 
   it('starts new links in dry-run and offers a setup check for the linked repository', async () => {
     const scan = vi.spyOn(api, 'listRepos').mockResolvedValue({ repos: [] })
-    vi.spyOn(api, 'listAvailableRepos').mockResolvedValue({ bot_login: 'queue-bot', oauth_token_available: true, repos: [] })
+    vi.spyOn(api, 'listAvailableRepos').mockResolvedValue({
+      bot_login: 'queue-bot',
+      oauth_token_available: true,
+      repos: [],
+    })
     vi.spyOn(api, 'listPools').mockResolvedValue({ pools: [] })
     vi.spyOn(api, 'getDiagnosticBrief').mockResolvedValue(brief())
     vi.spyOn(api, 'listEvents').mockResolvedValue({ events: [], total: 0 })
@@ -208,7 +220,9 @@ describe('repository setup check', () => {
     fireEvent.change(dialog.getByPlaceholderText('owner/repo'), { target: { value: fullName } })
     fireEvent.click(dialog.getByRole('button', { name: 'Link Repository' }))
 
-    await waitFor(() => expect(link).toHaveBeenCalledWith('example', 'sample', expect.objectContaining({ dry_run: true })))
+    await waitFor(() =>
+      expect(link).toHaveBeenCalledWith('example', 'sample', expect.objectContaining({ dry_run: true })),
+    )
     await waitFor(() => expect(scan).toHaveBeenCalledTimes(2))
     const nextStep = await screen.findByRole('button', { name: 'Check linked repository' })
     expect(screen.queryByRole('dialog', { name: 'Repository setup check' })).not.toBeInTheDocument()
@@ -221,7 +235,9 @@ describe('repository setup check', () => {
     const scan = vi.spyOn(api, 'listRepos').mockResolvedValue({ repos: [repo] })
     renderWithProviders(<ReposPage />)
     for (const interval of [1, 30_000, 30_000]) {
-      await act(async () => { await vi.advanceTimersByTimeAsync(interval) })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(interval)
+      })
     }
 
     expect(scan).toHaveBeenCalledTimes(1)
@@ -229,12 +245,16 @@ describe('repository setup check', () => {
     expect(timestamp).toBeTruthy()
     scan.mockRejectedValueOnce(new Error('Forge fixture unavailable'))
     fireEvent.click(screen.getByRole('button', { name: 'Sync from Forge' }))
-    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
     expect(scan).toHaveBeenCalledTimes(2)
     expect(screen.getByRole('alert')).toHaveTextContent('Showing the last loaded repository snapshot.')
     expect(screen.getByText('Snapshot loaded').querySelector('time')?.dateTime).toBe(timestamp)
     fireEvent.click(screen.getByRole('button', { name: 'Sync from Forge' }))
-    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
     expect(scan).toHaveBeenCalledTimes(3)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })

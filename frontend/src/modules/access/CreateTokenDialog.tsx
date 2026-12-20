@@ -57,13 +57,7 @@ interface CreateTokenDialogProps {
   origin: string
 }
 
-export function CreateTokenDialog({
-  open,
-  onOpenChange,
-  isAdmin,
-  isOperatorOrAbove,
-  origin,
-}: CreateTokenDialogProps) {
+export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbove, origin }: CreateTokenDialogProps) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
@@ -78,10 +72,7 @@ export function CreateTokenDialog({
   const parsedCustomDays = Number(customDays)
   const isExpiryValid =
     expiryChoice !== 'custom' ||
-    (customDays.trim() !== '' &&
-      Number.isInteger(parsedCustomDays) &&
-      parsedCustomDays >= 1 &&
-      parsedCustomDays <= 365)
+    (customDays.trim() !== '' && Number.isInteger(parsedCustomDays) && parsedCustomDays >= 1 && parsedCustomDays <= 365)
 
   const resolvedExpiresDays = expiryChoice === 'custom' ? parsedCustomDays : Number(expiryChoice)
 

@@ -344,9 +344,7 @@ export function UpdateDialog() {
                     <div
                       key={i}
                       className={
-                        isHeading
-                          ? 'font-semibold text-[var(--app-fg)] pt-1'
-                          : 'text-[var(--app-fg-muted)] break-words'
+                        isHeading ? 'font-semibold text-[var(--app-fg)] pt-1' : 'text-[var(--app-fg-muted)] break-words'
                       }
                     >
                       {clean}
@@ -403,7 +401,11 @@ export function UpdateDialog() {
                   {manualCommand}
                 </code>
                 <Button size="sm" variant="outline" className="w-full sm:w-auto shrink-0" onClick={handleCopy}>
-                  {copied ? <Check className="h-3.5 w-3.5 text-[var(--app-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
                   <span>{copied ? t.status.copied : t.status.copy}</span>
                 </Button>
               </div>
@@ -420,7 +422,11 @@ export function UpdateDialog() {
               onClick={() => applyMut.mutate()}
               disabled={applyMut.isPending || (info.active_heads > 0 && !forceWhenBusy)}
             >
-              {applyMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUpCircle className="h-4 w-4" />}
+              {applyMut.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowUpCircle className="h-4 w-4" />
+              )}
               <span>
                 {t.update.applyButton} {info.latest_tag}
               </span>

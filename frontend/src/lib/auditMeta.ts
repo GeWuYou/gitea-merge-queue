@@ -70,9 +70,9 @@ const RESULT_TONES: Record<SecurityAuditResult, AuditTone> = {
 
 export function getAuditActionMeta(action: string, locale: Locale): AuditActionDisplayMeta {
   const actions = getMessages(locale).audit.actions as Record<string, string>
-  const meta = (SECURITY_AUDIT_ACTION_META as Record<string, { category: SecurityAuditCategory; tone: AuditTone } | undefined>)[
-    action
-  ]
+  const meta = (
+    SECURITY_AUDIT_ACTION_META as Record<string, { category: SecurityAuditCategory; tone: AuditTone } | undefined>
+  )[action]
   if (meta) {
     return {
       label: actions[action] ?? action,
@@ -87,7 +87,10 @@ export function getAuditActionMeta(action: string, locale: Locale): AuditActionD
   }
 }
 
-export function getAuditCategoryMeta(category: SecurityAuditCategory, locale: Locale): { label: string; tone: AuditTone } {
+export function getAuditCategoryMeta(
+  category: SecurityAuditCategory,
+  locale: Locale,
+): { label: string; tone: AuditTone } {
   const labels = getMessages(locale).audit.categories as Record<string, string>
   return {
     label: labels[category] ?? category,

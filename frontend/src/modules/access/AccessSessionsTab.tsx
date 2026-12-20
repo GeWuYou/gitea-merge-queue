@@ -38,8 +38,7 @@ export function AccessSessionsTab({ sessions, roleLabel }: AccessSessionsTabProp
             const isCli = s.session_kind === 'cli'
             const isMcp = s.session_kind === 'mcp'
             const isDelegated = isCli || isMcp
-            const scopesSummary =
-              s.scopes && s.scopes.length > 0 ? s.scopes.join(', ') : t.access.scopeAllRole
+            const scopesSummary = s.scopes && s.scopes.length > 0 ? s.scopes.join(', ') : t.access.scopeAllRole
             return (
               <div
                 key={s.family_id}
