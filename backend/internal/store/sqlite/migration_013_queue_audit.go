@@ -34,11 +34,11 @@ func rebuildQueueBatches013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps
 	}
 
 	type row struct {
-		oldID, oldParentID                                                            int64
-		repo, baseBranch, baseSHA, batchBranch, batchPRURL, batchHeadSHA, state       string
-		batchPRNum, trainPos                                                          int
-		membersJSON, commitsJSON, lastErr, lastCISum, lastCIURL                       string
-		crt, stateEntered, upd, comp, ciObs                                           string
+		oldID, oldParentID                                                      int64
+		repo, baseBranch, baseSHA, batchBranch, batchPRURL, batchHeadSHA, state string
+		batchPRNum, trainPos                                                    int
+		membersJSON, commitsJSON, lastErr, lastCISum, lastCIURL                 string
+		crt, stateEntered, upd, comp, ciObs                                     string
 	}
 	var all []row
 	if err := func() error {
@@ -107,6 +107,15 @@ func rebuildQueueBatches013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps
 	return nil
 }
 
+type queueItemRow013 struct {
+	oldID, oldBatchID                                                        int64
+	prNum, prioWeight, pushCnt, conflictCnt, updateCnt, mergedQ, forceSerial int
+	repo, baseBranch, headBranch, headSHA, baseSHA, botSHA                   string
+	title, author, htmlURL, state, prioLabel, depsJSON                       string
+	lastErr, lastCISum, lastCIURL, enqAt, stateAt, updAt                     string
+	promAt, ciStartAt, compAt, ejectCat, mergeMethod, ciObs                  string
+}
+
 func rebuildQueueItems013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps *migration013Maps) error {
 	if _, err := tx.ExecContext(ctx, `
 		CREATE TABLE queue_items_v7 (
@@ -147,45 +156,60 @@ func rebuildQueueItems013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps *
 		return err
 	}
 
-	type row struct {
-		oldID, oldBatchID                                                        int64
-		prNum, prioWeight, pushCnt, conflictCnt, updateCnt, mergedQ, forceSerial int
-		repo, baseBranch, headBranch, headSHA, baseSHA, botSHA                   string
-		title, author, htmlURL, state, prioLabel, depsJSON                       string
-		lastErr, lastCISum, lastCIURL, enqAt, stateAt, updAt                     string
-		promAt, ciStartAt, compAt, ejectCat, mergeMethod, ciObs                  string
-	}
-	var all []row
-	if err := func() error {
-		rows, err := tx.QueryContext(ctx, `
-			SELECT id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
-			       title, author, html_url, state, priority_weight, priority_label, depends_on_json,
-			       author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
-			       enqueued_at, state_entered_at, updated_at, promoted_at, ci_started_at, completed_at,
-			       branch_update_count, eject_category, merged_by_queue, batch_id, force_serial,
-			       merge_attempt_method, ci_observation_json
-			FROM queue_items ORDER BY id ASC`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var r row
-			if err := rows.Scan(&r.oldID, &r.repo, &r.prNum, &r.baseBranch, &r.headBranch, &r.headSHA, &r.baseSHA, &r.botSHA,
-				&r.title, &r.author, &r.htmlURL, &r.state, &r.prioWeight, &r.prioLabel, &r.depsJSON,
-				&r.pushCnt, &r.conflictCnt, &r.lastErr, &r.lastCISum, &r.lastCIURL,
-				&r.enqAt, &r.stateAt, &r.updAt, &r.promAt, &r.ciStartAt, &r.compAt,
-				&r.updateCnt, &r.ejectCat, &r.mergedQ, &r.oldBatchID, &r.forceSerial,
-				&r.mergeMethod, &r.ciObs); err != nil {
-				return err
-			}
-			all = append(all, r)
-		}
-		return rows.Err()
-	}(); err != nil {
+	all, err := loadLegacyQueueItems013(ctx, tx)
+	if err != nil {
 		return err
 	}
+	if err := insertQueueItems013(ctx, tx, all, gen, maps); err != nil {
+		return err
+	}
+	for _, ddl := range []string{
+		`DROP TABLE queue_items`,
+		`ALTER TABLE queue_items_v7 RENAME TO queue_items`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_items_open_pr ON queue_items(repo_full_name, pr_number) WHERE state IN ('QUEUED', 'WAITING_DEP', 'CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')`,
+		`CREATE INDEX IF NOT EXISTS idx_queue_items_repo_state ON queue_items(repo_full_name, state)`,
+		`CREATE INDEX IF NOT EXISTS idx_queue_items_state_updated ON queue_items(state, updated_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_queue_items_completed ON queue_items(completed_at DESC) WHERE state IN ('MERGED', 'EJECTED', 'REMOVED')`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_items_single_active_serial_head ON queue_items(repo_full_name, base_branch) WHERE batch_id IS NULL AND state IN ('CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')`,
+		`CREATE INDEX IF NOT EXISTS idx_queue_items_batch_id ON queue_items(batch_id) WHERE batch_id IS NOT NULL`,
+	} {
+		if _, err := tx.ExecContext(ctx, ddl); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
+func loadLegacyQueueItems013(ctx context.Context, tx *sql.Tx) ([]queueItemRow013, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
+		       title, author, html_url, state, priority_weight, priority_label, depends_on_json,
+		       author_push_count, conflict_check_count, last_error, last_ci_summary, last_ci_url,
+		       enqueued_at, state_entered_at, updated_at, promoted_at, ci_started_at, completed_at,
+		       branch_update_count, eject_category, merged_by_queue, batch_id, force_serial,
+		       merge_attempt_method, ci_observation_json
+		FROM queue_items ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var all []queueItemRow013
+	for rows.Next() {
+		var r queueItemRow013
+		if err := rows.Scan(&r.oldID, &r.repo, &r.prNum, &r.baseBranch, &r.headBranch, &r.headSHA, &r.baseSHA, &r.botSHA,
+			&r.title, &r.author, &r.htmlURL, &r.state, &r.prioWeight, &r.prioLabel, &r.depsJSON,
+			&r.pushCnt, &r.conflictCnt, &r.lastErr, &r.lastCISum, &r.lastCIURL,
+			&r.enqAt, &r.stateAt, &r.updAt, &r.promAt, &r.ciStartAt, &r.compAt,
+			&r.updateCnt, &r.ejectCat, &r.mergedQ, &r.oldBatchID, &r.forceSerial,
+			&r.mergeMethod, &r.ciObs); err != nil {
+			return nil, err
+		}
+		all = append(all, r)
+	}
+	return all, rows.Err()
+}
+
+func insertQueueItems013(ctx context.Context, tx *sql.Tx, all []queueItemRow013, gen *v7Mapper, maps *migration013Maps) error {
 	for _, r := range all {
 		newID, err := gen.next(r.enqAt)
 		if err != nil {
@@ -206,24 +230,6 @@ func rebuildQueueItems013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps *
 			r.enqAt, r.stateAt, r.updAt, r.promAt, r.ciStartAt, r.compAt,
 			r.updateCnt, r.ejectCat, r.mergedQ, mapOptionalIntFK(r.oldBatchID, maps.batches), r.forceSerial,
 			r.mergeMethod, r.ciObs); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `DROP TABLE queue_items`); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `ALTER TABLE queue_items_v7 RENAME TO queue_items`); err != nil {
-		return err
-	}
-	for _, ddl := range []string{
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_items_open_pr ON queue_items(repo_full_name, pr_number) WHERE state IN ('QUEUED', 'WAITING_DEP', 'CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')`,
-		`CREATE INDEX IF NOT EXISTS idx_queue_items_repo_state ON queue_items(repo_full_name, state)`,
-		`CREATE INDEX IF NOT EXISTS idx_queue_items_state_updated ON queue_items(state, updated_at DESC)`,
-		`CREATE INDEX IF NOT EXISTS idx_queue_items_completed ON queue_items(completed_at DESC) WHERE state IN ('MERGED', 'EJECTED', 'REMOVED')`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_queue_items_single_active_serial_head ON queue_items(repo_full_name, base_branch) WHERE batch_id IS NULL AND state IN ('CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')`,
-		`CREATE INDEX IF NOT EXISTS idx_queue_items_batch_id ON queue_items(batch_id) WHERE batch_id IS NOT NULL`,
-	} {
-		if _, err := tx.ExecContext(ctx, ddl); err != nil {
 			return err
 		}
 	}
@@ -249,9 +255,9 @@ func rebuildAuditEvents013(ctx context.Context, tx *sql.Tx, gen *v7Mapper) error
 	}
 
 	type row struct {
-		oldID                                                               int64
-		prNum                                                               int
-		repo, kind, fromState, toState, headSHA, msg, details, crt, actor  string
+		oldID                                                             int64
+		prNum                                                             int
+		repo, kind, fromState, toState, headSHA, msg, details, crt, actor string
 	}
 	var all []row
 	if err := func() error {
@@ -333,9 +339,9 @@ func rebuildSecurityAuditLogs013(ctx context.Context, tx *sql.Tx, gen *v7Mapper,
 	}
 
 	type row struct {
-		oldID                                                                             int64
-		cat, act, res, actorType, actorID, actorName, targetType, targetID, ip, reqID    string
-		summary, meta, crt                                                                string
+		oldID                                                                         int64
+		cat, act, res, actorType, actorID, actorName, targetType, targetID, ip, reqID string
+		summary, meta, crt                                                            string
 	}
 	var all []row
 	if err := func() error {

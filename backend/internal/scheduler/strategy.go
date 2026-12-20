@@ -25,8 +25,10 @@ type SchedulingStrategy interface {
 // SerialPoolStrategy chooses at most one active head per repository branch.
 type SerialPoolStrategy struct{}
 
+// Name returns the strategy identifier.
 func (SerialPoolStrategy) Name() string { return "serial-pool" }
 
+// SelectNext picks the highest-priority queued PR on any base branch that currently has no active head.
 func (SerialPoolStrategy) SelectNext(
 	eff domain.EffectivePolicy,
 	repoItems []domain.QueueItem,

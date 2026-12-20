@@ -73,6 +73,12 @@ func TestSystemSettingsCASAndPruneAuditEvents(t *testing.T) {
 		t.Fatalf("expected ErrInvalidPolicy for userinfo url, got %v", err)
 	}
 
+	assertAuditEventPruning(ctx, t, st)
+	assertSQLiteBackupRestore(ctx, t, st, dbPath)
+}
+
+func assertAuditEventPruning(ctx context.Context, t *testing.T, st *Store) {
+	t.Helper()
 	// Verify PruneAuditEvents removes only events older than cutoff.
 	now := time.Now().UTC()
 	if err := st.AppendEvent(ctx, domain.AuditEvent{
@@ -101,7 +107,10 @@ func TestSystemSettingsCASAndPruneAuditEvents(t *testing.T) {
 	if total != 1 || len(events) != 1 || events[0].Kind != "recent_event" {
 		t.Fatalf("expected only recent_event remaining, got total=%d events=%+v", total, events)
 	}
+}
 
+func assertSQLiteBackupRestore(ctx context.Context, t *testing.T, st *Store, dbPath string) {
+	t.Helper()
 	// Backup creates a valid non-empty snapshot containing system_settings.
 	backupPath := filepath.Join(filepath.Dir(dbPath), "backups", "manual.db")
 	if err := st.Backup(ctx, backupPath); err != nil {

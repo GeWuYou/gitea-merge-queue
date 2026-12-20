@@ -13,12 +13,14 @@ import (
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
+// TouchUserLastLogin updates a user's last_login_at and updated_at timestamps.
 func (s *Store) TouchUserLastLogin(ctx context.Context, userID string, at time.Time) error {
 	ts := formatTime(at.UTC())
 	_, err := s.db.ExecContext(ctx, `UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?`, ts, ts, userID)
 	return err
 }
 
+// CreatePasskey persists a newly registered WebAuthn passkey credential.
 func (s *Store) CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) (domain.PasskeyCredential, error) {
 	if pk.CreatedAt.IsZero() {
 		pk.CreatedAt = time.Now().UTC()
@@ -57,6 +59,7 @@ func (s *Store) CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) 
 	return pk, nil
 }
 
+// GetPasskeyByCredentialID returns the passkey matching credentialID, or nil when not found.
 func (s *Store) GetPasskeyByCredentialID(ctx context.Context, credentialID string) (*domain.PasskeyCredential, error) {
 	var pk domain.PasskeyCredential
 	var transportsRaw, lastUsed, createdAt string
@@ -80,6 +83,7 @@ func (s *Store) GetPasskeyByCredentialID(ctx context.Context, credentialID strin
 	return &pk, nil
 }
 
+// ListPasskeys returns registered passkey credentials, optionally filtered by userID.
 func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]domain.PasskeyCredential, error) {
 	query := `
 		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
@@ -117,6 +121,7 @@ func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]domain.Passk
 	return out, rows.Err()
 }
 
+// CountPasskeys returns the number of passkey credentials belonging to active users.
 func (s *Store) CountPasskeys(ctx context.Context) (int, error) {
 	var cnt int
 	err := s.db.QueryRowContext(ctx, `
@@ -127,6 +132,7 @@ func (s *Store) CountPasskeys(ctx context.Context) (int, error) {
 	return cnt, err
 }
 
+// UpdatePasskeyUsage records updated authenticator counters and flags after a passkey login.
 func (s *Store) UpdatePasskeyUsage(
 	ctx context.Context,
 	id string,
@@ -144,6 +150,7 @@ func (s *Store) UpdatePasskeyUsage(
 	return err
 }
 
+// RenamePasskey updates a passkey's display name, enforcing ownership unless allowAny is true.
 func (s *Store) RenamePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool, name string) (domain.PasskeyCredential, error) {
 	name = strings.TrimSpace(name)
 	var res sql.Result
@@ -178,6 +185,7 @@ func (s *Store) RenamePasskey(ctx context.Context, id string, ownerUserID string
 	return pk, nil
 }
 
+// DeletePasskey removes a passkey credential, enforcing ownership unless allowAny is true.
 func (s *Store) DeletePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool) error {
 	var res sql.Result
 	var err error

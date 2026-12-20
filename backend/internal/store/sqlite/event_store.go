@@ -11,6 +11,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
+// CountEventsSince returns the count of audit events of the given kind recorded on or after since.
 func (s *Store) CountEventsSince(ctx context.Context, kind string, since time.Time) (int, error) {
 	var cnt int
 	err := s.db.QueryRowContext(ctx,
@@ -19,6 +20,7 @@ func (s *Store) CountEventsSince(ctx context.Context, kind string, since time.Ti
 	return cnt, err
 }
 
+// AppendEvent records a new queue lifecycle audit event.
 func (s *Store) AppendEvent(ctx context.Context, ev domain.AuditEvent) error {
 	if ev.CreatedAt.IsZero() {
 		ev.CreatedAt = time.Now().UTC()
@@ -40,6 +42,7 @@ func (s *Store) AppendEvent(ctx context.Context, ev domain.AuditEvent) error {
 	return err
 }
 
+// ListEvents returns paginated queue audit events matching filter in reverse chronological order.
 func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]domain.AuditEvent, int, error) {
 	var conds []string
 	var args []any
@@ -75,14 +78,7 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM audit_events `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	limit := filter.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	fetchLimit := limit
-	if filter.FetchExtra {
-		fetchLimit++
-	}
+	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
 	pageConds := append([]string(nil), conds...)
 	pageArgs := append([]any(nil), args...)
 	var rows *sql.Rows
@@ -97,8 +93,7 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 			ORDER BY created_at DESC, id DESC
 			LIMIT ?`, pageArgs...)
 	} else {
-		offset := max(filter.Offset, 0)
-		pageArgs = append(pageArgs, fetchLimit, offset)
+		pageArgs = append(pageArgs, fetchLimit, max(filter.Offset, 0))
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, details_json, created_at
 			FROM audit_events `+where+`
@@ -109,19 +104,35 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
+	events, err := scanAuditEvents(rows)
+	return events, total, err
+}
+
+func normalizePageLimit(limit, def, maxLimit int, fetchExtra bool) int {
+	if limit <= 0 || limit > maxLimit {
+		limit = def
+	}
+	if fetchExtra {
+		limit++
+	}
+	return limit
+}
+
+func scanAuditEvents(rows *sql.Rows) ([]domain.AuditEvent, error) {
 	events := make([]domain.AuditEvent, 0)
 	for rows.Next() {
 		var ev domain.AuditEvent
 		var createdAt string
 		if err := rows.Scan(&ev.ID, &ev.RepoFullName, &ev.PRNumber, &ev.Kind, &ev.FromState, &ev.ToState, &ev.HeadSHA, &ev.Actor, &ev.Message, &ev.DetailsJSON, &createdAt); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		ev.CreatedAt = parseTime(createdAt)
 		events = append(events, ev)
 	}
-	return events, total, rows.Err()
+	return events, rows.Err()
 }
 
+// ListAnalyticsEvents returns lightweight queue audit events in chronological order for analytics aggregation.
 func (s *Store) ListAnalyticsEvents(ctx context.Context, since *time.Time, repoFullName string) ([]domain.AuditEvent, error) {
 	var conds []string
 	var args []any
@@ -158,6 +169,7 @@ func (s *Store) ListAnalyticsEvents(ctx context.Context, since *time.Time, repoF
 	return out, rows.Err()
 }
 
+// FirstEventTime returns the timestamp of the earliest recorded audit event, or nil if none exist.
 func (s *Store) FirstEventTime(ctx context.Context) (*time.Time, error) {
 	var raw sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT MIN(created_at) FROM audit_events`).Scan(&raw)
@@ -171,6 +183,7 @@ func (s *Store) FirstEventTime(ctx context.Context) (*time.Time, error) {
 	return &t, nil
 }
 
+// CountAllEventsByKind returns total audit event counts grouped by event kind.
 func (s *Store) CountAllEventsByKind(ctx context.Context) (map[string]int, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT kind, COUNT(1) FROM audit_events GROUP BY kind`)
 	if err != nil {
@@ -189,6 +202,7 @@ func (s *Store) CountAllEventsByKind(ctx context.Context) (map[string]int, error
 	return out, rows.Err()
 }
 
+// CountRepoEventsByKind returns per-repository event counts for tracked lifecycle kinds.
 func (s *Store) CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCount, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT repo_full_name, kind, COUNT(1)

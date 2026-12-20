@@ -113,14 +113,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 		return nil, 0, err
 	}
 
-	limit := filter.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	fetchLimit := limit
-	if filter.FetchExtra {
-		fetchLimit++
-	}
+	fetchLimit := normalizePageLimit(filter.Limit, 50, 200, filter.FetchExtra)
 	var rows *sql.Rows
 	var err error
 	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
@@ -138,8 +131,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 			ORDER BY created_at DESC, id DESC
 			LIMIT ?`, pageArgs...)
 	} else {
-		offset := max(filter.Offset, 0)
-		queryArgs := append(append([]any{}, args...), fetchLimit, offset)
+		queryArgs := append(append([]any{}, args...), fetchLimit, max(filter.Offset, 0))
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT
 				id, category, action, result,
@@ -156,6 +148,11 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 	}
 	defer func() { _ = rows.Close() }()
 
+	items, err := scanSecurityAudits(rows)
+	return items, total, err
+}
+
+func scanSecurityAudits(rows *sql.Rows) ([]domain.SecurityAuditLog, error) {
 	items := make([]domain.SecurityAuditLog, 0)
 	for rows.Next() {
 		var rec domain.SecurityAuditLog
@@ -176,7 +173,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 			&rec.MetadataJSON,
 			&createdAt,
 		); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		rec.Category = domain.SecurityAuditCategory(category)
 		rec.Action = domain.SecurityAuditAction(action)
@@ -185,7 +182,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 		rec.CreatedAt = parseTime(createdAt)
 		items = append(items, rec)
 	}
-	return items, total, rows.Err()
+	return items, rows.Err()
 }
 
 // PruneSecurityAudits deletes security audit records older than before according to retention policy.

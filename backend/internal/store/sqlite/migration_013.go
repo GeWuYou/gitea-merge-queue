@@ -75,16 +75,8 @@ func nullIfEmpty(s string) sql.NullString {
 }
 
 func (s *Store) applyMigration013(ctx context.Context, version string) error {
-	if isRealFileDB(s.dbPath) {
-		nonEmpty, err := hasAnyEntityRows(ctx, s.db)
-		if err != nil {
-			return fmt.Errorf("check entity rows before migration 013: %w", err)
-		}
-		if nonEmpty {
-			if err := s.Backup(ctx, s.dbPath+".pre-013.bak"); err != nil {
-				return fmt.Errorf("pre-013 backup failed: %w", err)
-			}
-		}
+	if err := s.backupBeforeMigration013(ctx); err != nil {
+		return err
 	}
 
 	conn, err := s.db.Conn(ctx)
@@ -104,6 +96,36 @@ func (s *Store) applyMigration013(ctx context.Context, version string) error {
 		return fmt.Errorf("disable foreign_keys before migration 013: %w", err)
 	}
 
+	if err := runMigration013Tx(ctx, conn, version); err != nil {
+		return err
+	}
+
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
+		return fmt.Errorf("re-enable foreign_keys after migration 013: %w", err)
+	}
+	fkRestored = true
+
+	return verifyForeignKeys(ctx, conn)
+}
+
+func (s *Store) backupBeforeMigration013(ctx context.Context) error {
+	if !isRealFileDB(s.dbPath) {
+		return nil
+	}
+	nonEmpty, err := hasAnyEntityRows(ctx, s.db)
+	if err != nil {
+		return fmt.Errorf("check entity rows before migration 013: %w", err)
+	}
+	if !nonEmpty {
+		return nil
+	}
+	if err := s.Backup(ctx, s.dbPath+".pre-013.bak"); err != nil {
+		return fmt.Errorf("pre-013 backup failed: %w", err)
+	}
+	return nil
+}
+
+func runMigration013Tx(ctx context.Context, conn *sql.Conn, version string) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin migration 013 tx: %w", err)
@@ -121,32 +143,24 @@ func (s *Store) applyMigration013(ctx context.Context, version string) error {
 	}
 	gen := &v7Mapper{}
 
-	if err := rebuildUsers013(ctx, tx, gen, maps); err != nil {
-		return fmt.Errorf("rebuild users: %w", err)
+	steps := []struct {
+		name string
+		fn   func() error
+	}{
+		{"users", func() error { return rebuildUsers013(ctx, tx, gen, maps) }},
+		{"api_tokens", func() error { return rebuildAPITokens013(ctx, tx, gen, maps) }},
+		{"user_passkeys", func() error { return rebuildUserPasskeys013(ctx, tx, gen, maps) }},
+		{"auth_sessions", func() error { return rebuildAuthSessions013(ctx, tx, gen, maps) }},
+		{"cli_auth_requests", func() error { return rebuildCLIAuthRequests013(ctx, tx, gen, maps) }},
+		{"queue_batches", func() error { return rebuildQueueBatches013(ctx, tx, gen, maps) }},
+		{"queue_items", func() error { return rebuildQueueItems013(ctx, tx, gen, maps) }},
+		{"audit_events", func() error { return rebuildAuditEvents013(ctx, tx, gen) }},
+		{"security_audit_logs", func() error { return rebuildSecurityAuditLogs013(ctx, tx, gen, maps) }},
 	}
-	if err := rebuildAPITokens013(ctx, tx, gen, maps); err != nil {
-		return fmt.Errorf("rebuild api_tokens: %w", err)
-	}
-	if err := rebuildUserPasskeys013(ctx, tx, gen, maps); err != nil {
-		return fmt.Errorf("rebuild user_passkeys: %w", err)
-	}
-	if err := rebuildAuthSessions013(ctx, tx, gen, maps); err != nil {
-		return fmt.Errorf("rebuild auth_sessions: %w", err)
-	}
-	if err := rebuildCLIAuthRequests013(ctx, tx, gen, maps); err != nil {
-		return fmt.Errorf("rebuild cli_auth_requests: %w", err)
-	}
-	if err := rebuildQueueBatches013(ctx, tx, gen, maps); err != nil {
-		return fmt.Errorf("rebuild queue_batches: %w", err)
-	}
-	if err := rebuildQueueItems013(ctx, tx, gen, maps); err != nil {
-		return fmt.Errorf("rebuild queue_items: %w", err)
-	}
-	if err := rebuildAuditEvents013(ctx, tx, gen); err != nil {
-		return fmt.Errorf("rebuild audit_events: %w", err)
-	}
-	if err := rebuildSecurityAuditLogs013(ctx, tx, gen, maps); err != nil {
-		return fmt.Errorf("rebuild security_audit_logs: %w", err)
+	for _, step := range steps {
+		if err := step.fn(); err != nil {
+			return fmt.Errorf("rebuild %s: %w", step.name, err)
+		}
 	}
 
 	if _, err := tx.ExecContext(ctx,
@@ -157,15 +171,6 @@ func (s *Store) applyMigration013(ctx context.Context, version string) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit migration 013: %w", err)
-	}
-
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
-		return fmt.Errorf("re-enable foreign_keys after migration 013: %w", err)
-	}
-	fkRestored = true
-
-	if err := verifyForeignKeys(ctx, conn); err != nil {
-		return err
 	}
 	return nil
 }
