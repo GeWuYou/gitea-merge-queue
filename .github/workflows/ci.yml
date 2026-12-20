@@ -92,6 +92,13 @@ jobs:
       - name: Run SemVer calculator unit tests
         run: python3 -m unittest scripts/test_calc_next_version.py
 
+      - name: Run doc links, backend size budget, SQL migration & governance unit tests
+        run: |
+          python3 checks/docs/check_doc_links.py
+          python3 checks/backend/check_file_size_budget.py
+          python3 checks/backend/check_sql_migrations.py
+          python3 -m unittest checks/backend/test_checks.py
+
       - name: Verify embedded webui dist placeholder is clean
         run: |
           test -f backend/internal/webui/dist/index.html
@@ -150,6 +157,10 @@ jobs:
           cp openapi/openapi.yaml backend/api/generated/openapi.yaml
           go -C backend/tools tool oapi-codegen -config ../../openapi/oapi-codegen.yaml -o ../internal/api/generated/api.gen.go ../../openapi/openapi.yaml
           git diff --exit-code -- backend/internal/api/generated/api.gen.go backend/api/generated/openapi.yaml
+      - name: Validate OpenAPI spec invariants and breaking changes
+        run: |
+          (cd backend && go run ./cmd/openapi-check -spec ../openapi/openapi.yaml)
+          python3 checks/openapi/check_breaking.py
       - name: Run go vet and race tests
         working-directory: backend
         run: |
@@ -160,6 +171,11 @@ jobs:
         with:
           version: v2.15.0
           working-directory: backend
+      - name: Scan reachable Go vulnerabilities with govulncheck
+        working-directory: backend
+        # Advisory until backend/go.mod bumps Go toolchain & golang.org/x/net to patched releases.
+        continue-on-error: true
+        run: go -C tools tool govulncheck -C .. ./...
 
   frontend:
     name: Frontend (OpenAPI check, typecheck, tests, build)
@@ -191,6 +207,80 @@ jobs:
       - name: Governance, lint, typecheck, test, build, and bundle budget
         working-directory: frontend
         run: bun run check:all
+      - name: Upload built frontend dist for E2E smoke reuse
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  e2e-smoke:
+    name: E2E Smoke & A11y (Chromium)
+    needs: [governance, frontend]
+    if: needs.governance.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+      - name: Download built frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - name: Cache Playwright Chromium browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-
+      - name: Install Playwright Chromium & system dependencies
+        run: bunx playwright install --with-deps chromium
+      - name: Build mergeraild binary with embedded frontend dist
+        run: |
+          set -euo pipefail
+          cleanup() {
+            git checkout -- backend/internal/webui/dist/index.html
+            find backend/internal/webui/dist -mindepth 1 ! -name 'index.html' ! -name '.gitkeep' -exec rm -rf {} +
+          }
+          trap cleanup EXIT
+          find backend/internal/webui/dist -mindepth 1 ! -name 'index.html' ! -name '.gitkeep' -exec rm -rf {} +
+          cp -r frontend/dist/. backend/internal/webui/dist/
+          (cd backend && CGO_ENABLED=0 go build -o "${RUNNER_TEMP}/mergeraild" ./cmd/mergeraild)
+      - name: Typecheck and run Playwright Chromium smoke suite
+        env:
+          MERGERAIL_E2E_BIN: ${{ runner.temp }}/mergeraild
+          PLAYWRIGHT_OUTPUT_DIR: test-results
+        run: |
+          bun run e2e:typecheck
+          bun run test:e2e
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-traces
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   docker:
     name: Docker build verification (${{ matrix.target }})
@@ -225,7 +315,7 @@ jobs:
   required-checks:
     name: CI Result
     if: always()
-    needs: [governance, backend, frontend, docker]
+    needs: [governance, backend, frontend, e2e-smoke, docker]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -242,7 +332,7 @@ jobs:
           needs = json.loads(os.environ["CI_NEEDS"])
           governance_ok = needs.get("governance", {}).get("result") == "success"
           allow_docs_skip = governance_ok and os.environ.get("DOCS_ONLY") == "true"
-          skippable_jobs = {"backend", "frontend", "docker"}
+          skippable_jobs = {"backend", "frontend", "e2e-smoke", "docker"}
 
           failed = []
           for name, info in sorted(needs.items()):
