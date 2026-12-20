@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-20",
+  "assets": [
+    {
+      "name": "AppDataTable",
+      "type": "frontend-component",
+      "path": "frontend/src/components/data/AppDataTable.tsx",
+      "owner": "frontend",
+      "purpose": "Standard responsive data table with paired mobile card-list fallback, loading skeletons, empty/error states, column settings, and client/server pagination.",
+      "use_when": [
+        "Rendering any tabular list or history dataset in frontend/src/modules/"
+      ],
+      "do_not_use_when": [
+        "Displaying simple key-value summary metadata cards without row collections"
+      ],
+      "examples": [
+        "frontend/src/components/data/AppDataTable.test.tsx"
+      ],
+      "related_assets": [
+        "AppListPanel",
+        "AppPagination"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "AppListPanel",
+      "type": "frontend-component",
+      "path": "frontend/src/components/data/AppListPanel.tsx",
+      "owner": "frontend",
+      "purpose": "Unified card container pairing a filter toolbar, table/list content, and footer within list views.",
+      "use_when": [
+        "Composing filterable list pages alongside AppListFilterToolbar and AppDataTable"
+      ],
+      "do_not_use_when": [
+        "Building standalone KPI cards or modal forms"
+      ],
+      "examples": [
+        "frontend/src/components/data/AppListFilterToolbar.tsx"
+      ],
+      "related_assets": [
+        "AppDataTable"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "AppSelect",
+      "type": "frontend-component",
+      "path": "frontend/src/components/ui/select.tsx",
+      "owner": "frontend",
+      "purpose": "Radix-backed accessible dropdown select with left-aligned single-line ellipsis truncation and semantic design-token styling.",
+      "use_when": [
+        "Rendering any single-option selector instead of native HTML <select>"
+      ],
+      "do_not_use_when": [
+        "Rendering multi-action command menus (use dropdown-menu or CommandPalette)"
+      ],
+      "examples": [
+        "frontend/src/components/ui/AppPagination.tsx"
+      ],
+      "related_assets": [
+        "AppCheckbox",
+        "tokens.css"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "AppCheckbox",
+      "type": "frontend-component",
+      "path": "frontend/src/components/ui/checkbox.tsx",
+      "owner": "frontend",
+      "purpose": "Accessible custom checkbox control enforcing semantic tokens and consistent focus states in place of native <input type=\"checkbox\">.",
+      "use_when": [
+        "Rendering any boolean checkbox toggle in forms, settings, or table filters"
+      ],
+      "do_not_use_when": [
+        "Rendering immediate on/off runtime switches where Switch semantics are preferred"
+      ],
+      "related_assets": [
+        "AppSelect",
+        "tokens.css"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "AppPagination",
+      "type": "frontend-component",
+      "path": "frontend/src/components/ui/AppPagination.tsx",
+      "owner": "frontend",
+      "purpose": "Standard pagination bar supporting page tokens, page-size selector via AppSelect, and direct page jump.",
+      "use_when": [
+        "Paginating server-backed or client-backed lists independently or through AppDataTable"
+      ],
+      "do_not_use_when": [
+        "Lists are bounded to a small fixed count that never paginates"
+      ],
+      "examples": [
+        "frontend/src/components/ui/AppPagination.test.tsx"
+      ],
+      "related_assets": [
+        "AppDataTable",
+        "AppSelect"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "EChart",
+      "type": "frontend-component",
+      "path": "frontend/src/components/charts/EChart.tsx",
+      "owner": "frontend",
+      "purpose": "Modular echarts/core + SVGRenderer wrapper with ResizeObserver lifecycle cleanup and click callback support.",
+      "use_when": [
+        "Rendering any line, bar, or pie data visualization in the dashboard or analytics views"
+      ],
+      "do_not_use_when": [
+        "Rendering static brand icons or non-chart UI badges"
+      ],
+      "examples": [
+        "frontend/src/components/charts/useChartPalette.ts"
+      ],
+      "related_assets": [
+        "tokens.css"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "tokens.css",
+      "type": "frontend-contract",
+      "path": "frontend/src/styles/tokens.css",
+      "owner": "frontend",
+      "purpose": "Sole authority for semantic colors, surfaces, borders, motion, and accent-independent --app-chart-* visualization tokens.",
+      "use_when": [
+        "Defining or referencing any color, elevation, motion, or chart palette token in frontend/src/"
+      ],
+      "do_not_use_when": [
+        "Overriding --app-chart-* per accent theme (data-viz palette must stay accent-independent)"
+      ],
+      "related_assets": [
+        "EChart",
+        "AppSelect",
+        "AppCheckbox"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    }
+  ]
+}
