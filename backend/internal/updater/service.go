@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/GeWuYou/mergerail/internal/diagnosticid"
 )
 
 const (
@@ -307,7 +307,10 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 	}
 
 	now := time.Now().UTC()
-	opID := newOpID()
+	opID, err := newOpID()
+	if err != nil {
+		return OperationStatus{}, fmt.Errorf("generate update operation id: %w", err)
+	}
 	status := OperationStatus{
 		OperationID:   opID,
 		State:         StateBackingUp,
@@ -696,9 +699,6 @@ func pruneBackups(dir string, keep int) {
 	}
 }
 
-func newOpID() string {
-	if id, err := uuid.NewV7(); err == nil {
-		return id.String()
-	}
-	return uuid.NewString()
+func newOpID() (string, error) {
+	return diagnosticid.New()
 }

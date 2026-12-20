@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"go.yaml.in/yaml/v3"
@@ -73,6 +74,38 @@ func Load() (Config, error) {
 		forgePublicURL = forgeURL
 	}
 	publicURL := strings.TrimRight(strings.TrimSpace(os.Getenv("MERGERAIL_PUBLIC_URL")), "/")
+	webAuthnEnabled, err := envBoolOrDefault("MERGERAIL_WEBAUTHN_ENABLED", true)
+	if err != nil {
+		return Config{}, err
+	}
+	accessTokenTTLMin, err := envIntOrDefault("MERGERAIL_ACCESS_TOKEN_TTL_MIN", 15)
+	if err != nil {
+		return Config{}, err
+	}
+	refreshTokenTTLDays, err := envIntOrDefault("MERGERAIL_REFRESH_TOKEN_TTL_DAYS", 7)
+	if err != nil {
+		return Config{}, err
+	}
+	webEnabled, err := envBoolOrDefault("MERGERAIL_WEB_ENABLED", true)
+	if err != nil {
+		return Config{}, err
+	}
+	metricsEnabled, err := envBoolOrDefault("MERGERAIL_METRICS_ENABLED", true)
+	if err != nil {
+		return Config{}, err
+	}
+	updateCheckEnabled, err := envBoolOrDefault("MERGERAIL_UPDATE_CHECK_ENABLED", true)
+	if err != nil {
+		return Config{}, err
+	}
+	updateCleanupEnabled, err := envBoolOrDefault("MERGERAIL_UPDATE_CLEANUP_ENABLED", true)
+	if err != nil {
+		return Config{}, err
+	}
+	logLevel := strings.ToLower(envOrDefault("MERGERAIL_LOG_LEVEL", "info"))
+	if logLevel == "warning" {
+		logLevel = "warn"
+	}
 	cfg := Config{
 		HTTPAddr:               envOrDefault("MERGERAIL_HTTP_ADDR", ":8090"),
 		ForgeType:              forgeType,
@@ -87,20 +120,20 @@ func Load() (Config, error) {
 		ForgeOAuthClientSecret: strings.TrimSpace(os.Getenv("MERGERAIL_FORGE_OAUTH_CLIENT_SECRET")),
 		JWTSecret:              strings.TrimSpace(os.Getenv("MERGERAIL_JWT_SECRET")),
 		TrustedOrigins:         envCSV("MERGERAIL_TRUSTED_ORIGINS"),
-		WebAuthnEnabled:        envBoolOrDefault("MERGERAIL_WEBAUTHN_ENABLED", true),
+		WebAuthnEnabled:        webAuthnEnabled,
 		WebAuthnRPID:           strings.TrimSpace(os.Getenv("MERGERAIL_WEBAUTHN_RP_ID")),
 		WebAuthnRPName:         envOrDefault("MERGERAIL_WEBAUTHN_RP_NAME", "MergeRail"),
 		WebAuthnRPOrigins:      envCSV("MERGERAIL_WEBAUTHN_RP_ORIGINS"),
-		AccessTokenTTLMin:      envIntOrDefault("MERGERAIL_ACCESS_TOKEN_TTL_MIN", 15),
-		RefreshTokenTTLDays:    envIntOrDefault("MERGERAIL_REFRESH_TOKEN_TTL_DAYS", 7),
+		AccessTokenTTLMin:      accessTokenTTLMin,
+		RefreshTokenTTLDays:    refreshTokenTTLDays,
 		SQLitePath:             envOrDefault("MERGERAIL_SQLITE_PATH", "./data/mergerail.db"),
 		GitCacheDir:            strings.TrimSpace(os.Getenv("MERGERAIL_GIT_CACHE_DIR")),
 		BootstrapConfig:        strings.TrimSpace(os.Getenv("MERGERAIL_BOOTSTRAP_CONFIG")),
-		LogLevel:               envOrDefault("MERGERAIL_LOG_LEVEL", "info"),
-		WebEnabled:             envBoolOrDefault("MERGERAIL_WEB_ENABLED", true),
-		MetricsEnabled:         envBoolOrDefault("MERGERAIL_METRICS_ENABLED", true),
-		UpdateCheckEnabled:     envBoolOrDefault("MERGERAIL_UPDATE_CHECK_ENABLED", true),
-		UpdateCleanupEnabled:   envBoolOrDefault("MERGERAIL_UPDATE_CLEANUP_ENABLED", true),
+		LogLevel:               logLevel,
+		WebEnabled:             webEnabled,
+		MetricsEnabled:         metricsEnabled,
+		UpdateCheckEnabled:     updateCheckEnabled,
+		UpdateCleanupEnabled:   updateCleanupEnabled,
 		UpdateRepo:             envOrDefault("MERGERAIL_UPDATE_REPO", "GeWuYou/mergerail"),
 		UpdateChannel:          strings.ToLower(envOrDefault("MERGERAIL_UPDATE_CHANNEL", "stable")),
 		UpdateGitHubToken:      strings.TrimSpace(os.Getenv("MERGERAIL_UPDATE_GITHUB_TOKEN")),
@@ -184,6 +217,9 @@ func (c Config) Validate() error {
 	if c.RefreshTokenTTLDays < 1 || c.RefreshTokenTTLDays > 90 {
 		return fmt.Errorf("MERGERAIL_REFRESH_TOKEN_TTL_DAYS must be in 1..90: %d", c.RefreshTokenTTLDays)
 	}
+	if _, ok := diagnostics.ParseLevel(c.LogLevel); !ok {
+		return fmt.Errorf("MERGERAIL_LOG_LEVEL must be debug, info, warn, or error: %q", c.LogLevel)
+	}
 	return nil
 }
 
@@ -228,24 +264,31 @@ func envOrDefault(key, fallback string) string {
 	return fallback
 }
 
-func envBoolOrDefault(key string, fallback bool) bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
-	if v == "" {
-		return fallback
+func envBoolOrDefault(key string, fallback bool) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
 	}
-	return v == "1" || v == "true" || v == "yes" || v == "on"
+	switch strings.ToLower(raw) {
+	case "1", "true", "yes", "on":
+		return true, nil
+	case "0", "false", "no", "off":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%s: invalid boolean value %q", key, raw)
+	}
 }
 
-func envIntOrDefault(key string, fallback int) int {
-	v := strings.TrimSpace(os.Getenv(key))
-	if v == "" {
-		return fallback
+func envIntOrDefault(key string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
 	}
-	n, err := strconv.Atoi(v)
+	n, err := strconv.Atoi(raw)
 	if err != nil {
-		return fallback
+		return 0, fmt.Errorf("%s: invalid integer value %q: %w", key, raw, err)
 	}
-	return n
+	return n, nil
 }
 
 func envCSV(key string) []string {

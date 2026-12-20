@@ -9,6 +9,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
@@ -251,21 +252,24 @@ func (s *Server) RetryQueueItem(ctx context.Context, request generated.RetryQueu
 		reqID := diagnostics.RequestID(ctx)
 		switch {
 		case isErr(err, domain.ErrAlreadyQueued):
+			httpresponse.RecordRejection(ctx, "already_queued", err)
 			return generated.RetryQueueItem409JSONResponse{
 				Code:      "already_queued",
-				Message:   err.Error(),
+				Message:   "pull request is already in the merge queue",
 				RequestID: strPtrOrNil(reqID),
 			}, nil
 		case isErr(err, domain.ErrPRNotOpen):
+			httpresponse.RecordRejection(ctx, "pr_not_open", err)
 			return generated.RetryQueueItem409JSONResponse{
 				Code:      "pr_not_open",
-				Message:   err.Error(),
+				Message:   "pull request is not open",
 				RequestID: strPtrOrNil(reqID),
 			}, nil
 		case isErr(err, domain.ErrNotFound):
+			httpresponse.RecordRejection(ctx, "not_found", err)
 			return generated.RetryQueueItem404JSONResponse{
 				Code:      "not_found",
-				Message:   err.Error(),
+				Message:   "pull request or repository not found",
 				RequestID: strPtrOrNil(reqID),
 			}, nil
 		default:

@@ -8,6 +8,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/gin-gonic/gin"
 )
 
@@ -106,9 +107,10 @@ func (s *Server) StartCLIAuth(ctx context.Context, request generated.StartCLIAut
 	res, err := s.authSvc.StartCLIAuth(reqCtx, in, httpReq)
 	if err != nil {
 		if isErr(err, domain.ErrInvalidPolicy) {
+			httpresponse.RecordRejection(reqCtx, "invalid_policy", err)
 			return generated.StartCLIAuth400JSONResponse{
 				Code:      "invalid_policy",
-				Message:   err.Error(),
+				Message:   "invalid CLI authorization request parameters",
 				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
 			}, nil
 		}
@@ -132,9 +134,10 @@ func (s *Server) GetCLIAuthRequest(ctx context.Context, request generated.GetCLI
 	req, err := s.authSvc.GetCLIAuthRequest(reqCtx, request.ID)
 	if err != nil {
 		if isErr(err, domain.ErrNotFound) {
+			httpresponse.RecordRejection(reqCtx, "not_found", err)
 			return generated.GetCLIAuthRequest404JSONResponse{
 				Code:      "not_found",
-				Message:   err.Error(),
+				Message:   "CLI authorization request not found or expired",
 				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
 			}, nil
 		}
