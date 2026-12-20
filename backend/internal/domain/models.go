@@ -235,7 +235,7 @@ type RepoKindCount struct {
 	Count        int
 }
 
-// AuditEvent captures an immutable state transition or operational event.
+// AuditEvent captures an immutable queue state transition event.
 type AuditEvent struct {
 	ID           int64     `json:"id"`
 	RepoFullName string    `json:"repo_full_name"`
@@ -248,6 +248,39 @@ type AuditEvent struct {
 	Message      string    `json:"message"`
 	DetailsJSON  string    `json:"details_json"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+// SecurityAuditLog captures an append-only security or administrative audit record.
+type SecurityAuditLog struct {
+	ID           int64                  `json:"id"`
+	Category     SecurityAuditCategory  `json:"category"`
+	Action       SecurityAuditAction    `json:"action"`
+	Result       SecurityAuditResult    `json:"result"`
+	ActorType    SecurityAuditActorType `json:"actor_type"`
+	ActorID      string                 `json:"actor_id,omitempty"`
+	ActorName    string                 `json:"actor_name,omitempty"`
+	TargetType   string                 `json:"target_type,omitempty"`
+	TargetID     string                 `json:"target_id,omitempty"`
+	IPAddress    string                 `json:"ip_address,omitempty"`
+	RequestID    string                 `json:"request_id,omitempty"`
+	Summary      string                 `json:"summary"`
+	MetadataJSON string                 `json:"metadata_json"`
+	CreatedAt    time.Time              `json:"created_at"`
+}
+
+// SecurityAuditFilter filters paginated security audit log queries.
+type SecurityAuditFilter struct {
+	Category   string
+	Action     string
+	Result     string
+	Actor      string
+	TargetType string
+	TargetID   string
+	Query      string
+	Since      *time.Time
+	Until      *time.Time
+	Limit      int
+	Offset     int
 }
 
 // User represents a console user authenticated via Gitea OAuth2 or break-glass token.

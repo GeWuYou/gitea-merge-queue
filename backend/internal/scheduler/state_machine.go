@@ -141,7 +141,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 			RepoFullName: fullName,
 			PRNumber:     pr.Number,
-			Kind:         "enqueued",
+			Kind:         string(domain.QueueEventEnqueued),
 			ToState:      string(initialState),
 			HeadSHA:      pr.HeadSHA,
 			Message:      fmt.Sprintf("Enqueued PR #%d (%s) with priority %d", pr.Number, pr.Title, weight),
@@ -164,7 +164,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 				continue
 			}
 			if fetched.Merged {
-				e.transition(ctx, &it, domain.StateMerged, "merged_externally", "PR was merged outside the merge queue")
+				e.transition(ctx, &it, domain.StateMerged, domain.QueueEventMergedExternally, "PR was merged outside the merge queue")
 			} else {
 				e.removeItem(ctx, it, "PR closed")
 			}
@@ -184,7 +184,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 			continue
 		}
 		if e.allDepsMerged(ctx, owner, repo, it.DependsOn, prByNum) {
-			e.transition(ctx, &it, domain.StateQueued, "dependencies_satisfied", "All Depends-On pull requests merged")
+			e.transition(ctx, &it, domain.StateQueued, domain.QueueEventDependenciesSatisfied, "All Depends-On pull requests merged")
 			itemByPR[prNum] = it
 		}
 	}
@@ -209,7 +209,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 			continue
 		}
 		if eff.DryRun && reloaded[i].MergeAttemptMethod == "" {
-			e.transition(ctx, &reloaded[i], domain.StateQueued, "dry_run_requeued", "Released the serial slot for dry-run observation")
+			e.transition(ctx, &reloaded[i], domain.StateQueued, domain.QueueEventDryRunRequeued, "Released the serial slot for dry-run observation")
 			continue
 		}
 		e.advanceActiveHead(ctx, owner, repo, repoInfo, eff, reloaded[i])
@@ -251,7 +251,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		}
 		if !e.reserveRunnerSlot(ctx, fullName, func() bool {
 			clearDryRunObservation(&head)
-			return e.transition(ctx, &head, domain.StateCheckingHead, "promoted_to_head", "Promoted to active queue head")
+			return e.transition(ctx, &head, domain.StateCheckingHead, domain.QueueEventPromotedToHead, "Promoted to active queue head")
 		}) {
 			break
 		}
@@ -329,10 +329,10 @@ func (e *Engine) advanceActiveHead(
 				e.recordUnconfirmedMerge(ctx, &item, "Merged PR is missing its resulting commit SHA")
 				return
 			}
-			e.finishSerialMerge(ctx, owner, repo, eff, item, pr.MergeCommitSHA, "merge_reconciled")
+			e.finishSerialMerge(ctx, owner, repo, eff, item, pr.MergeCommitSHA, domain.QueueEventMergeReconciled)
 			return
 		}
-		e.transition(ctx, &item, domain.StateMerged, "merged_externally", "PR was merged outside the merge queue")
+		e.transition(ctx, &item, domain.StateMerged, domain.QueueEventMergedExternally, "PR was merged outside the merge queue")
 		return
 	}
 	if pr.State != "open" {
@@ -356,7 +356,7 @@ func (e *Engine) advanceActiveHead(
 			return
 		}
 		item.BaseBranch = pr.BaseBranch
-		e.transition(ctx, &item, domain.StateQueued, "base_retargeted", "PR target changed; returning to the queue")
+		e.transition(ctx, &item, domain.StateQueued, domain.QueueEventBaseRetargeted, "PR target changed; returning to the queue")
 		e.NotifyRepo(owner, repo)
 		return
 	}
@@ -424,19 +424,19 @@ func (e *Engine) stepCheckingHead(
 				e.scheduleDelayedWake(owner, repo, 5*time.Second)
 				return
 			case preemptedRetriggered:
-				e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date_ci_retriggered", "PR is already up to date with "+pr.BaseBranch+"; retriggered previously preempted CI")
+				e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDateCIRetriggered, "PR is already up to date with "+pr.BaseBranch+"; retriggered previously preempted CI")
 				e.scheduleDelayedWake(owner, repo, 5*time.Second)
 				return
 			}
 		}
-		e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date", "PR is already up to date with "+pr.BaseBranch+"; evaluating CI")
+		e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDate, "PR is already up to date with "+pr.BaseBranch+"; evaluating CI")
 		e.stepWaitingCI(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
 		return
 	}
 
 	// Branch is behind base -> move to UPDATING.
 	item.ConflictCheckCount = 0
-	e.transition(ctx, &item, domain.StateUpdating, "behind_base", fmt.Sprintf("PR is behind %s (%s); updating branch", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
+	e.transition(ctx, &item, domain.StateUpdating, domain.QueueEventBehindBase, fmt.Sprintf("PR is behind %s (%s); updating branch", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
 	e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
 }
 
@@ -471,7 +471,7 @@ func (e *Engine) stepUpdating(
 	item.BaseSHA = baseBranch.CommitID
 	item.BranchUpdateCount++
 	item.CIStartedAt = e.now()
-	e.transition(ctx, &item, domain.StateWaitingCI, "branch_updated", fmt.Sprintf("Updated PR branch with %s (%s); waiting for CI", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
+	e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventBranchUpdated, fmt.Sprintf("Updated PR branch with %s (%s); waiting for CI", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
 }
 
 func (e *Engine) handleConflict(
@@ -493,7 +493,7 @@ func (e *Engine) handleConflict(
 	}
 	if e.resolver != nil {
 		if ok, _ := e.resolver.CanResolve(ctx, req); ok {
-			e.transition(ctx, &item, domain.StateAutoResolve, "conflict_auto_resolve", "Attempting automated conflict resolution via "+e.resolver.Name())
+			e.transition(ctx, &item, domain.StateAutoResolve, domain.QueueEventConflictAutoResolve, "Attempting automated conflict resolution via "+e.resolver.Name())
 			e.stepAutoResolve(ctx, owner, repo, eff, item, pr, baseBranch)
 			return
 		}
@@ -533,7 +533,7 @@ func (e *Engine) stepAutoResolve(
 	}
 	item.BaseSHA = baseBranch.CommitID
 	item.CIStartedAt = e.now()
-	e.transition(ctx, &item, domain.StateWaitingCI, "conflict_resolved", "Automated conflict resolution pushed "+shortSHA(item.HeadSHA)+"; waiting for CI")
+	e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventConflictResolved, "Automated conflict resolution pushed "+shortSHA(item.HeadSHA)+"; waiting for CI")
 }
 
 func (e *Engine) stepWaitingCI(
@@ -552,7 +552,7 @@ func (e *Engine) stepWaitingCI(
 			return
 		}
 		if !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
-			e.transition(ctx, &item, domain.StateCheckingHead, "verified_candidate_drifted", "Base changed; verifying the new candidate")
+			e.transition(ctx, &item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base changed; verifying the new candidate")
 			e.NotifyRepo(owner, repo)
 			return
 		}
@@ -567,14 +567,14 @@ func (e *Engine) stepWaitingCI(
 		case "requeue_tail":
 			item.HeadSHA = pr.HeadSHA
 			item.EnqueuedAt = now
-			e.transition(ctx, &item, domain.StateQueued, "author_push_requeued", "Author pushed new commit "+shortSHA(pr.HeadSHA)+"; moved to queue tail")
+			e.transition(ctx, &item, domain.StateQueued, domain.QueueEventAuthorPushRequeued, "Author pushed new commit "+shortSHA(pr.HeadSHA)+"; moved to queue tail")
 			return
 		default: // "reverify"
 			item.AuthorPushCount++
 			item.HeadSHA = pr.HeadSHA
 			if item.AuthorPushCount > eff.MaxActivePushRetries {
 				item.EnqueuedAt = now
-				e.transition(ctx, &item, domain.StateQueued, "author_push_limit_requeued",
+				e.transition(ctx, &item, domain.StateQueued, domain.QueueEventAuthorPushLimitRequeued,
 					fmt.Sprintf("Author pushed %d times while active (limit %d); moved to queue tail", item.AuthorPushCount, eff.MaxActivePushRetries))
 				return
 			}
@@ -585,7 +585,7 @@ func (e *Engine) stepWaitingCI(
 			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 				RepoFullName: item.RepoFullName,
 				PRNumber:     item.PRNumber,
-				Kind:         "author_push_reverify",
+				Kind:         string(domain.QueueEventAuthorPushReverify),
 				FromState:    string(domain.StateWaitingCI),
 				ToState:      string(domain.StateWaitingCI),
 				HeadSHA:      pr.HeadSHA,
@@ -596,7 +596,7 @@ func (e *Engine) stepWaitingCI(
 
 	// Detect external advance on base branch while waiting for CI (only if not dry-run).
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
-		e.transition(ctx, &item, domain.StateUpdating, "base_drifted",
+		e.transition(ctx, &item, domain.StateUpdating, domain.QueueEventBaseDrifted,
 			fmt.Sprintf("Base branch %s advanced externally to %s; re-syncing PR", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
 		e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
 		return
@@ -650,7 +650,7 @@ func (e *Engine) stepWaitingCI(
 		return
 	case ChecksPassed:
 		item.LastError = ""
-		if !e.transition(ctx, &item, domain.StateMerging, "ci_passed", eval.Summary) {
+		if !e.transition(ctx, &item, domain.StateMerging, domain.QueueEventCIPassed, eval.Summary) {
 			return
 		}
 		e.stepMerging(ctx, owner, repo, repoInfo, eff, item, pr, baseBranch)
@@ -683,14 +683,14 @@ func (e *Engine) stepMerging(
 			e.recordUnconfirmedMerge(ctx, &item, "PR head or base changed while the previous write is unconfirmed")
 			return
 		}
-		e.transition(ctx, &item, domain.StateCheckingHead, "verified_candidate_drifted", "Base or PR head changed before merge")
+		e.transition(ctx, &item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base or PR head changed before merge")
 		e.NotifyRepo(owner, repo)
 		return
 	}
 
 	// Final pre-merge double check for base drift or head drift.
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
-		e.transition(ctx, &item, domain.StateUpdating, "base_drifted_before_merge",
+		e.transition(ctx, &item, domain.StateUpdating, domain.QueueEventBaseDriftedBeforeMerge,
 			fmt.Sprintf("Base branch %s advanced before merge; re-syncing", pr.BaseBranch))
 		e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
 		return
@@ -702,7 +702,7 @@ func (e *Engine) stepMerging(
 		}
 		item.HeadSHA = pr.HeadSHA
 		item.CIStartedAt = e.now()
-		e.transition(ctx, &item, domain.StateWaitingCI, "head_drifted_before_merge",
+		e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventHeadDriftedBeforeMerge,
 			"PR head SHA changed before merge; returning to CI verification")
 		return
 	}
@@ -752,7 +752,7 @@ func (e *Engine) stepMerging(
 				e.recordUnconfirmedMerge(ctx, &item, "Fast-forward ancestry could not be confirmed for the previous merge write")
 				return
 			}
-			e.transition(ctx, &item, domain.StateCheckingHead, "verified_candidate_requires_build", "PR does not descend from the base on its first-parent chain")
+			e.transition(ctx, &item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateRequiresBuild, "PR does not descend from the base on its first-parent chain")
 			e.NotifyRepo(owner, repo)
 			return
 		}
@@ -795,7 +795,7 @@ func (e *Engine) stepMerging(
 		item.LastError = ""
 		if e.usesVerifiedFastForward(eff) &&
 			(errors.Is(err, domain.ErrHeadDrift) || errors.Is(err, domain.ErrMergeConflict)) {
-			e.transition(ctx, &item, domain.StateCheckingHead, "verified_candidate_drifted", "Gitea rejected fast-forward against the previous candidate")
+			e.transition(ctx, &item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Gitea rejected fast-forward against the previous candidate")
 			e.scheduleDelayedWake(owner, repo, 5*time.Second)
 			return
 		}
@@ -805,7 +805,7 @@ func (e *Engine) stepMerging(
 				item.HeadSHA = freshPR.HeadSHA
 			}
 			item.CIStartedAt = e.now()
-			e.transition(ctx, &item, domain.StateWaitingCI, "merge_head_drift", "Optimistic head_commit_id check rejected stale merge; re-verifying new commit")
+			e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventMergeHeadDrift, "Optimistic head_commit_id check rejected stale merge; re-verifying new commit")
 			return
 		}
 		if errors.Is(err, domain.ErrMergeConflict) {
@@ -820,7 +820,7 @@ func (e *Engine) stepMerging(
 		e.recordUnconfirmedMerge(ctx, &item, "Fast-forward did not confirm the verified SHA")
 		return
 	}
-	e.finishSerialMerge(ctx, owner, repo, eff, item, mergeSHA, "merged")
+	e.finishSerialMerge(ctx, owner, repo, eff, item, mergeSHA, domain.QueueEventMerged)
 }
 
 // confirmSerialCandidate narrows the interval between CI lookup and merge.
@@ -829,7 +829,7 @@ func (e *Engine) waitForSerialCheck(ctx context.Context, item domain.QueueItem) 
 	if item.MergeAttemptMethod != "" {
 		return
 	}
-	e.transition(ctx, &item, domain.StateWaitingCI, "verified_checks_changed", "Waiting for current verification evidence")
+	e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventVerifiedChecksChanged, "Waiting for current verification evidence")
 }
 
 func (e *Engine) confirmSerialCandidate(ctx context.Context, owner, repo string, repoInfo forge.Repository, eff domain.EffectivePolicy, item *domain.QueueItem) bool {
@@ -854,7 +854,7 @@ func (e *Engine) confirmSerialCandidate(ctx context.Context, owner, repo string,
 	if !e.allDepsMerged(ctx, owner, repo, dependencies, nil) {
 		if item.MergeAttemptMethod == "" {
 			item.DependsOn = dependencies
-			e.transition(ctx, item, domain.StateWaitingDep, "dependencies_changed", "PR dependencies changed during verification")
+			e.transition(ctx, item, domain.StateWaitingDep, domain.QueueEventDependenciesChanged, "PR dependencies changed during verification")
 		}
 		return false
 	}
@@ -873,7 +873,7 @@ func (e *Engine) confirmSerialCandidate(ctx context.Context, owner, repo string,
 			e.handleVerifiedPush(ctx, owner, repo, eff, *item, pr, domain.StateCheckingHead)
 			return false
 		}
-		e.transition(ctx, item, domain.StateCheckingHead, "verified_candidate_drifted", "Base or PR head moved during the final CI check")
+		e.transition(ctx, item, domain.StateCheckingHead, domain.QueueEventVerifiedCandidateDrifted, "Base or PR head moved during the final CI check")
 		e.NotifyRepo(owner, repo)
 	}
 	return false
@@ -890,7 +890,7 @@ func (e *Engine) recordUnconfirmedMerge(ctx context.Context, item *domain.QueueI
 	}
 }
 
-func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, mergeSHA, kind string) {
+func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, item domain.QueueItem, mergeSHA string, kind domain.QueueEventKind) {
 	item.MergedByQueue = true
 	item.MergeAttemptMethod = ""
 	item.LastError = ""
@@ -931,7 +931,7 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 			e.logger.Warn("post eject comment failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
 		}
 	}
-	if !e.transition(ctx, &item, domain.StateEjected, "ejected", reason) {
+	if !e.transition(ctx, &item, domain.StateEjected, domain.QueueEventEjected, reason) {
 		return false
 	}
 	e.notify(
@@ -1024,7 +1024,7 @@ func (e *Engine) isPREligible(
 			events, _, err := e.store.ListEvents(ctx, store.EventFilter{
 				RepoFullName: fullName,
 				PRNumber:     pr.Number,
-				Kind:         "ejected",
+				Kind:         string(domain.QueueEventEjected),
 				Limit:        1,
 			})
 			if err == nil && len(events) > 0 && events[0].HeadSHA != "" && !strings.EqualFold(events[0].HeadSHA, pr.HeadSHA) {
@@ -1039,7 +1039,7 @@ func (e *Engine) isPREligible(
 			events, _, err := e.store.ListEvents(ctx, store.EventFilter{
 				RepoFullName: fullName,
 				PRNumber:     pr.Number,
-				Kind:         "ejected",
+				Kind:         string(domain.QueueEventEjected),
 				Limit:        1,
 			})
 			if err == nil && len(events) > 0 && strings.EqualFold(events[0].HeadSHA, pr.HeadSHA) {
@@ -1069,7 +1069,7 @@ func isWIPTitle(title string) bool {
 
 func (e *Engine) removeItem(ctx context.Context, item domain.QueueItem, reason string) {
 	wasActive := item.State.IsActive()
-	e.transition(ctx, &item, domain.StateRemoved, "removed", reason)
+	e.transition(ctx, &item, domain.StateRemoved, domain.QueueEventRemoved, reason)
 	if wasActive {
 		if owner, repo, ok := splitRepoFullName(item.RepoFullName); ok {
 			e.NotifyRepo(owner, repo)
@@ -1078,7 +1078,7 @@ func (e *Engine) removeItem(ctx context.Context, item domain.QueueItem, reason s
 	}
 }
 
-func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next domain.QueueState, kind, msg string) bool {
+func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next domain.QueueState, kind domain.QueueEventKind, msg string) bool {
 	prev := item.State
 	now := e.now()
 	item.State = next
@@ -1094,7 +1094,7 @@ func (e *Engine) transition(ctx context.Context, item *domain.QueueItem, next do
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: item.RepoFullName,
 		PRNumber:     item.PRNumber,
-		Kind:         kind,
+		Kind:         string(kind),
 		FromState:    string(prev),
 		ToState:      string(next),
 		HeadSHA:      item.HeadSHA,

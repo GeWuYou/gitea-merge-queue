@@ -92,7 +92,7 @@ func (e *Engine) cancelCandidateRunsOnce(ctx context.Context, owner, repo string
 			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 				RepoFullName: batch.RepoFullName,
 				PRNumber:     batch.BatchPRNumber,
-				Kind:         "candidate_ci_cancelled",
+				Kind:         string(domain.QueueEventCandidateCICancelled),
 				HeadSHA:      batch.BatchHeadSHA,
 				Message:      fmt.Sprintf("Cancelled obsolete candidate Actions run #%d", run.RunNumber),
 			})
@@ -137,11 +137,11 @@ func (e *Engine) handleVerifiedHead(
 			e.scheduleDelayedWake(owner, repo, 5*time.Second)
 			return
 		case preemptedRetriggered:
-			e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date_ci_retriggered", "Restarted previously preempted CI of the verified PR head")
+			e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDateCIRetriggered, "Restarted previously preempted CI of the verified PR head")
 			e.scheduleDelayedWake(owner, repo, 5*time.Second)
 			return
 		}
-		e.transition(ctx, &item, domain.StateWaitingCI, "up_to_date", "Verifying CI of the original PR head")
+		e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventUpToDate, "Verifying CI of the original PR head")
 		e.stepWaitingCI(ctx, owner, repo, repoInfo, eff, item, pr, base)
 		return
 	}
@@ -172,9 +172,9 @@ func (e *Engine) handleVerifiedPush(
 	item.AuthorPushCount++
 	if eff.OnActivePush == "requeue_tail" || item.AuthorPushCount > eff.MaxActivePushRetries {
 		item.EnqueuedAt = e.now()
-		e.transition(ctx, &item, domain.StateQueued, "author_push_requeued", "PR head changed; moved to the queue tail")
+		e.transition(ctx, &item, domain.StateQueued, domain.QueueEventAuthorPushRequeued, "PR head changed; moved to the queue tail")
 	} else {
-		e.transition(ctx, &item, reverifyState, "author_push_reverify", "PR head changed; validating the new SHA")
+		e.transition(ctx, &item, reverifyState, domain.QueueEventAuthorPushReverify, "PR head changed; validating the new SHA")
 	}
 	e.NotifyRepo(owner, repo)
 }

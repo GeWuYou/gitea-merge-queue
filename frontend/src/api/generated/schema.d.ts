@@ -867,8 +867,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List recent audit events with optional filtering */
+        /** List merge queue state transition events with optional filtering */
         get: operations["listEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List append-only security and administrative audit logs (admin only) */
+        get: operations["listSecurityAuditLogs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1725,6 +1742,35 @@ export interface components {
             total: number;
         };
         /** @enum {string} */
+        SecurityAuditCategory: "auth" | "access" | "policy" | "repo" | "system";
+        /** @enum {string} */
+        SecurityAuditResult: "success" | "denied" | "failed";
+        /** @enum {string} */
+        SecurityAuditActorType: "user" | "api_token" | "cli" | "mcp" | "system";
+        SecurityAuditLog: {
+            id: number;
+            category: components["schemas"]["SecurityAuditCategory"];
+            action: string;
+            result: components["schemas"]["SecurityAuditResult"];
+            actor_type: components["schemas"]["SecurityAuditActorType"];
+            actor_id?: string;
+            actor_name?: string;
+            target_type?: string;
+            target_id?: string;
+            ip_address?: string;
+            request_id?: string;
+            summary: string;
+            metadata_json?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        SecurityAuditListResponse: {
+            items: components["schemas"]["SecurityAuditLog"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        /** @enum {string} */
         UpdateExecutorMode: "disabled" | "sidecar" | "webhook";
         /** @enum {string} */
         UpdateOperationState: "idle" | "backing_up" | "pulling" | "recreating" | "verifying" | "succeeded" | "rolled_back" | "failed";
@@ -1795,6 +1841,7 @@ export interface components {
             log_level: components["schemas"]["SystemLogLevel"];
             webhook_retention_days: number;
             audit_retention_days: number;
+            security_audit_retention_days: number;
             update_check_enabled: boolean;
             update_channel: components["schemas"]["SystemUpdateChannel"];
             update_cleanup_old_artifacts: boolean;
@@ -1810,6 +1857,7 @@ export interface components {
             log_level: components["schemas"]["SystemLogLevel"];
             webhook_retention_days: number;
             audit_retention_days: number;
+            security_audit_retention_days?: number;
             update_check_enabled: boolean;
             update_channel: components["schemas"]["SystemUpdateChannel"];
             update_cleanup_old_artifacts?: boolean;
@@ -3365,6 +3413,8 @@ export interface operations {
                 repo?: string;
                 pr?: number;
                 kind?: string;
+                since?: string;
+                until?: string;
                 limit?: number;
                 offset?: number;
             };
@@ -3374,13 +3424,52 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paginated audit events */
+            /** @description Paginated queue state transition events */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AuditEventListResponse"];
+                };
+            };
+        };
+    };
+    listSecurityAuditLogs: {
+        parameters: {
+            query?: {
+                category?: components["schemas"]["SecurityAuditCategory"];
+                action?: string;
+                result?: components["schemas"]["SecurityAuditResult"];
+                actor?: string;
+                q?: string;
+                since?: string;
+                until?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated security and operations audit logs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityAuditListResponse"];
+                };
+            };
+            /** @description Missing users.manage capability */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

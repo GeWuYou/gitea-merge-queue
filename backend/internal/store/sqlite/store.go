@@ -580,9 +580,13 @@ func (s *Store) AppendEvent(ctx context.Context, ev domain.AuditEvent) error {
 func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]domain.AuditEvent, int, error) {
 	var conds []string
 	var args []any
-	if filter.RepoFullName != "" {
-		conds = append(conds, "lower(repo_full_name) = lower(?)")
-		args = append(args, filter.RepoFullName)
+	if repo := strings.TrimSpace(filter.RepoFullName); repo != "" {
+		if strings.Contains(repo, "/") {
+			conds = append(conds, "repo_full_name COLLATE NOCASE = ?")
+		} else {
+			conds = append(conds, "instr(lower(repo_full_name), lower(?)) > 0")
+		}
+		args = append(args, repo)
 	}
 	if filter.PRNumber > 0 {
 		conds = append(conds, "pr_number = ?")
@@ -591,6 +595,14 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 	if filter.Kind != "" {
 		conds = append(conds, "kind = ?")
 		args = append(args, filter.Kind)
+	}
+	if filter.Since != nil && !filter.Since.IsZero() {
+		conds = append(conds, "created_at >= ?")
+		args = append(args, formatTime(filter.Since.UTC()))
+	}
+	if filter.Until != nil && !filter.Until.IsZero() {
+		conds = append(conds, "created_at <= ?")
+		args = append(args, formatTime(filter.Until.UTC()))
 	}
 	where := ""
 	if len(conds) > 0 {
@@ -702,7 +714,7 @@ func (s *Store) CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCou
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT repo_full_name, kind, COUNT(1)
 		FROM audit_events
-		WHERE kind IN ('merged', 'merged_externally', 'ejected', 'branch_updated', 'superseded_main_ci_cancelled', 'queued_pr_ci_cancelled', 'candidate_ci_cancelled', 'batch_merged')
+		WHERE kind IN ('merged', 'merge_reconciled', 'merged_externally', 'ejected', 'branch_updated', 'superseded_main_ci_cancelled', 'queued_pr_ci_cancelled', 'candidate_ci_cancelled', 'batch_merged')
 		GROUP BY repo_full_name, kind
 		ORDER BY repo_full_name ASC, kind ASC`)
 	if err != nil {

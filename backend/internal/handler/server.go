@@ -210,7 +210,7 @@ func (s *Server) AuthenticateGin(c *gin.Context) (*auth.Actor, error) {
 // so database/sql background goroutines never race with Gin's sync.Pool reuse.
 func requestContext(ctx context.Context) context.Context {
 	if gc, ok := ctx.(*gin.Context); ok && gc != nil && gc.Request != nil {
-		return gc.Request.Context()
+		return auth.WithClientIP(gc.Request.Context(), gc.ClientIP())
 	}
 	return ctx
 }

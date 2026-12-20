@@ -336,18 +336,27 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 		t.Fatalf("unexpected deny callback URL: %s", denyRes.CallbackURL)
 	}
 
-	// Audit trail includes mcp_oauth_exchanged and auth_token_reuse_detected.
-	events, _, err := st.ListEvents(ctx, store.EventFilter{Limit: 50})
+	// Security audit trail includes MCP client registration, approval, denial, exchange, and replay revocation.
+	audits, _, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := map[string]bool{}
-	for _, ev := range events {
-		kinds[ev.Kind] = true
+	actions := map[domain.SecurityAuditAction]bool{}
+	for _, rec := range audits {
+		actions[rec.Action] = true
 	}
-	for _, want := range []string{"mcp_oauth_exchanged", "auth_token_reuse_detected"} {
-		if !kinds[want] {
-			t.Fatalf("expected audit event %q in %+v", want, kinds)
+	for _, want := range []domain.SecurityAuditAction{
+		domain.AuditActionMCPClientRegistered,
+		domain.AuditActionMCPApproved,
+		domain.AuditActionMCPDenied,
+		domain.AuditActionMCPExchanged,
+		domain.AuditActionTokenReplayRevoked,
+	} {
+		if !actions[want] {
+			t.Fatalf("expected security audit action %q in %+v", want, actions)
 		}
+	}
+	if queueEvents, total, err := st.ListEvents(ctx, store.EventFilter{Limit: 50}); err != nil || total != 0 || len(queueEvents) != 0 {
+		t.Fatalf("expected zero queue audit_events from MCP OAuth flows, got total=%d err=%v", total, err)
 	}
 }

@@ -444,19 +444,27 @@ func TestCLIAuthFlowsScopePreservationRevocationAndIsolation(t *testing.T) {
 		t.Fatalf("expected access_denied, got %+v err=%v", pDenied, err)
 	}
 
-	// Audit trail check.
-	events, _, err := st.ListEvents(ctx, store.EventFilter{Limit: 50})
+	// Security audit trail check (isolated from queue audit_events).
+	audits, _, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := map[string]bool{}
-	for _, ev := range events {
-		kinds[ev.Kind] = true
+	actions := map[domain.SecurityAuditAction]bool{}
+	for _, rec := range audits {
+		actions[rec.Action] = true
 	}
-	for _, want := range []string{"cli_auth_approved", "cli_auth_denied", "cli_auth_exchanged", "auth_token_reuse_detected"} {
-		if !kinds[want] {
-			t.Fatalf("expected audit event kind %q in %+v", want, kinds)
+	for _, want := range []domain.SecurityAuditAction{
+		domain.AuditActionCLIApproved,
+		domain.AuditActionCLIDenied,
+		domain.AuditActionCLIExchanged,
+		domain.AuditActionTokenReplayRevoked,
+	} {
+		if !actions[want] {
+			t.Fatalf("expected security audit action %q in %+v", want, actions)
 		}
+	}
+	if queueEvents, total, err := st.ListEvents(ctx, store.EventFilter{Limit: 50}); err != nil || total != 0 || len(queueEvents) != 0 {
+		t.Fatalf("expected zero queue audit_events from CLI auth flows, got total=%d err=%v", total, err)
 	}
 
 	// PruneExpiredCLIAuthRequests removes expired records only.

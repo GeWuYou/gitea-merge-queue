@@ -23,7 +23,6 @@ import (
 	"github.com/GeWuYou/mergerail/internal/router"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/settings"
-	"github.com/GeWuYou/mergerail/internal/store"
 	"github.com/GeWuYou/mergerail/internal/store/sqlite"
 	"github.com/gin-gonic/gin"
 )
@@ -223,18 +222,18 @@ func TestSystemSettingsEndpointsRBACCASSecretRedactionAndActions(t *testing.T) {
 		t.Fatalf("stale PUT expected 409, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Audit events recorded without secret and include cleanup state.
-	events, _, err := st.ListEvents(ctx, store.EventFilter{Kind: "system_settings_updated", Limit: 5})
-	if err != nil || len(events) != 2 {
-		t.Fatalf("expected 2 system_settings_updated audit events, got %d err=%v", len(events), err)
+	// Security audit records logged without secret and include cleanup state.
+	audits, _, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Action: string(domain.AuditActionSystemSettingsUpdated), Limit: 5})
+	if err != nil || len(audits) != 2 {
+		t.Fatalf("expected 2 system.settings_updated security audits, got %d err=%v", len(audits), err)
 	}
-	for _, ev := range events {
-		if strings.Contains(ev.Message, secretVal) {
-			t.Fatal("audit event message leaked notify_webhook_secret")
+	for _, rec := range audits {
+		if strings.Contains(rec.Summary, secretVal) || strings.Contains(rec.MetadataJSON, secretVal) {
+			t.Fatal("security audit leaked notify_webhook_secret")
 		}
 	}
-	if !strings.Contains(events[0].Message, "cleanup=false") {
-		t.Fatalf("expected latest audit event to log cleanup=false, got %q", events[0].Message)
+	if !strings.Contains(audits[0].Summary, "cleanup=false") {
+		t.Fatalf("expected latest security audit to log cleanup=false, got %q", audits[0].Summary)
 	}
 
 	// SendTestNotification succeeds and includes HMAC signature.
@@ -283,8 +282,8 @@ func TestSystemSettingsEndpointsRBACCASSecretRedactionAndActions(t *testing.T) {
 	if fi, err := os.Stat(expectedPath); err != nil || fi.Size() != backupRes.SizeBytes || backupRes.SizeBytes <= 0 {
 		t.Fatalf("expected backup file at %s, err=%v res=%+v", expectedPath, err, backupRes)
 	}
-	backupEvents, _, err := st.ListEvents(ctx, store.EventFilter{Kind: "system_backup_created", Limit: 5})
-	if err != nil || len(backupEvents) != 1 {
-		t.Fatalf("expected 1 system_backup_created audit event, got %d err=%v", len(backupEvents), err)
+	backupAudits, _, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Action: string(domain.AuditActionSystemBackupCreated), Limit: 5})
+	if err != nil || len(backupAudits) != 1 {
+		t.Fatalf("expected 1 system.backup_created security audit, got %d err=%v", len(backupAudits), err)
 	}
 }

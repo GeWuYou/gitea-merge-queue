@@ -19,6 +19,7 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/requestid"
 	"github.com/gin-gonic/gin"
 )
 
@@ -145,6 +146,18 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 	payload, err := s.verifyOAuthStateCookie(cookieVal)
 	if err != nil || subtle.ConstantTimeCompare([]byte(payload.State), []byte(state)) != 1 {
 		s.logWarn("forge oauth callback rejected: invalid state", "reason", errString(err))
+		s.recordSecurityAudit(c.Request.Context(), domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionLoginFailed,
+			Result:       domain.AuditResultFailed,
+			ActorType:    domain.AuditActorSystem,
+			TargetType:   "oauth",
+			TargetID:     s.opts.ForgeType,
+			IPAddress:    c.ClientIP(),
+			RequestID:    requestid.FromContext(c),
+			Summary:      fmt.Sprintf("Rejected %s OAuth2 callback: invalid state", forge.DisplayName(s.opts.ForgeType)),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": "invalid_state", "forge_type": s.opts.ForgeType}),
+		})
 		c.Redirect(http.StatusFound, "/?auth_error=invalid_state")
 		return
 	}
@@ -153,6 +166,18 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 	tokenResp, err := s.exchangeForgeCode(ctx, code, payload.CodeVerifier, s.oauthCallbackURL(c.Request))
 	if err != nil {
 		s.logWarn("forge oauth token exchange failed", "forge_type", s.opts.ForgeType, "error", err.Error())
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionLoginFailed,
+			Result:       domain.AuditResultFailed,
+			ActorType:    domain.AuditActorSystem,
+			TargetType:   "oauth",
+			TargetID:     s.opts.ForgeType,
+			IPAddress:    c.ClientIP(),
+			RequestID:    requestid.FromContext(c),
+			Summary:      fmt.Sprintf("%s OAuth2 token exchange failed", forge.DisplayName(s.opts.ForgeType)),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": "token_exchange_failed", "forge_type": s.opts.ForgeType}),
+		})
 		c.Redirect(http.StatusFound, "/?auth_error=token_exchange_failed")
 		return
 	}
@@ -186,6 +211,20 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 		return
 	}
 	if user.Disabled {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionLoginFailed,
+			Result:       domain.AuditResultDenied,
+			ActorType:    domain.AuditActorUser,
+			ActorID:      strconv.FormatInt(user.ID, 10),
+			ActorName:    user.Username,
+			TargetType:   "user",
+			TargetID:     strconv.FormatInt(user.ID, 10),
+			IPAddress:    c.ClientIP(),
+			RequestID:    requestid.FromContext(c),
+			Summary:      fmt.Sprintf("Denied %s OAuth2 sign-in for disabled user %s", forge.DisplayName(s.opts.ForgeType), user.Username),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": "account_disabled", "forge_type": s.opts.ForgeType}),
+		})
 		c.Redirect(http.StatusFound, "/?auth_error=account_disabled")
 		return
 	}
@@ -197,11 +236,19 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/?auth_error=session_issue_failed")
 		return
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "auth_login",
-		Actor:        user.Username,
-		Message:      fmt.Sprintf("Signed in via %s OAuth2 (%s)", forge.DisplayName(s.opts.ForgeType), user.Role),
+	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryAuth,
+		Action:       domain.AuditActionOAuthLogin,
+		Result:       domain.AuditResultSuccess,
+		ActorType:    domain.AuditActorUser,
+		ActorID:      strconv.FormatInt(user.ID, 10),
+		ActorName:    user.Username,
+		TargetType:   "session",
+		TargetID:     shortID(pair.Actor.SessionFamilyID),
+		IPAddress:    c.ClientIP(),
+		RequestID:    requestid.FromContext(c),
+		Summary:      fmt.Sprintf("Signed in via %s OAuth2 (%s)", forge.DisplayName(s.opts.ForgeType), user.Role),
+		MetadataJSON: MarshalAuditMetadata(map[string]any{"forge_type": s.opts.ForgeType, "role": user.Role}),
 	})
 
 	SetRefreshCookie(c.Writer, c.Request, pair.RefreshToken, s.RefreshTTLSeconds())

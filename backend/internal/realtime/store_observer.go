@@ -63,6 +63,22 @@ func (s *observedStore) AppendEvent(ctx context.Context, ev domain.AuditEvent) e
 	return err
 }
 
+func (s *observedStore) AppendSecurityAudit(ctx context.Context, entry domain.SecurityAuditLog) error {
+	err := s.Store.AppendSecurityAudit(ctx, entry)
+	if err == nil {
+		s.broker.Publish(TopicAudit)
+	}
+	return err
+}
+
+func (s *observedStore) PruneSecurityAudits(ctx context.Context, before time.Time) error {
+	err := s.Store.PruneSecurityAudits(ctx, before)
+	if err == nil {
+		s.broker.Publish(TopicAudit)
+	}
+	return err
+}
+
 func (s *observedStore) AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error {
 	err := s.Store.AppendWebhookDelivery(ctx, d)
 	if err == nil {

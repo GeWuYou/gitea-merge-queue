@@ -33,7 +33,7 @@ func (e *Engine) observeDryRun(ctx context.Context, owner, repo string, eff doma
 		return
 	}
 
-	kind := "dry_run_check"
+	kind := string(domain.QueueEventDryRunCheck)
 	var summary, ciURL string
 	switch {
 	case pr.MergeBase == "" || !strings.EqualFold(pr.MergeBase, base.CommitID):
@@ -48,7 +48,7 @@ func (e *Engine) observeDryRun(ctx context.Context, owner, repo string, eff doma
 		}
 		summary, ciURL = eval.Summary, eval.URL
 		if eval.Outcome == ChecksPassed {
-			kind = "dry_run_merge_ready"
+			kind = string(domain.QueueEventDryRunMergeReady)
 			summary = "Current pull request checks passed; live merge verification is still required"
 		}
 	}

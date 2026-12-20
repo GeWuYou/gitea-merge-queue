@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
@@ -212,11 +213,13 @@ func (s *Server) RenamePasskey(ctx context.Context, request generated.RenamePass
 	if err != nil {
 		return nil, err
 	}
-	_ = s.store.AppendEvent(reqCtx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "passkey_renamed",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Renamed passkey #%d to %q", request.ID, updated.Name),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryAuth,
+		Action:       domain.AuditActionPasskeyRenamed,
+		TargetType:   "passkey",
+		TargetID:     strconv.Itoa(request.ID),
+		Summary:      fmt.Sprintf("Renamed passkey #%d to %q", request.ID, updated.Name),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"passkey_id": request.ID, "name": updated.Name}),
 	})
 	return generated.RenamePasskey200JSONResponse(toPasskeyDTO(updated)), nil
 }
@@ -231,11 +234,13 @@ func (s *Server) DeletePasskey(ctx context.Context, request generated.DeletePass
 	if err := s.store.DeletePasskey(reqCtx, int64(request.ID), actor.UserID, isAdmin); err != nil {
 		return nil, err
 	}
-	_ = s.store.AppendEvent(reqCtx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "passkey_deleted",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Deleted passkey #%d", request.ID),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryAuth,
+		Action:       domain.AuditActionPasskeyDeleted,
+		TargetType:   "passkey",
+		TargetID:     strconv.Itoa(request.ID),
+		Summary:      fmt.Sprintf("Deleted passkey #%d", request.ID),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"passkey_id": request.ID, "by_admin": isAdmin}),
 	})
 	return generated.DeletePasskey200JSONResponse{Ok: true, Message: "passkey deleted"}, nil
 }

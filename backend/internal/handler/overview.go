@@ -28,8 +28,10 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 	}
 	resolvePool := func(repo string) *domain.RunnerPool { return policy.ResolveRunnerPool(pools, repo) }
 	since := time.Now().UTC().Add(-24 * time.Hour)
-	merged24h, _ := s.store.CountEventsSince(ctx, "merged", since)
-	ejected24h, _ := s.store.CountEventsSince(ctx, "ejected", since)
+	mergedDirect, _ := s.store.CountEventsSince(ctx, string(domain.QueueEventMerged), since)
+	mergedReconciled, _ := s.store.CountEventsSince(ctx, string(domain.QueueEventMergeReconciled), since)
+	merged24h := mergedDirect + mergedReconciled
+	ejected24h, _ := s.store.CountEventsSince(ctx, string(domain.QueueEventEjected), since)
 	whStats, _ := s.store.GetWebhookStats(ctx, since)
 	knownRepos, _ := s.store.ListKnownRepos(ctx)
 	managedRepos := 0

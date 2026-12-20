@@ -38,7 +38,7 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 		whByOutcome, _ := st.CountWebhookDeliveriesByOutcome(ctx)
 		since30d := time.Now().UTC().Add(-30 * 24 * time.Hour)
 		completed30d, _ := st.ListCompletedItemsSince(ctx, &since30d, "")
-		allCompleted, _ := st.ListCompletedItemsSince(ctx, nil, "")
+		ejectByCat, _ := st.CountEjectedByCategory(ctx)
 
 		activeHeads := 0
 		queuedItems := 0
@@ -96,6 +96,10 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 		fmt.Fprintf(&b, "# TYPE mergerail_queued_items gauge\n")
 		fmt.Fprintf(&b, "mergerail_queued_items %d\n", queuedItems)
 
+		fmt.Fprintf(&b, "# HELP mergerail_active_batches Active speculative batches currently in BUILDING / WAITING_CI / MERGING.\n")
+		fmt.Fprintf(&b, "# TYPE mergerail_active_batches gauge\n")
+		fmt.Fprintf(&b, "mergerail_active_batches %d\n", len(activeBatches))
+
 		fmt.Fprintf(&b, "# HELP mergerail_managed_repos Discovered repositories matched by allowlist/denylist.\n")
 		fmt.Fprintf(&b, "# TYPE mergerail_managed_repos gauge\n")
 		fmt.Fprintf(&b, "mergerail_managed_repos %d\n", managedRepos)
@@ -132,9 +136,21 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 		fmt.Fprintf(&b, "# HELP mergerail_events_total Cumulative merge queue audit events by kind.\n")
 		fmt.Fprintf(&b, "# TYPE mergerail_events_total counter\n")
 		knownKinds := []string{
-			"enqueued", "branch_updated", "merged", "merged_externally", "ejected", "removed",
-			"superseded_main_ci_cancelled", "queued_pr_ci_cancelled", "candidate_ci_cancelled",
-			"batch_created", "batch_conflict_ejected", "batch_merged", "batch_fallback", "batch_aborted",
+			string(domain.QueueEventEnqueued),
+			string(domain.QueueEventBranchUpdated),
+			string(domain.QueueEventMerged),
+			string(domain.QueueEventMergeReconciled),
+			string(domain.QueueEventMergedExternally),
+			string(domain.QueueEventEjected),
+			string(domain.QueueEventRemoved),
+			string(domain.QueueEventSupersededMainCICancelled),
+			string(domain.QueueEventQueuedPRCICancelled),
+			string(domain.QueueEventCandidateCICancelled),
+			string(domain.QueueEventBatchCreated),
+			string(domain.QueueEventBatchConflictEjected),
+			string(domain.QueueEventBatchMerged),
+			string(domain.QueueEventBatchFallback),
+			string(domain.QueueEventBatchAborted),
 		}
 		seenKinds := make(map[string]bool, len(knownKinds))
 		for _, k := range knownKinds {
@@ -161,17 +177,6 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 			}
 		}
 
-		ejectByCat := make(map[domain.EjectCategory]int)
-		for _, it := range allCompleted {
-			if it.State != domain.StateEjected {
-				continue
-			}
-			cat := it.EjectCategory
-			if cat == "" {
-				cat = domain.ClassifyEjectReason(it.LastError)
-			}
-			ejectByCat[cat]++
-		}
 		fmt.Fprintf(&b, "# HELP mergerail_ejected_by_category_total Cumulative ejected PR count by root-cause category.\n")
 		fmt.Fprintf(&b, "# TYPE mergerail_ejected_by_category_total counter\n")
 		allCats := []domain.EjectCategory{

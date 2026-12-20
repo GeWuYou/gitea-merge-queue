@@ -72,7 +72,7 @@ func (e *Engine) cancelSupersededMainCI(
 			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 				RepoFullName: owner + "/" + repo,
 				PRNumber:     prNumber,
-				Kind:         "superseded_main_ci_cancelled",
+				Kind:         string(domain.QueueEventSupersededMainCICancelled),
 				HeadSHA:      mergeCommitSHA,
 				Message:      fmt.Sprintf("Cancelled intermediate %s push run #%d (%s) while queue still has waiting PRs", baseBranch, r.RunNumber, r.Path),
 			})

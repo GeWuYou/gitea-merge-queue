@@ -7,11 +7,13 @@ import (
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
-// EventFilter filters paginated audit event queries.
+// EventFilter filters paginated queue state transition event queries.
 type EventFilter struct {
 	RepoFullName string
 	PRNumber     int
 	Kind         string
+	Since        *time.Time
+	Until        *time.Time
 	Limit        int
 	Offset       int
 }
@@ -70,9 +72,10 @@ type Store interface {
 	UpdateQueueItem(ctx context.Context, item domain.QueueItem) error
 	ListTerminalQueueItems(ctx context.Context, filter HistoryFilter) ([]domain.QueueItem, int, error)
 	ListCompletedItemsSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueItem, error)
+	CountEjectedByCategory(ctx context.Context) (map[domain.EjectCategory]int, error)
 	CountEventsSince(ctx context.Context, kind string, since time.Time) (int, error)
 
-	// Audit events & analytics projections
+	// Queue state transition events & analytics projections
 	AppendEvent(ctx context.Context, ev domain.AuditEvent) error
 	ListEvents(ctx context.Context, filter EventFilter) ([]domain.AuditEvent, int, error)
 	ListAnalyticsEvents(ctx context.Context, since *time.Time, repoFullName string) ([]domain.AuditEvent, error)
@@ -80,6 +83,11 @@ type Store interface {
 	CountAllEventsByKind(ctx context.Context) (map[string]int, error)
 	CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCount, error)
 	PruneAuditEvents(ctx context.Context, before time.Time) error
+
+	// Append-only security & administrative audit logs
+	AppendSecurityAudit(ctx context.Context, entry domain.SecurityAuditLog) error
+	ListSecurityAudits(ctx context.Context, filter domain.SecurityAuditFilter) ([]domain.SecurityAuditLog, int, error)
+	PruneSecurityAudits(ctx context.Context, before time.Time) error
 
 	// Webhook telemetry
 	AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error

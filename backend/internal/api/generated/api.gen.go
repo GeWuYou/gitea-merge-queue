@@ -611,6 +611,81 @@ func (e QueueState) Valid() bool {
 	}
 }
 
+// Defines values for SecurityAuditActorType.
+const (
+	SecurityAuditActorTypeAPIToken SecurityAuditActorType = "api_token"
+	SecurityAuditActorTypeCLI      SecurityAuditActorType = "cli"
+	SecurityAuditActorTypeMCP      SecurityAuditActorType = "mcp"
+	SecurityAuditActorTypeSystem   SecurityAuditActorType = "system"
+	SecurityAuditActorTypeUser     SecurityAuditActorType = "user"
+)
+
+// Valid indicates whether the value is a known member of the SecurityAuditActorType enum.
+func (e SecurityAuditActorType) Valid() bool {
+	switch e {
+	case SecurityAuditActorTypeAPIToken:
+		return true
+	case SecurityAuditActorTypeCLI:
+		return true
+	case SecurityAuditActorTypeMCP:
+		return true
+	case SecurityAuditActorTypeSystem:
+		return true
+	case SecurityAuditActorTypeUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecurityAuditCategory.
+const (
+	SecurityAuditCategoryAccess SecurityAuditCategory = "access"
+	SecurityAuditCategoryAuth   SecurityAuditCategory = "auth"
+	SecurityAuditCategoryPolicy SecurityAuditCategory = "policy"
+	SecurityAuditCategoryRepo   SecurityAuditCategory = "repo"
+	SecurityAuditCategorySystem SecurityAuditCategory = "system"
+)
+
+// Valid indicates whether the value is a known member of the SecurityAuditCategory enum.
+func (e SecurityAuditCategory) Valid() bool {
+	switch e {
+	case SecurityAuditCategoryAccess:
+		return true
+	case SecurityAuditCategoryAuth:
+		return true
+	case SecurityAuditCategoryPolicy:
+		return true
+	case SecurityAuditCategoryRepo:
+		return true
+	case SecurityAuditCategorySystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecurityAuditResult.
+const (
+	SecurityAuditResultDenied  SecurityAuditResult = "denied"
+	SecurityAuditResultFailed  SecurityAuditResult = "failed"
+	SecurityAuditResultSuccess SecurityAuditResult = "success"
+)
+
+// Valid indicates whether the value is a known member of the SecurityAuditResult enum.
+func (e SecurityAuditResult) Valid() bool {
+	switch e {
+	case SecurityAuditResultDenied:
+		return true
+	case SecurityAuditResultFailed:
+		return true
+	case SecurityAuditResultSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SystemLogLevel.
 const (
 	SystemLogLevelDebug SystemLogLevel = "debug"
@@ -1664,6 +1739,41 @@ type RunnerPoolListResponse struct {
 	Pools []RunnerPool `json:"pools"`
 }
 
+// SecurityAuditActorType defines model for SecurityAuditActorType.
+type SecurityAuditActorType string
+
+// SecurityAuditCategory defines model for SecurityAuditCategory.
+type SecurityAuditCategory string
+
+// SecurityAuditListResponse defines model for SecurityAuditListResponse.
+type SecurityAuditListResponse struct {
+	Items  []SecurityAuditLog `json:"items"`
+	Limit  int                `json:"limit"`
+	Offset int                `json:"offset"`
+	Total  int                `json:"total"`
+}
+
+// SecurityAuditLog defines model for SecurityAuditLog.
+type SecurityAuditLog struct {
+	Action       string                 `json:"action"`
+	ActorID      *string                `json:"actor_id,omitempty"`
+	ActorName    *string                `json:"actor_name,omitempty"`
+	ActorType    SecurityAuditActorType `json:"actor_type"`
+	Category     SecurityAuditCategory  `json:"category"`
+	CreatedAt    time.Time              `json:"created_at"`
+	ID           int                    `json:"id"`
+	IPAddress    *string                `json:"ip_address,omitempty"`
+	MetadataJSON *string                `json:"metadata_json,omitempty"`
+	RequestID    *string                `json:"request_id,omitempty"`
+	Result       SecurityAuditResult    `json:"result"`
+	Summary      string                 `json:"summary"`
+	TargetID     *string                `json:"target_id,omitempty"`
+	TargetType   *string                `json:"target_type,omitempty"`
+}
+
+// SecurityAuditResult defines model for SecurityAuditResult.
+type SecurityAuditResult string
+
 // SyncLabelsResponse defines model for SyncLabelsResponse.
 type SyncLabelsResponse struct {
 	Created  []string `json:"created"`
@@ -1682,19 +1792,20 @@ type SystemLogLevel string
 
 // SystemSettings defines model for SystemSettings.
 type SystemSettings struct {
-	AccessTokenTTLMin         int                 `json:"access_token_ttl_min"`
-	AuditRetentionDays        int                 `json:"audit_retention_days"`
-	CliRefreshTokenTTLDays    int                 `json:"cli_refresh_token_ttl_days"`
-	DefaultOauthRole          UserRole            `json:"default_oauth_role"`
-	LogLevel                  SystemLogLevel      `json:"log_level"`
-	NotifyEvents              []NotifyEventType   `json:"notify_events"`
-	NotifyWebhookURL          string              `json:"notify_webhook_url"`
-	RefreshTokenTTLDays       int                 `json:"refresh_token_ttl_days"`
-	UpdateChannel             SystemUpdateChannel `json:"update_channel"`
-	UpdateCheckEnabled        bool                `json:"update_check_enabled"`
-	UpdateCleanupOldArtifacts bool                `json:"update_cleanup_old_artifacts"`
-	WebauthnEnabled           bool                `json:"webauthn_enabled"`
-	WebhookRetentionDays      int                 `json:"webhook_retention_days"`
+	AccessTokenTTLMin          int                 `json:"access_token_ttl_min"`
+	AuditRetentionDays         int                 `json:"audit_retention_days"`
+	CliRefreshTokenTTLDays     int                 `json:"cli_refresh_token_ttl_days"`
+	DefaultOauthRole           UserRole            `json:"default_oauth_role"`
+	LogLevel                   SystemLogLevel      `json:"log_level"`
+	NotifyEvents               []NotifyEventType   `json:"notify_events"`
+	NotifyWebhookURL           string              `json:"notify_webhook_url"`
+	RefreshTokenTTLDays        int                 `json:"refresh_token_ttl_days"`
+	SecurityAuditRetentionDays int                 `json:"security_audit_retention_days"`
+	UpdateChannel              SystemUpdateChannel `json:"update_channel"`
+	UpdateCheckEnabled         bool                `json:"update_check_enabled"`
+	UpdateCleanupOldArtifacts  bool                `json:"update_cleanup_old_artifacts"`
+	WebauthnEnabled            bool                `json:"webauthn_enabled"`
+	WebhookRetentionDays       int                 `json:"webhook_retention_days"`
 }
 
 // SystemSettingsResponse defines model for SystemSettingsResponse.
@@ -1732,14 +1843,15 @@ type SystemSettingsWrite struct {
 	NotifyEvents           []NotifyEventType `json:"notify_events"`
 
 	// NotifyWebhookSecret Write-only HMAC-SHA256 secret; omit or leave empty to preserve the existing secret unless clear_notify_webhook_secret is true
-	NotifyWebhookSecret       *string             `json:"notify_webhook_secret,omitempty"`
-	NotifyWebhookURL          string              `json:"notify_webhook_url"`
-	RefreshTokenTTLDays       int                 `json:"refresh_token_ttl_days"`
-	UpdateChannel             SystemUpdateChannel `json:"update_channel"`
-	UpdateCheckEnabled        bool                `json:"update_check_enabled"`
-	UpdateCleanupOldArtifacts *bool               `json:"update_cleanup_old_artifacts,omitempty"`
-	WebauthnEnabled           bool                `json:"webauthn_enabled"`
-	WebhookRetentionDays      int                 `json:"webhook_retention_days"`
+	NotifyWebhookSecret        *string             `json:"notify_webhook_secret,omitempty"`
+	NotifyWebhookURL           string              `json:"notify_webhook_url"`
+	RefreshTokenTTLDays        int                 `json:"refresh_token_ttl_days"`
+	SecurityAuditRetentionDays *int                `json:"security_audit_retention_days,omitempty"`
+	UpdateChannel              SystemUpdateChannel `json:"update_channel"`
+	UpdateCheckEnabled         bool                `json:"update_check_enabled"`
+	UpdateCleanupOldArtifacts  *bool               `json:"update_cleanup_old_artifacts,omitempty"`
+	WebauthnEnabled            bool                `json:"webauthn_enabled"`
+	WebhookRetentionDays       int                 `json:"webhook_retention_days"`
 }
 
 // SystemUpdateChannel defines model for SystemUpdateChannel.
@@ -1862,6 +1974,19 @@ type GetAnalyticsParams struct {
 // GetAnalyticsParamsWindow defines parameters for GetAnalytics.
 type GetAnalyticsParamsWindow string
 
+// ListSecurityAuditLogsParams defines parameters for ListSecurityAuditLogs.
+type ListSecurityAuditLogsParams struct {
+	Category *SecurityAuditCategory `form:"category,omitempty" json:"category,omitempty"`
+	Action   *string                `form:"action,omitempty" json:"action,omitempty"`
+	Result   *SecurityAuditResult   `form:"result,omitempty" json:"result,omitempty"`
+	Actor    *string                `form:"actor,omitempty" json:"actor,omitempty"`
+	Q        *string                `form:"q,omitempty" json:"q,omitempty"`
+	Since    *time.Time             `form:"since,omitempty" json:"since,omitempty"`
+	Until    *time.Time             `form:"until,omitempty" json:"until,omitempty"`
+	Limit    *int                   `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset   *int                   `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // GetDiagnosticBriefParams defines parameters for GetDiagnosticBrief.
 type GetDiagnosticBriefParams struct {
 	Window *GetDiagnosticBriefParamsWindow `form:"window,omitempty" json:"window,omitempty"`
@@ -1873,11 +1998,13 @@ type GetDiagnosticBriefParamsWindow string
 
 // ListEventsParams defines parameters for ListEvents.
 type ListEventsParams struct {
-	Repo   *string `form:"repo,omitempty" json:"repo,omitempty"`
-	Pr     *int    `form:"pr,omitempty" json:"pr,omitempty"`
-	Kind   *string `form:"kind,omitempty" json:"kind,omitempty"`
-	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
+	Repo   *string    `form:"repo,omitempty" json:"repo,omitempty"`
+	Pr     *int       `form:"pr,omitempty" json:"pr,omitempty"`
+	Kind   *string    `form:"kind,omitempty" json:"kind,omitempty"`
+	Since  *time.Time `form:"since,omitempty" json:"since,omitempty"`
+	Until  *time.Time `form:"until,omitempty" json:"until,omitempty"`
+	Limit  *int       `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int       `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListQueueHistoryParams defines parameters for ListQueueHistory.
@@ -1961,6 +2088,9 @@ type ServerInterface interface {
 	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
 	// (GET /api/v1/analytics)
 	GetAnalytics(c *gin.Context, params GetAnalyticsParams)
+	// ListSecurityAuditLogs List append-only security and administrative audit logs (admin only)
+	// (GET /api/v1/audit-logs)
+	ListSecurityAuditLogs(c *gin.Context, params ListSecurityAuditLogsParams)
 	// ExchangeCLIAuthCode Exchange a one-time loopback authorization code and PKCE verifier for a CLI dual-token session
 	// (POST /api/v1/auth/cli/exchange)
 	ExchangeCLIAuthCode(c *gin.Context)
@@ -2033,7 +2163,7 @@ type ServerInterface interface {
 	// GetDiagnosticBrief Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
 	// (GET /api/v1/diagnostics/brief)
 	GetDiagnosticBrief(c *gin.Context, params GetDiagnosticBriefParams)
-	// ListEvents List recent audit events with optional filtering
+	// ListEvents List merge queue state transition events with optional filtering
 	// (GET /api/v1/events)
 	ListEvents(c *gin.Context, params ListEventsParams)
 	// GetHealth Liveness probe
@@ -2208,6 +2338,97 @@ func (siw *ServerInterfaceWrapper) GetAnalytics(c *gin.Context) {
 	}
 
 	siw.Handler.GetAnalytics(c, params)
+}
+
+// ListSecurityAuditLogs operation middleware
+func (siw *ServerInterfaceWrapper) ListSecurityAuditLogs(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSecurityAuditLogsParams
+
+	// ------------- Optional query parameter "category" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "category", c.Request.URL.Query(), &params.Category, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter category: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "action" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", c.Request.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter action: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "result" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "result", c.Request.URL.Query(), &params.Result, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter result: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "actor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "actor", c.Request.URL.Query(), &params.Actor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter actor: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", c.Request.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter q: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", c.Request.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter since: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "until" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "until", c.Request.URL.Query(), &params.Until, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter until: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", c.Request.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter offset: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListSecurityAuditLogs(c, params)
 }
 
 // ExchangeCLIAuthCode operation middleware
@@ -2658,6 +2879,22 @@ func (siw *ServerInterfaceWrapper) ListEvents(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", c.Request.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter kind: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", c.Request.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter since: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "until" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "until", c.Request.URL.Query(), &params.Until, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter until: %w", err), http.StatusBadRequest)
 		return
 	}
 
@@ -3741,6 +3978,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/sync-labels", wrapper.SyncRepoLabels)
 	router.POST(options.BaseURL+"/api/v1/repos/:owner/:repo/enable-batch-prerequisites", wrapper.EnableRepoBatchPrerequisites)
 	router.GET(options.BaseURL+"/api/v1/events", wrapper.ListEvents)
+	router.GET(options.BaseURL+"/api/v1/audit-logs", wrapper.ListSecurityAuditLogs)
 	router.GET(options.BaseURL+"/api/v1/system/update", wrapper.GetSystemUpdate)
 	router.POST(options.BaseURL+"/api/v1/system/update/check", wrapper.CheckSystemUpdate)
 	router.POST(options.BaseURL+"/api/v1/system/update/apply", wrapper.ApplySystemUpdate)
@@ -3770,6 +4008,42 @@ func (response GetAnalytics200JSONResponse) VisitGetAnalyticsResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSecurityAuditLogsRequestObject struct {
+	Params ListSecurityAuditLogsParams
+}
+
+type ListSecurityAuditLogsResponseObject interface {
+	VisitListSecurityAuditLogsResponse(w http.ResponseWriter) error
+}
+
+type ListSecurityAuditLogs200JSONResponse SecurityAuditListResponse
+
+func (response ListSecurityAuditLogs200JSONResponse) VisitListSecurityAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSecurityAuditLogs403JSONResponse ErrorResponse
+
+func (response ListSecurityAuditLogs403JSONResponse) VisitListSecurityAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5701,6 +5975,9 @@ type StrictServerInterface interface {
 	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
 	// (GET /api/v1/analytics)
 	GetAnalytics(ctx context.Context, request GetAnalyticsRequestObject) (GetAnalyticsResponseObject, error)
+	// ListSecurityAuditLogs List append-only security and administrative audit logs (admin only)
+	// (GET /api/v1/audit-logs)
+	ListSecurityAuditLogs(ctx context.Context, request ListSecurityAuditLogsRequestObject) (ListSecurityAuditLogsResponseObject, error)
 	// ExchangeCLIAuthCode Exchange a one-time loopback authorization code and PKCE verifier for a CLI dual-token session
 	// (POST /api/v1/auth/cli/exchange)
 	ExchangeCLIAuthCode(ctx context.Context, request ExchangeCLIAuthCodeRequestObject) (ExchangeCLIAuthCodeResponseObject, error)
@@ -5773,7 +6050,7 @@ type StrictServerInterface interface {
 	// GetDiagnosticBrief Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
 	// (GET /api/v1/diagnostics/brief)
 	GetDiagnosticBrief(ctx context.Context, request GetDiagnosticBriefRequestObject) (GetDiagnosticBriefResponseObject, error)
-	// ListEvents List recent audit events with optional filtering
+	// ListEvents List merge queue state transition events with optional filtering
 	// (GET /api/v1/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
 	// GetHealth Liveness probe
@@ -5977,6 +6254,32 @@ func (sh *strictHandler) GetAnalytics(ctx *gin.Context, params GetAnalyticsParam
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetAnalyticsResponseObject); ok {
 		if err := validResponse.VisitGetAnalyticsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSecurityAuditLogs operation middleware
+func (sh *strictHandler) ListSecurityAuditLogs(ctx *gin.Context, params ListSecurityAuditLogsParams) {
+	var request ListSecurityAuditLogsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ListSecurityAuditLogs(ctx, request.(ListSecurityAuditLogsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSecurityAuditLogs")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListSecurityAuditLogsResponseObject); ok {
+		if err := validResponse.VisitListSecurityAuditLogsResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

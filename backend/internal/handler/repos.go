@@ -338,11 +338,13 @@ func (s *Server) LinkRepo(ctx context.Context, request generated.LinkRepoRequest
 		}
 	}
 
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: fullName,
-		Kind:         "repo_linked",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Linked repository %s to merge queue (bot_granted=%v, labels_created=%d, batch_prereqs=%v)", fullName, botGranted, len(labelsCreated), batchEnabled),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryRepo,
+		Action:       domain.AuditActionRepoLinked,
+		TargetType:   "repo",
+		TargetID:     fullName,
+		Summary:      fmt.Sprintf("Linked repository %s to merge queue (bot_granted=%v, labels_created=%d, batch_prereqs=%v)", fullName, botGranted, len(labelsCreated), batchEnabled),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName, "bot_granted": botGranted, "labels_created": labelsCreated, "batch_prereqs": batchEnabled, "pool": poolName}),
 	})
 
 	return generated.LinkRepo200JSONResponse{
@@ -407,11 +409,13 @@ func (s *Server) UnlinkRepo(ctx context.Context, request generated.UnlinkRepoReq
 		return nil, err
 	}
 
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: fullName,
-		Kind:         "repo_unlinked",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Unlinked repository %s from merge queue", fullName),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryRepo,
+		Action:       domain.AuditActionRepoUnlinked,
+		TargetType:   "repo",
+		TargetID:     fullName,
+		Summary:      fmt.Sprintf("Unlinked repository %s from merge queue", fullName),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
 	})
 
 	return generated.UnlinkRepo200JSONResponse{
