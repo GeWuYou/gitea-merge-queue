@@ -253,10 +253,20 @@ jobs:
           cache-to: type=gha,mode=max,scope=updater
 
   build-binaries:
-    name: Cross-Compile Static Release Binaries
+    name: Cross-Compile Static Release Binaries (${{ matrix.shard }})
     needs: [resolve, validate-backend, validate-frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - shard: linux
+            server_targets: linux/amd64 linux/arm64
+            cli_targets: linux/amd64 linux/arm64
+          - shard: darwin-windows
+            server_targets: darwin/arm64
+            cli_targets: darwin/arm64 darwin/amd64 windows/amd64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -264,7 +274,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+          cache-dependency-path: |
+            backend/go.sum
+            backend/tools/go.sum
 
       - name: Clear embedded webui dist placeholder
         run: rm -rf backend/internal/webui/dist/*
@@ -280,80 +292,66 @@ jobs:
           test -f backend/internal/webui/dist/index.html
           test -d backend/internal/webui/dist/assets
 
-      - name: Cross-compile static binaries in parallel
+      - name: Cross-compile static binaries (${{ matrix.shard }})
         env:
           VERSION: ${{ needs.resolve.outputs.tag }}
           VCS_REF: ${{ github.sha }}
           BUILD_TIME: ${{ needs.resolve.outputs.build_time }}
+          SERVER_TARGETS: ${{ matrix.server_targets }}
+          CLI_TARGETS: ${{ matrix.cli_targets }}
         run: |
           set -euo pipefail
           mkdir -p dist-release .tmp-release-builds
-          pids=()
+          trap 'rm -rf .tmp-release-builds' EXIT
 
-          for target in linux/amd64 linux/arm64 darwin/arm64; do
+          read -r -a server_targets <<< "$SERVER_TARGETS"
+          read -r -a cli_targets <<< "$CLI_TARGETS"
+
+          # Build sequentially within each shard so each `go build` uses all runner
+          # vCPUs cleanly and CLI builds reuse GOCACHE warmed by server builds on
+          # the same GOOS/GOARCH.
+          for target in "${server_targets[@]}"; do
             GOOS="${target%/*}"
             GOARCH="${target#*/}"
+            work_dir=".tmp-release-builds/mergeraild_${GOOS}_${GOARCH}"
+            mkdir -p "$work_dir"
             (
-              set -euo pipefail
-              work_dir=".tmp-release-builds/mergeraild_${GOOS}_${GOARCH}"
-              mkdir -p "$work_dir"
-              (
-                cd backend
-                CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-                  -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
-                  -o "../${work_dir}/mergeraild" ./cmd/mergeraild
-              )
-              tar -C "$work_dir" -czf "dist-release/mergeraild_${VERSION}_${GOOS}_${GOARCH}.tar.gz" mergeraild
-            ) &
-            pids+=("$!")
+              cd backend
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+                -o "../${work_dir}/mergeraild" ./cmd/mergeraild
+            )
+            tar -C "$work_dir" -czf "dist-release/mergeraild_${VERSION}_${GOOS}_${GOARCH}.tar.gz" mergeraild
           done
 
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+          for target in "${cli_targets[@]}"; do
             GOOS="${target%/*}"
             GOARCH="${target#*/}"
+            work_dir=".tmp-release-builds/mergerail_${GOOS}_${GOARCH}"
+            mkdir -p "$work_dir"
+            bin_name="mergerail"
+            if [[ "$GOOS" == "windows" ]]; then
+              bin_name="mergerail.exe"
+            fi
             (
-              set -euo pipefail
-              work_dir=".tmp-release-builds/mergerail_${GOOS}_${GOARCH}"
-              mkdir -p "$work_dir"
-              bin_name="mergerail"
-              if [[ "$GOOS" == "windows" ]]; then
-                bin_name="mergerail.exe"
-              fi
-              (
-                cd backend
-                CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-                  -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
-                  -o "../${work_dir}/${bin_name}" ./cmd/mergerail
-              )
-              if [[ "$GOOS" == "windows" ]]; then
-                python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); z.write(sys.argv[2], "mergerail.exe"); z.close()' \
-                  "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.zip" \
-                  "${work_dir}/${bin_name}"
-              else
-                tar -C "$work_dir" -czf "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.tar.gz" "${bin_name}"
-              fi
-            ) &
-            pids+=("$!")
-          done
-
-          failed=0
-          for pid in "${pids[@]}"; do
-            if ! wait "$pid"; then
-              failed=1
+              cd backend
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+                -o "../${work_dir}/${bin_name}" ./cmd/mergerail
+            )
+            if [[ "$GOOS" == "windows" ]]; then
+              python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); z.write(sys.argv[2], "mergerail.exe"); z.close()' \
+                "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.zip" \
+                "${work_dir}/${bin_name}"
+            else
+              tar -C "$work_dir" -czf "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.tar.gz" "${bin_name}"
             fi
           done
-          rm -rf .tmp-release-builds
-          if [[ "$failed" -ne 0 ]]; then
-            echo "::error::One or more cross-compilation targets failed."
-            exit 1
-          fi
 
-          (cd dist-release && LC_ALL=C sha256sum -- *.tar.gz *.zip > SHA256SUMS.txt)
-
-      - name: Upload compiled release binaries
+      - name: Upload compiled release binaries (${{ matrix.shard }})
         uses: actions/upload-artifact@v4
         with:
-          name: dist-release
+          name: dist-release-${{ matrix.shard }}
           path: dist-release
           retention-days: 1
           if-no-files-found: error
@@ -372,8 +370,22 @@ jobs:
       - name: Download compiled release binaries
         uses: actions/download-artifact@v4
         with:
-          name: dist-release
+          pattern: dist-release-*
+          merge-multiple: true
           path: dist-release
+
+      - name: Verify release archive set and generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tarballs=(dist-release/*.tar.gz)
+          zips=(dist-release/*.zip)
+          if [[ "${#tarballs[@]}" -ne 7 || "${#zips[@]}" -ne 1 ]]; then
+            echo "::error::Expected 7 .tar.gz and 1 .zip release archives, found ${#tarballs[@]} .tar.gz and ${#zips[@]} .zip."
+            ls -la dist-release
+            exit 1
+          fi
+          (cd dist-release && LC_ALL=C sha256sum -- *.tar.gz *.zip > SHA256SUMS.txt)
 
       - name: Generate signed release-manifest.json
         env:
