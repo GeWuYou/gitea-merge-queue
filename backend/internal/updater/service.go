@@ -45,9 +45,10 @@ type BackupStore interface {
 
 // Options configures the Updater service.
 type Options struct {
-	Build         BuildInfo
-	CheckEnabled  bool
-	Repo          string
+	Build               BuildInfo
+	CheckEnabled        bool
+	CleanupOldArtifacts *bool
+	Repo                string
 	Channel       string
 	GitHubToken   string
 	GitHubAPIBase string
@@ -80,10 +81,11 @@ type cachedDiscovery struct {
 type Service struct {
 	opts Options
 
-	mu                sync.RWMutex
-	checkEnabled      bool
-	channel           string
-	cache             *cachedDiscovery
+	mu                  sync.RWMutex
+	checkEnabled        bool
+	channel             string
+	cleanupOldArtifacts bool
+	cache               *cachedDiscovery
 	onUpdateAvailable func(version, tag, releaseURL string)
 
 	applyMu sync.Mutex
@@ -123,10 +125,15 @@ func NewService(opts Options) *Service {
 	if opts.BackupDir == "" && opts.StateDir != "" {
 		opts.BackupDir = filepath.Join(filepath.Dir(opts.StateDir), "backups")
 	}
+	cleanupOldArtifacts := true
+	if opts.CleanupOldArtifacts != nil {
+		cleanupOldArtifacts = *opts.CleanupOldArtifacts
+	}
 	return &Service{
-		opts:         opts,
-		checkEnabled: opts.CheckEnabled,
-		channel:      opts.Channel,
+		opts:                opts,
+		checkEnabled:        opts.CheckEnabled,
+		channel:             opts.Channel,
+		cleanupOldArtifacts: cleanupOldArtifacts,
 	}
 }
 
@@ -138,8 +145,8 @@ func (s *Service) WithUpdateAvailableCallback(fn func(version, tag, releaseURL s
 	return s
 }
 
-// ApplyRuntimeConfig dynamically updates update-check enablement and release channel without restart.
-func (s *Service) ApplyRuntimeConfig(checkEnabled bool, channel string) {
+// ApplyRuntimeConfig dynamically updates update-check enablement, release channel, and optional cleanup default without restart.
+func (s *Service) ApplyRuntimeConfig(checkEnabled bool, channel string, cleanupOldArtifacts ...bool) {
 	normChannel := "stable"
 	if strings.EqualFold(strings.TrimSpace(channel), "beta") || strings.EqualFold(strings.TrimSpace(channel), "prerelease") {
 		normChannel = "beta"
@@ -148,6 +155,9 @@ func (s *Service) ApplyRuntimeConfig(checkEnabled bool, channel string) {
 	channelChanged := s.channel != normChannel
 	s.checkEnabled = checkEnabled
 	s.channel = normChannel
+	if len(cleanupOldArtifacts) > 0 {
+		s.cleanupOldArtifacts = cleanupOldArtifacts[0]
+	}
 	if channelChanged {
 		s.cache = nil
 	}
@@ -298,14 +308,22 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 		status.BackupPath = backupPath
 	}
 
+	s.mu.RLock()
+	cleanup := s.cleanupOldArtifacts
+	s.mu.RUnlock()
+	if req.CleanupOldArtifacts != nil {
+		cleanup = *req.CleanupOldArtifacts
+	}
+
 	payload := ApplyPayload{
-		OperationID:   opID,
-		FromVersion:   s.opts.Build.Version,
-		TargetVersion: info.LatestVersion,
-		TargetTag:     info.LatestTag,
-		ImageRef:      info.ImageRef,
-		ImageDigest:   info.ImageDigest,
-		BackupPath:    backupPath,
+		OperationID:         opID,
+		FromVersion:         s.opts.Build.Version,
+		TargetVersion:       info.LatestVersion,
+		TargetTag:           info.LatestTag,
+		ImageRef:            info.ImageRef,
+		ImageDigest:         info.ImageDigest,
+		BackupPath:          backupPath,
+		CleanupOldArtifacts: &cleanup,
 	}
 	if err := s.dispatchToExecutor(ctx, payload); err != nil {
 		status.State = StateFailed
@@ -363,18 +381,20 @@ func (s *Service) snapshot(activeHeads int) Info {
 	c := s.cache
 	channel := s.channel
 	checkEnabled := s.checkEnabled
+	cleanupOldArtifacts := s.cleanupOldArtifacts
 	s.mu.RUnlock()
 
 	op := s.ReadStatus()
 	info := Info{
-		CurrentVersion: s.opts.Build.Version,
-		GitCommit:      s.opts.Build.GitCommit,
-		BuildTime:      s.opts.Build.BuildTime,
-		Channel:        channel,
-		CheckEnabled:   checkEnabled,
-		ExecutorMode:   s.opts.ExecutorMode,
-		ActiveHeads:    activeHeads,
-		Operation:      op,
+		CurrentVersion:      s.opts.Build.Version,
+		GitCommit:           s.opts.Build.GitCommit,
+		BuildTime:           s.opts.Build.BuildTime,
+		Channel:             channel,
+		CheckEnabled:        checkEnabled,
+		CleanupOldArtifacts: cleanupOldArtifacts,
+		ExecutorMode:        s.opts.ExecutorMode,
+		ActiveHeads:         activeHeads,
+		Operation:           op,
 	}
 	if c != nil {
 		t := c.checkedAt

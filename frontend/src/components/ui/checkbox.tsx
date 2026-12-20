@@ -10,14 +10,16 @@ export interface AppCheckboxProps {
   ariaLabel?: string
   ariaLabelledBy?: string
   className?: string
+  'data-testid'?: string
 }
 
 export const AppCheckbox = React.forwardRef<HTMLButtonElement, AppCheckboxProps>(
-  ({ id, checked, onCheckedChange, disabled = false, ariaLabel, ariaLabelledBy, className }, ref) => {
+  ({ id, checked, onCheckedChange, disabled = false, ariaLabel, ariaLabelledBy, className, 'data-testid': testId }, ref) => {
     return (
       <button
         ref={ref}
         id={id}
+        data-testid={testId}
         type="button"
         role="checkbox"
         aria-checked={checked}

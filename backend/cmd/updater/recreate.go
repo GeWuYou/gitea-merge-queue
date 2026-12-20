@@ -29,6 +29,7 @@ type Executor struct {
 	allowedImage    string
 	healthURL       string
 	stateDir        string
+	cleanupDefault  *bool
 	healthTimeout   time.Duration
 	pollInterval    time.Duration
 	logger          *slog.Logger
@@ -116,6 +117,7 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 	if err != nil {
 		return e.failStatus(status, "Failed to inspect target container", err)
 	}
+	oldImageID := strings.TrimSpace(inspect.Image)
 	createBody, extraNets := buildCreatePayload(inspect, p.ImageRef)
 	rollbackName := fmt.Sprintf("%s-rollback-%d", e.targetContainer, time.Now().UTC().Unix())
 
@@ -178,7 +180,25 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 		return rollback("Updated container failed health verification", err)
 	}
 
-	_ = e.docker.RemoveContainer(context.Background(), rollbackName, true)
+	shouldCleanup := e.defaultCleanup()
+	if p.CleanupOldArtifacts != nil {
+		shouldCleanup = *p.CleanupOldArtifacts
+	}
+	if !shouldCleanup {
+		status.CleanupSummary = &updater.CleanupSummary{Skipped: true}
+		status.State = updater.StateSucceeded
+		status.Progress = 100
+		status.Message = fmt.Sprintf("Successfully updated to %s (retained previous container & image)", p.TargetTag)
+		status.Error = ""
+		status.UpdatedAt = time.Now().UTC()
+		e.writeStatus(status)
+		return status
+	}
+
+	cleanCtx, cancelClean := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelClean()
+	summary := e.cleanupOldArtifacts(cleanCtx, rollbackName, oldImageID)
+	status.CleanupSummary = &summary
 	status.State = updater.StateSucceeded
 	status.Progress = 100
 	status.Message = fmt.Sprintf("Successfully updated to %s", p.TargetTag)
@@ -186,6 +206,139 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 	status.UpdatedAt = time.Now().UTC()
 	e.writeStatus(status)
 	return status
+}
+
+func (e *Executor) defaultCleanup() bool {
+	if e.cleanupDefault != nil {
+		return *e.cleanupDefault
+	}
+	return true
+}
+
+func (e *Executor) cleanupOldArtifacts(ctx context.Context, rollbackName, oldImageID string) updater.CleanupSummary {
+	var summary updater.CleanupSummary
+
+	if err := e.docker.RemoveContainer(ctx, rollbackName, true); err != nil {
+		e.logger.Warn("failed to remove rollback container", "container", rollbackName, "error", err)
+		summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove rollback container %s: %v", rollbackName, err))
+	} else {
+		summary.RemovedContainers++
+	}
+
+	orphanRe := regexp.MustCompile(`^` + regexp.QuoteMeta(e.targetContainer) + `-rollback-[0-9]+$`)
+	containers, err := e.docker.ListContainers(ctx, true)
+	if err != nil {
+		e.logger.Warn("failed to list containers for orphan rollback cleanup", "error", err)
+		summary.Warnings = append(summary.Warnings, fmt.Sprintf("list containers: %v", err))
+	} else {
+		for _, c := range containers {
+			if strings.EqualFold(strings.TrimSpace(c.State), "running") {
+				continue
+			}
+			matchedName := ""
+			for _, rawName := range c.Names {
+				name := strings.TrimPrefix(strings.TrimSpace(rawName), "/")
+				if name == rollbackName {
+					matchedName = ""
+					break
+				}
+				if orphanRe.MatchString(name) {
+					matchedName = name
+				}
+			}
+			if matchedName == "" {
+				continue
+			}
+			if rmErr := e.docker.RemoveContainer(ctx, matchedName, true); rmErr != nil {
+				e.logger.Warn("failed to remove orphan rollback container", "container", matchedName, "error", rmErr)
+				summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove orphan container %s: %v", matchedName, rmErr))
+			} else {
+				summary.RemovedContainers++
+			}
+		}
+	}
+
+	newInspect, err := e.docker.InspectContainer(ctx, e.targetContainer)
+	if err != nil {
+		e.logger.Warn("failed to inspect updated container before image cleanup", "container", e.targetContainer, "error", err)
+		summary.Warnings = append(summary.Warnings, fmt.Sprintf("inspect updated container: %v", err))
+		return summary
+	}
+	newImageID := strings.TrimSpace(newInspect.Image)
+	if newImageID == "" {
+		e.logger.Warn("updated container inspect returned empty image ID; skipping image cleanup")
+		summary.Warnings = append(summary.Warnings, "updated container image ID unavailable; skipped image cleanup")
+		return summary
+	}
+
+	images, err := e.docker.ListImages(ctx)
+	if err != nil {
+		e.logger.Warn("failed to list images for cleanup", "error", err)
+		summary.Warnings = append(summary.Warnings, fmt.Sprintf("list images: %v", err))
+		return summary
+	}
+
+	tagPrefix := strings.TrimSpace(e.allowedImage) + ":"
+	digestPrefix := strings.TrimSpace(e.allowedImage) + "@"
+	for _, img := range images {
+		imgID := strings.TrimSpace(img.ID)
+		if imgID == "" || imgID == newImageID {
+			continue
+		}
+		var matchingTags []string
+		hasForeignTags := false
+		for _, rawTag := range img.RepoTags {
+			tag := strings.TrimSpace(rawTag)
+			if tag == "" || tag == "<none>:<none>" {
+				continue
+			}
+			if strings.HasPrefix(tag, tagPrefix) {
+				matchingTags = append(matchingTags, tag)
+			} else {
+				hasForeignTags = true
+			}
+		}
+		hasMatchingDigest := false
+		for _, rawDigest := range img.RepoDigests {
+			if strings.HasPrefix(strings.TrimSpace(rawDigest), digestPrefix) {
+				hasMatchingDigest = true
+				break
+			}
+		}
+		isCandidate := (oldImageID != "" && imgID == oldImageID) || len(matchingTags) > 0 || hasMatchingDigest
+		if !isCandidate {
+			continue
+		}
+
+		anyTagRemoved := false
+		for _, tag := range matchingTags {
+			removed, conflict, rmErr := e.docker.RemoveImage(ctx, tag)
+			if rmErr != nil {
+				e.logger.Warn("failed to untag old image", "tag", tag, "error", rmErr)
+				summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove image tag %s: %v", tag, rmErr))
+				continue
+			}
+			if conflict {
+				continue
+			}
+			if removed {
+				anyTagRemoved = true
+			}
+		}
+		if hasForeignTags {
+			continue
+		}
+		idRemoved, idConflict, rmErr := e.docker.RemoveImage(ctx, imgID)
+		if rmErr != nil {
+			e.logger.Warn("failed to remove old image", "image_id", imgID, "error", rmErr)
+			summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove image %s: %v", imgID, rmErr))
+			continue
+		}
+		if idRemoved || (anyTagRemoved && !idConflict) {
+			summary.RemovedImages++
+		}
+	}
+	return summary
 }
 
 type extraNetwork struct {

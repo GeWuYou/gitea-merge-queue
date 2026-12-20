@@ -456,7 +456,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ActionResult'
+                $ref: '#/components/schemas/CLIAuthDenyResponse'
   /api/v1/auth/cli/exchange:
     post:
       tags: [auth]
@@ -1622,7 +1622,7 @@ components:
           type: boolean
         session_kind:
           type: string
-          enum: [web, cli]
+          enum: [web, cli, mcp]
         client_name:
           type: string
         role_cap:
@@ -1641,7 +1641,7 @@ components:
             $ref: '#/components/schemas/AuthSessionView'
     CLIAuthMode:
       type: string
-      enum: [loopback, device]
+      enum: [loopback, device, oauth_redirect]
     CLIAuthStartRequest:
       type: object
       required: [client_name, code_challenge]
@@ -1694,6 +1694,10 @@ components:
         status:
           type: string
           enum: [pending, approved, denied, consumed, expired]
+        redirect_uri:
+          type: string
+        oauth_resource:
+          type: string
         expires_at:
           type: string
           format: date-time
@@ -1719,6 +1723,16 @@ components:
           type: boolean
         mode:
           $ref: '#/components/schemas/CLIAuthMode'
+        callback_url:
+          type: string
+    CLIAuthDenyResponse:
+      type: object
+      required: [ok, message]
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
         callback_url:
           type: string
     CLIAuthExchangeRequest:
@@ -3070,6 +3084,23 @@ components:
         - succeeded
         - rolled_back
         - failed
+    UpdateCleanupSummary:
+      type: object
+      required:
+        - skipped
+        - removed_containers
+        - removed_images
+      properties:
+        skipped:
+          type: boolean
+        removed_containers:
+          type: integer
+        removed_images:
+          type: integer
+        warnings:
+          type: array
+          items:
+            type: string
     UpdateOperationStatus:
       type: object
       required:
@@ -3105,6 +3136,8 @@ components:
           format: date-time
         error:
           type: string
+        cleanup_summary:
+          $ref: '#/components/schemas/UpdateCleanupSummary'
     UpdateInfoResponse:
       type: object
       required:
@@ -3113,6 +3146,7 @@ components:
         - build_time
         - channel
         - check_enabled
+        - cleanup_old_artifacts
         - update_available
         - manifest_verified
         - executor_mode
@@ -3129,6 +3163,8 @@ components:
           type: string
           enum: [stable, beta]
         check_enabled:
+          type: boolean
+        cleanup_old_artifacts:
           type: boolean
         update_available:
           type: boolean
@@ -3169,6 +3205,8 @@ components:
           type: string
         force_when_busy:
           type: boolean
+        cleanup_old_artifacts:
+          type: boolean
     SystemLogLevel:
       type: string
       enum: [debug, info, warn, error]
@@ -3191,6 +3229,7 @@ components:
         - audit_retention_days
         - update_check_enabled
         - update_channel
+        - update_cleanup_old_artifacts
         - notify_webhook_url
         - notify_events
       properties:
@@ -3224,6 +3263,8 @@ components:
           type: boolean
         update_channel:
           $ref: '#/components/schemas/SystemUpdateChannel'
+        update_cleanup_old_artifacts:
+          type: boolean
         notify_webhook_url:
           type: string
         notify_events:
@@ -3276,6 +3317,8 @@ components:
           type: boolean
         update_channel:
           $ref: '#/components/schemas/SystemUpdateChannel'
+        update_cleanup_old_artifacts:
+          type: boolean
         notify_webhook_url:
           type: string
         notify_webhook_secret:

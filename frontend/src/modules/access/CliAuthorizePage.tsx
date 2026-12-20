@@ -8,12 +8,20 @@ import {
   ExternalLink,
   Globe,
   Laptop,
+  Link2,
+  Server,
   ShieldAlert,
   ShieldCheck,
   Terminal,
   XCircle,
 } from 'lucide-react'
-import { api, ApiError, type CLIAuthApproveResponse, type UserRole } from '@/api/client'
+import {
+  api,
+  ApiError,
+  type CLIAuthApproveResponse,
+  type CLIAuthDenyResponse,
+  type UserRole,
+} from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,115 +32,16 @@ import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { formatDateTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-
-export type CliConsentPreset = 'analyst' | 'operator' | 'tuner' | 'custom'
-
-type CapabilityKey =
-  | 'dashboard.read'
-  | 'queues.read'
-  | 'queues.operate'
-  | 'repos.read'
-  | 'repos.write'
-  | 'policies.read'
-  | 'policies.write'
-  | 'events.read'
-  | 'metrics.read'
-  | 'system.update'
-  | 'users.manage'
-
-const ALL_CAPABILITIES: CapabilityKey[] = [
-  'dashboard.read',
-  'queues.read',
-  'queues.operate',
-  'repos.read',
-  'repos.write',
-  'policies.read',
-  'policies.write',
-  'events.read',
-  'metrics.read',
-  'system.update',
-  'users.manage',
-]
-
-const ROLE_RANK: Record<UserRole, number> = {
-  viewer: 1,
-  operator: 2,
-  admin: 3,
-}
-
-const ROLE_CAPABILITIES: Record<UserRole, CapabilityKey[]> = {
-  viewer: ['dashboard.read', 'queues.read', 'repos.read', 'policies.read', 'events.read', 'metrics.read'],
-  operator: [
-    'dashboard.read',
-    'queues.read',
-    'queues.operate',
-    'repos.read',
-    'repos.write',
-    'policies.read',
-    'events.read',
-    'metrics.read',
-  ],
-  admin: ALL_CAPABILITIES,
-}
-
-const PRESET_DEFINITIONS: Record<
-  Exclude<CliConsentPreset, 'custom'>,
-  { role: UserRole; scopes: CapabilityKey[] }
-> = {
-  analyst: {
-    role: 'viewer',
-    scopes: ['dashboard.read', 'queues.read', 'repos.read', 'policies.read', 'events.read'],
-  },
-  operator: {
-    role: 'operator',
-    scopes: [
-      'dashboard.read',
-      'queues.read',
-      'queues.operate',
-      'repos.read',
-      'repos.write',
-      'policies.read',
-      'events.read',
-    ],
-  },
-  tuner: {
-    role: 'admin',
-    scopes: [
-      'dashboard.read',
-      'queues.read',
-      'queues.operate',
-      'repos.read',
-      'repos.write',
-      'policies.read',
-      'policies.write',
-      'events.read',
-    ],
-  },
-}
-
-const TTL_DAY_OPTIONS = [1, 7, 30, 90, 180, 365] as const
-
-export function isSafeLoopbackCallbackURL(raw?: string | null): boolean {
-  if (!raw || typeof raw !== 'string') return false
-  const trimmed = raw.trim()
-  if (!trimmed) return false
-  try {
-    const parsed = new URL(trimmed)
-    if (parsed.protocol !== 'http:') return false
-    if (parsed.username !== '' || parsed.password !== '') return false
-    if (parsed.hash !== '' || trimmed.includes('#')) return false
-    if (parsed.pathname !== '/callback') return false
-    const host = parsed.hostname.toLowerCase()
-    if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && host !== '[::1]') {
-      return false
-    }
-    if (parsed.port === '' || !/^\d+$/.test(parsed.port)) return false
-    const portNum = Number(parsed.port)
-    return Number.isInteger(portNum) && portNum >= 1024 && portNum <= 65535
-  } catch {
-    return false
-  }
-}
+import {
+  isSafeLoopbackCallbackURL,
+  isSafeOAuthCallbackURL,
+  PRESET_DEFINITIONS,
+  ROLE_CAPABILITIES,
+  ROLE_RANK,
+  TTL_DAY_OPTIONS,
+  type CapabilityKey,
+  type CliConsentPreset,
+} from './cliAuthorizeHelpers'
 
 interface CliAuthorizePageProps {
   onLoopbackRedirect?: (url: string) => void
@@ -141,9 +50,10 @@ interface CliAuthorizePageProps {
 type ConsentResolution =
   | { kind: 'idle' }
   | { kind: 'loopback_ok'; callbackUrl: string }
+  | { kind: 'oauth_ok'; callbackUrl: string }
   | { kind: 'loopback_unsafe'; rawUrl: string }
   | { kind: 'device_ok' }
-  | { kind: 'denied' }
+  | { kind: 'denied'; callbackUrl?: string }
 
 export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) {
   const { locale, showToast } = useUIStore()
@@ -249,6 +159,19 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
     onSuccess: (res: CLIAuthApproveResponse) => {
       setActionError('')
       showToast('success', tc.approvedToast)
+      if (res.mode === 'oauth_redirect') {
+        if (isSafeOAuthCallbackURL(res.callback_url) && res.callback_url) {
+          setResolution({ kind: 'oauth_ok', callbackUrl: res.callback_url })
+          if (onLoopbackRedirect) {
+            onLoopbackRedirect(res.callback_url)
+          } else {
+            window.location.assign(res.callback_url)
+          }
+        } else {
+          setResolution({ kind: 'loopback_unsafe', rawUrl: res.callback_url ?? '' })
+        }
+        return
+      }
       if (res.mode === 'loopback') {
         if (isSafeLoopbackCallbackURL(res.callback_url) && res.callback_url) {
           setResolution({ kind: 'loopback_ok', callbackUrl: res.callback_url })
@@ -272,9 +195,18 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
 
   const denyMut = useMutation({
     mutationFn: () => api.denyCLIAuthRequest(reqId),
-    onSuccess: () => {
+    onSuccess: (res: CLIAuthDenyResponse) => {
       setActionError('')
       showToast('success', tc.deniedToast)
+      if (res.callback_url && isSafeOAuthCallbackURL(res.callback_url)) {
+        setResolution({ kind: 'denied', callbackUrl: res.callback_url })
+        if (onLoopbackRedirect) {
+          onLoopbackRedirect(res.callback_url)
+        } else {
+          window.location.assign(res.callback_url)
+        }
+        return
+      }
       setResolution({ kind: 'denied' })
     },
     onError: (err: Error) => {
@@ -331,21 +263,26 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
 
   const req = reqQuery.data
 
-  if (resolution.kind === 'loopback_ok') {
+  if (resolution.kind === 'oauth_ok' || resolution.kind === 'loopback_ok') {
+    const isOAuth = resolution.kind === 'oauth_ok'
     return (
       <div className="max-w-xl mx-auto py-8">
         <Card>
           <CardContent className="p-6 text-center space-y-4">
             <CheckCircle2 className="h-10 w-10 mx-auto text-[var(--app-success)]" />
             <div className="space-y-1.5">
-              <h1 className="text-lg font-semibold text-[var(--app-fg)]">{tc.loopbackDoneTitle}</h1>
-              <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">{tc.loopbackDoneDesc}</p>
+              <h1 className="text-lg font-semibold text-[var(--app-fg)]">
+                {isOAuth ? tc.oauthDoneTitle : tc.loopbackDoneTitle}
+              </h1>
+              <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">
+                {isOAuth ? tc.oauthDoneDesc : tc.loopbackDoneDesc}
+              </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
               <Button asChild>
                 <a href={resolution.callbackUrl}>
                   <ExternalLink className="h-4 w-4" />
-                  <span>{tc.loopbackFallbackLink}</span>
+                  <span>{isOAuth ? tc.oauthFallbackLink : tc.loopbackFallbackLink}</span>
                 </a>
               </Button>
               <Button asChild variant="outline">
@@ -404,11 +341,23 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
             <XCircle className="h-10 w-10 mx-auto text-[var(--app-danger)]" />
             <div className="space-y-1.5">
               <h1 className="text-lg font-semibold text-[var(--app-fg)]">{tc.statusDeniedTitle}</h1>
-              <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">{tc.statusDeniedDesc}</p>
+              <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">
+                {resolution.callbackUrl ? tc.oauthDeniedRedirectDesc : tc.statusDeniedDesc}
+              </p>
             </div>
-            <Button asChild variant="outline">
-              <Link to="/access">{tc.backToAccess}</Link>
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              {resolution.callbackUrl && (
+                <Button asChild>
+                  <a href={resolution.callbackUrl}>
+                    <ExternalLink className="h-4 w-4" />
+                    <span>{tc.oauthFallbackLink}</span>
+                  </a>
+                </Button>
+              )}
+              <Button asChild variant="outline">
+                <Link to="/access">{tc.backToAccess}</Link>
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -454,9 +403,11 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
               <p className="text-sm text-[var(--app-fg-muted)] leading-relaxed">{info.desc}</p>
             </div>
             <div className="inline-flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--app-fg-muted)]">
-              <Badge variant="neutral" className="font-mono">
-                {req.user_code}
-              </Badge>
+              {req.mode !== 'oauth_redirect' && req.user_code && (
+                <Badge variant="neutral" className="font-mono">
+                  {req.user_code}
+                </Badge>
+              )}
               <span>{req.client_name}</span>
             </div>
             <div>
@@ -469,6 +420,8 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
       </div>
     )
   }
+
+  const isOAuthRedirect = req.mode === 'oauth_redirect'
 
   const ttlOptions = TTL_DAY_OPTIONS.map((days) => ({
     value: String(days),
@@ -487,7 +440,9 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
               <BrandMark className="h-10 w-10 shrink-0 rounded-xl shadow-xs" />
               <div className="min-w-0">
                 <h1 className="text-lg font-semibold tracking-tight text-[var(--app-fg)]">{tc.title}</h1>
-                <p className="text-xs text-[var(--app-fg-muted)] mt-0.5 leading-relaxed">{tc.subtitle}</p>
+                <p className="text-xs text-[var(--app-fg-muted)] mt-0.5 leading-relaxed">
+                  {isOAuthRedirect ? tc.oauthSubtitle : tc.subtitle}
+                </p>
               </div>
             </div>
             {currentUser && (
@@ -499,17 +454,19 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
         </div>
 
         <CardContent className="p-5 sm:p-6 space-y-6">
-          {/* Prominent monospace verification code confirmation */}
-          <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] px-4 py-4 text-center space-y-1.5">
-            <div className="text-xs font-medium text-[var(--app-primary-text)]">{tc.userCodeLabel}</div>
-            <div
-              data-testid="cli-auth-user-code"
-              className="font-mono text-2xl sm:text-3xl font-bold tracking-[0.2em] text-[var(--app-fg)] select-all"
-            >
-              {req.user_code}
+          {/* Prominent monospace verification code confirmation (CLI loopback/device only) */}
+          {!isOAuthRedirect && (
+            <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] px-4 py-4 text-center space-y-1.5">
+              <div className="text-xs font-medium text-[var(--app-primary-text)]">{tc.userCodeLabel}</div>
+              <div
+                data-testid="cli-auth-user-code"
+                className="font-mono text-2xl sm:text-3xl font-bold tracking-[0.2em] text-[var(--app-fg)] select-all"
+              >
+                {req.user_code}
+              </div>
+              <p className="text-xs text-[var(--app-fg-muted)]">{tc.userCodeHint}</p>
             </div>
-            <p className="text-xs text-[var(--app-fg-muted)]">{tc.userCodeHint}</p>
-          </div>
+          )}
 
           {/* Device / Request metadata */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4 text-xs">
@@ -533,7 +490,11 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
                 <span>{tc.modeLabel}</span>
               </div>
               <div>
-                <Badge variant="info">{req.mode === 'loopback' ? tc.modeLoopback : tc.modeDevice}</Badge>
+                {req.mode === 'oauth_redirect' ? (
+                  <Badge variant="primary">{tc.modeOAuthRedirect}</Badge>
+                ) : (
+                  <Badge variant="info">{req.mode === 'loopback' ? tc.modeLoopback : tc.modeDevice}</Badge>
+                )}
               </div>
             </div>
             <div className="space-y-0.5 min-w-0">
@@ -545,6 +506,24 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
                 {formatDateTime(req.expires_at, locale)}
               </div>
             </div>
+            {isOAuthRedirect && req.oauth_resource && (
+              <div className="space-y-0.5 min-w-0 sm:col-span-2">
+                <div className="text-[var(--app-fg-muted)] flex items-center gap-1.5">
+                  <Server className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tc.oauthResourceLabel}</span>
+                </div>
+                <div className="font-mono text-[var(--app-fg)] break-all">{req.oauth_resource}</div>
+              </div>
+            )}
+            {isOAuthRedirect && req.redirect_uri && (
+              <div className="space-y-0.5 min-w-0 sm:col-span-2">
+                <div className="text-[var(--app-fg-muted)] flex items-center gap-1.5">
+                  <Link2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tc.oauthRedirectLabel}</span>
+                </div>
+                <div className="font-mono text-[var(--app-fg)] break-all">{req.redirect_uri}</div>
+              </div>
+            )}
           </div>
 
           {/* Scope Presets */}

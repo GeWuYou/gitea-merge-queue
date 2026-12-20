@@ -121,3 +121,51 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 		t.Fatalf("expected isError=true for unknown tool, got %+v", errResp.Result)
 	}
 }
+
+func TestMCPServerInitializeVersionNegotiationAndHandleMessage(t *testing.T) {
+	srv := New(nil, "v0.9.0-test")
+
+	cases := []struct {
+		name            string
+		params          string
+		wantNegotiated  string
+	}{
+		{"omitted defaults to legacy 2024-11-05", `{}`, "2024-11-05"},
+		{"explicit 2024-11-05 echoed", `{"protocolVersion":"2024-11-05"}`, "2024-11-05"},
+		{"explicit 2025-03-26 echoed", `{"protocolVersion":"2025-03-26"}`, "2025-03-26"},
+		{"explicit 2025-06-18 echoed", `{"protocolVersion":"2025-06-18"}`, "2025-06-18"},
+		{"newer unknown version falls back to 2025-06-18", `{"protocolVersion":"2025-11-25"}`, "2025-06-18"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":` + tc.params + `}`
+			respBytes, isNotif, method, negotiated, parseErr := srv.HandleMessage(context.Background(), []byte(raw))
+			if isNotif || parseErr || method != "initialize" || negotiated != tc.wantNegotiated {
+				t.Fatalf("HandleMessage = (notif=%v, method=%q, ver=%q, parseErr=%v), want ver=%q", isNotif, method, negotiated, parseErr, tc.wantNegotiated)
+			}
+			var decoded struct {
+				Result struct {
+					ProtocolVersion string `json:"protocolVersion"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(respBytes, &decoded); err != nil {
+				t.Fatalf("unmarshal response: %v", err)
+			}
+			if decoded.Result.ProtocolVersion != tc.wantNegotiated {
+				t.Fatalf("payload protocolVersion=%q, want %q", decoded.Result.ProtocolVersion, tc.wantNegotiated)
+			}
+		})
+	}
+
+	// Notification returns isNotification=true and nil respBytes.
+	respBytes, isNotif, method, _, parseErr := srv.HandleMessage(context.Background(), []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`))
+	if !isNotif || parseErr || method != "notifications/initialized" || len(respBytes) != 0 {
+		t.Fatalf("expected notification handling, got notif=%v parseErr=%v method=%q bytes=%q", isNotif, parseErr, method, string(respBytes))
+	}
+
+	// Malformed JSON returns parseErr=true with -32700.
+	respBytes, _, _, _, parseErr = srv.HandleMessage(context.Background(), []byte(`{bad json`))
+	if !parseErr || !strings.Contains(string(respBytes), "-32700") {
+		t.Fatalf("expected parse error -32700, got parseErr=%v body=%s", parseErr, string(respBytes))
+	}
+}

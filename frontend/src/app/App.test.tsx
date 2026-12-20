@@ -643,9 +643,15 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     fireEvent.mouseDown(tokensTab)
     fireEvent.click(tokensTab)
 
-    const tunerPresetBtn = await screen.findByRole('button', { name: /AI Policy & Repo Tuner/i })
+    const openCreateBtn = await screen.findByTestId('open-create-token-btn')
+    fireEvent.click(openCreateBtn)
+
+    const tunerPresetBtn = await screen.findByRole('button', { name: /Headless AI Policy Tuner/i })
     fireEvent.click(tunerPresetBtn)
-    fireEvent.click(screen.getByRole('button', { name: /Generate API Token/i }))
+    const dialog = screen.getByRole('dialog')
+    const submitBtn = dialog.querySelector('button[type="submit"]')
+    expect(submitBtn).not.toBeNull()
+    fireEvent.click(submitBtn as HTMLButtonElement)
 
     await waitFor(() => {
       expect(screen.getByText('mrk_1234567890abcdef')).toBeInTheDocument()
@@ -657,7 +663,7 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     expect(createdBody?.scopes).not.toContain('system.update')
 
     expect(screen.getByRole('tab', { name: /CLI \(mergerail\)/i })).toBeInTheDocument()
-    const mcpTab = screen.getByRole('tab', { name: /MCP Config \(JSON\)/i })
+    const mcpTab = screen.getByRole('tab', { name: /Remote MCP \(HTTP\)/i })
     fireEvent.mouseDown(mcpTab)
     fireEvent.click(mcpTab)
     await waitFor(() => {

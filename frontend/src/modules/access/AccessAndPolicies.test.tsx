@@ -4,6 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { api } from '@/api/client'
 import { AccessControlPage } from './AccessControlPage'
+import {
+  buildCursorMcpDeepLink,
+  buildVscodeMcpDeepLink,
+  detectDefaultInstallOS,
+} from './cliMcpQuickstartBuilders'
+import { getTokenStatus } from './ServiceTokensSection'
 import { PoliciesPage } from '@/modules/policies/PoliciesPage'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -14,6 +20,7 @@ function LocationProbe() {
 
 describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
   beforeEach(() => {
+    window.localStorage.clear()
     useUIStore.getState().setLocale('en')
     vi.spyOn(api, 'getAuthStatus').mockResolvedValue({
       auth_required: true,
@@ -36,7 +43,38 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     vi.restoreAllMocks()
   })
 
-  it('syncs AccessControlPage tab with URL, renders access-users-mobile-cards, and toggles revoked tokens', async () => {
+  it('provides pure helpers for OS detection, Cursor/VS Code MCP deep links, and token health status', () => {
+    expect(detectDefaultInstallOS('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('windows')
+    expect(detectDefaultInstallOS('', 'Win32')).toBe('windows')
+    expect(detectDefaultInstallOS('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)')).toBe('unix')
+    expect(detectDefaultInstallOS('Mozilla/5.0 (X11; Linux x86_64)')).toBe('unix')
+
+    const cursorHttp = buildCursorMcpDeepLink({ url: 'https://mq.example.com/mcp' })
+    expect(cursorHttp).toMatch(/^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=mergerail&config=/)
+    const cursorConfigParam = new URL(cursorHttp).searchParams.get('config')
+    expect(JSON.parse(atob(cursorConfigParam ?? ''))).toEqual({ url: 'https://mq.example.com/mcp' })
+
+    const vscodeHttp = buildVscodeMcpDeepLink({
+      name: 'mergerail',
+      type: 'http',
+      url: 'https://mq.example.com/mcp',
+    })
+    expect(vscodeHttp).toMatch(/^vscode:mcp\/install\?/)
+    expect(JSON.parse(decodeURIComponent(vscodeHttp.replace('vscode:mcp/install?', '')))).toEqual({
+      name: 'mergerail',
+      type: 'http',
+      url: 'https://mq.example.com/mcp',
+    })
+
+    const now = Date.parse('2026-12-19T12:00:00Z')
+    expect(getTokenStatus({ revoked_at: '2026-12-01T00:00:00Z' }, now)).toBe('revoked')
+    expect(getTokenStatus({ expires_at: '2026-12-18T00:00:00Z' }, now)).toBe('expired')
+    expect(getTokenStatus({ expires_at: '2026-12-25T00:00:00Z' }, now)).toBe('expiring')
+    expect(getTokenStatus({ expires_at: '2027-03-01T00:00:00Z' }, now)).toBe('active')
+    expect(getTokenStatus({}, now)).toBe('active')
+  })
+
+  it('syncs AccessControlPage tab with URL, renders users & tokens mobile cards, filters tokens, and confirms revoke', async () => {
     vi.spyOn(api, 'listUsers').mockResolvedValue({
       users: [
         {
@@ -70,13 +108,14 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
           user_id: 1,
           username: 'admin',
           role: 'viewer',
-          scopes: [],
+          scopes: ['dashboard.read', 'queues.read'],
           token_prefix: 'mrk_old',
           created_at: '2026-12-01T00:00:00Z',
           revoked_at: '2026-12-10T00:00:00Z',
         },
       ],
     })
+    const revokeTokenSpy = vi.spyOn(api, 'revokeAPIToken').mockResolvedValue({ ok: true, message: 'revoked' })
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
@@ -93,26 +132,46 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     expect(await screen.findByRole('combobox', { name: 'Role: admin' })).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Status: admin' })).toBeInTheDocument()
 
-    // Switch to tokens tab -> URL updates to ?tab=tokens and revoked tokens are hidden by default
+    // Switch to tokens tab -> URL updates to ?tab=tokens and Active filter hides revoked tokens by default
     const tokensTab = screen.getByRole('tab', { name: /Service API Tokens/i })
     fireEvent.mouseDown(tokensTab)
     fireEvent.click(tokensTab)
 
     await waitFor(() => {
       expect(screen.getByTestId('loc')).toHaveTextContent('/access?tab=tokens')
-      expect(screen.getByText('active-token')).toBeInTheDocument()
+      expect(screen.getByTestId('access-tokens-mobile-cards')).toBeInTheDocument()
+      expect(screen.getAllByText('active-token').length).toBeGreaterThan(0)
       expect(screen.queryByText('old-revoked-token')).not.toBeInTheDocument()
     })
 
-    // Reveal revoked tokens via toggle button
-    fireEvent.click(screen.getByRole('button', { name: 'Show revoked (1)' }))
+    // Reveal revoked tokens via segmented filter
+    const filterGroup = screen.getByTestId('tokens-status-filter')
+    expect(filterGroup).toHaveTextContent('Active (1)')
+    expect(filterGroup).toHaveTextContent('All (2)')
+    fireEvent.click(screen.getByRole('button', { name: 'All (2)' }))
     await waitFor(() => {
-      expect(screen.getByText('old-revoked-token')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Hide revoked (1)' })).toBeInTheDocument()
+      expect(screen.getAllByText('old-revoked-token').length).toBeGreaterThan(0)
+    })
+
+    // Scope summary chip opens capability Popover
+    fireEvent.click(screen.getAllByRole('button', { name: '2 scopes' })[0])
+    expect(await screen.findByText('Granted Capabilities')).toBeInTheDocument()
+    expect(screen.getByText('dashboard.read')).toBeInTheDocument()
+    expect(screen.getByText('queues.read')).toBeInTheDocument()
+
+    // Clicking Revoke opens ConfirmDialog instead of revoking immediately
+    fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0])
+    expect(revokeTokenSpy).not.toHaveBeenCalled()
+    expect(await screen.findByText('Revoke Service API Token?')).toBeInTheDocument()
+
+    const dialogRevokeButtons = screen.getAllByRole('button', { name: 'Revoke' })
+    fireEvent.click(dialogRevokeButtons[dialogRevokeButtons.length - 1])
+    await waitFor(() => {
+      expect(revokeTokenSpy).toHaveBeenCalledWith(1)
     })
   })
 
-  it('renders CLI/MCP vs Web sessions with caps/scopes and Browser OAuth2 CLI/MCP banner on Tokens tab', async () => {
+  it('renders CLI, MCP OAuth2, and Web sessions; supports CliMcpQuickstartCard modes/collapse and CreateTokenDialog 2-stage flow', async () => {
     vi.spyOn(api, 'listUsers').mockResolvedValue({ users: [] })
     vi.spyOn(api, 'listPasskeys').mockResolvedValue({ passkeys: [] })
     vi.spyOn(api, 'listAPITokens').mockResolvedValue({ tokens: [] })
@@ -133,6 +192,20 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
           scopes: ['dashboard.read', 'queues.read', 'queues.operate'],
         },
         {
+          family_id: 'fam-mcp-1',
+          user_id: 1,
+          username: 'admin',
+          user_agent: 'Cursor/1.0',
+          ip: '127.0.0.1',
+          created_at: '2026-12-19T10:30:00Z',
+          expires_at: '2027-01-18T10:30:00Z',
+          current: false,
+          session_kind: 'mcp',
+          client_name: 'Cursor Remote MCP',
+          role_cap: 'viewer',
+          scopes: ['dashboard.read', 'queues.read'],
+        },
+        {
           family_id: 'fam-web-1',
           user_id: 1,
           username: 'admin',
@@ -146,21 +219,49 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       ],
     })
     const revokeSpy = vi.spyOn(api, 'revokeAuthSession').mockResolvedValue({ ok: true, message: 'revoked' })
+    const createTokenSpy = vi.spyOn(api, 'createAPIToken').mockResolvedValue({
+      token: {
+        id: 10,
+        name: 'ai-queue-operator',
+        user_id: 1,
+        username: 'admin',
+        role: 'operator',
+        scopes: [
+          'dashboard.read',
+          'queues.read',
+          'queues.operate',
+          'repos.read',
+          'repos.write',
+          'policies.read',
+          'events.read',
+        ],
+        token_prefix: 'mrk_new123',
+        created_at: '2026-12-19T12:00:00Z',
+      },
+      plain_token: 'mrk_live_secret_token_999',
+    })
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <MemoryRouter initialEntries={['/access?tab=sessions']}>
         <QueryClientProvider client={client}>
           <AccessControlPage />
+          <LocationProbe />
         </QueryClientProvider>
       </MemoryRouter>,
     )
 
     const cliRow = await screen.findByTestId('session-row-fam-cli-1')
-    expect(cliRow).toHaveTextContent('CLI / MCP')
+    expect(cliRow).toHaveTextContent('CLI')
     expect(cliRow).toHaveTextContent('mergerail CLI (workstation)')
     expect(cliRow).toHaveTextContent('Role Cap: Operator')
     expect(cliRow).toHaveTextContent('dashboard.read, queues.read, queues.operate')
+
+    const mcpRow = screen.getByTestId('session-row-fam-mcp-1')
+    expect(mcpRow).toHaveTextContent('MCP OAuth2')
+    expect(mcpRow).toHaveTextContent('Cursor Remote MCP')
+    expect(mcpRow).toHaveTextContent('Role Cap: Viewer')
+    expect(mcpRow).toHaveTextContent('dashboard.read, queues.read')
 
     const webRow = screen.getByTestId('session-row-fam-web-1')
     expect(webRow).toHaveTextContent('Web')
@@ -173,31 +274,119 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       expect(revokeSpy).toHaveBeenCalledWith('fam-cli-1')
     })
 
-    // Tokens tab displays recommended Browser OAuth2 CLI/MCP banner with zero-secret MCP JSON
+    // Switch to Tokens tab -> inspect CliMcpQuickstartCard (Remote MCP default)
     const tokensTab = screen.getByRole('tab', { name: /Service API Tokens/i })
     fireEvent.mouseDown(tokensTab)
     fireEvent.click(tokensTab)
 
-    const banner = await screen.findByTestId('cli-browser-oauth-banner')
-    expect(banner.className).toContain('app-surface-card')
-    expect(banner.className).not.toContain('bg-[var(--app-primary-soft)]')
-    expect(banner).toHaveTextContent('mergerail auth login --url')
-    expect(banner).toHaveTextContent('"command": "mergerail"')
-    expect(banner).toHaveTextContent('"mcp"')
-    expect(banner).toHaveTextContent('Requires CLI v0.10.0+')
-    expect(banner).toHaveTextContent('no static secrets')
-    expect(banner).not.toHaveTextContent('MERGERAIL_TOKEN')
+    const quickstart = await screen.findByTestId('cli-mcp-quickstart-card')
+    expect(quickstart.className).toContain('app-surface-card')
+    expect(screen.getByTestId('mcp-deeplink-cursor')).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=mergerail&config=/),
+    )
+    expect(screen.getByTestId('mcp-deeplink-vscode')).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^vscode:mcp\/install\?/),
+    )
+    expect(quickstart).toHaveTextContent('claude mcp add --transport http --scope user mergerail')
 
-    const cmdStep = screen.getByTestId('cli-oauth-step-cmd')
-    const mcpStep = screen.getByTestId('cli-oauth-step-mcp')
-    expect(cmdStep.className).toContain('flex-col')
-    expect(mcpStep.className).toContain('flex-col')
-    expect(cmdStep.parentElement?.className).toContain('items-stretch')
-    const mcpPre = mcpStep.querySelector('pre')
-    expect(mcpPre).not.toBeNull()
-    const mcpText = mcpPre?.textContent ?? ''
-    expect(mcpText.split('\n').length).toBeLessThanOrEqual(4)
-    expect(JSON.parse(mcpText)).toEqual({ command: 'mergerail', args: ['mcp'] })
+    // Switch client pill to Codex & Manual JSON
+    fireEvent.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(quickstart).toHaveTextContent('codex mcp add mergerail --url')
+    fireEvent.click(screen.getByRole('button', { name: 'Manual JSON' }))
+    expect(quickstart).toHaveTextContent('"mcpServers"')
+
+    // Switch to Local CLI mode -> inspect 3-step timeline
+    fireEvent.click(screen.getByRole('button', { name: 'Local CLI & Terminal' }))
+    const installStep = screen.getByTestId('cli-quickstart-step-install')
+    const loginStep = screen.getByTestId('cli-quickstart-step-login')
+    const localMcpStep = screen.getByTestId('cli-quickstart-step-local-mcp')
+
+    expect(installStep).toHaveTextContent('install-cli.sh')
+    fireEvent.click(screen.getByRole('button', { name: 'Windows' }))
+    expect(installStep).toHaveTextContent('install-cli.ps1')
+
+    expect(loginStep).toHaveTextContent('mergerail auth login --url')
+    fireEvent.click(screen.getByRole('button', { name: 'SSH / Headless' }))
+    expect(loginStep).toHaveTextContent('--device')
+
+    expect(localMcpStep).toHaveTextContent('claude mcp add --scope user mergerail -- mergerail mcp')
+
+    // Collapse & persist to localStorage
+    fireEvent.click(screen.getByTestId('quickstart-collapse-toggle'))
+    expect(window.localStorage.getItem('mergerail.access.quickstartCollapsed')).toBe('true')
+    expect(screen.queryByTestId('quickstart-mode-switcher')).not.toBeInTheDocument()
+
+    // Expand again
+    fireEvent.click(screen.getByTestId('quickstart-collapse-toggle'))
+    expect(window.localStorage.getItem('mergerail.access.quickstartCollapsed')).toBe('false')
+    expect(screen.getByTestId('quickstart-mode-switcher')).toBeInTheDocument()
+
+    // Open CreateTokenDialog, pick preset + custom expiry, submit -> Stage 2 reveal inside same dialog
+    fireEvent.click(screen.getByTestId('open-create-token-btn'))
+    const dialog = await screen.findByTestId('create-token-dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Headless AI Queue Operator' }))
+    expect(screen.getByLabelText('Token Name')).toHaveValue('ai-queue-operator')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }))
+    const customDaysInput = screen.getByLabelText('Custom')
+    fireEvent.change(customDaysInput, { target: { value: '45' } })
+
+    const submitButtons = screen.getAllByRole('button', { name: 'Generate API Token' })
+    fireEvent.click(submitButtons[submitButtons.length - 1])
+
+    await waitFor(() => {
+      expect(createTokenSpy).toHaveBeenCalledWith({
+        name: 'ai-queue-operator',
+        role: 'operator',
+        scopes: [
+          'dashboard.read',
+          'queues.read',
+          'queues.operate',
+          'repos.read',
+          'repos.write',
+          'policies.read',
+          'events.read',
+        ],
+        expires_in_days: 45,
+      })
+    })
+
+    // Stage 2: One-time token reveal with snippet tabs
+    expect(await screen.findByTestId('created-plain-token')).toHaveTextContent('mrk_live_secret_token_999')
+    expect(dialog).toHaveTextContent('Authorization: Bearer mrk_live_secret_token_999')
+
+    const promTab = screen.getByRole('tab', { name: 'Prometheus YAML' })
+    fireEvent.mouseDown(promTab)
+    fireEvent.click(promTab)
+    expect(dialog).toHaveTextContent('scrape_configs:')
+    expect(dialog).toHaveTextContent('credentials: "mrk_live_secret_token_999"')
+
+    const mcpHttpTab = screen.getByRole('tab', { name: 'Remote MCP (HTTP)' })
+    fireEvent.mouseDown(mcpHttpTab)
+    fireEvent.click(mcpHttpTab)
+    expect(dialog).toHaveTextContent('"Authorization": "Bearer mrk_live_secret_token_999"')
+
+    // Close modal (DialogContent has both footer Close button and top-right X icon button)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0])
+    await waitFor(() => {
+      expect(screen.queryByTestId('create-token-dialog')).not.toBeInTheDocument()
+    })
+
+    // Reopening starts cleanly at Stage 1 with reset name input
+    fireEvent.click(screen.getByTestId('open-create-token-btn'))
+    expect(await screen.findByLabelText('Token Name')).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => {
+      expect(screen.queryByTestId('create-token-dialog')).not.toBeInTheDocument()
+    })
+
+    // Manage Active Sessions quickstart button switches back to ?tab=sessions
+    fireEvent.click(screen.getByRole('button', { name: /Manage Active Sessions/i }))
+    await waitFor(() => {
+      expect(screen.getByTestId('loc')).toHaveTextContent('/access?tab=sessions')
+    })
   })
 
   it('syncs PoliciesPage tabs, shows global dirty-state badge, and populates repo override editor on Edit', async () => {

@@ -12,6 +12,8 @@ import (
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/handler"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
+	"github.com/GeWuYou/mergerail/internal/mcphttp"
+	"github.com/GeWuYou/mergerail/internal/mcpserver"
 	"github.com/GeWuYou/mergerail/internal/metrics"
 	"github.com/GeWuYou/mergerail/internal/notify"
 	"github.com/GeWuYou/mergerail/internal/policy"
@@ -36,28 +38,30 @@ func assembleHTTP(
 	errWriter *httpresponse.Writer,
 	logger *slog.Logger,
 ) *http.Server {
+	cleanupEnabled := cfg.UpdateCleanupEnabled
 	upd := updater.NewService(updater.Options{
 		Build: updater.BuildInfo{
 			Version:   version,
 			GitCommit: gitCommit,
 			BuildTime: buildTime,
 		},
-		CheckEnabled:  cfg.UpdateCheckEnabled,
-		Repo:          cfg.UpdateRepo,
-		Channel:       cfg.UpdateChannel,
-		GitHubToken:   cfg.UpdateGitHubToken,
-		ExecutorURL:   cfg.UpdateExecutorURL,
-		ExecutorToken: cfg.UpdateExecutorToken,
-		ExecutorMode:  cfg.UpdateExecutorMode,
-		StateDir:      cfg.UpdateStateDir,
-		Store:         st,
-		Logger:        logger,
+		CheckEnabled:        cfg.UpdateCheckEnabled,
+		CleanupOldArtifacts: &cleanupEnabled,
+		Repo:                cfg.UpdateRepo,
+		Channel:             cfg.UpdateChannel,
+		GitHubToken:         cfg.UpdateGitHubToken,
+		ExecutorURL:         cfg.UpdateExecutorURL,
+		ExecutorToken:       cfg.UpdateExecutorToken,
+		ExecutorMode:        cfg.UpdateExecutorMode,
+		StateDir:            cfg.UpdateStateDir,
+		Store:               st,
+		Logger:              logger,
 	})
 	if settingsMgr != nil {
 		cur := settingsMgr.Current()
-		upd.ApplyRuntimeConfig(cur.UpdateCheckEnabled, cur.UpdateChannel)
+		upd.ApplyRuntimeConfig(cur.UpdateCheckEnabled, cur.UpdateChannel, cur.UpdateCleanupOldArtifacts)
 		settingsMgr.OnChange(func(s domain.SystemSettings) {
-			upd.ApplyRuntimeConfig(s.UpdateCheckEnabled, s.UpdateChannel)
+			upd.ApplyRuntimeConfig(s.UpdateCheckEnabled, s.UpdateChannel, s.UpdateCleanupOldArtifacts)
 		})
 	}
 	if notifier != nil {
@@ -119,11 +123,14 @@ func assembleHTTP(
 		webHandler = webui.NewHandler()
 	}
 	var metricsHandler = metrics.NewHandler(version, cfg.ForgeType, st, pm, eng)
+	mcpSrv := mcpserver.New(handler.NewMCPBackend(apiSrv), version)
+	mcpHandler := mcphttp.NewHandler(mcpSrv, apiSrv.AuthService(), logger)
 	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{
 		WebEnabled:     cfg.WebEnabled,
 		WebHandler:     webHandler,
 		MetricsEnabled: cfg.MetricsEnabled,
 		MetricsHandler: metricsHandler,
+		MCPHandler:     mcpHandler,
 	})
 	return &http.Server{
 		Addr:              cfg.HTTPAddr,

@@ -72,7 +72,7 @@ export function AccessControlPage() {
       <PageHeader title={t.access.title} description={t.access.subtitle} />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-5">
-        <TabsList>
+        <TabsList className="grid grid-cols-2 sm:inline-flex">
           {isAdmin && (
             <TabsTrigger value="users">
               <Users className="h-4 w-4" />
@@ -107,12 +107,12 @@ export function AccessControlPage() {
           <AccessPasskeysTab passkeys={passkeys} />
         </TabsContent>
 
-        <TabsContent value="tokens">
+        <TabsContent value="tokens" className="space-y-5">
           <AccessTokensTab
             tokens={tokens}
             isAdmin={isAdmin}
             isOperatorOrAbove={isOperatorOrAbove}
-            roleLabel={roleLabel}
+            onOpenSessions={() => handleTabChange('sessions')}
           />
         </TabsContent>
       </Tabs>

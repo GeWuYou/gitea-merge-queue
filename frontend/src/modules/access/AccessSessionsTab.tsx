@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Globe, Laptop, Terminal, Trash2 } from 'lucide-react'
+import { Bot, Globe, Laptop, Terminal, Trash2 } from 'lucide-react'
 import { api, type AuthSessionView, type UserRole } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -36,6 +36,8 @@ export function AccessSessionsTab({ sessions, roleLabel }: AccessSessionsTabProp
         <div className="space-y-2.5">
           {sessions.map((s) => {
             const isCli = s.session_kind === 'cli'
+            const isMcp = s.session_kind === 'mcp'
+            const isDelegated = isCli || isMcp
             const scopesSummary =
               s.scopes && s.scopes.length > 0 ? s.scopes.join(', ') : t.access.scopeAllRole
             return (
@@ -47,7 +49,12 @@ export function AccessSessionsTab({ sessions, roleLabel }: AccessSessionsTabProp
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center flex-wrap gap-2">
                     <span className="font-mono text-xs font-semibold text-[var(--app-fg)]">{s.username}</span>
-                    {isCli ? (
+                    {isMcp ? (
+                      <Badge variant="primary">
+                        <Bot className="h-3 w-3" />
+                        <span>{t.access.sessionKindMcp}</span>
+                      </Badge>
+                    ) : isCli ? (
                       <Badge variant="info">
                         <Terminal className="h-3 w-3" />
                         <span>{t.access.sessionKindCli}</span>
@@ -58,7 +65,7 @@ export function AccessSessionsTab({ sessions, roleLabel }: AccessSessionsTabProp
                         <span>{t.access.sessionKindWeb}</span>
                       </Badge>
                     )}
-                    {isCli && s.role_cap && (
+                    {isDelegated && s.role_cap && (
                       <Badge variant="primary">
                         {t.access.sessionRoleCap}: {roleLabel(s.role_cap)}
                       </Badge>
@@ -69,9 +76,9 @@ export function AccessSessionsTab({ sessions, roleLabel }: AccessSessionsTabProp
                     {s.current && <Badge variant="success">{t.access.sessionCurrent}</Badge>}
                   </div>
                   <div className="text-xs text-[var(--app-fg-muted)] break-all line-clamp-1">
-                    {isCli ? s.client_name || s.user_agent || '—' : s.user_agent || '—'}
+                    {isDelegated ? s.client_name || s.user_agent || '—' : s.user_agent || '—'}
                   </div>
-                  {isCli && (
+                  {isDelegated && (
                     <div className="text-[11px] text-[var(--app-fg-muted)] break-words">
                       <span className="font-medium">{t.access.sessionScopes}:</span>{' '}
                       <span className="font-mono">{scopesSummary}</span>

@@ -40,6 +40,10 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 		if req.Body.ForceWhenBusy != nil {
 			applyReq.ForceWhenBusy = *req.Body.ForceWhenBusy
 		}
+		if req.Body.CleanupOldArtifacts != nil {
+			v := *req.Body.CleanupOldArtifacts
+			applyReq.CleanupOldArtifacts = &v
+		}
 	}
 	activeHeads := s.countActiveHeads(ctx)
 	op, err := s.updater.Apply(ctx, applyReq, activeHeads)
@@ -105,9 +109,10 @@ func toGeneratedUpdateInfo(info updater.Info) generated.UpdateInfoResponse {
 		CurrentVersion:   info.CurrentVersion,
 		GitCommit:        info.GitCommit,
 		BuildTime:        info.BuildTime,
-		Channel:          generated.UpdateInfoResponseChannel(info.Channel),
-		CheckEnabled:     info.CheckEnabled,
-		UpdateAvailable:  info.UpdateAvailable,
+		Channel:             generated.UpdateInfoResponseChannel(info.Channel),
+		CheckEnabled:        info.CheckEnabled,
+		CleanupOldArtifacts: info.CleanupOldArtifacts,
+		UpdateAvailable:     info.UpdateAvailable,
 		LatestVersion:    strPtrOrNil(info.LatestVersion),
 		LatestTag:        strPtrOrNil(info.LatestTag),
 		PublishedAt:      info.PublishedAt,
@@ -126,16 +131,30 @@ func toGeneratedUpdateInfo(info updater.Info) generated.UpdateInfoResponse {
 }
 
 func toGeneratedOperationStatus(op updater.OperationStatus) generated.UpdateOperationStatus {
+	var cleanup *generated.UpdateCleanupSummary
+	if op.CleanupSummary != nil {
+		summary := &generated.UpdateCleanupSummary{
+			Skipped:           op.CleanupSummary.Skipped,
+			RemovedContainers: op.CleanupSummary.RemovedContainers,
+			RemovedImages:     op.CleanupSummary.RemovedImages,
+		}
+		if len(op.CleanupSummary.Warnings) > 0 {
+			warnings := append([]string(nil), op.CleanupSummary.Warnings...)
+			summary.Warnings = &warnings
+		}
+		cleanup = summary
+	}
 	return generated.UpdateOperationStatus{
-		OperationID:   op.OperationID,
-		State:         generated.UpdateOperationState(op.State),
-		Progress:      op.Progress,
-		FromVersion:   op.FromVersion,
-		TargetVersion: op.TargetVersion,
-		Message:       op.Message,
-		BackupPath:    strPtrOrNil(op.BackupPath),
-		StartedAt:     op.StartedAt,
-		UpdatedAt:     op.UpdatedAt,
-		Error:         strPtrOrNil(op.Error),
+		OperationID:    op.OperationID,
+		State:          generated.UpdateOperationState(op.State),
+		Progress:       op.Progress,
+		FromVersion:    op.FromVersion,
+		TargetVersion:  op.TargetVersion,
+		Message:        op.Message,
+		BackupPath:     strPtrOrNil(op.BackupPath),
+		CleanupSummary: cleanup,
+		StartedAt:      op.StartedAt,
+		UpdatedAt:      op.UpdatedAt,
+		Error:          strPtrOrNil(op.Error),
 	}
 }

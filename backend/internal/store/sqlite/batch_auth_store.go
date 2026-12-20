@@ -439,6 +439,8 @@ func normalizeSessionKind(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "cli":
 		return "cli"
+	case "mcp":
+		return "mcp"
 	default:
 		return "web"
 	}

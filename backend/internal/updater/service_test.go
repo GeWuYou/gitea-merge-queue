@@ -118,7 +118,7 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 
 	ctx := context.Background()
 	info := svc.GetInfo(ctx, 1)
-	if !info.UpdateAvailable || info.LatestVersion != "0.2.0" || !info.ManifestVerified || !info.CanApply {
+	if !info.UpdateAvailable || info.LatestVersion != "0.2.0" || !info.ManifestVerified || !info.CanApply || !info.CleanupOldArtifacts {
 		t.Fatalf("unexpected update info: %+v", info)
 	}
 
@@ -140,6 +140,40 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 	}
 	if receivedAuth != "Bearer shared-secret" || receivedPayload.ImageDigest != digest {
 		t.Fatalf("executor received unexpected payload: auth=%q payload=%+v", receivedAuth, receivedPayload)
+	}
+	if receivedPayload.CleanupOldArtifacts == nil || !*receivedPayload.CleanupOldArtifacts {
+		t.Fatalf("expected default cleanup_old_artifacts=true in payload, got %+v", receivedPayload.CleanupOldArtifacts)
+	}
+
+	// Reset persisted status so subsequent applies are not blocked by in-progress guard.
+	if err := svc.WriteStatus(OperationStatus{State: StateIdle}); err != nil {
+		t.Fatalf("reset status: %v", err)
+	}
+
+	// Runtime config toggle disables cleanup in Info and default ApplyPayload.
+	svc.ApplyRuntimeConfig(true, "stable", false)
+	info = svc.GetInfo(ctx, 0)
+	if info.CleanupOldArtifacts {
+		t.Fatal("expected CleanupOldArtifacts=false after ApplyRuntimeConfig")
+	}
+	if _, err := svc.Apply(ctx, ApplyRequest{TargetVersion: "0.2.0"}, 0); err != nil {
+		t.Fatalf("apply with runtime cleanup=false: %v", err)
+	}
+	if receivedPayload.CleanupOldArtifacts == nil || *receivedPayload.CleanupOldArtifacts {
+		t.Fatalf("expected payload cleanup_old_artifacts=false from runtime config, got %+v", receivedPayload.CleanupOldArtifacts)
+	}
+
+	if err := svc.WriteStatus(OperationStatus{State: StateIdle}); err != nil {
+		t.Fatalf("reset status: %v", err)
+	}
+
+	// Per-apply override takes precedence over runtime config.
+	overrideTrue := true
+	if _, err := svc.Apply(ctx, ApplyRequest{TargetVersion: "0.2.0", CleanupOldArtifacts: &overrideTrue}, 0); err != nil {
+		t.Fatalf("apply with per-request cleanup override=true: %v", err)
+	}
+	if receivedPayload.CleanupOldArtifacts == nil || !*receivedPayload.CleanupOldArtifacts {
+		t.Fatalf("expected per-request override cleanup_old_artifacts=true, got %+v", receivedPayload.CleanupOldArtifacts)
 	}
 }
 

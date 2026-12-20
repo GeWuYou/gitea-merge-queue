@@ -1095,7 +1095,7 @@ export interface components {
             expires_at: string;
             current: boolean;
             /** @enum {string} */
-            session_kind?: "web" | "cli";
+            session_kind?: "web" | "cli" | "mcp";
             client_name?: string;
             role_cap?: components["schemas"]["UserRole"];
             scopes?: string[];
@@ -1104,7 +1104,7 @@ export interface components {
             sessions: components["schemas"]["AuthSessionView"][];
         };
         /** @enum {string} */
-        CLIAuthMode: "loopback" | "device";
+        CLIAuthMode: "loopback" | "device" | "oauth_redirect";
         CLIAuthStartRequest: {
             client_name: string;
             mode?: components["schemas"]["CLIAuthMode"];
@@ -1131,6 +1131,8 @@ export interface components {
             mode: components["schemas"]["CLIAuthMode"];
             /** @enum {string} */
             status: "pending" | "approved" | "denied" | "consumed" | "expired";
+            redirect_uri?: string;
+            oauth_resource?: string;
             /** Format: date-time */
             expires_at: string;
         };
@@ -1142,6 +1144,11 @@ export interface components {
         CLIAuthApproveResponse: {
             ok: boolean;
             mode: components["schemas"]["CLIAuthMode"];
+            callback_url?: string;
+        };
+        CLIAuthDenyResponse: {
+            ok: boolean;
+            message: string;
             callback_url?: string;
         };
         CLIAuthExchangeRequest: {
@@ -1721,6 +1728,12 @@ export interface components {
         UpdateExecutorMode: "disabled" | "sidecar" | "webhook";
         /** @enum {string} */
         UpdateOperationState: "idle" | "backing_up" | "pulling" | "recreating" | "verifying" | "succeeded" | "rolled_back" | "failed";
+        UpdateCleanupSummary: {
+            skipped: boolean;
+            removed_containers: number;
+            removed_images: number;
+            warnings?: string[];
+        };
         UpdateOperationStatus: {
             operation_id: string;
             state: components["schemas"]["UpdateOperationState"];
@@ -1734,6 +1747,7 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             error?: string;
+            cleanup_summary?: components["schemas"]["UpdateCleanupSummary"];
         };
         UpdateInfoResponse: {
             current_version: string;
@@ -1742,6 +1756,7 @@ export interface components {
             /** @enum {string} */
             channel: "stable" | "beta";
             check_enabled: boolean;
+            cleanup_old_artifacts: boolean;
             update_available: boolean;
             latest_version?: string;
             latest_tag?: string;
@@ -1763,6 +1778,7 @@ export interface components {
         ApplyUpdateRequest: {
             target_version?: string;
             force_when_busy?: boolean;
+            cleanup_old_artifacts?: boolean;
         };
         /** @enum {string} */
         SystemLogLevel: "debug" | "info" | "warn" | "error";
@@ -1781,6 +1797,7 @@ export interface components {
             audit_retention_days: number;
             update_check_enabled: boolean;
             update_channel: components["schemas"]["SystemUpdateChannel"];
+            update_cleanup_old_artifacts: boolean;
             notify_webhook_url: string;
             notify_events: components["schemas"]["NotifyEventType"][];
         };
@@ -1795,6 +1812,7 @@ export interface components {
             audit_retention_days: number;
             update_check_enabled: boolean;
             update_channel: components["schemas"]["SystemUpdateChannel"];
+            update_cleanup_old_artifacts?: boolean;
             notify_webhook_url: string;
             /** @description Write-only HMAC-SHA256 secret; omit or leave empty to preserve the existing secret unless clear_notify_webhook_secret is true */
             notify_webhook_secret?: string;
@@ -2431,7 +2449,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ActionResult"];
+                    "application/json": components["schemas"]["CLIAuthDenyResponse"];
                 };
             };
         };

@@ -44,18 +44,27 @@ func (s OperationState) IsInProgress() bool {
 	}
 }
 
+// CleanupSummary records post-update container and image cleanup results.
+type CleanupSummary struct {
+	Skipped           bool     `json:"skipped"`
+	RemovedContainers int      `json:"removed_containers"`
+	RemovedImages     int      `json:"removed_images"`
+	Warnings          []string `json:"warnings,omitempty"`
+}
+
 // OperationStatus is persisted atomically in <stateDir>/status.json shared between server and updater sidecar.
 type OperationStatus struct {
-	OperationID   string         `json:"operation_id"`
-	State         OperationState `json:"state"`
-	Progress      int            `json:"progress"`
-	FromVersion   string         `json:"from_version"`
-	TargetVersion string         `json:"target_version"`
-	Message       string         `json:"message"`
-	BackupPath    string         `json:"backup_path,omitempty"`
-	StartedAt     *time.Time     `json:"started_at,omitempty"`
-	UpdatedAt     time.Time      `json:"updated_at"`
-	Error         string         `json:"error,omitempty"`
+	OperationID    string          `json:"operation_id"`
+	State          OperationState  `json:"state"`
+	Progress       int             `json:"progress"`
+	FromVersion    string          `json:"from_version"`
+	TargetVersion  string          `json:"target_version"`
+	Message        string          `json:"message"`
+	BackupPath     string          `json:"backup_path,omitempty"`
+	StartedAt      *time.Time      `json:"started_at,omitempty"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+	Error          string          `json:"error,omitempty"`
+	CleanupSummary *CleanupSummary `json:"cleanup_summary,omitempty"`
 }
 
 // ReleaseManifest is the machine-readable release authority attached to GitHub Releases.
@@ -86,9 +95,10 @@ type Info struct {
 	CurrentVersion   string
 	GitCommit        string
 	BuildTime        string
-	Channel          string
-	CheckEnabled     bool
-	UpdateAvailable  bool
+	Channel             string
+	CheckEnabled        bool
+	CleanupOldArtifacts bool
+	UpdateAvailable     bool
 	LatestVersion    string
 	LatestTag        string
 	PublishedAt      *time.Time
@@ -107,17 +117,19 @@ type Info struct {
 
 // ApplyRequest captures caller parameters for triggering an update.
 type ApplyRequest struct {
-	TargetVersion string
-	ForceWhenBusy bool
+	TargetVersion       string
+	ForceWhenBusy       bool
+	CleanupOldArtifacts *bool
 }
 
 // ApplyPayload is the HMAC-signed contract posted to the updater sidecar or external webhook.
 type ApplyPayload struct {
-	OperationID   string `json:"operation_id"`
-	FromVersion   string `json:"from_version"`
-	TargetVersion string `json:"target_version"`
-	TargetTag     string `json:"target_tag"`
-	ImageRef      string `json:"image_ref"`
-	ImageDigest   string `json:"image_digest"`
-	BackupPath    string `json:"backup_path,omitempty"`
+	OperationID         string `json:"operation_id"`
+	FromVersion         string `json:"from_version"`
+	TargetVersion       string `json:"target_version"`
+	TargetTag           string `json:"target_tag"`
+	ImageRef            string `json:"image_ref"`
+	ImageDigest         string `json:"image_digest"`
+	BackupPath          string `json:"backup_path,omitempty"`
+	CleanupOldArtifacts *bool  `json:"cleanup_old_artifacts,omitempty"`
 }
