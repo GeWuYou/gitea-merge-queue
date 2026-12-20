@@ -17,6 +17,7 @@ import (
 // BatchPRInput describes one candidate PR to merge into a speculative batch branch.
 type BatchPRInput struct {
 	PRNumber   int
+	BaseBranch string
 	HeadBranch string
 	HeadSHA    string
 	Title      string
@@ -36,6 +37,8 @@ type BuildBatchRequest struct {
 	AuthorName             string
 	AuthorEmail            string
 	Items                  []BatchPRInput
+	// MessageFor optionally renders the commit subject and body for each included PR.
+	MessageFor func(it BatchPRInput, commitStyle string) (title, body string)
 	// BeforePush records the candidate identity before Git can change the remote.
 	// If it fails, the builder must leave the remote untouched.
 	BeforePush func(BuildBatchResult) error
@@ -121,6 +124,43 @@ func sanitizeRepoDir(owner, repo string) string {
 	return o + "__" + r
 }
 
+func resolveCommitMessage(req BuildBatchRequest, it BatchPRInput, style string) string {
+	if req.MessageFor != nil {
+		title, body := req.MessageFor(it, style)
+		if msg := formatGitCommitMessage(title, body); msg != "" {
+			return msg
+		}
+	}
+	prTitle := strings.TrimSpace(it.Title)
+	if prTitle == "" {
+		prTitle = fmt.Sprintf("PR #%d", it.PRNumber)
+	}
+	if style == "squash" {
+		return fmt.Sprintf("%s (#%d)", prTitle, it.PRNumber)
+	}
+	base := strings.TrimSpace(it.BaseBranch)
+	if base == "" {
+		base = strings.TrimSpace(req.BaseBranch)
+	}
+	head := strings.TrimSpace(it.HeadBranch)
+	if head == "" {
+		head = fmt.Sprintf("pr-%d", it.PRNumber)
+	}
+	return fmt.Sprintf("Merge pull request '%s' (#%d) from %s into %s", prTitle, it.PRNumber, head, base)
+}
+
+func formatGitCommitMessage(title, body string) string {
+	t := strings.TrimSpace(title)
+	b := strings.TrimSpace(body)
+	if t == "" {
+		return b
+	}
+	if b == "" {
+		return t
+	}
+	return t + "\n\n" + b
+}
+
 // BuildBatchBranch fetches base + candidate PR refs, merges non-conflicting PRs onto a fresh batch branch,
 // ejects conflicting PRs individually without aborting healthy members, and pushes the batch branch.
 func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchRequest) (BuildBatchResult, error) {
@@ -183,10 +223,7 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 			}
 			// Check if anything is staged before committing (in case changes are already on base).
 			if _, diffErr := b.runGit(ctx, repoDir, false, "diff", "--cached", "--quiet"); diffErr != nil {
-				msg := fmt.Sprintf("%s (#%d)", strings.TrimSpace(it.Title), it.PRNumber)
-				if strings.TrimSpace(it.Title) == "" {
-					msg = fmt.Sprintf("Merge pull request #%d", it.PRNumber)
-				}
+				msg := resolveCommitMessage(req, it, "squash")
 				if _, cErr := b.runGit(ctx, repoDir, false, "commit", "--no-verify", "-m", msg); cErr != nil {
 					_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
 					recordConflict(it.PRNumber, resolvedSHA, fmt.Sprintf("squash commit failed: %v", cErr))
@@ -194,14 +231,7 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 				}
 			}
 		} else {
-			msg := fmt.Sprintf("Merge pull request #%d into %s", it.PRNumber, req.BatchBranch)
-			if strings.TrimSpace(it.Title) != "" {
-				msg = fmt.Sprintf("Merge pull request #%d: %s", it.PRNumber, strings.TrimSpace(it.Title))
-			}
-			if req.SingleCandidate {
-				msg = fmt.Sprintf("Merge pull request '%s' (#%d) from %s into %s",
-					strings.TrimSpace(it.Title), it.PRNumber, it.HeadBranch, req.BaseBranch)
-			}
+			msg := resolveCommitMessage(req, it, "merge")
 			if out, mErr := b.runGit(ctx, repoDir, false, "merge", "--no-ff", "--no-edit", "--no-verify", "-m", msg, resolvedSHA); mErr != nil {
 				_, _ = b.runGit(ctx, repoDir, false, "merge", "--abort")
 				_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")

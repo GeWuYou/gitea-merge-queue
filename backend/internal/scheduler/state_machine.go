@@ -798,11 +798,7 @@ func (e *Engine) stepMerging(
 			return
 		}
 	}
-	mergeSHA, err := e.forge.MergePull(ctx, owner, repo, item.PRNumber, forge.MergeOptions{
-		Method:                 mergeMethod,
-		HeadCommitID:           item.HeadSHA,
-		DeleteBranchAfterMerge: deleteBranch,
-	})
+	mergeSHA, err := e.forge.MergePull(ctx, owner, repo, item.PRNumber, buildSerialMergeOptions(eff, mergeMethod, deleteBranch, item, pr))
 	if err != nil {
 		if errors.Is(err, domain.ErrMergeOutcomeUnknown) || hadPendingAttempt {
 			e.recordUnconfirmedMerge(ctx, &item, err.Error())
@@ -936,7 +932,7 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 	item.EjectCategory = category
 	if !eff.DryRun {
 		e.updateLabelsOnEject(ctx, owner, repo, eff, item.PRNumber)
-		comment := fmt.Sprintf("🚫 **Merge Queue Ejected** (`#%d` @ `%s`)\n\n- **Reason**: %s", item.PRNumber, shortSHA(item.HeadSHA), reason)
+		comment := fmt.Sprintf("🚫 **MergeRail Ejected** (`#%d` @ `%s`)\n\n- **Reason**: %s", item.PRNumber, shortSHA(item.HeadSHA), reason)
 		if publicCIURL := e.publicForgeURL(ciURL); publicCIURL != "" {
 			comment += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
 		}

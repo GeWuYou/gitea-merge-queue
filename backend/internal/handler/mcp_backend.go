@@ -24,29 +24,6 @@ func NewMCPBackend(srv *Server) mcpserver.Backend {
 	return &mcpBackend{srv: srv}
 }
 
-func formatMCPBackendErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	switch {
-	case errors.Is(err, domain.ErrUnauthorized):
-		return fmt.Errorf("401 unauthorized: %w", err)
-	case errors.Is(err, domain.ErrForbidden):
-		return fmt.Errorf("403 forbidden: %w", err)
-	case errors.Is(err, domain.ErrNotFound):
-		return fmt.Errorf("404 not found: %w", err)
-	case errors.Is(err, domain.ErrInvalidPolicy):
-		return fmt.Errorf("400 bad request: %w", err)
-	case errors.Is(err, domain.ErrVersionConflict),
-		errors.Is(err, domain.ErrAlreadyQueued),
-		errors.Is(err, domain.ErrPRNotOpen),
-		errors.Is(err, domain.ErrLastAdmin):
-		return fmt.Errorf("409 conflict: %w", err)
-	default:
-		return err
-	}
-}
-
 func (b *mcpBackend) DiagnosticBrief(ctx context.Context, window, repo string) (generated.DiagnosticBriefResponse, error) {
 	var params generated.GetDiagnosticBriefParams
 	if w := strings.TrimSpace(window); w != "" {
@@ -318,6 +295,7 @@ func (b *mcpBackend) PatchGlobalPolicy(ctx context.Context, patch railclient.Pol
 			v := generated.GlobalPolicyBatchCommitStyle(*patch.BatchCommitStyle)
 			cur.BatchCommitStyle = &v
 		}
+		applyNamingTemplatesPatch(&cur.Naming, patch.Naming)
 		if patch.RepoAllowlist != nil {
 			cur.RepoAllowlist = append([]string(nil), (*patch.RepoAllowlist)...)
 		}
@@ -444,6 +422,7 @@ func (b *mcpBackend) PatchRepoOverride(ctx context.Context, owner, repo string, 
 		v := *patch.BatchCommitStyle
 		cur.BatchCommitStyle = &v
 	}
+	applyNamingTemplatesPatch(&cur.Naming, patch.Naming)
 
 	body := cur
 	resp, err := b.srv.UpsertRepoOverride(ctx, generated.UpsertRepoOverrideRequestObject{

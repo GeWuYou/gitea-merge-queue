@@ -225,6 +225,7 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 		BatchFallbackStrategy:   &fallback,
 		BatchCommitStyle:        &commitStyle,
 		SpeculativeDepth:        intPtr(p.EffectiveSpeculativeDepth()),
+		Naming:                  toNamingTemplatesDTO(p.Naming),
 		Labels: generated.LabelConfig{
 			Queue:  p.Labels.Queue,
 			Failed: p.Labels.Failed,
@@ -312,6 +313,7 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 		BatchFallbackStrategy:  batchFallback,
 		BatchCommitStyle:       batchStyle,
 		SpeculativeDepth:       speculativeDepth,
+		Naming:                 fromNamingTemplatesDTO(dto.Naming),
 		Labels: domain.LabelConfig{
 			Queue:  dto.Labels.Queue,
 			Failed: dto.Labels.Failed,
@@ -372,6 +374,7 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		BatchFallbackStrategy:   strPtrOrNil(ov.BatchFallbackStrategy),
 		BatchCommitStyle:        strPtrOrNil(ov.BatchCommitStyle),
 		SpeculativeDepth:        ov.SpeculativeDepth,
+		Naming:                  toNamingTemplatesDTO(ov.Naming),
 		UpdatedAt:               &upd,
 	}
 }
@@ -420,5 +423,6 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 	if dto.SupersededMainWorkflows != nil {
 		ov.SupersededMainWorkflow = append([]string(nil), (*dto.SupersededMainWorkflows)...)
 	}
+	ov.Naming = fromNamingTemplatesDTO(dto.Naming)
 	return ov
 }
