@@ -90,6 +90,14 @@ class FileSizeBudgetTests(unittest.TestCase):
             self.assertIn(("backend/internal/a/below_ceiling.go", "stale-baseline"), codes_by_file)
             self.assertIn(("backend/internal/a/missing.go", "stale-baseline"), codes_by_file)
 
+    def test_missing_backend_dir_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            baseline = root / "baseline.json"
+            baseline.write_text(json.dumps({"defaultMaxLines": 500, "ratchetOverrides": {}}), encoding="utf-8")
+            violations = file_size_mod.check_file_size_budget(root, baseline)
+            self.assertEqual([v.code for v in violations], ["backend-dir-missing"])
+
 
 class SqlMigrationAndSafetyTests(unittest.TestCase):
     def test_legacy_006_duplicate_is_exempt_but_new_duplicate_fails(self) -> None:
@@ -132,6 +140,8 @@ func bad(db any) {
 	db.QueryContext(ctx, fmt.Sprintf("SELECT * FROM t WHERE id = %s", x))
 	q := fmt.Sprintf("DELETE FROM t WHERE k = %s", k)
 	db.ExecContext(ctx, q)
+	db.ExecContext(context.Background(), q)
+	db.QueryRowContext(context.WithTimeout(ctx, time.Second), fmt.Sprintf("SELECT %s", col))
 }
 """,
                 encoding="utf-8",
@@ -145,8 +155,22 @@ func TestBad() {
                 encoding="utf-8",
             )
             violations = sql_mig_mod.check_sqlite_sprintf_sql(sqlite_dir, root)
-            self.assertEqual(len(violations), 2)
+            self.assertEqual(len(violations), 4)
             self.assertTrue(all(v.code == "sql-sprintf-injection" for v in violations))
+
+    def test_missing_base_ref_and_missing_dirs_fail_closed(self) -> None:
+        # Nonexistent base ref in real repo must fail closed (non-zero exit / violation).
+        rc = sql_mig_mod.main(["--repo-root", str(REPO_ROOT), "--base-ref", "refs/heads/does-not-exist-99999"])
+        self.assertEqual(rc, 1)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            violations = sql_mig_mod.run_checks(root, "refs/heads/does-not-exist-99999")
+            codes = {v.code for v in violations}
+            self.assertEqual(
+                codes,
+                {"migrations-dir-missing", "migration-base-ref-missing", "sqlite-dir-missing"},
+            )
 
 
 class OpenAPIBreakingTests(unittest.TestCase):

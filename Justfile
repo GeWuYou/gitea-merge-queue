@@ -58,8 +58,7 @@ check-e2e-smoke:
       rm -rf "$tmp_dir"
     }
     trap cleanup EXIT
-    cd frontend && bun run build
-    cd ..
+    (cd frontend && bun run build)
     find backend/internal/webui/dist -mindepth 1 ! -name 'index.html' ! -name '.gitkeep' -exec rm -rf {} +
     cp -r frontend/dist/. backend/internal/webui/dist/
     (cd backend && CGO_ENABLED=0 go build -o "${tmp_dir}/mergeraild" ./cmd/mergeraild)

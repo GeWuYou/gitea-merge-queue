@@ -39,51 +39,60 @@ def check_file_size_budget(repo_root: pathlib.Path, baseline_path: pathlib.Path)
     seen_files: dict[str, int] = {}
     violations: list[Violation] = []
 
-    if backend_dir.exists():
-        for go_file in sorted(backend_dir.rglob("*.go")):
-            if go_file.name.endswith("_test.go"):
-                continue
-            rel = go_file.relative_to(repo_root).as_posix()
-            text = go_file.read_text(encoding="utf-8")
-            if is_generated_go(rel, text):
-                continue
-            line_count = len(text.splitlines())
-            seen_files[rel] = line_count
+    if not backend_dir.exists():
+        violations.append(
+            Violation(
+                code="backend-dir-missing",
+                file="backend",
+                message=f"expected backend directory does not exist: {backend_dir}",
+            )
+        )
+        return violations
 
-            if rel in overrides:
-                limit = overrides[rel]
-                if line_count > limit:
-                    violations.append(
-                        Violation(
-                            code="ratchet-exceeded",
-                            file=rel,
-                            message=f"{line_count} lines exceeds ratcheted limit {limit}; split helpers instead of growing monoliths",
-                        )
-                    )
-                elif line_count <= default_max:
-                    violations.append(
-                        Violation(
-                            code="stale-baseline",
-                            file=rel,
-                            message=f"{line_count} lines is now <= {default_max}; remove {rel} from ratchetOverrides",
-                        )
-                    )
-                elif line_count < limit:
-                    violations.append(
-                        Violation(
-                            code="baseline-loose",
-                            file=rel,
-                            message=f"{line_count} lines is below ratcheted limit {limit}; tighten ratchetOverrides[{rel!r}] to {line_count}",
-                        )
-                    )
-            elif line_count > default_max:
+    for go_file in sorted(backend_dir.rglob("*.go")):
+        if go_file.name.endswith("_test.go"):
+            continue
+        rel = go_file.relative_to(repo_root).as_posix()
+        text = go_file.read_text(encoding="utf-8")
+        if is_generated_go(rel, text):
+            continue
+        line_count = len(text.splitlines())
+        seen_files[rel] = line_count
+
+        if rel in overrides:
+            limit = overrides[rel]
+            if line_count > limit:
                 violations.append(
                     Violation(
-                        code="file-too-large",
+                        code="ratchet-exceeded",
                         file=rel,
-                        message=f"{line_count} lines exceeds default ceiling {default_max}; split into cohesive files",
+                        message=f"{line_count} lines exceeds ratcheted limit {limit}; split helpers instead of growing monoliths",
                     )
                 )
+            elif line_count <= default_max:
+                violations.append(
+                    Violation(
+                        code="stale-baseline",
+                        file=rel,
+                        message=f"{line_count} lines is now <= {default_max}; remove {rel} from ratchetOverrides",
+                    )
+                )
+            elif line_count < limit:
+                violations.append(
+                    Violation(
+                        code="baseline-loose",
+                        file=rel,
+                        message=f"{line_count} lines is below ratcheted limit {limit}; tighten ratchetOverrides[{rel!r}] to {line_count}",
+                    )
+                )
+        elif line_count > default_max:
+            violations.append(
+                Violation(
+                    code="file-too-large",
+                    file=rel,
+                    message=f"{line_count} lines exceeds default ceiling {default_max}; split into cohesive files",
+                )
+            )
 
     for rel in sorted(overrides):
         if rel not in seen_files:

@@ -131,6 +131,10 @@ func validateSpecFile(specPath string) ([]string, int, error) {
 		}
 	}
 
+	if opCount == 0 {
+		violations = append(violations, "OpenAPI specification defines 0 HTTP operations")
+	}
+
 	return violations, opCount, nil
 }
 

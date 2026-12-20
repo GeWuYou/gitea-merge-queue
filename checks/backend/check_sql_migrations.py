@@ -16,13 +16,8 @@ SQLITE_STORE_REL = "backend/internal/store/sqlite"
 PREFIX_RE = re.compile(r"^(\d+)_.*\.sql$")
 LEGACY_DUPLICATE_ALLOWLIST = frozenset({"006_merge_attempt.sql", "006_passkeys.sql"})
 
-# Matches Query/QueryRow/Exec (with or without Context) calling fmt.Sprintf directly
-INLINE_SPRINTF_SQL_RE = re.compile(
-    r"\b(?:Query|QueryRow|Exec)(?:Context)?\s*\((?:[^;{}]*?)fmt\.Sprintf\s*\(",
-    re.DOTALL,
-)
 SPRINTF_ASSIGN_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:?=\s*fmt\.Sprintf\s*\(")
-SQL_CALL_RE = re.compile(r"\b(?:Query|QueryRow|Exec)(?:Context)?\s*\(([^;{}]*?)\)", re.DOTALL)
+SQL_CALL_START_RE = re.compile(r"\b(?:Query|QueryRow|Exec)(Context)?\s*\(")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -156,9 +151,53 @@ def strip_go_comments(src: str) -> str:
     return out
 
 
+def extract_balanced_call_args(src: str, open_paren_idx: int) -> list[str]:
+    """Extract top-level comma-separated argument strings from a Go call starting at '('."""
+    args: list[str] = []
+    depth = 1
+    idx = open_paren_idx + 1
+    arg_start = idx
+    n = len(src)
+    quote: str | None = None
+
+    while idx < n and depth > 0:
+        ch = src[idx]
+        if quote is not None:
+            if quote != "`" and ch == "\\":
+                idx += 2
+                continue
+            if ch == quote:
+                quote = None
+            idx += 1
+            continue
+
+        if ch in ('"', "'", "`"):
+            quote = ch
+        elif ch in ("(", "[", "{"):
+            depth += 1
+        elif ch in (")", "]", "}"):
+            depth -= 1
+            if depth == 0:
+                args.append(src[arg_start:idx].strip())
+                break
+        elif ch == "," and depth == 1:
+            args.append(src[arg_start:idx].strip())
+            arg_start = idx + 1
+        idx += 1
+
+    return args
+
+
 def check_sqlite_sprintf_sql(sqlite_dir: pathlib.Path, repo_root: pathlib.Path) -> list[Violation]:
     violations: list[Violation] = []
     if not sqlite_dir.exists():
+        violations.append(
+            Violation(
+                code="sqlite-dir-missing",
+                file=SQLITE_STORE_REL,
+                message=f"expected SQLite store directory does not exist: {sqlite_dir}",
+            )
+        )
         return violations
     for go_file in sorted(sqlite_dir.glob("*.go")):
         if go_file.name.endswith("_test.go"):
@@ -166,28 +205,32 @@ def check_sqlite_sprintf_sql(sqlite_dir: pathlib.Path, repo_root: pathlib.Path) 
         rel = go_file.relative_to(repo_root).as_posix()
         cleaned = strip_go_comments(go_file.read_text(encoding="utf-8"))
 
-        for m in INLINE_SPRINTF_SQL_RE.finditer(cleaned):
-            line = cleaned.count("\n", 0, m.start()) + 1
-            violations.append(
-                Violation(
-                    code="sql-sprintf-injection",
-                    file=f"{rel}:{line}",
-                    message="fmt.Sprintf must not be passed into Query*/Exec* calls; use static SQL with ? placeholders",
-                )
-            )
-
         sprintf_vars = {m.group(1) for m in SPRINTF_ASSIGN_RE.finditer(cleaned)}
-        if sprintf_vars:
-            var_pat = re.compile(r"\b(" + "|".join(re.escape(v) for v in sorted(sprintf_vars)) + r")\b")
-            for m in SQL_CALL_RE.finditer(cleaned):
-                args_str = m.group(1)
-                if "fmt.Sprintf" in args_str:
-                    continue
-                # Check first 2 arguments (ctx, query or query) for sprintf-derived variables.
-                first_args = ",".join(args_str.split(",")[:2])
-                vm = var_pat.search(first_args)
+        var_pat = (
+            re.compile(r"\b(" + "|".join(re.escape(v) for v in sorted(sprintf_vars)) + r")\b")
+            if sprintf_vars
+            else None
+        )
+
+        for m in SQL_CALL_START_RE.finditer(cleaned):
+            is_ctx = bool(m.group(1))
+            args = extract_balanced_call_args(cleaned, m.end() - 1)
+            query_idx = 1 if is_ctx else 0
+            if len(args) <= query_idx:
+                continue
+            query_arg = args[query_idx]
+            line = cleaned.count("\n", 0, m.start()) + 1
+            if re.search(r"\bfmt\.Sprintf\s*\(", query_arg):
+                violations.append(
+                    Violation(
+                        code="sql-sprintf-injection",
+                        file=f"{rel}:{line}",
+                        message="fmt.Sprintf must not be passed into Query*/Exec* calls; use static SQL with ? placeholders",
+                    )
+                )
+            elif var_pat is not None:
+                vm = var_pat.search(query_arg)
                 if vm:
-                    line = cleaned.count("\n", 0, m.start()) + 1
                     violations.append(
                         Violation(
                             code="sql-sprintf-injection",
@@ -200,16 +243,33 @@ def check_sqlite_sprintf_sql(sqlite_dir: pathlib.Path, repo_root: pathlib.Path) 
 
 
 def run_checks(repo_root: pathlib.Path, base_ref: str) -> list[Violation]:
+    violations: list[Violation] = []
     mig_dir = repo_root / MIGRATIONS_REL
-    current = {
-        p.name: p.read_bytes()
-        for p in sorted(mig_dir.glob("*.sql"))
-    } if mig_dir.exists() else {}
+    if not mig_dir.exists():
+        violations.append(
+            Violation(
+                code="migrations-dir-missing",
+                file=MIGRATIONS_REL,
+                message=f"expected SQLite migrations directory does not exist: {mig_dir}",
+            )
+        )
+        current: dict[str, bytes] = {}
+    else:
+        current = {p.name: p.read_bytes() for p in sorted(mig_dir.glob("*.sql"))}
 
     resolved = resolve_base_ref(repo_root, base_ref)
-    published = load_published_migrations(repo_root, resolved) if resolved else {}
+    if resolved is None:
+        violations.append(
+            Violation(
+                code="migration-base-ref-missing",
+                file=MIGRATIONS_REL,
+                message=f"git base ref {base_ref!r} could not be resolved; refusing to skip published migration checks",
+            )
+        )
+    else:
+        published = load_published_migrations(repo_root, resolved)
+        violations.extend(check_migrations_against_published(current, published))
 
-    violations = check_migrations_against_published(current, published)
     violations.extend(check_sqlite_sprintf_sql(repo_root / SQLITE_STORE_REL, repo_root))
     return violations
 
