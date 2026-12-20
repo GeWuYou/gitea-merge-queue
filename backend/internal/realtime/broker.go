@@ -20,6 +20,8 @@ const (
 	TopicRepos     Topic = "repos"
 	TopicPolicies  Topic = "policies"
 	TopicSettings  Topic = "settings"
+	TopicAccess    Topic = "access"
+	TopicUpdate    Topic = "update"
 )
 
 const (
@@ -42,6 +44,8 @@ var allTopics = []Topic{
 	TopicRepos,
 	TopicPolicies,
 	TopicSettings,
+	TopicAccess,
+	TopicUpdate,
 }
 
 // AllTopics returns all valid SSE invalidation topics in deterministic order.

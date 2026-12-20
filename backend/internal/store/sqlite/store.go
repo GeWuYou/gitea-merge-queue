@@ -28,6 +28,7 @@ type Store struct {
 }
 
 var _ store.Store = (*Store)(nil)
+var _ store.KnownRepoChangeTracker = (*Store)(nil)
 
 // Open initializes the SQLite database, enables WAL & foreign keys, and runs forward-only migrations.
 func Open(ctx context.Context, dbPath string) (*Store, error) {
@@ -836,15 +837,42 @@ func (s *Store) PruneWebhookDeliveries(ctx context.Context, before time.Time) er
 }
 
 func (s *Store) UpsertKnownRepo(ctx context.Context, repo domain.KnownRepo) error {
+	_, err := s.UpsertKnownRepoTrackingChange(ctx, repo)
+	return err
+}
+
+// UpsertKnownRepoTrackingChange upserts a known repository and reports whether the row was newly inserted
+// or any metadata field (default_branch, default_merge_style, html_url) changed, ignoring last_seen_at.
+func (s *Store) UpsertKnownRepoTrackingChange(ctx context.Context, repo domain.KnownRepo) (bool, error) {
 	repo.FullName = strings.TrimSpace(repo.FullName)
 	if repo.FullName == "" {
-		return nil
+		return false, nil
 	}
 	now := time.Now().UTC()
 	if repo.LastSeenAt.IsZero() {
 		repo.LastSeenAt = now
 	}
-	_, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	var prevBranch, prevStyle, prevURL string
+	changed := false
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT default_branch, default_merge_style, html_url FROM known_repos WHERE full_name = ?`,
+		repo.FullName,
+	).Scan(&prevBranch, &prevStyle, &prevURL)
+	if errors.Is(err, sql.ErrNoRows) {
+		changed = true
+	} else if err != nil {
+		_ = tx.Rollback()
+		return false, err
+	} else {
+		changed = prevBranch != repo.DefaultBranch || prevStyle != repo.DefaultMergeStyle || prevURL != repo.HTMLURL
+	}
+
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO known_repos (full_name, default_branch, default_merge_style, html_url, last_seen_at)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(full_name) DO UPDATE SET
@@ -852,8 +880,14 @@ func (s *Store) UpsertKnownRepo(ctx context.Context, repo domain.KnownRepo) erro
 			default_merge_style = excluded.default_merge_style,
 			html_url = excluded.html_url,
 			last_seen_at = excluded.last_seen_at`,
-		repo.FullName, repo.DefaultBranch, repo.DefaultMergeStyle, repo.HTMLURL, formatTime(repo.LastSeenAt))
-	return err
+		repo.FullName, repo.DefaultBranch, repo.DefaultMergeStyle, repo.HTMLURL, formatTime(repo.LastSeenAt)); err != nil {
+		_ = tx.Rollback()
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return changed, nil
 }
 
 func (s *Store) ListKnownRepos(ctx context.Context) ([]domain.KnownRepo, error) {

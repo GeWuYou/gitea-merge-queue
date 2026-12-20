@@ -8,6 +8,8 @@ export type RealtimeTopic =
   | 'repos'
   | 'policies'
   | 'settings'
+  | 'access'
+  | 'update'
 
 export type RealtimeConnectionStatus =
   | 'idle'
@@ -34,6 +36,8 @@ const VALID_TOPICS = new Set<RealtimeTopic>([
   'repos',
   'policies',
   'settings',
+  'access',
+  'update',
 ])
 
 const DEFAULT_INITIAL_RETRY_MS = 3_000

@@ -1009,3 +1009,34 @@ func TestScenario12_TelemetryTimingEjectCategoriesAndManualRetry(t *testing.T) {
 		t.Fatalf("expected failed label removed and merge-queue re-added on retry, labels=%+v", pr21.Labels)
 	}
 }
+
+func TestEngineOnReconciledCallbackFiresOnNoOpReconcile(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "reconcile-cb.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	ff := newFakeForge()
+	ff.addRepo("acme/demo", "sha-base")
+	pm, err := policy.NewManager(ctx, st, ff, &config.BootstrapPolicy{
+		Global: domain.DefaultGlobalPolicy(),
+	})
+	if err != nil {
+		t.Fatalf("new policy manager: %v", err)
+	}
+	calls := 0
+	eng := NewEngine(st, ff, pm, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).
+		WithOnReconciled(func() { calls++ })
+
+	if err := eng.ReconcileRepo(ctx, "acme", "demo"); err != nil {
+		t.Fatalf("ReconcileRepo: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("onReconciled calls = %d, want 1", calls)
+	}
+	if eng.RuntimeSnapshot().LastReconcileAt == nil {
+		t.Fatal("expected LastReconcileAt to be populated")
+	}
+}

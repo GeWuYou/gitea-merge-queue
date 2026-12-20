@@ -1,24 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Cpu, FolderCog, Layers, Pencil, Plus, Save, Sliders, Trash2, Wrench } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronRight, Cpu, FolderCog, Layers, Pencil, Plus, RefreshCw, Save, Sliders, Trash2, Wrench } from 'lucide-react'
 import { api, type GlobalPolicy, type RepoOverride, type RunnerPool } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
-import {
-  AppSelect,
-  ConfirmDialog,
-  EmptyState,
-  Input,
-  Label,
-  PageHeader,
-  Switch,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components/ui/controls'
+import { AppSelect, ConfirmDialog, EmptyState, Input, Label, PageHeader, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -93,6 +81,7 @@ export function PoliciesPage() {
   const { data: poolsData } = useQuery({ queryKey: ['policy-pools'], queryFn: api.listPools })
   const { data: overridesData } = useQuery({ queryKey: ['policy-repos'], queryFn: api.listRepoOverrides })
 
+  const [syncedGlobal, setSyncedGlobal] = useState<GlobalPolicy | null>(null)
   const [form, setForm] = useState<GlobalPolicy | null>(null)
   const [allowText, setAllowText] = useState('')
   const [denyText, setDenyText] = useState('')
@@ -125,23 +114,69 @@ export function PoliciesPage() {
   const [ovPaused, setOvPaused] = useState(false)
   const [deleteOvTarget, setDeleteOvTarget] = useState<{ owner: string; repo: string } | null>(null)
 
-  useEffect(() => {
-    if (globalData) {
-      setForm(globalData)
-      setAllowText(globalData.repo_allowlist.join(', '))
-      setDenyText(globalData.repo_denylist.join(', '))
-      setWfText(globalData.superseded_main_workflows.join(', '))
-      setHoldLabelsText((globalData.hold_labels ?? []).join(', '))
-      setExplicitChecksText((globalData.explicit_required_checks ?? []).join(', '))
-      setPriorityWeightsText(formatPriorityWeights(globalData.priority_weights))
+  const applyGlobalSnapshot = useCallback((next: GlobalPolicy) => {
+    setSyncedGlobal(next)
+    setForm(next)
+    setAllowText(next.repo_allowlist.join(', '))
+    setDenyText(next.repo_denylist.join(', '))
+    setWfText(next.superseded_main_workflows.join(', '))
+    setHoldLabelsText((next.hold_labels ?? []).join(', '))
+    setExplicitChecksText((next.explicit_required_checks ?? []).join(', '))
+    setPriorityWeightsText(formatPriorityWeights(next.priority_weights))
+  }, [])
+
+  const isGlobalDirty = useMemo(() => {
+    if (!form || !syncedGlobal) return false
+    const parsedWeights = parsePriorityWeights(priorityWeightsText)
+    if (!parsedWeights.ok) return true
+    const currentSnapshot = {
+      ...form,
+      repo_allowlist: csvToList(allowText),
+      repo_denylist: csvToList(denyText),
+      superseded_main_workflows: csvToList(wfText),
+      hold_labels: csvToList(holdLabelsText),
+      explicit_required_checks: csvToList(explicitChecksText),
+      priority_weights: parsedWeights.value,
+      labels: {
+        queue: form.labels.queue.trim(),
+        failed: form.labels.failed.trim(),
+        paused: form.labels.paused?.trim() || undefined,
+      },
     }
-  }, [globalData])
+    const baselineSnapshot = {
+      ...syncedGlobal,
+      hold_labels: syncedGlobal.hold_labels ?? [],
+      explicit_required_checks: syncedGlobal.explicit_required_checks ?? [],
+      priority_weights: Object.fromEntries(
+        Object.entries(syncedGlobal.priority_weights ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+      ),
+      labels: {
+        queue: syncedGlobal.labels.queue.trim(),
+        failed: syncedGlobal.labels.failed.trim(),
+        paused: syncedGlobal.labels.paused?.trim() || undefined,
+      },
+    }
+    return JSON.stringify(currentSnapshot) !== JSON.stringify(baselineSnapshot)
+  }, [form, syncedGlobal, allowText, denyText, wfText, holdLabelsText, explicitChecksText, priorityWeightsText])
+
+  useEffect(() => {
+    if (!globalData || globalData === syncedGlobal) return
+    if (!syncedGlobal || !isGlobalDirty) {
+      applyGlobalSnapshot(globalData)
+    }
+  }, [globalData, syncedGlobal, isGlobalDirty, applyGlobalSnapshot])
+
+  const hasRemoteGlobalUpdate = useMemo(() => {
+    if (!syncedGlobal || !globalData || !isGlobalDirty) return false
+    return JSON.stringify(globalData) !== JSON.stringify(syncedGlobal)
+  }, [globalData, syncedGlobal, isGlobalDirty])
 
   const saveGlobalMut = useMutation({
     mutationFn: (next: GlobalPolicy) => api.updateGlobalPolicy(next),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      applyGlobalSnapshot(saved)
+      qc.setQueryData(['policy-global'], saved)
       showToast('success', t.policies.saved)
-      void qc.invalidateQueries({ queryKey: ['policy-global'] })
       void qc.invalidateQueries({ queryKey: ['overview'] })
     },
     onError: (e: Error) => showToast('error', e.message),
@@ -241,40 +276,6 @@ export function PoliciesPage() {
     })
   }
 
-  const isGlobalDirty = useMemo(() => {
-    if (!form || !globalData) return false
-    const parsedWeights = parsePriorityWeights(priorityWeightsText)
-    if (!parsedWeights.ok) return true
-    const currentSnapshot = {
-      ...form,
-      repo_allowlist: csvToList(allowText),
-      repo_denylist: csvToList(denyText),
-      superseded_main_workflows: csvToList(wfText),
-      hold_labels: csvToList(holdLabelsText),
-      explicit_required_checks: csvToList(explicitChecksText),
-      priority_weights: parsedWeights.value,
-      labels: {
-        queue: form.labels.queue.trim(),
-        failed: form.labels.failed.trim(),
-        paused: form.labels.paused?.trim() || undefined,
-      },
-    }
-    const baselineSnapshot = {
-      ...globalData,
-      hold_labels: globalData.hold_labels ?? [],
-      explicit_required_checks: globalData.explicit_required_checks ?? [],
-      priority_weights: Object.fromEntries(
-        Object.entries(globalData.priority_weights ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-      ),
-      labels: {
-        queue: globalData.labels.queue.trim(),
-        failed: globalData.labels.failed.trim(),
-        paused: globalData.labels.paused?.trim() || undefined,
-      },
-    }
-    return JSON.stringify(currentSnapshot) !== JSON.stringify(baselineSnapshot)
-  }, [form, globalData, allowText, denyText, wfText, holdLabelsText, explicitChecksText, priorityWeightsText])
-
   function handleSaveOverride(e: React.FormEvent) {
     e.preventDefault()
     const parts = ovRepo.trim().split('/')
@@ -367,6 +368,25 @@ export function PoliciesPage() {
         <TabsContent value="global">
           {form && (
             <form onSubmit={handleSaveGlobal} className="space-y-6">
+              {hasRemoteGlobalUpdate && globalData && (
+                <div
+                  role="alert"
+                  data-testid="policies-remote-update-banner"
+                  className="rounded-xl border border-[var(--app-warning-border)] bg-[var(--app-warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <AlertTriangle className="h-4 w-4 text-[var(--app-warning)] shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-sm font-semibold text-[var(--app-fg)]">{t.policies.remoteUpdateTitle}</div>
+                      <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.remoteUpdateDesc}</p>
+                    </div>
+                  </div>
+                  <Button type="button" size="sm" variant="outline" onClick={() => applyGlobalSnapshot(globalData)}>
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>{t.policies.reloadLatest}</span>
+                  </Button>
+                </div>
+              )}
               <DomainCard title={t.policies.sectionSwitches} icon={Sliders}>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 min-w-0">
                   <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
@@ -1051,86 +1071,47 @@ export function PoliciesPage() {
                       <span className="font-mono text-sm font-semibold text-[var(--app-fg)] break-all">
                         {ov.repo_full_name}
                       </span>
-                      {ov.paused && (
-                        <Badge variant="warning" dot>
-                          {t.status.paused}
-                        </Badge>
-                      )}
+                      {ov.paused && <Badge variant="warning" dot>{t.status.paused}</Badge>}
                       {ov.enrollment_mode && (
                         <Badge variant="info">
-                          {t.policies.badgeMode.replace(
-                            '{value}',
-                            ov.enrollment_mode === 'auto_ready'
-                              ? t.dashboard.enrollmentAutoReady
-                              : t.dashboard.enrollmentLabel,
-                          )}
+                          {t.policies.badgeMode.replace('{value}', ov.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel)}
                         </Badge>
                       )}
                       {ov.dry_run !== null && ov.dry_run !== undefined && (
                         <Badge variant={ov.dry_run ? 'warning' : 'success'}>
-                          {t.policies.badgeDryRun.replace(
-                            '{value}',
-                            ov.dry_run ? t.status.dryRun : t.status.live,
-                          )}
+                          {t.policies.badgeDryRun.replace('{value}', ov.dry_run ? t.status.dryRun : t.status.live)}
                         </Badge>
                       )}
-                      {ov.merge_method && (
-                        <Badge variant="neutral">
-                          {t.policies.badgeMerge.replace('{value}', formatMergeMethodLabel(ov.merge_method))}
-                        </Badge>
-                      )}
+                      {ov.merge_method && <Badge variant="neutral">{t.policies.badgeMerge.replace('{value}', formatMergeMethodLabel(ov.merge_method))}</Badge>}
                       {ov.batch_enabled !== null && ov.batch_enabled !== undefined && (
                         <Badge variant={ov.batch_enabled ? 'primary' : 'neutral'}>
-                          {t.policies.badgeBatch.replace(
-                            '{value}',
-                            ov.batch_enabled ? t.policies.optionTrue : t.policies.optionFalse,
-                          )}
+                          {t.policies.badgeBatch.replace('{value}', ov.batch_enabled ? t.policies.optionTrue : t.policies.optionFalse)}
                         </Badge>
                       )}
                       {ov.cancel_queued_pr_ci !== null && ov.cancel_queued_pr_ci !== undefined && (
                         <Badge variant="info">
-                          {t.policies.badgeCancelQueued.replace(
-                            '{value}',
-                            ov.cancel_queued_pr_ci ? t.policies.optionTrue : t.policies.optionFalse,
-                          )}
+                          {t.policies.badgeCancelQueued.replace('{value}', ov.cancel_queued_pr_ci ? t.policies.optionTrue : t.policies.optionFalse)}
                         </Badge>
                       )}
                       {ov.ci_timeout_min !== null && ov.ci_timeout_min !== undefined && (
-                        <Badge variant="neutral">
-                          {t.policies.badgeCiTimeout.replace('{value}', String(ov.ci_timeout_min))}
-                        </Badge>
+                        <Badge variant="neutral">{t.policies.badgeCiTimeout.replace('{value}', String(ov.ci_timeout_min))}</Badge>
                       )}
                       {ov.update_style && (
                         <Badge variant="neutral">
-                          {t.policies.badgeUpdateStyle.replace(
-                            '{value}',
-                            ov.update_style === 'rebase' ? t.policies.updateStyleRebase : t.policies.updateStyleMerge,
-                          )}
+                          {t.policies.badgeUpdateStyle.replace('{value}', ov.update_style === 'rebase' ? t.policies.updateStyleRebase : t.policies.updateStyleMerge)}
                         </Badge>
                       )}
                       {ov.delete_branch_after_merge && (
                         <Badge variant="neutral">
-                          {t.policies.badgeDeleteBranch.replace(
-                            '{value}',
-                            ov.delete_branch_after_merge === 'true'
-                              ? t.policies.deleteBranchTrue
-                              : ov.delete_branch_after_merge === 'false'
-                                ? t.policies.deleteBranchFalse
-                                : t.policies.deleteBranchRepoDefault,
-                          )}
+                          {t.policies.badgeDeleteBranch.replace('{value}', ov.delete_branch_after_merge === 'true' ? t.policies.deleteBranchTrue : ov.delete_branch_after_merge === 'false' ? t.policies.deleteBranchFalse : t.policies.deleteBranchRepoDefault)}
                         </Badge>
                       )}
                       {ov.batch_max_size !== null && ov.batch_max_size !== undefined && (
-                        <Badge variant="neutral">
-                          {t.policies.badgeBatchMaxSize.replace('{value}', String(ov.batch_max_size))}
-                        </Badge>
+                        <Badge variant="neutral">{t.policies.badgeBatchMaxSize.replace('{value}', String(ov.batch_max_size))}</Badge>
                       )}
                       {ov.pr_status_comment_enabled !== null && ov.pr_status_comment_enabled !== undefined && (
                         <Badge variant={ov.pr_status_comment_enabled ? 'info' : 'neutral'}>
-                          {t.policies.badgePRStatusComment.replace(
-                            '{value}',
-                            ov.pr_status_comment_enabled ? t.policies.optionTrue : t.policies.optionFalse,
-                          )}
+                          {t.policies.badgePRStatusComment.replace('{value}', ov.pr_status_comment_enabled ? t.policies.optionTrue : t.policies.optionFalse)}
                         </Badge>
                       )}
                     </div>

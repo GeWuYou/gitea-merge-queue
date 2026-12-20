@@ -30,7 +30,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { AppSelect, ConfirmDialog, EmptyState, PageHeader } from '@/components/ui/controls'
+import { AppSelect, ConfirmDialog, EmptyState, PageHeader, Tooltip, TooltipProvider } from '@/components/ui/controls'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -121,7 +121,7 @@ export function ReposPage() {
       void qc.invalidateQueries({ queryKey: ['repos-available'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
       void qc.invalidateQueries({ queryKey: ['overview'] })
-      void qc.invalidateQueries({ queryKey: ['global-policy'] })
+      void qc.invalidateQueries({ queryKey: ['policy-global'] })
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -176,16 +176,7 @@ export function ReposPage() {
       { id: 'unprotected', label: t.repos.filterUnprotected.replace('{count}', String(filterCounts.unprotected)) },
       { id: 'batch_pending', label: t.repos.filterBatchPending.replace('{count}', String(filterCounts.batch_pending)) },
     ],
-    [
-      filterCounts.all,
-      filterCounts.batch_pending,
-      filterCounts.managed,
-      filterCounts.unprotected,
-      t.repos.filterAll,
-      t.repos.filterBatchPending,
-      t.repos.filterManaged,
-      t.repos.filterUnprotected,
-    ],
+    [filterCounts, t.repos],
   )
 
   const managedCount = repos.filter((r) => r.managed).length
@@ -447,10 +438,14 @@ export function ReposPage() {
               <ClipboardCheck className="h-3.5 w-3.5" />
               {t.repos.onboarding.action}
             </Button>
-            <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-              <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
-              <span>{t.status.refresh}</span>
-            </Button>
+            <TooltipProvider>
+              <Tooltip content={t.repos.syncForgeTooltip} side="bottom">
+                <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
+                  <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
+                  <span>{t.repos.syncForge}</span>
+                </Button>
+              </Tooltip>
+            </TooltipProvider>
           </div>
         }
       />

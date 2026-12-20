@@ -25,7 +25,6 @@ import { ConfirmDialog, EmptyState, Input, PageHeader, Skeleton, Tabs, TabsConte
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { QueueHistoryTable } from './QueueHistoryTable'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
-import { RealtimeStatusBadge } from './RealtimeStatusBadge'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
@@ -67,7 +66,7 @@ export function QueuesPage() {
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   const queuesPollMs = useAdaptiveRefetchInterval(5000)
-  const { data: queuesData, isLoading: loadingQueues, isFetching } = useQuery({
+  const { data: queuesData, isLoading: loadingQueues } = useQuery({
     queryKey: ['queues'],
     queryFn: api.listQueues,
     refetchInterval: queuesPollMs,
@@ -230,31 +229,18 @@ export function QueuesPage() {
         title={t.queues.title}
         description={t.queues.subtitle}
         actions={
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <RealtimeStatusBadge />
-            {canOperate && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => reconcileAllMut.mutate()}
-                disabled={reconcileAllMut.isPending}
-                className="flex-1 sm:flex-none"
-              >
-                <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
-                <span>{t.dashboard.reconcileAll}</span>
-              </Button>
-            )}
+          canOperate ? (
             <Button
               variant="outline"
               size="sm"
-              onClick={refreshAll}
-              disabled={isFetching}
-              className="flex-1 sm:flex-none"
+              onClick={() => reconcileAllMut.mutate()}
+              disabled={reconcileAllMut.isPending}
+              className="w-full sm:w-auto"
             >
-              <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
-              <span>{t.status.refresh}</span>
+              <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
+              <span>{t.dashboard.reconcileAll}</span>
             </Button>
-          </div>
+          ) : undefined
         }
       />
 

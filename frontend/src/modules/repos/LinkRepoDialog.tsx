@@ -68,7 +68,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
       void qc.invalidateQueries({ queryKey: ['queues'] })
       void qc.invalidateQueries({ queryKey: ['overview'] })
       void qc.invalidateQueries({ queryKey: ['analytics'] })
-      void qc.invalidateQueries({ queryKey: ['global-policy'] })
+      void qc.invalidateQueries({ queryKey: ['policy-global'] })
     },
     onError: (e: Error) => showToast('error', e.message),
   })

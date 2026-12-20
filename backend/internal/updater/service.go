@@ -85,8 +85,9 @@ type Service struct {
 	checkEnabled        bool
 	channel             string
 	cleanupOldArtifacts bool
-	cache               *cachedDiscovery
+	cache             *cachedDiscovery
 	onUpdateAvailable func(version, tag, releaseURL string)
+	onStatusChanged   func()
 
 	applyMu sync.Mutex
 }
@@ -145,6 +146,24 @@ func (s *Service) WithUpdateAvailableCallback(fn func(version, tag, releaseURL s
 	return s
 }
 
+// WithStatusChangeCallback registers a hook invoked when update discovery or operation state changes
+// (e.g., ForceCheck refresh, Apply state transitions, or runtime update config changes).
+func (s *Service) WithStatusChangeCallback(fn func()) *Service {
+	s.mu.Lock()
+	s.onStatusChanged = fn
+	s.mu.Unlock()
+	return s
+}
+
+func (s *Service) notifyStatusChanged() {
+	s.mu.RLock()
+	fn := s.onStatusChanged
+	s.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
+
 // ApplyRuntimeConfig dynamically updates update-check enablement, release channel, and optional cleanup default without restart.
 func (s *Service) ApplyRuntimeConfig(checkEnabled bool, channel string, cleanupOldArtifacts ...bool) {
 	normChannel := "stable"
@@ -153,15 +172,22 @@ func (s *Service) ApplyRuntimeConfig(checkEnabled bool, channel string, cleanupO
 	}
 	s.mu.Lock()
 	channelChanged := s.channel != normChannel
+	changed := s.checkEnabled != checkEnabled || channelChanged
 	s.checkEnabled = checkEnabled
 	s.channel = normChannel
 	if len(cleanupOldArtifacts) > 0 {
+		if s.cleanupOldArtifacts != cleanupOldArtifacts[0] {
+			changed = true
+		}
 		s.cleanupOldArtifacts = cleanupOldArtifacts[0]
 	}
 	if channelChanged {
 		s.cache = nil
 	}
 	s.mu.Unlock()
+	if changed {
+		s.notifyStatusChanged()
+	}
 }
 
 // GetInfo returns build metadata, cached (or lazily fetched) upstream release info, and current operation status.
@@ -184,10 +210,15 @@ func (s *Service) ForceCheck(ctx context.Context, activeHeads int) Info {
 	enabled := s.checkEnabled
 	c := s.cache
 	s.mu.RUnlock()
+	refreshed := false
 	if enabled {
 		if c == nil || time.Since(c.checkedAt) >= s.opts.CheckCooldown {
 			s.refresh(ctx)
+			refreshed = true
 		}
+	}
+	if refreshed {
+		s.notifyStatusChanged()
 	}
 	return s.snapshot(activeHeads)
 }
@@ -290,6 +321,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 	if err := s.WriteStatus(status); err != nil {
 		s.opts.Logger.Warn("failed to persist initial update status", "error", err)
 	}
+	s.notifyStatusChanged()
 
 	var backupPath string
 	if s.opts.Store != nil && strings.TrimSpace(s.opts.BackupDir) != "" {
@@ -302,6 +334,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 			status.Message = "SQLite pre-update backup failed"
 			status.UpdatedAt = time.Now().UTC()
 			_ = s.WriteStatus(status)
+			s.notifyStatusChanged()
 			return OperationStatus{}, fmt.Errorf("backup sqlite before update: %w", err)
 		}
 		pruneBackups(s.opts.BackupDir, maxBackupsToKeep)
@@ -332,6 +365,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 		status.Message = "Failed to hand off update to executor"
 		status.UpdatedAt = time.Now().UTC()
 		_ = s.WriteStatus(status)
+		s.notifyStatusChanged()
 		return OperationStatus{}, err
 	}
 
@@ -340,6 +374,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest, activeHeads int) 
 	status.Message = fmt.Sprintf("Handed off update to %s; pulling verified image", info.LatestTag)
 	status.UpdatedAt = time.Now().UTC()
 	_ = s.WriteStatus(status)
+	s.notifyStatusChanged()
 	return status, nil
 }
 

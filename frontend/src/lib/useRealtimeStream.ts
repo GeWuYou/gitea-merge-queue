@@ -9,12 +9,39 @@ const TOPIC_QUERY_KEYS: Record<RealtimeTopic, readonly (readonly string[])[]> = 
   events: [['events'], ['dashboard-recent-events']],
   analytics: [['analytics']],
   repos: [['repos'], ['repos-available'], ['repo-onboarding']],
-  policies: [['policy-global'], ['policy-pools'], ['policy-repos'], ['global-policy'], ['pools']],
-  settings: [['system-settings'], ['system-update']],
+  policies: [['policy-global'], ['policy-pools'], ['policy-repos'], ['pools']],
+  settings: [['system-settings']],
+  access: [['access-users'], ['access-sessions'], ['access-tokens'], ['access-passkeys']],
+  update: [['system-update']],
 }
+
+const RECOVERY_QUERY_KEYS: readonly (readonly string[])[] = [
+  ['overview'],
+  ['queues'],
+  ['queue-history'],
+  ['events'],
+  ['dashboard-recent-events'],
+  ['analytics'],
+  ['repos'],
+  ['policy-global'],
+  ['policy-pools'],
+  ['policy-repos'],
+  ['system-settings'],
+  ['access-users'],
+  ['access-sessions'],
+  ['access-tokens'],
+  ['access-passkeys'],
+  ['system-update'],
+]
 
 const INVALIDATE_DEBOUNCE_MS = 150
 const CONNECTED_FALLBACK_POLL_MS = 60_000
+
+let activeReconnectHandler: (() => void) | null = null
+
+export function triggerRealtimeReconnect(): void {
+  activeReconnectHandler?.()
+}
 
 export function useRealtimeStream(enabled = true): void {
   const qc = useQueryClient()
@@ -27,8 +54,16 @@ export function useRealtimeStream(enabled = true): void {
     }
 
     let previousStatus: RealtimeConnectionStatus = 'idle'
+    let hasConnectedOnce = false
     const pendingTopics = new Set<RealtimeTopic>()
     let flushTimer: ReturnType<typeof setTimeout> | null = null
+    let stopStream: (() => void) | null = null
+
+    const invalidateActiveRecoveryQueries = () => {
+      for (const queryKey of RECOVERY_QUERY_KEYS) {
+        void qc.invalidateQueries({ queryKey, refetchType: 'active' })
+      }
+    }
 
     const flushInvalidations = () => {
       flushTimer = null
@@ -57,27 +92,48 @@ export function useRealtimeStream(enabled = true): void {
       }
     }
 
-    const stop = connectEventStream({
-      onStatus: (status) => {
-        const recovered = previousStatus === 'reconnecting' && status === 'connected'
-        previousStatus = status
-        setRealtimeStatus(status)
-        if (recovered) {
-          scheduleInvalidate(['overview', 'queues'])
-        }
-      },
-      onInvalidate: (topics) => {
-        scheduleInvalidate(topics)
-      },
-    })
+    const startStream = () => {
+      stopStream?.()
+      stopStream = connectEventStream({
+        onStatus: (status) => {
+          const wasDegraded =
+            previousStatus === 'reconnecting' ||
+            previousStatus === 'unavailable' ||
+            (hasConnectedOnce && previousStatus !== 'connected')
+          const recovered = wasDegraded && status === 'connected'
+          if (status === 'connected') {
+            hasConnectedOnce = true
+          }
+          previousStatus = status
+          setRealtimeStatus(status)
+          if (recovered) {
+            invalidateActiveRecoveryQueries()
+          }
+        },
+        onInvalidate: (topics) => {
+          scheduleInvalidate(topics)
+        },
+      })
+    }
+
+    const reconnectHandler = () => {
+      startStream()
+      invalidateActiveRecoveryQueries()
+    }
+    activeReconnectHandler = reconnectHandler
+    startStream()
 
     return () => {
+      if (activeReconnectHandler === reconnectHandler) {
+        activeReconnectHandler = null
+      }
       if (flushTimer !== null) {
         clearTimeout(flushTimer)
         flushTimer = null
       }
       pendingTopics.clear()
-      stop()
+      stopStream?.()
+      stopStream = null
     }
   }, [enabled, qc])
 }

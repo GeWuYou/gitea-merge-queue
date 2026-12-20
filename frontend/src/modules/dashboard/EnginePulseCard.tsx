@@ -53,7 +53,7 @@ export function EnginePulseCard({
       showToast('success', updated.enabled ? t.dashboard.globalResumedToast : t.dashboard.globalPausedToast)
       void qc.invalidateQueries({ queryKey: ['overview'] })
       void qc.invalidateQueries({ queryKey: ['analytics'] })
-      void qc.invalidateQueries({ queryKey: ['global-policy'] })
+      void qc.invalidateQueries({ queryKey: ['policy-global'] })
     },
     onError: (e: Error) => {
       setConfirmToggleOpen(false)

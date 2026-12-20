@@ -64,17 +64,32 @@ func assembleHTTP(
 			upd.ApplyRuntimeConfig(s.UpdateCheckEnabled, s.UpdateChannel, s.UpdateCleanupOldArtifacts)
 		})
 	}
-	if notifier != nil {
+	if eng != nil && rtBroker != nil {
+		eng.WithOnReconciled(func() {
+			rtBroker.Publish(realtime.TopicOverview, realtime.TopicAnalytics)
+		})
+	}
+	if rtBroker != nil {
+		upd.WithStatusChangeCallback(func() {
+			rtBroker.Publish(realtime.TopicUpdate)
+		})
+	}
+	if notifier != nil || rtBroker != nil {
 		upd.WithUpdateAvailableCallback(func(latestVersion, latestTag, releaseURL string) {
-			notifier.Notify(
-				domain.NotifyEventUpdateAvailable,
-				fmt.Sprintf("New MergeRail release available: %s", latestTag),
-				map[string]any{
-					"version":     latestVersion,
-					"tag":         latestTag,
-					"release_url": releaseURL,
-				},
-			)
+			if rtBroker != nil {
+				rtBroker.Publish(realtime.TopicUpdate)
+			}
+			if notifier != nil {
+				notifier.Notify(
+					domain.NotifyEventUpdateAvailable,
+					fmt.Sprintf("New MergeRail release available: %s", latestTag),
+					map[string]any{
+						"version":     latestVersion,
+						"tag":         latestTag,
+						"release_url": releaseURL,
+					},
+				)
+			}
 		})
 	}
 	webAuthnEnabled := cfg.WebAuthnEnabled

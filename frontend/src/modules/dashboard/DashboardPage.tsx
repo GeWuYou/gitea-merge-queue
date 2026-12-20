@@ -43,7 +43,7 @@ export function DashboardPage() {
   const eventsPollMs = useAdaptiveRefetchInterval(8000)
   const analyticsPollMs = useAdaptiveRefetchInterval(10_000)
 
-  const { data: overview, isFetching: fetchingOverview } = useQuery({
+  const { data: overview } = useQuery({
     queryKey: ['overview'],
     queryFn: api.getOverview,
     refetchInterval: fastPollMs,
@@ -51,7 +51,6 @@ export function DashboardPage() {
   const {
     data: analytics,
     isLoading: loadingAnalytics,
-    isFetching: fetchingAnalytics,
   } = useQuery({
     queryKey: ['analytics', timeWindow, selectedRepo, tzOffsetMin],
     queryFn: () =>
@@ -192,33 +191,18 @@ export function DashboardPage() {
         title={t.dashboard.title}
         description={t.dashboard.description}
         actions={
-          <div className={cn('sm:flex sm:items-center gap-2 w-full sm:w-auto', canOperateQueues ? 'grid grid-cols-2' : 'flex')}>
-            {canOperateQueues && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => reconcileAllMut.mutate()}
-                disabled={reconcileAllMut.isPending}
-                className="w-full sm:w-auto"
-              >
-                <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
-                <span>{t.dashboard.reconcileAll}</span>
-              </Button>
-            )}
-
+          canOperateQueues ? (
             <Button
               variant="outline"
               size="sm"
-              onClick={refreshAll}
-              disabled={fetchingOverview || fetchingAnalytics}
+              onClick={() => reconcileAllMut.mutate()}
+              disabled={reconcileAllMut.isPending}
               className="w-full sm:w-auto"
             >
-              <RefreshCw
-                className={cn('h-3.5 w-3.5', (fetchingOverview || fetchingAnalytics) && 'animate-spin')}
-              />
-              <span>{t.status.refresh}</span>
+              <RefreshCw className={cn('h-3.5 w-3.5', reconcileAllMut.isPending && 'animate-spin')} />
+              <span>{t.dashboard.reconcileAll}</span>
             </Button>
-          </div>
+          ) : undefined
         }
       />
 

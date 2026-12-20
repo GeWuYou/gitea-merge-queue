@@ -285,3 +285,60 @@ func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
 		t.Fatalf("expected 0 passkeys after delete, got cnt=%d err=%v", cnt, err)
 	}
 }
+
+func TestUpsertKnownRepoTrackingChangeIgnoresLastSeenOnlyUpdates(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "known-repos.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	t0 := time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC)
+	repo := domain.KnownRepo{
+		FullName:          "acme/app",
+		DefaultBranch:     "main",
+		DefaultMergeStyle: "merge",
+		HTMLURL:           "https://forge.example/acme/app",
+		LastSeenAt:        t0,
+	}
+
+	changed, err := st.UpsertKnownRepoTrackingChange(ctx, repo)
+	if err != nil || !changed {
+		t.Fatalf("first insert: changed=%v err=%v, want true, nil", changed, err)
+	}
+
+	// Updating only LastSeenAt must not report metadata change.
+	repo.LastSeenAt = t0.Add(5 * time.Minute)
+	changed, err = st.UpsertKnownRepoTrackingChange(ctx, repo)
+	if err != nil || changed {
+		t.Fatalf("last_seen_at-only update: changed=%v err=%v, want false, nil", changed, err)
+	}
+
+	// Changing default_branch must report metadata change.
+	repo.DefaultBranch = "trunk"
+	repo.LastSeenAt = t0.Add(10 * time.Minute)
+	changed, err = st.UpsertKnownRepoTrackingChange(ctx, repo)
+	if err != nil || !changed {
+		t.Fatalf("default_branch change: changed=%v err=%v, want true, nil", changed, err)
+	}
+
+	// Repeating unchanged trunk metadata must report false.
+	repo.LastSeenAt = t0.Add(15 * time.Minute)
+	changed, err = st.UpsertKnownRepoTrackingChange(ctx, repo)
+	if err != nil || changed {
+		t.Fatalf("unchanged repeat: changed=%v err=%v, want false, nil", changed, err)
+	}
+
+	// Changing default_merge_style or html_url must report true.
+	repo.DefaultMergeStyle = "squash"
+	changed, err = st.UpsertKnownRepoTrackingChange(ctx, repo)
+	if err != nil || !changed {
+		t.Fatalf("default_merge_style change: changed=%v err=%v, want true, nil", changed, err)
+	}
+	repo.HTMLURL = "https://forge.example/acme/app-renamed"
+	changed, err = st.UpsertKnownRepoTrackingChange(ctx, repo)
+	if err != nil || !changed {
+		t.Fatalf("html_url change: changed=%v err=%v, want true, nil", changed, err)
+	}
+}

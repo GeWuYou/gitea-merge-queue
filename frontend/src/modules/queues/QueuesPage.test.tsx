@@ -106,6 +106,9 @@ describe('QueuesPage segmented status filter', () => {
     expect(await screen.findByText('acme/active-svc')).toBeInTheDocument()
     expect(screen.getByText('acme/paused-svc')).toBeInTheDocument()
     expect(screen.getByText('acme/idle-svc')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Refresh$/i })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('realtime-status-badge')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Reconcile All/i })).toBeInTheDocument()
 
     // Localized pool, dry-run, and weight badges
     expect(screen.getByText('Pool: fast-ci')).toBeInTheDocument()

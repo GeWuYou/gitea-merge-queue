@@ -255,4 +255,50 @@ describe('SettingsPage admin workspace', () => {
 
     expect(await screen.findByTestId('settings-conflict-banner')).toBeInTheDocument()
   })
+
+  it('preserves dirty form edits when SSE updates system-settings and reloads on user click', async () => {
+    const initial = makeSettingsResponse({ version: 4 })
+    const remoteUpdated = makeSettingsResponse({
+      version: 5,
+      settings: {
+        ...initial.settings,
+        access_token_ttl_min: 45,
+      },
+    })
+    vi.spyOn(api, 'getSystemSettings').mockResolvedValueOnce(initial).mockResolvedValueOnce(remoteUpdated)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/settings?section=security']}>
+        <QueryClientProvider client={client}>
+          <SettingsPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    const accessInput = (await screen.findByLabelText(/Access Token TTL/i)) as HTMLInputElement
+    expect(accessInput.value).toBe('15')
+
+    // User makes a local edit -> form is dirty.
+    fireEvent.change(accessInput, { target: { value: '25' } })
+    expect(accessInput.value).toBe('25')
+    expect(screen.getByTestId('settings-dirty-badge')).toBeInTheDocument()
+
+    // Simulate SSE invalidating ['system-settings'] and receiving remote version v5.
+    await client.invalidateQueries({ queryKey: ['system-settings'] })
+
+    const banner = await screen.findByTestId('settings-remote-update-banner')
+    expect(banner).toBeInTheDocument()
+    expect(banner).toHaveTextContent('Remote configuration changed')
+    // Dirty local input must NOT be clobbered!
+    expect(accessInput.value).toBe('25')
+
+    // Clicking Reload latest applies remote v5 snapshot and clears dirty state.
+    fireEvent.click(screen.getByRole('button', { name: 'Reload latest' }))
+    await waitFor(() => {
+      expect(accessInput.value).toBe('45')
+      expect(screen.queryByTestId('settings-remote-update-banner')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('settings-dirty-badge')).not.toBeInTheDocument()
+    })
+  })
 })

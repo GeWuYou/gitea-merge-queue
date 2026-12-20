@@ -83,6 +83,7 @@ type Engine struct {
 	lastReconcileAt  time.Time
 	unprotectedRepos int
 	lastPruneAt      time.Time
+	onReconciled     func()
 
 	repoLocksMu sync.Mutex
 	repoLocks   map[string]*sync.Mutex
@@ -159,6 +160,15 @@ func (e *Engine) WithNotifier(n EventNotifier) *Engine {
 // WithSettingsProvider attaches a dynamic settings provider for retention cleanup schedules.
 func (e *Engine) WithSettingsProvider(p SettingsProvider) *Engine {
 	e.settings = p
+	return e
+}
+
+// WithOnReconciled registers an optional callback invoked after a repository reconciliation
+// succeeds and updates lastReconcileAt.
+func (e *Engine) WithOnReconciled(fn func()) *Engine {
+	e.statsMu.Lock()
+	e.onReconciled = fn
+	e.statsMu.Unlock()
 	return e
 }
 
@@ -479,7 +489,11 @@ func (e *Engine) ReconcileRepo(ctx context.Context, owner, repo string) error {
 	if err == nil {
 		e.statsMu.Lock()
 		e.lastReconcileAt = e.now()
+		cb := e.onReconciled
 		e.statsMu.Unlock()
+		if cb != nil {
+			cb()
+		}
 	}
 	return err
 }
