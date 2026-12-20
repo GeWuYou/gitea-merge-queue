@@ -280,3 +280,90 @@ func TestForgejoRetainsConfiguredLegacyFastForwardMethod(t *testing.T) {
 		t.Fatalf("the Gitea-specific policy must preserve Forgejo's legacy fast-forward path")
 	}
 }
+
+func TestVerifiedSingleCandidateHonorsDeleteBranchAfterMerge(t *testing.T) {
+	tests := []struct {
+		name        string
+		policyValue string
+		wantDeleted bool
+	}{
+		{
+			name:        "delete_branch_after_merge true deletes same-repo member branch after autodetect",
+			policyValue: "true",
+			wantDeleted: true,
+		},
+		{
+			name:        "delete_branch_after_merge false preserves member branch",
+			policyValue: "false",
+			wantDeleted: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			gp := verifiedTestPolicy()
+			gp.DeleteBranchAfterMerge = tc.policyValue
+			eng, ff, _, st := newTestHarness(t, gp, nil)
+			protectVerifiedTestRepo(ff)
+			ff.addPR(testVerifiedRepo, forge.PullRequest{
+				Number:           1,
+				HeadBranch:       "behind",
+				HeadRepoFullName: testVerifiedRepo,
+				BaseRepoFullName: testVerifiedRepo,
+				HeadSHA:          "behind-sha",
+				MergeBase:        "old-base",
+				Labels:           []forge.Label{{ID: 1, Name: "merge-queue"}},
+			})
+			ff.branches[testVerifiedRepo+":behind"] = "behind-sha"
+			eng.WithGitBuilder(&fakeGitBuilder{fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+				sha := req.BatchBranch + "-sha"
+				ff.branches[testVerifiedRepo+":"+req.BatchBranch] = sha
+				return gitops.BuildBatchResult{
+					BatchHeadSHA: sha,
+					Included:     []gitops.BuiltMember{{PRNumber: 1, HeadSHA: req.Items[0].HeadSHA, CommitSHA: sha}},
+				}, nil
+			}})
+
+			if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+				t.Fatalf("reconcile 1 (build candidate): %v", err)
+			}
+			batches, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+			if err != nil || len(batches) != 1 {
+				t.Fatalf("expected 1 active single-PR candidate, got %+v (%v)", batches, err)
+			}
+			batch := batches[0]
+			setRequiredPullJob(ff, batch.BatchPRNumber, batch.BatchHeadSHA)
+
+			if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+				t.Fatalf("reconcile 2 (merge candidate, pending autodetect): %v", err)
+			}
+			if slices.Contains(ff.deletedBranches, "behind") {
+				t.Fatalf("must not delete member branch before forge confirms merge; deleted=%v", ff.deletedBranches)
+			}
+			active, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+			if err != nil || len(active) != 1 || active[0].State != domain.BatchMerging {
+				t.Fatalf("expected candidate awaiting member autodetect in MERGING state, got %+v (%v)", active, err)
+			}
+
+			// Simulate Gitea autodetect_manual_merge marking the member PR merged.
+			ff.pulls[testVerifiedRepo+"#1"].Merged = true
+			ff.pulls[testVerifiedRepo+"#1"].State = "closed"
+
+			if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+				t.Fatalf("reconcile 3 (finalize after autodetect): %v", err)
+			}
+			active, err = st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+			if err != nil || len(active) != 0 {
+				t.Fatalf("expected candidate finalized with no active batches, got %+v (%v)", active, err)
+			}
+			if !slices.Contains(ff.deletedBranches, batch.BatchBranch) {
+				t.Fatalf("expected ephemeral candidate branch %q deleted, got %v", batch.BatchBranch, ff.deletedBranches)
+			}
+			gotDeleted := slices.Contains(ff.deletedBranches, "behind")
+			if gotDeleted != tc.wantDeleted {
+				t.Fatalf("member branch deleted=%v, want %v (deletedBranches=%v)", gotDeleted, tc.wantDeleted, ff.deletedBranches)
+			}
+		})
+	}
+}

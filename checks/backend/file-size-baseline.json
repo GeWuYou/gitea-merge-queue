@@ -16,7 +16,7 @@
     "backend/internal/mcphttp/handler.go": 675,
     "backend/internal/mcpserver/server.go": 695,
     "backend/internal/railclient/client.go": 907,
-    "backend/internal/scheduler/batch.go": 1106,
+    "backend/internal/scheduler/batch.go": 1102,
     "backend/internal/scheduler/engine.go": 776,
     "backend/internal/scheduler/state_machine.go": 1096,
     "backend/internal/store/sqlite/batch_auth_store.go": 653,

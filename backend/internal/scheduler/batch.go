@@ -446,10 +446,6 @@ func (e *Engine) finalizeBatch(
 	case "false":
 		deleteBranch = false
 	}
-
-	if len(batch.MemberPRs) == 1 {
-		deleteBranch = false
-	}
 	mergeSHA := batch.BatchHeadSHA
 	now := e.now()
 	for _, prNum := range batch.MemberPRs {
