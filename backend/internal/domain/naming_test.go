@@ -85,22 +85,7 @@ func TestValidateNamingSlotAllErrorCodes(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			errs := ValidateNamingSlot(tc.slot, tc.tpl)
-			if len(errs) == 0 {
-				t.Fatalf("expected validation error %q, got none", tc.wantCode)
-			}
-			found := false
-			for _, e := range errs {
-				if e.Code == tc.wantCode {
-					found = true
-					if tc.wantHint != "" && !strings.Contains(e.Hint, tc.wantHint) {
-						t.Errorf("expected hint containing %q, got %q", tc.wantHint, e.Hint)
-					}
-				}
-			}
-			if !found {
-				t.Errorf("expected code %q in %+v", tc.wantCode, errs)
-			}
+			assertNamingSlotError(t, tc.slot, tc.tpl, tc.wantCode, tc.wantHint)
 		})
 	}
 
@@ -118,6 +103,24 @@ func TestValidateNamingSlotAllErrorCodes(t *testing.T) {
 	if !errors.Is(err, ErrInvalidPolicy) {
 		t.Fatalf("expected error wrapping ErrInvalidPolicy, got %v", err)
 	}
+}
+
+func assertNamingSlotError(t *testing.T, slot NamingSlot, tpl, wantCode, wantHint string) {
+	t.Helper()
+	errs := ValidateNamingSlot(slot, tpl)
+	if len(errs) == 0 {
+		t.Fatalf("expected validation error %q, got none", wantCode)
+	}
+	for _, e := range errs {
+		if e.Code != wantCode {
+			continue
+		}
+		if wantHint != "" && !strings.Contains(e.Hint, wantHint) {
+			t.Errorf("expected hint containing %q, got %q", wantHint, e.Hint)
+		}
+		return
+	}
+	t.Errorf("expected code %q in %+v", wantCode, errs)
 }
 
 func TestNamingPresetsValidAndSnapshots(t *testing.T) {

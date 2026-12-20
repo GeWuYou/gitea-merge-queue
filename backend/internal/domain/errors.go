@@ -2,6 +2,7 @@ package domain
 
 import "errors"
 
+// Sentinel domain errors shared across storage, scheduler, and API layers.
 var (
 	ErrNotFound            = errors.New("not found")
 	ErrVersionConflict     = errors.New("version conflict")

@@ -101,6 +101,64 @@ func makeShellBinary(versionStr string) []byte {
 	return []byte(fmt.Sprintf("#!/bin/sh\necho \"mergerail %s (commit=abc1234, built=2026-12-19T00:00:00Z)\"\n", versionStr))
 }
 
+func buildMockReleaseJSON(baseURL string, f mockReleaseFixture) githubRelease {
+	assets := []githubAsset{}
+	if f.assetName != "" {
+		assets = append(assets, githubAsset{
+			Name:               f.assetName,
+			BrowserDownloadURL: baseURL + "/download/" + f.tag + "/" + f.assetName,
+		})
+	}
+	if !f.omitChecksums {
+		assets = append(assets, githubAsset{
+			Name:               checksumsAssetName,
+			BrowserDownloadURL: baseURL + "/download/" + f.tag + "/" + checksumsAssetName,
+		})
+	}
+	if !f.omitManifest && len(f.manifestBytes) > 0 {
+		assets = append(assets,
+			githubAsset{Name: manifestAssetName, BrowserDownloadURL: baseURL + "/download/" + f.tag + "/" + manifestAssetName},
+			githubAsset{Name: manifestShaAssetName, BrowserDownloadURL: baseURL + "/download/" + f.tag + "/" + manifestShaAssetName},
+		)
+	}
+	return githubRelease{
+		TagName:     f.tag,
+		HTMLURL:     "https://github.com/GeWuYou/mergerail/releases/tag/" + f.tag,
+		Prerelease:  f.prerelease,
+		PublishedAt: time.Now().UTC(),
+		Assets:      assets,
+	}
+}
+
+func serveMockDownload(w http.ResponseWriter, r *http.Request, byTag map[string]mockReleaseFixture, archiveDownloads *atomic.Int32) {
+	rest := strings.TrimPrefix(r.URL.Path, "/download/")
+	parts := strings.SplitN(rest, "/", 2)
+	if len(parts) != 2 {
+		http.NotFound(w, r)
+		return
+	}
+	f, ok := byTag[parts[0]]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	switch parts[1] {
+	case checksumsAssetName:
+		_, _ = w.Write([]byte(f.checksumsContent))
+	case manifestAssetName:
+		_, _ = w.Write(f.manifestBytes)
+	case manifestShaAssetName:
+		_, _ = w.Write([]byte(f.manifestSha + "  release-manifest.json\n"))
+	case f.assetName:
+		if archiveDownloads != nil {
+			archiveDownloads.Add(1)
+		}
+		_, _ = w.Write(f.archiveBytes)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
 func newMockReleaseServer(t *testing.T, fixtures []mockReleaseFixture, archiveDownloads *atomic.Int32) *httptest.Server {
 	t.Helper()
 	var srv *httptest.Server
@@ -108,41 +166,13 @@ func newMockReleaseServer(t *testing.T, fixtures []mockReleaseFixture, archiveDo
 	for _, f := range fixtures {
 		byTag[f.tag] = f
 	}
-	buildReleaseJSON := func(f mockReleaseFixture) githubRelease {
-		assets := []githubAsset{}
-		if f.assetName != "" {
-			assets = append(assets, githubAsset{
-				Name:               f.assetName,
-				BrowserDownloadURL: srv.URL + "/download/" + f.tag + "/" + f.assetName,
-			})
-		}
-		if !f.omitChecksums {
-			assets = append(assets, githubAsset{
-				Name:               checksumsAssetName,
-				BrowserDownloadURL: srv.URL + "/download/" + f.tag + "/" + checksumsAssetName,
-			})
-		}
-		if !f.omitManifest && len(f.manifestBytes) > 0 {
-			assets = append(assets,
-				githubAsset{Name: manifestAssetName, BrowserDownloadURL: srv.URL + "/download/" + f.tag + "/" + manifestAssetName},
-				githubAsset{Name: manifestShaAssetName, BrowserDownloadURL: srv.URL + "/download/" + f.tag + "/" + manifestShaAssetName},
-			)
-		}
-		return githubRelease{
-			TagName:     f.tag,
-			HTMLURL:     "https://github.com/GeWuYou/mergerail/releases/tag/" + f.tag,
-			Prerelease:  f.prerelease,
-			PublishedAt: time.Now().UTC(),
-			Assets:      assets,
-		}
-	}
 
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/repos/GeWuYou/mergerail/releases":
 			out := make([]githubRelease, 0, len(fixtures))
 			for _, f := range fixtures {
-				out = append(out, buildReleaseJSON(f))
+				out = append(out, buildMockReleaseJSON(srv.URL, f))
 			}
 			_ = json.NewEncoder(w).Encode(out)
 		case strings.HasPrefix(r.URL.Path, "/repos/GeWuYou/mergerail/releases/tags/"):
@@ -152,34 +182,9 @@ func newMockReleaseServer(t *testing.T, fixtures []mockReleaseFixture, archiveDo
 				http.NotFound(w, r)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(buildReleaseJSON(f))
+			_ = json.NewEncoder(w).Encode(buildMockReleaseJSON(srv.URL, f))
 		case strings.HasPrefix(r.URL.Path, "/download/"):
-			rest := strings.TrimPrefix(r.URL.Path, "/download/")
-			parts := strings.SplitN(rest, "/", 2)
-			if len(parts) != 2 {
-				http.NotFound(w, r)
-				return
-			}
-			f, ok := byTag[parts[0]]
-			if !ok {
-				http.NotFound(w, r)
-				return
-			}
-			switch parts[1] {
-			case checksumsAssetName:
-				_, _ = w.Write([]byte(f.checksumsContent))
-			case manifestAssetName:
-				_, _ = w.Write(f.manifestBytes)
-			case manifestShaAssetName:
-				_, _ = w.Write([]byte(f.manifestSha + "  release-manifest.json\n"))
-			case f.assetName:
-				if archiveDownloads != nil {
-					archiveDownloads.Add(1)
-				}
-				_, _ = w.Write(f.archiveBytes)
-			default:
-				http.NotFound(w, r)
-			}
+			serveMockDownload(w, r, byTag, archiveDownloads)
 		default:
 			http.NotFound(w, r)
 		}
@@ -543,7 +548,7 @@ func TestNotifierCacheAndSkipRules(t *testing.T) {
 	t.Setenv("CI", "")
 
 	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
 		_ = json.NewEncoder(w).Encode([]githubRelease{
 			{TagName: "v0.11.0", HTMLURL: "https://github.com/GeWuYou/mergerail/releases/tag/v0.11.0"},

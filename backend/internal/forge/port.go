@@ -1,3 +1,4 @@
+// Package forge defines the forge provider port and shared DTOs for MergeRail.
 package forge
 
 import (
@@ -8,6 +9,7 @@ import (
 // ErrCommentCreateUnconfirmed means the Forge may have accepted the write.
 var ErrCommentCreateUnconfirmed = errors.New("comment creation outcome is unconfirmed")
 
+// IssueComment captures minimal metadata for a pull request or issue comment.
 type IssueComment struct {
 	ID     int64
 	UserID int64

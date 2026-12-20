@@ -145,14 +145,16 @@ func FormatMemberPRList(prs []int, maxShown int) string {
 	return strings.Join(parts, ", ")
 }
 
-// RenderNamingTemplate substitutes allowlisted {var} placeholders without text/template.
-// It enforces slot length ceilings and returns whether truncation was required.
-func RenderNamingTemplate(slot NamingSlot, tpl string, ctx NamingRenderContext) (string, bool) {
-	spec, ok := LookupNamingSlotSpec(slot)
-	if !ok {
-		return "", false
-	}
+type normalizedNamingContext struct {
+	kind      CandidateKind
+	base      string
+	head      string
+	prRef     string
+	rawTitle  string
+	safeFirst string
+}
 
+func normalizeNamingContext(ctx NamingRenderContext) normalizedNamingContext {
 	kind := ctx.Kind
 	if !IsActiveCandidateKind(kind) {
 		kind = CandidateKindBatch
@@ -187,18 +189,36 @@ func RenderNamingTemplate(slot NamingSlot, tpl string, ctx NamingRenderContext) 
 	if safeFirst == "" {
 		safeFirst = "pull request"
 	}
+	return normalizedNamingContext{
+		kind:      kind,
+		base:      base,
+		head:      head,
+		prRef:     prRef,
+		rawTitle:  rawTitle,
+		safeFirst: safeFirst,
+	}
+}
+
+// RenderNamingTemplate substitutes allowlisted {var} placeholders without text/template.
+// It enforces slot length ceilings and returns whether truncation was required.
+func RenderNamingTemplate(slot NamingSlot, tpl string, ctx NamingRenderContext) (string, bool) {
+	spec, ok := LookupNamingSlotSpec(slot)
+	if !ok {
+		return "", false
+	}
+	norm := normalizeNamingContext(ctx)
 
 	renderWith := func(firstCap, membersCap int) string {
-		ft, _ := truncateRunes(safeFirst, firstCap)
+		ft, _ := truncateRunes(norm.safeFirst, firstCap)
 		values := map[string]string{
 			"ref":         ctx.ResolvedRef(),
-			"kind":        string(kind),
+			"kind":        string(norm.kind),
 			"members":     FormatMemberPRList(ctx.MemberPRs, membersCap),
 			"count":       strconv.Itoa(len(ctx.MemberPRs)),
-			"base":        base,
-			"pr":          prRef,
-			"title":       rawTitle,
-			"head":        head,
+			"base":        norm.base,
+			"pr":          norm.prRef,
+			"title":       norm.rawTitle,
+			"head":        norm.head,
 			"first_title": ft,
 			"trailers":    ctx.ResolvedTrailer(),
 		}

@@ -2,9 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -111,54 +108,11 @@ func (s *Service) StartForgeOAuth(c *gin.Context) {
 // HandleForgeCallback validates PKCE/state, exchanges the authorization code, upserts the user,
 // sets the rotating HttpOnly Refresh Cookie, and redirects to /.
 func (s *Service) HandleForgeCallback(c *gin.Context) {
-	clearStateCookie := func() {
-		http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // G124: Secure mirrors IsRequestHTTPS for state cookie cleanup
-			Name:     OAuthStateCookieName,
-			Value:    "",
-			Path:     RefreshCookiePath,
-			HttpOnly: true,
-			Secure:   IsRequestHTTPS(c.Request),
-			SameSite: http.SameSiteLaxMode,
-			MaxAge:   -1,
-		})
-	}
-	defer clearStateCookie()
+	defer clearOAuthStateCookie(c)
 
-	if !s.ForgeOAuthEnabled() {
-		c.Redirect(http.StatusFound, "/?auth_error=oauth_not_configured")
-		return
-	}
-	if errParam := strings.TrimSpace(c.Query("error")); errParam != "" {
-		c.Redirect(http.StatusFound, "/?auth_error="+url.QueryEscape(errParam))
-		return
-	}
-	code := strings.TrimSpace(c.Query("code"))
-	state := strings.TrimSpace(c.Query("state"))
-	if code == "" || state == "" {
-		c.Redirect(http.StatusFound, "/?auth_error=missing_code")
-		return
-	}
-	cookieVal, err := c.Cookie(OAuthStateCookieName)
-	if err != nil || cookieVal == "" {
-		c.Redirect(http.StatusFound, "/?auth_error=missing_state_cookie")
-		return
-	}
-	payload, err := s.verifyOAuthStateCookie(cookieVal)
-	if err != nil || subtle.ConstantTimeCompare([]byte(payload.State), []byte(state)) != 1 {
-		s.logWarn("forge oauth callback rejected: invalid state", "reason", errString(err))
-		s.recordSecurityAudit(c.Request.Context(), domain.SecurityAuditLog{
-			Category:     domain.AuditCategoryAuth,
-			Action:       domain.AuditActionLoginFailed,
-			Result:       domain.AuditResultFailed,
-			ActorType:    domain.AuditActorSystem,
-			TargetType:   "oauth",
-			TargetID:     s.opts.ForgeType,
-			IPAddress:    c.ClientIP(),
-			RequestID:    requestid.FromContext(c),
-			Summary:      fmt.Sprintf("Rejected %s OAuth2 callback: invalid state", forge.DisplayName(s.opts.ForgeType)),
-			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": "invalid_state", "forge_type": s.opts.ForgeType}),
-		})
-		c.Redirect(http.StatusFound, "/?auth_error=invalid_state")
+	code, payload, authErr := s.validateForgeCallbackRequest(c)
+	if authErr != "" {
+		c.Redirect(http.StatusFound, "/?auth_error="+authErr)
 		return
 	}
 
@@ -166,18 +120,7 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 	tokenResp, err := s.exchangeForgeCode(ctx, code, payload.CodeVerifier, s.oauthCallbackURL(c.Request))
 	if err != nil {
 		s.logWarn("forge oauth token exchange failed", "forge_type", s.opts.ForgeType, "error", err.Error())
-		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-			Category:     domain.AuditCategoryAuth,
-			Action:       domain.AuditActionLoginFailed,
-			Result:       domain.AuditResultFailed,
-			ActorType:    domain.AuditActorSystem,
-			TargetType:   "oauth",
-			TargetID:     s.opts.ForgeType,
-			IPAddress:    c.ClientIP(),
-			RequestID:    requestid.FromContext(c),
-			Summary:      fmt.Sprintf("%s OAuth2 token exchange failed", forge.DisplayName(s.opts.ForgeType)),
-			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": "token_exchange_failed", "forge_type": s.opts.ForgeType}),
-		})
+		s.auditForgeOAuthFailure(c, "token_exchange_failed", fmt.Sprintf("%s OAuth2 token exchange failed", forge.DisplayName(s.opts.ForgeType)))
 		c.Redirect(http.StatusFound, "/?auth_error=token_exchange_failed")
 		return
 	}
@@ -188,23 +131,8 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 		return
 	}
 
-	defaultRole := string(s.defaultOAuthRole())
-	if forgeUser.IsAdmin {
-		defaultRole = string(RoleAdmin)
-	}
-	displayName := strings.TrimSpace(forgeUser.FullName)
-	if displayName == "" {
-		displayName = forgeUser.Login
-	}
 	oauthSource := s.opts.ForgeType + "_oauth"
-	user, err := s.store.UpsertUserByExternal(ctx, domain.User{
-		Username:    forgeUser.Login,
-		DisplayName: displayName,
-		AvatarURL:   s.RewritePublicURL(forgeUser.AvatarURL),
-		Email:       forgeUser.Email,
-		Source:      oauthSource,
-		ExternalID:  strconv.FormatInt(forgeUser.ID, 10),
-	}, defaultRole)
+	user, err := s.upsertForgeOAuthUser(ctx, forgeUser, oauthSource)
 	if err != nil {
 		s.logWarn("forge oauth user sync failed", "username", forgeUser.Login, "error", err.Error())
 		c.Redirect(http.StatusFound, "/?auth_error=user_sync_failed")
@@ -255,6 +183,77 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 	c.Redirect(http.StatusFound, SanitizeReturnTo(payload.ReturnTo))
 }
 
+func clearOAuthStateCookie(c *gin.Context) {
+	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // G124: Secure mirrors IsRequestHTTPS for state cookie cleanup
+		Name:     OAuthStateCookieName,
+		Value:    "",
+		Path:     RefreshCookiePath,
+		HttpOnly: true,
+		Secure:   IsRequestHTTPS(c.Request),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+	})
+}
+
+func (s *Service) validateForgeCallbackRequest(c *gin.Context) (string, oauthStatePayload, string) {
+	if !s.ForgeOAuthEnabled() {
+		return "", oauthStatePayload{}, "oauth_not_configured"
+	}
+	if errParam := strings.TrimSpace(c.Query("error")); errParam != "" {
+		return "", oauthStatePayload{}, url.QueryEscape(errParam)
+	}
+	code := strings.TrimSpace(c.Query("code"))
+	state := strings.TrimSpace(c.Query("state"))
+	if code == "" || state == "" {
+		return "", oauthStatePayload{}, "missing_code"
+	}
+	cookieVal, err := c.Cookie(OAuthStateCookieName)
+	if err != nil || cookieVal == "" {
+		return "", oauthStatePayload{}, "missing_state_cookie"
+	}
+	payload, err := s.verifyOAuthStateCookie(cookieVal)
+	if err != nil || subtle.ConstantTimeCompare([]byte(payload.State), []byte(state)) != 1 {
+		s.logWarn("forge oauth callback rejected: invalid state", "reason", errString(err))
+		s.auditForgeOAuthFailure(c, "invalid_state", fmt.Sprintf("Rejected %s OAuth2 callback: invalid state", forge.DisplayName(s.opts.ForgeType)))
+		return "", oauthStatePayload{}, "invalid_state"
+	}
+	return code, payload, ""
+}
+
+func (s *Service) auditForgeOAuthFailure(c *gin.Context, reason, summary string) {
+	s.recordSecurityAudit(c.Request.Context(), domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryAuth,
+		Action:       domain.AuditActionLoginFailed,
+		Result:       domain.AuditResultFailed,
+		ActorType:    domain.AuditActorSystem,
+		TargetType:   "oauth",
+		TargetID:     s.opts.ForgeType,
+		IPAddress:    c.ClientIP(),
+		RequestID:    requestid.FromContext(c),
+		Summary:      summary,
+		MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": reason, "forge_type": s.opts.ForgeType}),
+	})
+}
+
+func (s *Service) upsertForgeOAuthUser(ctx context.Context, forgeUser forgeOAuthUser, oauthSource string) (domain.User, error) {
+	defaultRole := string(s.defaultOAuthRole())
+	if forgeUser.IsAdmin {
+		defaultRole = string(RoleAdmin)
+	}
+	displayName := strings.TrimSpace(forgeUser.FullName)
+	if displayName == "" {
+		displayName = forgeUser.Login
+	}
+	return s.store.UpsertUserByExternal(ctx, domain.User{
+		Username:    forgeUser.Login,
+		DisplayName: displayName,
+		AvatarURL:   s.RewritePublicURL(forgeUser.AvatarURL),
+		Email:       forgeUser.Email,
+		Source:      oauthSource,
+		ExternalID:  strconv.FormatInt(forgeUser.ID, 10),
+	}, defaultRole)
+}
+
 func (s *Service) oauthCallbackURL(r *http.Request) string {
 	if s.opts.PublicURL != "" {
 		return s.opts.PublicURL + "/api/v1/auth/oauth/forge/callback"
@@ -289,179 +288,6 @@ func (s *Service) verifyOAuthStateCookie(val string) (oauthStatePayload, error) 
 		return zero, fmt.Errorf("oauth state expired")
 	}
 	return p, nil
-}
-
-type forgeOAuthToken struct {
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	ExpiresIn    int    `json:"expires_in"`
-}
-
-func (s *Service) exchangeForgeCode(ctx context.Context, code, codeVerifier, redirectURI string) (forgeOAuthToken, error) {
-	form := url.Values{}
-	form.Set("client_id", s.opts.ForgeOAuthClientID)
-	form.Set("client_secret", s.opts.ForgeOAuthClientSecret)
-	form.Set("code", code)
-	form.Set("grant_type", "authorization_code")
-	form.Set("redirect_uri", redirectURI)
-	if codeVerifier != "" {
-		form.Set("code_verifier", codeVerifier)
-	}
-	return s.requestForgeOAuthToken(ctx, form)
-}
-
-func (s *Service) refreshForgeOAuthToken(ctx context.Context, refreshToken string) (forgeOAuthToken, error) {
-	form := url.Values{}
-	form.Set("client_id", s.opts.ForgeOAuthClientID)
-	form.Set("client_secret", s.opts.ForgeOAuthClientSecret)
-	form.Set("grant_type", "refresh_token")
-	form.Set("refresh_token", refreshToken)
-	return s.requestForgeOAuthToken(ctx, form)
-}
-
-func (s *Service) requestForgeOAuthToken(ctx context.Context, form url.Values) (forgeOAuthToken, error) {
-	var out forgeOAuthToken
-	tokenURL := strings.TrimSuffix(s.opts.ForgeURL, "/api/v1") + "/login/oauth/access_token"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return out, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return out, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return out, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var oauthErr struct {
-			Error       string `json:"error"`
-			Description string `json:"error_description"`
-		}
-		if json.Unmarshal(body, &oauthErr) == nil && (oauthErr.Error != "" || oauthErr.Description != "") {
-			desc := truncateSanitized(oauthErr.Description, 160)
-			if desc != "" {
-				return out, fmt.Errorf("forge oauth token endpoint returned %d (%s: %s)", resp.StatusCode, truncateSanitized(oauthErr.Error, 64), desc)
-			}
-			return out, fmt.Errorf("forge oauth token endpoint returned %d (%s)", resp.StatusCode, truncateSanitized(oauthErr.Error, 64))
-		}
-		return out, fmt.Errorf("forge oauth token endpoint returned %d", resp.StatusCode)
-	}
-	if err := json.Unmarshal(body, &out); err != nil || out.AccessToken == "" {
-		return out, fmt.Errorf("missing access_token in forge oauth response")
-	}
-	return out, nil
-}
-
-func (s *Service) persistForgeOAuthToken(ctx context.Context, userID string, tok forgeOAuthToken) {
-	if strings.TrimSpace(userID) == "" || tok.AccessToken == "" {
-		return
-	}
-	accessEnc, err := s.encryptOAuthSecret(tok.AccessToken)
-	if err != nil {
-		return
-	}
-	refreshEnc, err := s.encryptOAuthSecret(tok.RefreshToken)
-	if err != nil {
-		refreshEnc = ""
-	}
-	var expPtr *time.Time
-	if tok.ExpiresIn > 0 {
-		exp := s.now().Add(time.Duration(tok.ExpiresIn) * time.Second)
-		expPtr = &exp
-	}
-	_ = s.store.SaveUserGiteaOAuthToken(ctx, userID, accessEnc, refreshEnc, expPtr)
-}
-
-// GetUserForgeAccessToken decrypts the user's cached Forge OAuth2 access token,
-// refreshing it transparently when near expiry.
-func (s *Service) GetUserForgeAccessToken(ctx context.Context, userID string) (string, bool, error) {
-	if strings.TrimSpace(userID) == "" {
-		return "", false, nil
-	}
-	accessEnc, refreshEnc, expiresAt, err := s.store.GetUserGiteaOAuthToken(ctx, userID)
-	if err != nil || accessEnc == "" {
-		return "", false, err
-	}
-	accessToken, err := s.decryptOAuthSecret(accessEnc)
-	if err != nil || accessToken == "" {
-		return "", false, nil //nolint:nilerr // treat undecryptable/rotated secret as unavailable token so caller falls back cleanly
-	}
-	now := s.now()
-	if expiresAt != nil && !expiresAt.IsZero() && now.Add(2*time.Minute).After(*expiresAt) {
-		if refreshEnc != "" && s.ForgeOAuthEnabled() {
-			refreshToken, rDecErr := s.decryptOAuthSecret(refreshEnc)
-			if rDecErr == nil && refreshToken != "" {
-				refreshed, rErr := s.refreshForgeOAuthToken(ctx, refreshToken)
-				if rErr == nil && refreshed.AccessToken != "" {
-					if refreshed.RefreshToken == "" {
-						refreshed.RefreshToken = refreshToken
-					}
-					s.persistForgeOAuthToken(ctx, userID, refreshed)
-					return refreshed.AccessToken, true, nil
-				}
-			}
-		}
-		if now.After(*expiresAt) {
-			return "", false, nil
-		}
-	}
-	return accessToken, true, nil
-}
-
-func (s *Service) oauthTokenCipher() (cipher.AEAD, error) {
-	keyInput := make([]byte, 0, len("gitea_oauth_token_enc_v1:")+len(s.jwtSecret))
-	keyInput = append(keyInput, "gitea_oauth_token_enc_v1:"...)
-	keyInput = append(keyInput, s.jwtSecret...)
-	sum := sha256.Sum256(keyInput)
-	block, err := aes.NewCipher(sum[:])
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
-
-func (s *Service) encryptOAuthSecret(plaintext string) (string, error) {
-	if plaintext == "" {
-		return "", nil
-	}
-	gcm, err := s.oauthTokenCipher()
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
-	}
-	sealed := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
-	return base64.RawURLEncoding.EncodeToString(sealed), nil
-}
-
-func (s *Service) decryptOAuthSecret(ciphertext string) (string, error) {
-	if ciphertext == "" {
-		return "", nil
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(ciphertext)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := s.oauthTokenCipher()
-	if err != nil {
-		return "", err
-	}
-	nonceSize := gcm.NonceSize()
-	if len(raw) < nonceSize {
-		return "", fmt.Errorf("oauth ciphertext too short")
-	}
-	plain, err := gcm.Open(nil, raw[:nonceSize], raw[nonceSize:], nil)
-	if err != nil {
-		return "", err
-	}
-	return string(plain), nil
 }
 
 type forgeOAuthUser struct {

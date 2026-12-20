@@ -1,3 +1,4 @@
+// Package auth implements authentication, RBAC capabilities, OAuth2/PKCE, passkeys, and session security.
 package auth
 
 import (

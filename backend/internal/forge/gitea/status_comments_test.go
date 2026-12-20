@@ -11,42 +11,52 @@ import (
 	"github.com/GeWuYou/mergerail/internal/forge"
 )
 
+func handleStatusCommentTestRequest(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/acme/app/issues/7/comments":
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected query for the full comment list: %q", r.URL.RawQuery)
+		}
+		_ = json.NewEncoder(w).Encode([]any{
+			map[string]any{"id": 11, "body": "owned", "user": map[string]any{"id": 23}},
+			map[string]any{"id": 12, "body": "unknown author", "user": nil},
+		})
+	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/acme/app/issues/7/comments":
+		handleStatusCommentCreateTestRequest(t, w, r)
+	case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/repos/acme/app/issues/comments/11":
+		var payload struct{ Body string }
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Body != "edited" {
+			t.Errorf("unexpected patch body: %+v, %v", payload, err)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func handleStatusCommentCreateTestRequest(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	var payload struct{ Body string }
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		t.Error(err)
+	}
+	switch payload.Body {
+	case "create":
+		w.WriteHeader(http.StatusCreated)
+	case "unconfirmed":
+		w.WriteHeader(http.StatusBadGateway)
+	case "denied":
+		w.WriteHeader(http.StatusForbidden)
+	default:
+		t.Errorf("unexpected create body %q", payload.Body)
+	}
+}
+
 func TestStatusCommentRoutesAndOwnershipData(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/acme/app/issues/7/comments":
-			if r.URL.RawQuery != "" {
-				t.Errorf("unexpected query for the full comment list: %q", r.URL.RawQuery)
-			}
-			_ = json.NewEncoder(w).Encode([]any{
-				map[string]any{"id": 11, "body": "owned", "user": map[string]any{"id": 23}},
-				map[string]any{"id": 12, "body": "unknown author", "user": nil},
-			})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/acme/app/issues/7/comments":
-			var payload struct{ Body string }
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Error(err)
-			}
-			switch payload.Body {
-			case "create":
-				w.WriteHeader(http.StatusCreated)
-			case "unconfirmed":
-				w.WriteHeader(http.StatusBadGateway)
-			case "denied":
-				w.WriteHeader(http.StatusForbidden)
-			default:
-				t.Errorf("unexpected create body %q", payload.Body)
-			}
-		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/repos/acme/app/issues/comments/11":
-			var payload struct{ Body string }
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Body != "edited" {
-				t.Errorf("unexpected patch body: %+v, %v", payload, err)
-			}
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
-			w.WriteHeader(http.StatusNotFound)
-		}
+		handleStatusCommentTestRequest(t, w, r)
 	}))
 	defer server.Close()
 	c := NewClient(server.URL, "local-fixture", server.Client())

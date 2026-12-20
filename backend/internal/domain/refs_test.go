@@ -54,33 +54,10 @@ func TestRefRegistryInvariants(t *testing.T) {
 }
 
 func TestFormatAndParseRef(t *testing.T) {
-	ref, err := FormatRef(RefSpaceCandidate, "11")
-	if err != nil || ref != "B-11" {
-		t.Fatalf("FormatRef(B, 11) = (%q, %v)", ref, err)
-	}
-	space, id, err := ParseRef(ref)
-	if err != nil || space != RefSpaceCandidate || id != "11" {
-		t.Fatalf("ParseRef(B-11) = (%q, %q, %v)", space, id, err)
-	}
-
+	assertRefRoundTrip(t, RefSpaceCandidate, "11", "B-11")
 	uuidRefID := "0195b4e2-3d9a-7000-8000-000000000011"
-	uuidRef, err := FormatRef(RefSpaceCandidate, uuidRefID)
-	if err != nil || uuidRef != "B-"+uuidRefID {
-		t.Fatalf("FormatRef(B, uuid) = (%q, %v)", uuidRef, err)
-	}
-	space, id, err = ParseRef(uuidRef)
-	if err != nil || space != RefSpaceCandidate || id != uuidRefID {
-		t.Fatalf("ParseRef(B-uuid) = (%q, %q, %v)", space, id, err)
-	}
-
-	aRef, err := FormatRef(RefSpaceAttempt, "42")
-	if err != nil || aRef != "A-42" {
-		t.Fatalf("FormatRef(A, 42) = (%q, %v)", aRef, err)
-	}
-	space, id, err = ParseRef(aRef)
-	if err != nil || space != RefSpaceAttempt || id != "42" {
-		t.Fatalf("ParseRef(A-42) = (%q, %q, %v)", space, id, err)
-	}
+	assertRefRoundTrip(t, RefSpaceCandidate, uuidRefID, "B-"+uuidRefID)
+	assertRefRoundTrip(t, RefSpaceAttempt, "42", "A-42")
 
 	// Reserved prefixes must be rejected by both FormatRef and ParseRef.
 	for _, reserved := range []RefSpace{RefSpaceQueueItem, RefSpaceEvent, RefSpaceRollback, RefSpacePool, RefSpacePolicySnap} {
@@ -97,10 +74,21 @@ func TestFormatAndParseRef(t *testing.T) {
 			t.Errorf("expected ParseRef(%q) to fail", bad)
 		}
 	}
-	if _, err := FormatRef(RefSpaceCandidate, ""); err == nil {
-		t.Error("expected empty id to fail FormatRef")
+	for _, badID := range []string{"", "0"} {
+		if _, err := FormatRef(RefSpaceCandidate, badID); err == nil {
+			t.Errorf("expected id %q to fail FormatRef", badID)
+		}
 	}
-	if _, err := FormatRef(RefSpaceCandidate, "0"); err == nil {
-		t.Error("expected zero id to fail FormatRef")
+}
+
+func assertRefRoundTrip(t *testing.T, wantSpace RefSpace, wantID, wantRef string) {
+	t.Helper()
+	ref, err := FormatRef(wantSpace, wantID)
+	if err != nil || ref != wantRef {
+		t.Fatalf("FormatRef(%q, %q) = (%q, %v), want %q", wantSpace, wantID, ref, err, wantRef)
+	}
+	space, id, err := ParseRef(ref)
+	if err != nil || space != wantSpace || id != wantID {
+		t.Fatalf("ParseRef(%q) = (%q, %q, %v), want (%q, %q)", ref, space, id, err, wantSpace, wantID)
 	}
 }
