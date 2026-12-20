@@ -371,6 +371,126 @@ func TestExecutorCleanupErrorsDoNotFailUpdate(t *testing.T) {
 	}
 }
 
+func TestExecutorCleanupContainerdDigestRepoTagsAndDanglingOCILabels(t *testing.T) {
+	var mu sync.Mutex
+	var deletedImages []string
+	inspectCount := 0
+
+	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/version":
+			_, _ = w.Write([]byte(`{"ApiVersion":"1.55"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.55/images/create":
+			_, _ = w.Write([]byte(`{"status":"Pull complete"}` + "\n"))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tag"):
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.55/containers/mergerail/json":
+			mu.Lock()
+			inspectCount++
+			n := inspectCount
+			mu.Unlock()
+			if n == 1 {
+				_, _ = w.Write([]byte(`{"Id":"oldctr","Name":"/mergerail","Image":"sha256:oldv11","Config":{"Image":"ghcr.io/gewuyou/mergerail@sha256:oldv11"},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`))
+			} else {
+				_, _ = w.Write([]byte(`{"Id":"newctr","Name":"/mergerail","Image":"sha256:newv12","Config":{"Image":"ghcr.io/gewuyou/mergerail@sha256:newv12"}}`))
+			}
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.55/containers/json":
+			_, _ = w.Write([]byte(`[
+				{"Id":"newctr","Names":["/mergerail"],"State":"running","ImageID":"sha256:newv12"},
+				{"Id":"updctr","Names":["/mergerail-updater"],"State":"running","ImageID":"sha256:updateractive"}
+			]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.55/images/json":
+			_, _ = w.Write([]byte(`[
+				{"Id":"sha256:newv12","RepoTags":["ghcr.io/gewuyou/mergerail:latest","ghcr.io/gewuyou/mergerail:v0.12.0","ghcr.io/gewuyou/mergerail@sha256:newv12"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:newv12"],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
+				{"Id":"sha256:oldv11","RepoTags":["ghcr.io/gewuyou/mergerail:v0.11.0","ghcr.io/gewuyou/mergerail@sha256:oldv11"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:oldv11"],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
+				{"Id":"sha256:danglingmr","RepoTags":[],"RepoDigests":[],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
+				{"Id":"sha256:updateractive","RepoTags":["ghcr.io/gewuyou/mergerail-updater:latest"],"RepoDigests":["ghcr.io/gewuyou/mergerail-updater@sha256:updateractive"],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
+				{"Id":"sha256:danglingother","RepoTags":[],"RepoDigests":[],"Labels":{"org.opencontainers.image.source":"https://github.com/other/repo"}},
+				{"Id":"sha256:danglingunlabeled","RepoTags":[],"RepoDigests":[],"Labels":{}}
+			]`))
+		case r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/stop") || strings.HasSuffix(r.URL.Path, "/rename") || strings.HasSuffix(r.URL.Path, "/start")):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.55/containers/create":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"Id":"newctr"}`))
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.55/containers/"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.55/images/"):
+			rawRef := strings.TrimPrefix(r.URL.EscapedPath(), "/v1.55/images/")
+			ref, _ := url.PathUnescape(rawRef)
+			mu.Lock()
+			deletedImages = append(deletedImages, ref)
+			mu.Unlock()
+			if ref == "sha256:oldv11" {
+				// Already removed after final digest ref deletion on containerd image store.
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected docker call: %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer dockerSrv.Close()
+
+	healthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok","version":"v0.12.0"}`))
+	}))
+	defer healthSrv.Close()
+
+	digest := "sha256:" + strings.Repeat("a", 64)
+	exec := &Executor{
+		docker:          NewDockerClientWithHTTP(dockerSrv.URL, dockerSrv.Client()),
+		healthClient:    healthSrv.Client(),
+		targetContainer: "mergerail",
+		allowedImage:    "ghcr.io/gewuyou/mergerail",
+		healthURL:       healthSrv.URL,
+		stateDir:        t.TempDir(),
+		healthTimeout:   2 * time.Second,
+		pollInterval:    20 * time.Millisecond,
+		logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	res := exec.Execute(context.Background(), updater.ApplyPayload{
+		OperationID:   "op-containerd",
+		FromVersion:   "v0.11.0",
+		TargetVersion: "0.12.0",
+		TargetTag:     "v0.12.0",
+		ImageRef:      "ghcr.io/gewuyou/mergerail@" + digest,
+		ImageDigest:   digest,
+	})
+	if res.State != updater.StateSucceeded {
+		t.Fatalf("expected succeeded, got %+v", res)
+	}
+	if res.CleanupSummary == nil || res.CleanupSummary.RemovedImages != 2 {
+		t.Fatalf("expected 2 removed images (containerd oldv11 + dangling OCI mergerail), got %+v (deleted=%v)", res.CleanupSummary, deletedImages)
+	}
+	seen := make(map[string]bool, len(deletedImages))
+	for _, ref := range deletedImages {
+		seen[ref] = true
+	}
+	for _, want := range []string{
+		"ghcr.io/gewuyou/mergerail:v0.11.0",
+		"ghcr.io/gewuyou/mergerail@sha256:oldv11",
+		"sha256:danglingmr",
+	} {
+		if !seen[want] {
+			t.Fatalf("expected %q in deleted images %v", want, deletedImages)
+		}
+	}
+	for _, forbidden := range []string{
+		"sha256:newv12",
+		"sha256:updateractive",
+		"ghcr.io/gewuyou/mergerail-updater:latest",
+		"sha256:danglingother",
+		"sha256:danglingunlabeled",
+	} {
+		if seen[forbidden] {
+			t.Fatalf("must not delete protected/unrelated image %q (deleted=%v)", forbidden, deletedImages)
+		}
+	}
+}
+
 func TestExecutorRejectsDisallowedImage(t *testing.T) {
 	exec := &Executor{allowedImage: "ghcr.io/gewuyou/mergerail"}
 	err := exec.ValidatePayload(updater.ApplyPayload{
