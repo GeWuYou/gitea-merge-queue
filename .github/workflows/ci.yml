@@ -173,8 +173,6 @@ jobs:
           working-directory: backend
       - name: Scan reachable Go vulnerabilities with govulncheck
         working-directory: backend
-        # Advisory until backend/go.mod bumps Go toolchain & golang.org/x/net to patched releases.
-        continue-on-error: true
         run: go -C tools tool govulncheck -C .. ./...
 
   frontend:
