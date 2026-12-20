@@ -7,12 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/google/uuid"
+	"github.com/GeWuYou/mergerail/internal/diagnosticid"
 )
-
-type ctxKey string
-
-const requestIDKey ctxKey = "request_id"
 
 var defaultLevelVar = new(slog.LevelVar)
 
@@ -56,12 +52,20 @@ func CurrentLevel() string {
 	}
 }
 
+func redactErrorAttr(_ []string, attr slog.Attr) slog.Attr {
+	if err, ok := attr.Value.Any().(error); ok {
+		return slog.Any(attr.Key, Cause(err))
+	}
+	return attr
+}
+
 // NewLogger creates a structured JSON logger with live dynamic level controlled via SetLevel.
 func NewLogger(logLevel string) *slog.Logger {
 	lvl, _ := ParseLevel(logLevel)
 	defaultLevelVar.Set(lvl)
 	handler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
-		Level: defaultLevelVar,
+		Level:       defaultLevelVar,
+		ReplaceAttr: redactErrorAttr,
 	})
 	return slog.New(handler)
 }
@@ -75,29 +79,18 @@ func NewDynamicLogger(w io.Writer, logLevel string) (*slog.Logger, *slog.LevelVa
 	lvl, _ := ParseLevel(logLevel)
 	lv.Set(lvl)
 	handler := slog.NewJSONHandler(w, &slog.HandlerOptions{
-		Level: lv,
+		Level:       lv,
+		ReplaceAttr: redactErrorAttr,
 	})
 	return slog.New(handler), lv
 }
 
-// NewID generates a canonical lowercase UUIDv7 identifier, falling back to UUIDv4 if needed.
-func NewID() string {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return uuid.NewString()
-	}
-	return id.String()
-}
-
 // WithRequestID binds a request/diagnostic identifier to context.
 func WithRequestID(ctx context.Context, id string) context.Context {
-	return context.WithValue(ctx, requestIDKey, id)
+	return diagnosticid.WithContext(ctx, id)
 }
 
 // RequestID retrieves the request/diagnostic identifier from context.
 func RequestID(ctx context.Context) string {
-	if v, ok := ctx.Value(requestIDKey).(string); ok {
-		return v
-	}
-	return ""
+	return diagnosticid.FromContext(ctx)
 }

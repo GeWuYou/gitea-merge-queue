@@ -1,40 +1,76 @@
+// Package requestid adapts the shared diagnostic identifier to HTTP requests.
 package requestid
 
 import (
-	"strings"
+	"context"
+	"net/http"
 
-	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/diagnosticid"
 	"github.com/gin-gonic/gin"
 )
 
 const (
-	HeaderName = "X-Request-Id"
+	// HeaderName is the public correlation header generated for every HTTP request.
+	HeaderName = "X-Request-ID"
+	// ContextKey is the Gin context key holding the server-generated request ID.
 	ContextKey = "request_id"
 )
 
-// Middleware attaches a canonical lowercase UUIDv7 request ID to each request.
+// Middleware generates a fresh canonical lowercase UUIDv7 for every request.
+// Inbound X-Request-ID / X-Request-Id headers are always ignored to enforce the trust boundary.
 func Middleware() gin.HandlerFunc {
+	return middleware(diagnosticid.New, defaultFailureHandler)
+}
+
+// MiddlewareWithErrorHandler lets HTTP assembly supply its canonical safe failure response
+// when UUIDv7 generation fails, without coupling requestid to response envelopes.
+func MiddlewareWithErrorHandler(failure func(*gin.Context, error)) gin.HandlerFunc {
+	if failure == nil {
+		failure = defaultFailureHandler
+	}
+	return middleware(diagnosticid.New, failure)
+}
+
+func defaultFailureHandler(c *gin.Context, _ error) {
+	c.AbortWithStatusJSON(http.StatusInternalServerError, map[string]string{
+		"code":    "internal_error",
+		"message": "internal server error",
+	})
+}
+
+func middleware(generate func() (string, error), failure func(*gin.Context, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id := strings.TrimSpace(c.GetHeader(HeaderName))
-		if id == "" || len(id) > 64 {
-			id = diagnostics.NewID()
+		id, err := generate()
+		if err != nil {
+			failure(c, err)
+			c.Abort()
+			return
 		}
 		c.Set(ContextKey, id)
-		c.Request = c.Request.WithContext(diagnostics.WithRequestID(c.Request.Context(), id))
+		c.Request = c.Request.WithContext(diagnosticid.WithContext(c.Request.Context(), id))
 		c.Header(HeaderName, id)
 		c.Next()
 	}
 }
 
-// FromContext extracts the request ID from a Gin context.
-func FromContext(c *gin.Context) string {
-	if c == nil {
+// FromContext extracts the server-generated request ID from a Gin or standard context.
+func FromContext(ctx context.Context) string {
+	if ctx == nil {
 		return ""
 	}
-	if v, ok := c.Get(ContextKey); ok {
-		if s, ok := v.(string); ok {
-			return s
+	if c, ok := ctx.(*gin.Context); ok {
+		if c == nil {
+			return ""
 		}
+		if v, ok := c.Get(ContextKey); ok {
+			if s, ok := v.(string); ok && s != "" {
+				return s
+			}
+		}
+		if c.Request == nil {
+			return ""
+		}
+		return diagnosticid.FromContext(c.Request.Context())
 	}
-	return diagnostics.RequestID(c.Request.Context())
+	return diagnosticid.FromContext(ctx)
 }

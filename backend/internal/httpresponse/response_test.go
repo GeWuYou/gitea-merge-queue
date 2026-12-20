@@ -4,41 +4,49 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"log/slog"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 
+	"github.com/GeWuYou/mergerail/internal/diagnosticid"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/requestid"
 	"github.com/gin-gonic/gin"
 )
 
-func TestWriterErrorEnvelopesAndInternalErrorSanitization(t *testing.T) {
+func TestWriterSingleCompletionLogAndSanitization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	var logBuf bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	logger, _ := diagnostics.NewDynamicLogger(&logBuf, "debug")
 	w := NewWriter(logger)
 
 	r := gin.New()
 	r.Use(requestid.Middleware(), w.RequestLog(), w.Recovery())
 	r.GET("/bad", func(c *gin.Context) {
+		SetOperation(c, "BadInputOp")
 		w.WriteError(c, http.StatusBadRequest, "bad_input", "missing field")
 	})
 	r.GET("/boom", func(c *gin.Context) {
-		w.InternalError(c, errors.New("secret-db-password-leak"))
+		SetOperation(c, "BoomOp")
+		w.InternalError(c, errors.New("password=secret-db-password-leak"))
 	})
 	r.GET("/panic", func(c *gin.Context) {
-		panic("unexpected nil deref")
+		SetOperation(c, "PanicOp")
+		panic("token=mrk_supersecretvalue123456")
 	})
 	r.GET("/ok", func(c *gin.Context) {
+		SetOperation(c, "OkOp")
 		c.String(http.StatusOK, "pong")
 	})
 
-	// 1. WriteError preserves status, code, message, and request_id.
+	// 1. WriteError preserves status, code, message, and server-generated UUIDv7 request_id.
+	logBuf.Reset()
 	req := httptest.NewRequest(http.MethodGet, "/bad", nil)
-	req.Header.Set(requestid.HeaderName, "req-400")
+	req.Header.Set(requestid.HeaderName, "forged-req-400")
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -48,13 +56,21 @@ func TestWriterErrorEnvelopesAndInternalErrorSanitization(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("decode error envelope: %v", err)
 	}
-	if env.Code != "bad_input" || env.Message != "missing field" || env.RequestID != "req-400" {
+	if env.Code != "bad_input" || env.Message != "missing field" || !diagnosticid.Valid(env.RequestID) || env.RequestID == "forged-req-400" {
 		t.Fatalf("unexpected envelope: %+v", env)
 	}
+	var event map[string]any
+	if err := json.Unmarshal(logBuf.Bytes(), &event); err != nil {
+		t.Fatalf("unmarshal single log line: %v (raw=%s)", err, logBuf.String())
+	}
+	if event["outcome"] != "rejected" || event["error_code"] != "bad_input" || event["operation"] != "BadInputOp" ||
+		event["request_id"] != env.RequestID || event["diagnostic_id"] != env.RequestID || event["diagnostic_origin"] != "backend" {
+		t.Fatalf("unexpected 400 log event: %+v", event)
+	}
 
-	// 2. InternalError logs the cause but never leaks internal error text to HTTP callers.
+	// 2. InternalError emits ONE completion event (no duplicate error log) and scrubs secrets.
+	logBuf.Reset()
 	req = httptest.NewRequest(http.MethodGet, "/boom", nil)
-	req.Header.Set(requestid.HeaderName, "req-500")
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusInternalServerError {
@@ -63,13 +79,23 @@ func TestWriterErrorEnvelopesAndInternalErrorSanitization(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "secret-db-password-leak") {
 		t.Fatalf("InternalError leaked internal cause in HTTP body: %s", rec.Body.String())
 	}
-	if !strings.Contains(logBuf.String(), "secret-db-password-leak") {
-		t.Fatalf("expected internal cause in structured log, got: %s", logBuf.String())
+	if strings.Count(logBuf.String(), "HTTP request completed") != 1 {
+		t.Fatalf("expected exactly one completion log, got: %s", logBuf.String())
+	}
+	if strings.Contains(logBuf.String(), "secret-db-password-leak") {
+		t.Fatalf("expected password to be redacted in log, got: %s", logBuf.String())
+	}
+	event = map[string]any{}
+	if err := json.Unmarshal(logBuf.Bytes(), &event); err != nil {
+		t.Fatalf("unmarshal 500 log: %v", err)
+	}
+	if event["level"] != "ERROR" || event["outcome"] != "failed" || event["category"] != "unexpected" || event["error_code"] != "internal_error" {
+		t.Fatalf("unexpected 500 event: %+v", event)
 	}
 
-	// 3. Recovery catches panics and returns sanitized 500 JSON.
+	// 3. Recovery catches panics, emits ONE completion event with sanitized symbol:line stack (no debug.Stack paths).
+	logBuf.Reset()
 	req = httptest.NewRequest(http.MethodGet, "/panic", nil)
-	req.Header.Set(requestid.HeaderName, "req-panic")
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusInternalServerError {
@@ -79,21 +105,91 @@ func TestWriterErrorEnvelopesAndInternalErrorSanitization(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("decode panic envelope: %v", err)
 	}
-	if env.Code != "internal_error" || env.RequestID != "req-panic" {
+	if env.Code != "internal_error" || !diagnosticid.Valid(env.RequestID) {
 		t.Fatalf("unexpected panic envelope: %+v", env)
 	}
-	if !strings.Contains(logBuf.String(), "http panic recovered") {
-		t.Fatalf("expected panic log entry")
+	logStr := logBuf.String()
+	if strings.Count(logStr, "HTTP request completed") != 1 {
+		t.Fatalf("expected single completion log on panic, got: %s", logStr)
+	}
+	if strings.Contains(logStr, "mrk_supersecretvalue123456") || strings.Contains(logStr, ".go:") {
+		t.Fatalf("panic log leaked token or file path: %s", logStr)
+	}
+	if !strings.Contains(logStr, `"stack"`) || !strings.Contains(logStr, `"outcome":"failed"`) {
+		t.Fatalf("expected stack and failed outcome in panic log: %s", logStr)
 	}
 
-	// 4. RequestLog records 200 outcome=ok and NewWriter(nil) works safely.
+	// 4. RequestLog records 200 outcome=succeeded and NewWriter(nil) works safely.
+	logBuf.Reset()
 	req = httptest.NewRequest(http.MethodGet, "/ok", nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(logBuf.String(), `"outcome":"ok"`) {
-		t.Fatalf("expected 200 ok request log, status=%d log=%s", rec.Code, logBuf.String())
+	if rec.Code != http.StatusOK || !strings.Contains(logBuf.String(), `"outcome":"succeeded"`) {
+		t.Fatalf("expected 200 succeeded request log, status=%d log=%s", rec.Code, logBuf.String())
 	}
 	if NewWriter(nil).logger == nil {
 		t.Fatalf("expected NewWriter(nil) to initialize default logger")
+	}
+}
+
+type failingWriteRecorder struct {
+	*httptest.ResponseRecorder
+	err error
+}
+
+func (w failingWriteRecorder) Write([]byte) (int, error)       { return 0, w.err }
+func (w failingWriteRecorder) WriteString(string) (int, error) { return 0, w.err }
+
+func TestClientDisconnectClassifiesAsCanceledNotServerError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, cause := range []error{syscall.EPIPE, syscall.ECONNRESET} {
+		var logBuf bytes.Buffer
+		logger, _ := diagnostics.NewDynamicLogger(&logBuf, "debug")
+		w := NewWriter(logger)
+
+		r := gin.New()
+		r.Use(requestid.Middleware(), w.RequestLog(), w.Recovery())
+		r.GET("/stream", func(c *gin.Context) {
+			c.Status(http.StatusOK)
+			_, _ = c.Writer.Write([]byte("chunk"))
+		})
+
+		rec := failingWriteRecorder{ResponseRecorder: httptest.NewRecorder(), err: fmt.Errorf("write tcp: %w", cause)}
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stream", nil))
+
+		var event map[string]any
+		if err := json.Unmarshal(logBuf.Bytes(), &event); err != nil {
+			t.Fatalf("unmarshal disconnect log: %v (raw=%s)", err, logBuf.String())
+		}
+		if event["level"] != "INFO" || event["outcome"] != "canceled" || event["category"] != "canceled" {
+			t.Fatalf("expected INFO canceled event for %v, got: %+v", cause, event)
+		}
+	}
+}
+
+func TestUnexpectedResponseWriteFailureClassifiesAsFailed(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	var logBuf bytes.Buffer
+	logger, _ := diagnostics.NewDynamicLogger(&logBuf, "debug")
+	w := NewWriter(logger)
+
+	r := gin.New()
+	r.Use(requestid.Middleware(), w.RequestLog(), w.Recovery())
+	r.GET("/data", func(c *gin.Context) {
+		c.Status(http.StatusOK)
+		_, _ = c.Writer.WriteString("payload")
+	})
+
+	rec := failingWriteRecorder{ResponseRecorder: httptest.NewRecorder(), err: errors.New("encoder broken")}
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/data", nil))
+
+	var event map[string]any
+	if err := json.Unmarshal(logBuf.Bytes(), &event); err != nil {
+		t.Fatalf("unmarshal write failure log: %v", err)
+	}
+	if event["level"] != "ERROR" || event["outcome"] != "failed" || event["category"] != "unexpected" {
+		t.Fatalf("expected ERROR failed event for unexpected write failure, got: %+v", event)
 	}
 }

@@ -88,3 +88,75 @@ pools:
 		t.Fatalf("unexpected pools: %+v", bp.Pools)
 	}
 }
+
+func TestLoadFailFastOnMalformedEnvValues(t *testing.T) {
+	setBaseEnv := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
+		t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+	}
+
+	boolCases := []struct {
+		key string
+		val string
+	}{
+		{"MERGERAIL_WEB_ENABLED", "ture"},
+		{"MERGERAIL_METRICS_ENABLED", "maybe"},
+		{"MERGERAIL_WEBAUTHN_ENABLED", "2"},
+		{"MERGERAIL_UPDATE_CHECK_ENABLED", "enabled"},
+		{"MERGERAIL_UPDATE_CLEANUP_ENABLED", "nah"},
+	}
+	for _, tc := range boolCases {
+		t.Run(tc.key+"="+tc.val, func(t *testing.T) {
+			setBaseEnv(t)
+			t.Setenv(tc.key, tc.val)
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected fail-fast error for %s=%q", tc.key, tc.val)
+			}
+		})
+	}
+
+	intCases := []struct {
+		key string
+		val string
+	}{
+		{"MERGERAIL_ACCESS_TOKEN_TTL_MIN", "abc"},
+		{"MERGERAIL_ACCESS_TOKEN_TTL_MIN", "15m"},
+		{"MERGERAIL_REFRESH_TOKEN_TTL_DAYS", "seven"},
+	}
+	for _, tc := range intCases {
+		t.Run(tc.key+"="+tc.val, func(t *testing.T) {
+			setBaseEnv(t)
+			t.Setenv(tc.key, tc.val)
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected fail-fast error for %s=%q", tc.key, tc.val)
+			}
+		})
+	}
+
+	for _, badLevel := range []string{"verbose", "trace", "fatal", "all"} {
+		t.Run("MERGERAIL_LOG_LEVEL="+badLevel, func(t *testing.T) {
+			setBaseEnv(t)
+			t.Setenv("MERGERAIL_LOG_LEVEL", badLevel)
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected fail-fast error for MERGERAIL_LOG_LEVEL=%q", badLevel)
+			}
+		})
+	}
+
+	t.Run("valid bool/int/log_level values accepted", func(t *testing.T) {
+		setBaseEnv(t)
+		t.Setenv("MERGERAIL_WEB_ENABLED", "off")
+		t.Setenv("MERGERAIL_METRICS_ENABLED", "yes")
+		t.Setenv("MERGERAIL_ACCESS_TOKEN_TTL_MIN", "30")
+		t.Setenv("MERGERAIL_REFRESH_TOKEN_TTL_DAYS", "14")
+		t.Setenv("MERGERAIL_LOG_LEVEL", "WARNING")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("unexpected error for valid env values: %v", err)
+		}
+		if cfg.WebEnabled || !cfg.MetricsEnabled || cfg.AccessTokenTTLMin != 30 || cfg.RefreshTokenTTLDays != 14 || cfg.LogLevel != "warn" {
+			t.Fatalf("unexpected parsed config: %+v", cfg)
+		}
+	})
+}
