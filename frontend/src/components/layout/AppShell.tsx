@@ -25,6 +25,7 @@ import { AppearanceMenu } from './AppearanceMenu'
 import { CommandPalette } from './CommandPalette'
 import { LocaleMenu } from './LocaleMenu'
 import { RealtimeStatusBadge } from './RealtimeStatusBadge'
+import { ToastBanner } from './ToastBanner'
 import { UpdateDialog } from './UpdateDialog'
 import { UserAccountMenu } from './UserAccountMenu'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
@@ -417,7 +418,10 @@ export function AppShell({ authRequired, user }: AppShellProps) {
 
         {/* Mobile Navigation Drawer */}
         <Dialog open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <DialogContent className="w-[min(86vw,20rem)] left-0 top-0 bottom-0 translate-x-0 translate-y-0 max-h-none rounded-none rounded-r-2xl p-4 flex flex-col gap-2">
+          <DialogContent
+            motion="drawer-left"
+            className="w-[min(86vw,20rem)] left-0 top-0 bottom-0 translate-x-0 translate-y-0 max-h-none rounded-none rounded-r-2xl p-4 flex flex-col gap-2"
+          >
             <DialogHeader className="pb-3 border-b border-[var(--app-border)]">
               <DialogTitle className="text-base">
                 <Link
@@ -474,21 +478,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
         <CommandPalette />
 
         {/* Toast Notification */}
-        {toast && (
-          <div
-            role="status"
-            onClick={clearToast}
-            className={cn(
-              'fixed bottom-4 left-3 right-3 sm:left-auto sm:bottom-5 sm:right-5 z-50 rounded-xl border px-4 py-3 text-sm font-medium shadow-[var(--app-shadow-floating)] cursor-pointer flex items-center gap-2.5 bg-[var(--app-surface-raised)]',
-              toast.kind === 'success' && 'border-[var(--app-success-border)] text-[var(--app-success)]',
-              toast.kind === 'error' && 'border-[var(--app-danger-border)] text-[var(--app-danger)]',
-              toast.kind === 'info' && 'border-[var(--app-primary-border)] text-[var(--app-primary-text)]',
-            )}
-          >
-            <span className="h-2 w-2 rounded-full bg-current shrink-0" />
-            <span>{toast.text}</span>
-          </div>
-        )}
+        <ToastBanner toast={toast} onDismiss={clearToast} />
       </div>
     </TooltipProvider>
   )

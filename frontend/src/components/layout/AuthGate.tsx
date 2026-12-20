@@ -1,12 +1,14 @@
 import { lazy, Suspense, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Fingerprint, GitBranch, Lock } from 'lucide-react'
+import { ChevronDown, Fingerprint, GitBranch, Lock } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Button } from '@/components/ui/button'
 import { CardContent } from '@/components/ui/card'
+import { AppCollapsible } from '@/components/ui/collapsible'
 import { Input, Label, TooltipProvider } from '@/components/ui/controls'
 import { AppearanceMenu } from './AppearanceMenu'
 import { LocaleMenu } from './LocaleMenu'
+import { cn } from '@/lib/utils'
 import { formatWebAuthnError, getPasskeyAssertion, isPasskeySupported } from '@/lib/webauthn'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -50,6 +52,7 @@ export function AuthGate({
   const { locale } = useUIStore()
   const t = getMessages(locale)
   const cardRef = useRef<HTMLDivElement | null>(null)
+  const tokenToggleRef = useRef<HTMLButtonElement | null>(null)
   const [pulseNonce, setPulseNonce] = useState(0)
   const forgeDisplayName = forgeType === 'forgejo' ? 'Forgejo' : 'Gitea'
   const showPasskeyButton = passkeyEnabled && passkeyAvailable && isPasskeySupported()
@@ -182,7 +185,9 @@ export function AuthGate({
                 )}
                 {adminTokenEnabled && (
                   <button
+                    ref={tokenToggleRef}
                     type="button"
+                    aria-expanded={showTokenForm}
                     onClick={() => {
                       triggerStagePulse()
                       setShowTokenForm((v) => !v)
@@ -190,41 +195,48 @@ export function AuthGate({
                     className="w-full flex items-center justify-center gap-1.5 text-xs text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] py-1 cursor-pointer transition-colors"
                   >
                     <span>{t.auth.tokenToggle}</span>
-                    {showTokenForm ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                    <ChevronDown
+                      className={cn(
+                        'h-3.5 w-3.5 transition-transform duration-[var(--app-motion-ui)] ease-[var(--app-motion-easing)]',
+                        showTokenForm && 'rotate-180',
+                      )}
+                    />
                   </button>
                 )}
               </div>
             )}
 
-            {adminTokenEnabled && showTokenForm && (
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="admin-token-input">MERGERAIL_ADMIN_TOKEN</Label>
-                  <div className="relative">
-                    <Lock className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
-                    <Input
-                      id="admin-token-input"
-                      type="password"
-                      value={token}
-                      onFocus={triggerStagePulse}
-                      onChange={(e) => setToken(e.target.value)}
-                      placeholder={t.auth.placeholder}
-                      className="pl-9"
-                      autoFocus={!hasPrimaryAuth}
-                      required
-                    />
+            {adminTokenEnabled && (
+              <AppCollapsible open={showTokenForm} triggerRef={tokenToggleRef} testId="auth-token-collapsible">
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="admin-token-input">MERGERAIL_ADMIN_TOKEN</Label>
+                    <div className="relative">
+                      <Lock className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5" />
+                      <Input
+                        id="admin-token-input"
+                        type="password"
+                        value={token}
+                        onFocus={triggerStagePulse}
+                        onChange={(e) => setToken(e.target.value)}
+                        placeholder={t.auth.placeholder}
+                        className="pl-9"
+                        autoFocus={!hasPrimaryAuth}
+                        required
+                      />
+                    </div>
                   </div>
-                </div>
-                <Button
-                  type="submit"
-                  size="lg"
-                  variant={hasPrimaryAuth ? 'outline' : 'default'}
-                  className="w-full"
-                  disabled={loading || !token.trim()}
-                >
-                  {t.auth.submit}
-                </Button>
-              </form>
+                  <Button
+                    type="submit"
+                    size="lg"
+                    variant={hasPrimaryAuth ? 'outline' : 'default'}
+                    className="w-full"
+                    disabled={loading || !token.trim()}
+                  >
+                    {t.auth.submit}
+                  </Button>
+                </form>
+              </AppCollapsible>
             )}
           </CardContent>
         </div>

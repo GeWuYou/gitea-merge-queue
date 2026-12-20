@@ -87,4 +87,28 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
       expect(screen.getByTestId('auth-stage-fallback')).toBeInTheDocument()
     })
   })
+
+  it('toggles collapsible break-glass admin token form with aria-expanded and inert synchronization', () => {
+    render(
+      <AuthGate
+        oauthForgeEnabled
+        forgeType="gitea"
+        adminTokenEnabled
+        onAuthenticated={vi.fn()}
+      />,
+    )
+
+    const toggleBtn = screen.getByRole('button', { name: /Emergency MERGERAIL_ADMIN_TOKEN login/i })
+    const collapsible = screen.getByTestId('auth-token-collapsible')
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(collapsible).toHaveAttribute('data-open', 'false')
+    expect(collapsible).toHaveAttribute('aria-hidden', 'true')
+    expect(collapsible).toHaveAttribute('inert')
+
+    fireEvent.click(toggleBtn)
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
+    expect(collapsible).toHaveAttribute('data-open', 'true')
+    expect(collapsible).not.toHaveAttribute('aria-hidden')
+    expect(collapsible).not.toHaveAttribute('inert')
+  })
 })

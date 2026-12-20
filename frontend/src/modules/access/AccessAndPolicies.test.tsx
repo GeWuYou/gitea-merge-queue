@@ -314,14 +314,25 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     expect(localMcpStep).toHaveTextContent('claude mcp add --scope user mergerail -- mergerail mcp')
 
     // Collapse & persist to localStorage
+    const quickstartBody = screen.getByTestId('quickstart-body-collapsible')
+    const quickstartHint = screen.getByTestId('quickstart-collapsed-hint')
+    expect(quickstartBody).toHaveAttribute('data-open', 'true')
+    expect(quickstartHint).toHaveAttribute('data-open', 'false')
+
     fireEvent.click(screen.getByTestId('quickstart-collapse-toggle'))
     expect(window.localStorage.getItem('mergerail.access.quickstartCollapsed')).toBe('true')
-    expect(screen.queryByTestId('quickstart-mode-switcher')).not.toBeInTheDocument()
+    expect(quickstartBody).toHaveAttribute('data-open', 'false')
+    expect(quickstartBody).toHaveAttribute('aria-hidden', 'true')
+    expect(quickstartBody).toHaveAttribute('inert')
+    expect(quickstartHint).toHaveAttribute('data-open', 'true')
 
     // Expand again
     fireEvent.click(screen.getByTestId('quickstart-collapse-toggle'))
     expect(window.localStorage.getItem('mergerail.access.quickstartCollapsed')).toBe('false')
-    expect(screen.getByTestId('quickstart-mode-switcher')).toBeInTheDocument()
+    expect(quickstartBody).toHaveAttribute('data-open', 'true')
+    expect(quickstartBody).not.toHaveAttribute('aria-hidden')
+    expect(quickstartBody).not.toHaveAttribute('inert')
+    expect(quickstartHint).toHaveAttribute('data-open', 'false')
 
     // Open CreateTokenDialog, pick preset + custom expiry, submit -> Stage 2 reveal inside same dialog
     fireEvent.click(screen.getByTestId('open-create-token-btn'))
@@ -561,9 +572,14 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
 
     // Expand collapsible Advanced Policy Settings
     const toggleBtn = await screen.findByTestId('toggle-advanced-policy')
-    expect(screen.queryByTestId('advanced-policy-fields')).not.toBeInTheDocument()
+    const advancedPanel = screen.getByTestId('advanced-policy-fields')
+    expect(advancedPanel).toHaveAttribute('data-open', 'false')
+    expect(advancedPanel).toHaveAttribute('aria-hidden', 'true')
+    expect(advancedPanel).toHaveAttribute('inert')
     fireEvent.click(toggleBtn)
-    expect(await screen.findByTestId('advanced-policy-fields')).toBeInTheDocument()
+    expect(advancedPanel).toHaveAttribute('data-open', 'true')
+    expect(advancedPanel).not.toHaveAttribute('aria-hidden')
+    expect(advancedPanel).not.toHaveAttribute('inert')
 
     fireEvent.click(screen.getByRole('switch', { name: 'Live PR Status Comments' }))
     fireEvent.change(screen.getByLabelText(/Queue Enrollment Label/i), { target: { value: 'mq:ready' } })

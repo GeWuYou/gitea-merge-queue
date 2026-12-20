@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Laptop, Terminal } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Check, ChevronDown, Copy, ExternalLink, Laptop, Terminal } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { AppCollapsible } from '@/components/ui/collapsible'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -58,6 +59,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
   const t = getMessages(locale)
 
   const [collapsed, setCollapsed] = useState<boolean>(readInitialQuickstartCollapsed)
+  const collapseTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [mode, setMode] = useState<QuickstartMode>('remote_mcp')
   const [remoteClient, setRemoteClient] = useState<ClientSnippetTab>('claude')
   const [installOS, setInstallOS] = useState<InstallOS>(() => detectDefaultInstallOS())
@@ -126,11 +128,11 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                   {t.access.quickstartBadge}
                 </Badge>
               </div>
-              {collapsed && (
+              <AppCollapsible open={collapsed} testId="quickstart-collapsed-hint">
                 <p className="text-xs text-[var(--app-fg-muted)] mt-1 leading-relaxed">
                   {t.access.quickstartCollapsedHint}
                 </p>
-              )}
+              </AppCollapsible>
             </div>
           </div>
 
@@ -140,6 +142,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
               <span>{t.access.quickstartManageSessions}</span>
             </Button>
             <Button
+              ref={collapseTriggerRef}
               type="button"
               size="sm"
               variant="ghost"
@@ -147,14 +150,19 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
               data-testid="quickstart-collapse-toggle"
               onClick={toggleCollapsed}
             >
-              {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+              <ChevronDown
+                className={cn(
+                  'h-3.5 w-3.5 transition-transform duration-[var(--app-motion-ui)] ease-[var(--app-motion-easing)]',
+                  !collapsed && 'rotate-180',
+                )}
+              />
               <span>{collapsed ? t.access.quickstartExpand : t.access.quickstartCollapse}</span>
             </Button>
           </div>
         </div>
 
         {/* Expanded body */}
-        {!collapsed && (
+        <AppCollapsible open={!collapsed} triggerRef={collapseTriggerRef} testId="quickstart-body-collapsible">
           <div className="mt-4 space-y-4">
             {/* Segmented Mode Switcher */}
             <div
@@ -433,7 +441,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
               </ol>
             )}
           </div>
-        )}
+        </AppCollapsible>
       </div>
     </section>
   )
