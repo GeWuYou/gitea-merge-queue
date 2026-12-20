@@ -740,6 +740,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/naming/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get effective naming templates, provenance, allowlisted variables, presets, and reference registry */
+        get: operations["getNamingCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/naming/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate and preview a naming template without mutating policy state */
+        post: operations["previewNaming"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/naming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Validate, dry-run diff, or persist global or per-repository naming templates */
+        patch: operations["updateNaming"];
+        trace?: never;
+    };
     "/api/v1/queues/{owner}/{repo}/batch/abort": {
         parameters: {
             query?: never;
@@ -1580,6 +1631,7 @@ export interface components {
             /** @enum {string} */
             batch_commit_style?: "merge" | "squash";
             speculative_depth?: number;
+            naming?: components["schemas"]["NamingTemplates"];
             labels: components["schemas"]["LabelConfig"];
             hold_labels: string[];
             priority_weights: {
@@ -1621,6 +1673,7 @@ export interface components {
             batch_fallback_strategy?: string;
             batch_commit_style?: string;
             speculative_depth?: number | null;
+            naming?: components["schemas"]["NamingTemplates"];
             /** Format: date-time */
             updated_at?: string;
         };
@@ -1919,6 +1972,154 @@ export interface components {
             /** Format: int64 */
             latency_ms: number;
             error?: string;
+        };
+        /** @enum {string} */
+        NamingSlot: "candidate_pr_title" | "merge_commit_title" | "merge_commit_body" | "squash_commit_title" | "squash_commit_body";
+        /** @enum {string} */
+        NamingSource: "default" | "global" | "toml" | "override";
+        /** @enum {string} */
+        RegistryStatus: "active" | "reserved" | "frozen";
+        /** @enum {string} */
+        CandidateKind: "batch" | "train" | "single";
+        NamingTemplates: {
+            candidate_pr_title?: string | null;
+            merge_commit_title?: string | null;
+            merge_commit_body?: string | null;
+            squash_commit_title?: string | null;
+            squash_commit_body?: string | null;
+        };
+        ResolvedNamingSlot: {
+            slot: components["schemas"]["NamingSlot"];
+            template: string;
+            default_template: string;
+            source: components["schemas"]["NamingSource"];
+            raw_global?: string | null;
+            raw_toml?: string | null;
+            raw_override?: string | null;
+        };
+        NamingSlotSpec: {
+            slot: components["schemas"]["NamingSlot"];
+            label: string;
+            description: string;
+            default_template: string;
+            required_variables: string[];
+            allowed_variables: string[];
+            max_length: number;
+            allow_empty: boolean;
+            allow_newlines: boolean;
+            applies_to: string;
+        };
+        NamingVariableSpec: {
+            key: string;
+            name: string;
+            example: string;
+            description: string;
+            allowed_slots: components["schemas"]["NamingSlot"][];
+            sanitized: boolean;
+        };
+        NamingPreset: {
+            id: string;
+            name: string;
+            description: string;
+            templates: components["schemas"]["NamingTemplates"];
+            examples: {
+                [key: string]: string;
+            };
+        };
+        RefRegistryEntry: {
+            prefix: string;
+            entity: string;
+            status: components["schemas"]["RegistryStatus"];
+            id_source: string;
+            description: string;
+            example: string;
+        };
+        CandidateKindEntry: {
+            kind: string;
+            status: components["schemas"]["RegistryStatus"];
+            description: string;
+        };
+        FrozenIdentifierEntry: {
+            identifier: string;
+            kind: string;
+            description: string;
+        };
+        NamingCatalogResponse: {
+            /** @enum {string} */
+            scope: "global" | "repo";
+            repo?: string;
+            effective: components["schemas"]["ResolvedNamingSlot"][];
+            slots: components["schemas"]["NamingSlotSpec"][];
+            variables: components["schemas"]["NamingVariableSpec"][];
+            presets: components["schemas"]["NamingPreset"][];
+            refs: components["schemas"]["RefRegistryEntry"][];
+            candidate_kinds: components["schemas"]["CandidateKindEntry"][];
+            frozen_identifiers: components["schemas"]["FrozenIdentifierEntry"][];
+        };
+        NamingPreviewRequest: {
+            slot: components["schemas"]["NamingSlot"];
+            template: string;
+            repo?: string;
+            candidate_ref?: string;
+            candidate_kind?: components["schemas"]["CandidateKind"];
+        };
+        NamingSampleContext: {
+            ref: string;
+            kind: string;
+            base_branch: string;
+            member_prs: number[];
+            pr_number: number;
+            title: string;
+            head_branch: string;
+        };
+        NamingValidationError: {
+            code: string;
+            slot: string;
+            variable?: string;
+            offset: number;
+            message: string;
+            hint?: string;
+            allowed_variables?: string[];
+        };
+        NamingPreviewResponse: {
+            valid: boolean;
+            slot: components["schemas"]["NamingSlot"];
+            rendered: string;
+            truncated: boolean;
+            /** @enum {string} */
+            sample_source: "live_candidate" | "builtin_sample";
+            sample_context: components["schemas"]["NamingSampleContext"];
+            errors: components["schemas"]["NamingValidationError"][];
+        };
+        UpdateNamingRequest: {
+            /** @enum {string} */
+            scope: "global" | "repo";
+            repo?: string;
+            templates?: components["schemas"]["NamingTemplates"];
+            reset_slots?: components["schemas"]["NamingSlot"][];
+            dry_run?: boolean;
+        };
+        NamingSlotChange: {
+            slot: components["schemas"]["NamingSlot"];
+            before?: string | null;
+            after?: string | null;
+            effective_after: string;
+            source_after: components["schemas"]["NamingSource"];
+            preview: string;
+        };
+        UpdateNamingResponse: {
+            applied: boolean;
+            /** @enum {string} */
+            scope: "global" | "repo";
+            repo?: string;
+            changes: components["schemas"]["NamingSlotChange"][];
+            policy_version?: number;
+        };
+        NamingValidationErrorResponse: {
+            code: string;
+            message: string;
+            request_id?: string;
+            errors: components["schemas"]["NamingValidationError"][];
         };
     };
     responses: never;
@@ -3231,6 +3432,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    getNamingCatalog: {
+        parameters: {
+            query?: {
+                /** @description Optional repository full name (owner/repo) to resolve 4-layer effective templates */
+                repo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Naming catalog and resolved templates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamingCatalogResponse"];
+                };
+            };
+            /** @description Invalid repository query parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewNaming: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NamingPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Preview rendering result or structured validation errors */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamingPreviewResponse"];
+                };
+            };
+            /** @description Malformed request body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateNaming: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNamingRequest"];
+            };
+        };
+        responses: {
+            /** @description Naming update result (or dry-run diff) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateNamingResponse"];
+                };
+            };
+            /** @description Structured naming validation error or invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamingValidationErrorResponse"];
+                };
+            };
+            /** @description Global policy version conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

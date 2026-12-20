@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, History, RotateCcw } from 'lucide-react'
 import { api, type QueueHistoryItem } from '@/api/client'
+import { formatCandidateRef } from '@/lib/refs'
 import {
   AppDataTable,
   AppListFilterToolbar,
@@ -137,7 +138,9 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
             <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
           )}
           {item.batch_id != null && item.batch_id > 0 && (
-            <Badge variant="primary">{t.queues.batchHistoryBadge.replace('{id}', String(item.batch_id))}</Badge>
+            <Badge variant="primary">
+              {t.queues.batchHistoryBadge.replace('{ref}', formatCandidateRef(item.batch_id))}
+            </Badge>
           )}
         </div>
       )

@@ -5,8 +5,104 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/railclient"
 )
+
+func policyToolDefinitions() []toolDefinition {
+	namingSchema := map[string]any{
+		"type":        "object",
+		"description": "Optional naming template overrides (prefer mq_get_naming / mq_preview_naming / mq_set_naming for discovery, preview, and reset).",
+		"properties": map[string]any{
+			"candidate_pr_title":  map[string]any{"type": "string"},
+			"merge_commit_title":  map[string]any{"type": "string"},
+			"merge_commit_body":   map[string]any{"type": "string"},
+			"squash_commit_title": map[string]any{"type": "string"},
+			"squash_commit_body":  map[string]any{"type": "string"},
+		},
+	}
+	return []toolDefinition{
+		{
+			Name:        "mq_get_policy",
+			Description: "Get the current global merge queue policy configuration (including version for optimistic concurrency).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			Name:        "mq_list_repo_overrides",
+			Description: "List all per-repository merge queue policy overrides stored in MergeRail.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			Name:        "mq_set_repo_override",
+			Description: "Create or partially update a per-repository merge queue policy override (merges onto existing override). For naming template changes, prefer mq_get_naming / mq_preview_naming / mq_set_naming.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"repo"},
+				"properties": map[string]any{
+					"repo":                      map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
+					"paused":                    map[string]any{"type": "boolean"},
+					"dry_run":                   map[string]any{"type": "boolean"},
+					"enrollment_mode":           map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
+					"merge_method":              map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
+					"update_style":              map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
+					"delete_branch_after_merge": map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
+					"required_checks_mode":      map[string]any{"type": "string", "enum": []string{"branch_protection", "explicit", "any_success"}},
+					"explicit_required_checks":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"on_active_push":            map[string]any{"type": "string", "enum": []string{"reverify", "requeue_tail", "eject"}},
+					"ci_timeout_min":            map[string]any{"type": "integer", "minimum": 1, "maximum": 360},
+					"cancel_superseded_main_ci": map[string]any{"type": "boolean"},
+					"cancel_queued_pr_ci":       map[string]any{"type": "boolean"},
+					"superseded_main_workflows": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"batch_enabled":             map[string]any{"type": "boolean"},
+					"batch_max_size":            map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
+					"batch_min_wait_sec":        map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
+					"batch_fallback_strategy":   map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
+					"batch_commit_style":        map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
+					"speculative_depth":         map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
+					"naming":                    namingSchema,
+				},
+			},
+		},
+		{
+			Name:        "mq_delete_repo_override",
+			Description: "Delete a per-repository merge queue policy override so it inherits global defaults again.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"repo"},
+				"properties": map[string]any{
+					"repo": map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
+				},
+			},
+		},
+		{
+			Name:        "mq_patch_policy",
+			Description: "Partially update global merge queue policy settings with automatic CAS version handling. For naming template changes, prefer mq_get_naming / mq_preview_naming / mq_set_naming.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"enabled":                   map[string]any{"type": "boolean"},
+					"dry_run":                   map[string]any{"type": "boolean"},
+					"enrollment_mode":           map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
+					"merge_method":              map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
+					"update_style":              map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
+					"delete_branch_after_merge": map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
+					"on_active_push":            map[string]any{"type": "string", "enum": []string{"reverify", "requeue_tail", "eject"}},
+					"cancel_superseded_main_ci": map[string]any{"type": "boolean"},
+					"cancel_queued_pr_ci":       map[string]any{"type": "boolean"},
+					"batch_enabled":             map[string]any{"type": "boolean"},
+					"batch_max_size":            map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
+					"batch_min_wait_sec":        map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
+					"batch_fallback_strategy":   map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
+					"batch_commit_style":        map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
+					"speculative_depth":         map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
+					"naming":                    namingSchema,
+					"repo_allowlist":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"repo_denylist":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				},
+			},
+		},
+	}
+}
 
 func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
@@ -28,8 +124,9 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		BatchMaxSize            *int      `json:"batch_max_size"`
 		BatchMinWaitSec         *int      `json:"batch_min_wait_sec"`
 		BatchFallbackStrategy   *string   `json:"batch_fallback_strategy"`
-		BatchCommitStyle        *string   `json:"batch_commit_style"`
-		SpeculativeDepth        *int      `json:"speculative_depth"`
+		BatchCommitStyle        *string                    `json:"batch_commit_style"`
+		SpeculativeDepth        *int                       `json:"speculative_depth"`
+		Naming                  *generated.NamingTemplates `json:"naming"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
@@ -58,6 +155,7 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		BatchFallbackStrategy:   a.BatchFallbackStrategy,
 		BatchCommitStyle:        a.BatchCommitStyle,
 		SpeculativeDepth:        a.SpeculativeDepth,
+		Naming:                  a.Naming,
 	})
 }
 
@@ -77,8 +175,9 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		BatchMinWaitSec        *int      `json:"batch_min_wait_sec"`
 		BatchFallbackStrategy  *string   `json:"batch_fallback_strategy"`
 		BatchCommitStyle       *string   `json:"batch_commit_style"`
-		SpeculativeDepth       *int      `json:"speculative_depth"`
-		RepoAllowlist          *[]string `json:"repo_allowlist"`
+		SpeculativeDepth       *int                       `json:"speculative_depth"`
+		Naming                 *generated.NamingTemplates `json:"naming"`
+		RepoAllowlist          *[]string                  `json:"repo_allowlist"`
 		RepoDenylist           *[]string `json:"repo_denylist"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
@@ -100,6 +199,7 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		BatchFallbackStrategy:  a.BatchFallbackStrategy,
 		BatchCommitStyle:       a.BatchCommitStyle,
 		SpeculativeDepth:       a.SpeculativeDepth,
+		Naming:                 a.Naming,
 		RepoAllowlist:          a.RepoAllowlist,
 		RepoDenylist:           a.RepoDenylist,
 	})

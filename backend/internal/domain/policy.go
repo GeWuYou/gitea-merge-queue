@@ -41,9 +41,10 @@ type GlobalPolicy struct {
 	BatchMaxSize           int            `json:"batch_max_size" yaml:"batch_max_size"`
 	BatchMinWaitSec        int            `json:"batch_min_wait_sec" yaml:"batch_min_wait_sec"`
 	BatchFallbackStrategy  string         `json:"batch_fallback_strategy" yaml:"batch_fallback_strategy"`
-	BatchCommitStyle       string         `json:"batch_commit_style" yaml:"batch_commit_style"`
-	SpeculativeDepth       int            `json:"speculative_depth" yaml:"speculative_depth"`
-	Labels                 LabelConfig    `json:"labels" yaml:"labels"`
+	BatchCommitStyle       string          `json:"batch_commit_style" yaml:"batch_commit_style"`
+	SpeculativeDepth       int             `json:"speculative_depth" yaml:"speculative_depth"`
+	Naming                 NamingTemplates `json:"naming,omitempty" yaml:"naming,omitempty"`
+	Labels                 LabelConfig     `json:"labels" yaml:"labels"`
 	HoldLabels             []string       `json:"hold_labels" yaml:"hold_labels"`
 	PriorityWeights        map[string]int `json:"priority_weights" yaml:"priority_weights"`
 	RepoAllowlist          []string       `json:"repo_allowlist" yaml:"repo_allowlist"`
@@ -81,9 +82,10 @@ type RepoOverride struct {
 	BatchMaxSize           *int      `json:"batch_max_size,omitempty" yaml:"batch_max_size,omitempty" toml:"batch_max_size"`
 	BatchMinWaitSec        *int      `json:"batch_min_wait_sec,omitempty" yaml:"batch_min_wait_sec,omitempty" toml:"batch_min_wait_sec"`
 	BatchFallbackStrategy  string    `json:"batch_fallback_strategy,omitempty" yaml:"batch_fallback_strategy,omitempty" toml:"batch_fallback_strategy"`
-	BatchCommitStyle       string    `json:"batch_commit_style,omitempty" yaml:"batch_commit_style,omitempty" toml:"batch_commit_style"`
-	SpeculativeDepth       *int      `json:"speculative_depth,omitempty" yaml:"speculative_depth,omitempty" toml:"speculative_depth"`
-	UpdatedAt              time.Time `json:"updated_at,omitempty" yaml:"-" toml:"-"`
+	BatchCommitStyle       string          `json:"batch_commit_style,omitempty" yaml:"batch_commit_style,omitempty" toml:"batch_commit_style"`
+	SpeculativeDepth       *int            `json:"speculative_depth,omitempty" yaml:"speculative_depth,omitempty" toml:"speculative_depth"`
+	Naming                 NamingTemplates `json:"naming,omitempty" yaml:"naming,omitempty" toml:"naming"`
+	UpdatedAt              time.Time       `json:"updated_at,omitempty" yaml:"-" toml:"-"`
 }
 
 // EffectivePolicy is the resolved policy for a specific repository after 3-layer merge.
@@ -188,6 +190,9 @@ func (p GlobalPolicy) Validate() error {
 	if err := validateSpeculativeDepth(p.SpeculativeDepth); err != nil {
 		return err
 	}
+	if err := ValidateNamingTemplates(p.Naming); err != nil {
+		return err
+	}
 	if strings.TrimSpace(p.Labels.Queue) == "" || strings.TrimSpace(p.Labels.Failed) == "" {
 		return fmt.Errorf("%w: labels.queue and labels.failed are required", ErrInvalidPolicy)
 	}
@@ -244,6 +249,9 @@ func (o RepoOverride) Validate() error {
 		if err := validateSpeculativeDepthPtr(*o.SpeculativeDepth); err != nil {
 			return err
 		}
+	}
+	if err := ValidateNamingTemplates(o.Naming); err != nil {
+		return err
 	}
 	return nil
 }
@@ -313,6 +321,9 @@ func (e EffectivePolicy) ApplyOverride(o *RepoOverride) EffectivePolicy {
 	if o.SpeculativeDepth != nil {
 		e.SpeculativeDepth = *o.SpeculativeDepth
 	}
+	if !o.Naming.IsZero() {
+		e.Naming = e.Naming.Overlay(o.Naming)
+	}
 	return e
 }
 
@@ -369,6 +380,14 @@ func (p GlobalPolicy) EffectiveEnrollmentMode() string {
 		return "label"
 	}
 	return p.EnrollmentMode
+}
+
+// EffectiveNaming returns the effective template string for a naming slot.
+func (p GlobalPolicy) EffectiveNaming(slot NamingSlot) string {
+	if v := p.Naming.Get(slot); v != nil {
+		return *v
+	}
+	return DefaultNamingTemplate(slot)
 }
 
 // HasHoldLabel reports whether any PR label matches a configured hold label or the paused label.

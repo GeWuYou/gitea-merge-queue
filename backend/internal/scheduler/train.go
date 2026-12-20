@@ -266,7 +266,7 @@ func (e *Engine) promoteSpeculativeTrain(
 
 	if mergedSHA != "" && !strings.EqualFold(trailing[0].BaseSHA, mergedSHA) {
 		e.abortSpeculativeDescendants(ctx, owner, repo, baseBranch, 0, itemByPR,
-			fmt.Sprintf("Head merged at %s but trailing Batch #%d expected %s; rebuilding train", shortSHA(mergedSHA), trailing[0].ID, shortSHA(trailing[0].BaseSHA)))
+			fmt.Sprintf("Head merged at %s but trailing %s expected %s; rebuilding train", shortSHA(mergedSHA), domain.FormatCandidateRef(trailing[0].ID), shortSHA(trailing[0].BaseSHA)))
 		return
 	}
 
@@ -289,7 +289,7 @@ func (e *Engine) promoteSpeculativeTrain(
 			FromState:    string(b.State),
 			ToState:      string(b.State),
 			HeadSHA:      b.BatchHeadSHA,
-			Message:      fmt.Sprintf("Promoted Batch #%d (%s) from train slot %d to slot %d after predecessor merged (%s)", b.ID, formatPRList(b.MemberPRs), oldPos, b.TrainPosition, shortSHA(mergedSHA)),
+			Message:      fmt.Sprintf("Promoted %s (%s) from train slot %d to slot %d after predecessor merged (%s)", domain.FormatCandidateRef(b.ID), formatPRList(b.MemberPRs), oldPos, b.TrainPosition, shortSHA(mergedSHA)),
 		})
 	}
 	e.NotifyRepo(owner, repo)
