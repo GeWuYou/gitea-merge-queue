@@ -1,3 +1,4 @@
+// Package webui serves the embedded React single-page application.
 package webui
 
 import (

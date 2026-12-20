@@ -1,6 +1,6 @@
 version: "2"
 run:
-  timeout: 5m
+  timeout: 10m
 
 linters:
   default: standard
@@ -13,12 +13,53 @@ linters:
     - nilerr
     - sqlclosecheck
     - noctx
+    - revive
+    - funlen
+    - gocognit
+    - nestif
+    - depguard
   settings:
     errcheck:
       check-type-assertions: false
       check-blank: false
     govet:
       enable-all: false
+    funlen:
+      lines: 100
+      statements: 60
+    gocognit:
+      min-complexity: 20
+    nestif:
+      min-complexity: 5
+    depguard:
+      rules:
+        domain-boundary:
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: "github.com/gin-gonic/gin"
+              desc: "domain must not depend on HTTP transport"
+            - pkg: "database/sql"
+              desc: "domain must not depend on database/sql"
+            - pkg: "modernc.org/sqlite"
+              desc: "domain must not depend on sqlite driver"
+            - pkg: "github.com/GeWuYou/mergerail/internal/api/generated"
+              desc: "domain must not depend on generated OpenAPI DTOs"
+        mergeraild-boundary:
+          files:
+            - "**/cmd/mergeraild/**"
+          deny:
+            - pkg: "database/sql"
+              desc: "mergeraild entrypoint must go through store abstraction"
+            - pkg: "modernc.org/sqlite"
+              desc: "mergeraild entrypoint must go through store abstraction"
+        uuid-boundary:
+          files:
+            - "!**/*_test.go"
+            - "!**/internal/identifier/**"
+          deny:
+            - pkg: "github.com/google/uuid"
+              desc: "use internal/identifier (UUIDv7) instead of github.com/google/uuid"
   exclusions:
     generated: strict
     rules:
@@ -30,6 +71,13 @@ linters:
         linters:
           - gosec
         text: "G101"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    generated: strict
 
 issues:
   max-issues-per-linter: 0

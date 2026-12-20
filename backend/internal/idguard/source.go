@@ -92,9 +92,21 @@ func isApprovedGeneratorFile(relSlash string) bool {
 }
 
 func inspectGoFile(fset *token.FileSet, relSlash string, file *ast.File) []Finding {
-	var findings []Finding
-	importsByAlias := map[string]string{}
+	importsByAlias, findings := collectImportsAndAuditUUID(fset, relSlash, file)
 
+	ast.Inspect(file, func(n ast.Node) bool {
+		if f := inspectGoNode(fset, relSlash, n, importsByAlias); f != nil {
+			findings = append(findings, *f)
+		}
+		return true
+	})
+
+	return findings
+}
+
+func collectImportsAndAuditUUID(fset *token.FileSet, relSlash string, file *ast.File) (map[string]string, []Finding) {
+	importsByAlias := map[string]string{}
+	var findings []Finding
 	for _, imp := range file.Imports {
 		importPath, err := strconv.Unquote(imp.Path.Value)
 		if err != nil {
@@ -116,72 +128,98 @@ func inspectGoFile(fset *token.FileSet, relSlash string, file *ast.File) []Findi
 			})
 		}
 	}
+	return importsByAlias, findings
+}
 
-	ast.Inspect(file, func(n ast.Node) bool {
-		switch node := n.(type) {
-		case *ast.CallExpr:
-			// ID007: catch uuid.New* / uuid.Must* calls even via aliased imports.
-			if sel, ok := node.Fun.(*ast.SelectorExpr); ok {
-				if ident, ok := sel.X.(*ast.Ident); ok {
-					if importsByAlias[ident.Name] == "github.com/google/uuid" &&
-						(strings.HasPrefix(sel.Sel.Name, "New") || strings.HasPrefix(sel.Sel.Name, "Must")) {
-						pos := fset.Position(node.Pos())
-						findings = append(findings, Finding{
-							Rule:    "ID007",
-							Subject: fmt.Sprintf("%s:%d", relSlash, pos.Line),
-							Message: fmt.Sprintf("uuid.%s is forbidden outside internal/identifier", sel.Sel.Name),
-						})
-					}
-				}
-			}
+func inspectGoNode(fset *token.FileSet, relSlash string, n ast.Node, importsByAlias map[string]string) *Finding {
+	switch node := n.(type) {
+	case *ast.CallExpr:
+		return checkUUIDCallExpr(fset, relSlash, node, importsByAlias)
+	case *ast.FuncDecl:
+		return checkAdHocIDFactory(fset, relSlash, node, importsByAlias)
+	case *ast.BasicLit:
+		return checkUUIDRegexLiteral(fset, relSlash, node)
+	case *ast.BinaryExpr:
+		return checkLen36BinaryExpr(fset, relSlash, node)
+	default:
+		return nil
+	}
+}
 
-		case *ast.FuncDecl:
-			// ID008: forbid local ad-hoc ID factories synthesizing IDs from clock/random/hash/format/counters.
-			if node.Body != nil && idFactoryNameRe.MatchString(node.Name.Name) {
-				if synth := detectAdHocIDSynthesis(node.Body, importsByAlias); synth != "" {
-					pos := fset.Position(node.Pos())
-					findings = append(findings, Finding{
-						Rule:    "ID008",
-						Subject: fmt.Sprintf("%s:%d", relSlash, pos.Line),
-						Message: fmt.Sprintf("local ID factory %s synthesizes IDs via %s instead of businessid/diagnosticid", node.Name.Name, synth),
-					})
-				}
-			}
+func checkUUIDCallExpr(fset *token.FileSet, relSlash string, node *ast.CallExpr, importsByAlias map[string]string) *Finding {
+	// ID007: catch uuid.New* / uuid.Must* calls even via aliased imports.
+	sel, ok := node.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	ident, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	if importsByAlias[ident.Name] != "github.com/google/uuid" {
+		return nil
+	}
+	if !strings.HasPrefix(sel.Sel.Name, "New") && !strings.HasPrefix(sel.Sel.Name, "Must") {
+		return nil
+	}
+	pos := fset.Position(node.Pos())
+	return &Finding{
+		Rule:    "ID007",
+		Subject: fmt.Sprintf("%s:%d", relSlash, pos.Line),
+		Message: fmt.Sprintf("uuid.%s is forbidden outside internal/identifier", sel.Sel.Name),
+	}
+}
 
-		case *ast.BasicLit:
-			// ID009: forbid duplicated UUIDv7 regex/glob patterns outside internal/identifier.
-			if node.Kind == token.STRING {
-				val, err := strconv.Unquote(node.Value)
-				if err == nil {
-					for _, re := range uuidPatternHints {
-						if re.MatchString(val) {
-							pos := fset.Position(node.Pos())
-							findings = append(findings, Finding{
-								Rule:    "ID009",
-								Subject: fmt.Sprintf("%s:%d", relSlash, pos.Line),
-								Message: "duplicated UUIDv7 regex/pattern outside internal/identifier; reuse businessid.Valid or diagnosticid.Valid",
-							})
-							break
-						}
-					}
-				}
-			}
+func checkAdHocIDFactory(fset *token.FileSet, relSlash string, node *ast.FuncDecl, importsByAlias map[string]string) *Finding {
+	// ID008: forbid local ad-hoc ID factories synthesizing IDs from clock/random/hash/format/counters.
+	if node.Body == nil || !idFactoryNameRe.MatchString(node.Name.Name) {
+		return nil
+	}
+	synth := detectAdHocIDSynthesis(node.Body, importsByAlias)
+	if synth == "" {
+		return nil
+	}
+	pos := fset.Position(node.Pos())
+	return &Finding{
+		Rule:    "ID008",
+		Subject: fmt.Sprintf("%s:%d", relSlash, pos.Line),
+		Message: fmt.Sprintf("local ID factory %s synthesizes IDs via %s instead of businessid/diagnosticid", node.Name.Name, synth),
+	}
+}
 
-		case *ast.BinaryExpr:
-			// ID009: forbid manual fixed len(x) == 36 / len(x) != 36 UUID validators outside approved packages.
-			if (node.Op == token.EQL || node.Op == token.NEQ) && isLenEquals36(node) {
-				pos := fset.Position(node.Pos())
-				findings = append(findings, Finding{
-					Rule:    "ID009",
-					Subject: fmt.Sprintf("%s:%d", relSlash, pos.Line),
-					Message: "manual len(x) == 36 UUID validation is forbidden; use businessid.Valid or diagnosticid.Valid",
-				})
+func checkUUIDRegexLiteral(fset *token.FileSet, relSlash string, node *ast.BasicLit) *Finding {
+	// ID009: forbid duplicated UUIDv7 regex/glob patterns outside internal/identifier.
+	if node.Kind != token.STRING {
+		return nil
+	}
+	val, err := strconv.Unquote(node.Value)
+	if err != nil {
+		return nil
+	}
+	for _, re := range uuidPatternHints {
+		if re.MatchString(val) {
+			pos := fset.Position(node.Pos())
+			return &Finding{
+				Rule:    "ID009",
+				Subject: fmt.Sprintf("%s:%d", relSlash, pos.Line),
+				Message: "duplicated UUIDv7 regex/pattern outside internal/identifier; reuse businessid.Valid or diagnosticid.Valid",
 			}
 		}
-		return true
-	})
+	}
+	return nil
+}
 
-	return findings
+func checkLen36BinaryExpr(fset *token.FileSet, relSlash string, node *ast.BinaryExpr) *Finding {
+	// ID009: forbid manual fixed len(x) == 36 / len(x) != 36 UUID validators outside approved packages.
+	if (node.Op != token.EQL && node.Op != token.NEQ) || !isLenEquals36(node) {
+		return nil
+	}
+	pos := fset.Position(node.Pos())
+	return &Finding{
+		Rule:    "ID009",
+		Subject: fmt.Sprintf("%s:%d", relSlash, pos.Line),
+		Message: "manual len(x) == 36 UUID validation is forbidden; use businessid.Valid or diagnosticid.Valid",
+	}
 }
 
 func detectAdHocIDSynthesis(body *ast.BlockStmt, imports map[string]string) string {

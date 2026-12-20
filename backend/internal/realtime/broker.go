@@ -12,6 +12,7 @@ import (
 // Topic identifies a frontend query domain that can be invalidated over SSE.
 type Topic string
 
+// Supported SSE invalidation topics.
 const (
 	TopicOverview  Topic = "overview"
 	TopicQueues    Topic = "queues"

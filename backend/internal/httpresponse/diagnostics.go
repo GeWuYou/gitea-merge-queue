@@ -1,3 +1,4 @@
+// Package httpresponse provides structured HTTP error envelopes, recovery, and completion logging.
 package httpresponse
 
 import (

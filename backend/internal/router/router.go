@@ -1,3 +1,4 @@
+// Package router wires MergeRail HTTP routes, authentication middleware, and error handlers.
 package router
 
 import (
@@ -54,20 +55,7 @@ func New(
 
 	// Optional Prometheus / OpenMetrics text endpoint (requires metrics.read capability when auth is enabled).
 	if opts.MetricsEnabled && opts.MetricsHandler != nil {
-		engine.GET("/metrics", func(c *gin.Context) {
-			httpresponse.SetOperation(c, "GetMetrics")
-			actor, err := apiServer.AuthenticateGin(c)
-			if err != nil {
-				c.Header("WWW-Authenticate", "Bearer")
-				errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
-				return
-			}
-			if err := auth.Authorize(actor, auth.CapMetricsRead); err != nil {
-				errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "metrics.read capability required")
-				return
-			}
-			opts.MetricsHandler(c)
-		})
+		engine.GET("/metrics", metricsEndpointHandler(apiServer, errorWriter, opts.MetricsHandler))
 	}
 
 	// Browser redirect OAuth2 endpoints for Forge Authorization Code + PKCE flow (Gitea / Forgejo).
@@ -94,56 +82,87 @@ func New(
 	strict := generated.NewStrictHandlerWithOptions(
 		apiServer,
 		[]generated.StrictMiddlewareFunc{operationDiagnosticMiddleware},
-		generated.StrictGinServerOptions{
-			RequestErrorHandlerFunc: func(c *gin.Context, err error) {
-				httpresponse.RecordRejection(c, "bad_request", err)
-				details := requestErrorDetails(err)
-				errorWriter.WriteErrorWithDetails(c, http.StatusBadRequest, "bad_request", "invalid request parameters or body", httpresponse.MessageKeyForCode("bad_request"), details)
-			},
-			HandlerErrorFunc: func(c *gin.Context, err error) {
-				switch {
-				case errors.Is(err, domain.ErrInvalidPolicy):
-					httpresponse.RecordRejection(c, "invalid_policy", err)
-					errorWriter.WriteError(c, http.StatusBadRequest, "invalid_policy", "invalid policy or request configuration")
-				case errors.Is(err, domain.ErrNotFound):
-					httpresponse.RecordRejection(c, "not_found", err)
-					errorWriter.WriteError(c, http.StatusNotFound, "not_found", "requested resource was not found")
-				case errors.Is(err, domain.ErrVersionConflict):
-					httpresponse.RecordRejection(c, "version_conflict", err)
-					errorWriter.WriteError(c, http.StatusConflict, "version_conflict", "resource was modified concurrently; refresh and retry")
-				case errors.Is(err, domain.ErrAlreadyQueued):
-					httpresponse.RecordRejection(c, "already_queued", err)
-					errorWriter.WriteError(c, http.StatusConflict, "already_queued", "pull request is already in the merge queue")
-				case errors.Is(err, domain.ErrPRNotOpen):
-					httpresponse.RecordRejection(c, "pr_not_open", err)
-					errorWriter.WriteError(c, http.StatusConflict, "pr_not_open", "pull request is not open")
-				case errors.Is(err, domain.ErrUnauthorized):
-					httpresponse.RecordRejection(c, "unauthorized", err)
-					c.Header("WWW-Authenticate", "Bearer")
-					errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
-				case errors.Is(err, domain.ErrForbidden):
-					httpresponse.RecordRejection(c, "forbidden", err)
-					errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "insufficient permissions for this operation")
-				case errors.Is(err, domain.ErrLastAdmin):
-					httpresponse.RecordRejection(c, "last_admin", err)
-					errorWriter.WriteError(c, http.StatusConflict, "last_admin", "cannot disable or demote the last active administrator")
-				default:
-					errorWriter.InternalError(c, err)
-				}
-			},
-			ResponseErrorHandlerFunc: func(c *gin.Context, err error) {
-				if c.Writer.Written() {
-					httpresponse.RecordResponseWriteFailure(c, err)
-					c.Abort()
-					return
-				}
-				errorWriter.InternalError(c, err)
-			},
-		},
+		strictServerOptions(errorWriter),
 	)
 	generated.RegisterHandlers(engine, strict)
 
-	engine.NoRoute(func(c *gin.Context) {
+	engine.NoRoute(noRouteHandler(errorWriter, opts))
+
+	return engine
+}
+
+func metricsEndpointHandler(apiServer *handler.Server, errorWriter *httpresponse.Writer, next gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		httpresponse.SetOperation(c, "GetMetrics")
+		actor, err := apiServer.AuthenticateGin(c)
+		if err != nil {
+			c.Header("WWW-Authenticate", "Bearer")
+			errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
+			return
+		}
+		if err := auth.Authorize(actor, auth.CapMetricsRead); err != nil {
+			errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "metrics.read capability required")
+			return
+		}
+		next(c)
+	}
+}
+
+func strictServerOptions(errorWriter *httpresponse.Writer) generated.StrictGinServerOptions {
+	return generated.StrictGinServerOptions{
+		RequestErrorHandlerFunc: func(c *gin.Context, err error) {
+			httpresponse.RecordRejection(c, "bad_request", err)
+			details := requestErrorDetails(err)
+			errorWriter.WriteErrorWithDetails(c, http.StatusBadRequest, "bad_request", "invalid request parameters or body", httpresponse.MessageKeyForCode("bad_request"), details)
+		},
+		HandlerErrorFunc: func(c *gin.Context, err error) {
+			writeDomainError(c, errorWriter, err)
+		},
+		ResponseErrorHandlerFunc: func(c *gin.Context, err error) {
+			if c.Writer.Written() {
+				httpresponse.RecordResponseWriteFailure(c, err)
+				c.Abort()
+				return
+			}
+			errorWriter.InternalError(c, err)
+		},
+	}
+}
+
+func writeDomainError(c *gin.Context, errorWriter *httpresponse.Writer, err error) {
+	switch {
+	case errors.Is(err, domain.ErrInvalidPolicy):
+		httpresponse.RecordRejection(c, "invalid_policy", err)
+		errorWriter.WriteError(c, http.StatusBadRequest, "invalid_policy", "invalid policy or request configuration")
+	case errors.Is(err, domain.ErrNotFound):
+		httpresponse.RecordRejection(c, "not_found", err)
+		errorWriter.WriteError(c, http.StatusNotFound, "not_found", "requested resource was not found")
+	case errors.Is(err, domain.ErrVersionConflict):
+		httpresponse.RecordRejection(c, "version_conflict", err)
+		errorWriter.WriteError(c, http.StatusConflict, "version_conflict", "resource was modified concurrently; refresh and retry")
+	case errors.Is(err, domain.ErrAlreadyQueued):
+		httpresponse.RecordRejection(c, "already_queued", err)
+		errorWriter.WriteError(c, http.StatusConflict, "already_queued", "pull request is already in the merge queue")
+	case errors.Is(err, domain.ErrPRNotOpen):
+		httpresponse.RecordRejection(c, "pr_not_open", err)
+		errorWriter.WriteError(c, http.StatusConflict, "pr_not_open", "pull request is not open")
+	case errors.Is(err, domain.ErrUnauthorized):
+		httpresponse.RecordRejection(c, "unauthorized", err)
+		c.Header("WWW-Authenticate", "Bearer")
+		errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
+	case errors.Is(err, domain.ErrForbidden):
+		httpresponse.RecordRejection(c, "forbidden", err)
+		errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "insufficient permissions for this operation")
+	case errors.Is(err, domain.ErrLastAdmin):
+		httpresponse.RecordRejection(c, "last_admin", err)
+		errorWriter.WriteError(c, http.StatusConflict, "last_admin", "cannot disable or demote the last active administrator")
+	default:
+		errorWriter.InternalError(c, err)
+	}
+}
+
+func noRouteHandler(errorWriter *httpresponse.Writer, opts Options) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		p := c.Request.URL.Path
 		if strings.HasPrefix(p, "/api/") || p == "/webhook" || p == "/metrics" ||
 			p == "/mcp" || strings.HasPrefix(p, "/mcp/") ||
@@ -156,9 +175,7 @@ func New(
 			return
 		}
 		errorWriter.WriteError(c, http.StatusNotFound, "not_found", "not found")
-	})
-
-	return engine
+	}
 }
 
 func operationDiagnosticMiddleware(next generated.StrictHandlerFunc, operationID string) generated.StrictHandlerFunc {

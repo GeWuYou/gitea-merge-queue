@@ -1,3 +1,4 @@
+// Package policy manages layered global, repository, and runner-pool merge queue policies.
 package policy
 
 import (

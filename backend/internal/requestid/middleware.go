@@ -58,19 +58,24 @@ func FromContext(ctx context.Context) string {
 	if ctx == nil {
 		return ""
 	}
-	if c, ok := ctx.(*gin.Context); ok {
-		if c == nil {
-			return ""
-		}
-		if v, ok := c.Get(ContextKey); ok {
-			if s, ok := v.(string); ok && s != "" {
-				return s
-			}
-		}
-		if c.Request == nil {
-			return ""
-		}
-		return diagnosticid.FromContext(c.Request.Context())
+	c, ok := ctx.(*gin.Context)
+	if !ok {
+		return diagnosticid.FromContext(ctx)
 	}
-	return diagnosticid.FromContext(ctx)
+	return fromGinContext(c)
+}
+
+func fromGinContext(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v, ok := c.Get(ContextKey); ok {
+		if s, ok := v.(string); ok && s != "" {
+			return s
+		}
+	}
+	if c.Request == nil {
+		return ""
+	}
+	return diagnosticid.FromContext(c.Request.Context())
 }

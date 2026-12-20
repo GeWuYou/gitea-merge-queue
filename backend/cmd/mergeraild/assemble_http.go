@@ -38,6 +38,61 @@ func assembleHTTP(
 	errWriter *httpresponse.Writer,
 	logger *slog.Logger,
 ) *http.Server {
+	upd := assembleUpdater(cfg, st, settingsMgr, notifier, rtBroker, logger)
+	if eng != nil && rtBroker != nil {
+		eng.WithOnReconciled(func() {
+			rtBroker.Publish(realtime.TopicOverview, realtime.TopicAnalytics)
+		})
+	}
+	authSvc := assembleAuthService(cfg, st, settingsMgr, logger)
+	apiSrv := handler.NewServer(version, cfg.ForgeURL, cfg.AdminToken, st, pm, eng, upd).
+		WithForgeType(cfg.ForgeType).
+		WithAuthService(authSvc).
+		WithSettingsManager(settingsMgr).
+		WithNotifier(notifier).
+		WithRealtimeBroker(rtBroker).
+		WithRuntimeInfo(handler.RuntimeInfo{
+			PublicURL:        cfg.PublicURL,
+			ForgeURL:         cfg.ForgeURL,
+			ForgePublicURL:   cfg.ForgePublicURL,
+			SQLitePath:       cfg.SQLitePath,
+			EnvPRStatusRepos: cfg.PRStatusRepos,
+		})
+	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
+		WithRecorder(st).
+		WithEventNotifier(notifier)
+	var webHandler http.Handler
+	if cfg.WebEnabled {
+		webHandler = webui.NewHandler()
+	}
+	metricsHandler := metrics.NewHandler(version, cfg.ForgeType, st, pm, eng)
+	mcpSrv := mcpserver.New(handler.NewMCPBackend(apiSrv), version)
+	mcpHandler := mcphttp.NewHandler(mcpSrv, apiSrv.AuthService(), logger)
+	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{
+		WebEnabled:     cfg.WebEnabled,
+		WebHandler:     webHandler,
+		MetricsEnabled: cfg.MetricsEnabled,
+		MetricsHandler: metricsHandler,
+		MCPHandler:     mcpHandler,
+	})
+	return &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           ginEngine,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+}
+
+func assembleUpdater(
+	cfg config.Config,
+	st store.Store,
+	settingsMgr *settings.Manager,
+	notifier *notify.WebhookNotifier,
+	rtBroker *realtime.Broker,
+	logger *slog.Logger,
+) *updater.Service {
 	cleanupEnabled := cfg.UpdateCleanupEnabled
 	upd := updater.NewService(updater.Options{
 		Build: updater.BuildInfo{
@@ -64,11 +119,6 @@ func assembleHTTP(
 			upd.ApplyRuntimeConfig(s.UpdateCheckEnabled, s.UpdateChannel, s.UpdateCleanupOldArtifacts)
 		})
 	}
-	if eng != nil && rtBroker != nil {
-		eng.WithOnReconciled(func() {
-			rtBroker.Publish(realtime.TopicOverview, realtime.TopicAnalytics)
-		})
-	}
 	if rtBroker != nil {
 		upd.WithStatusChangeCallback(func() {
 			rtBroker.Publish(realtime.TopicUpdate)
@@ -92,6 +142,15 @@ func assembleHTTP(
 			}
 		})
 	}
+	return upd
+}
+
+func assembleAuthService(
+	cfg config.Config,
+	st store.Store,
+	settingsMgr *settings.Manager,
+	logger *slog.Logger,
+) *auth.Service {
 	webAuthnEnabled := cfg.WebAuthnEnabled
 	authSvc, authErr := auth.NewService(context.Background(), st, auth.Options{
 		AdminToken:             cfg.AdminToken,
@@ -117,42 +176,5 @@ func assembleHTTP(
 	if authSvc != nil && settingsMgr != nil {
 		authSvc.WithSettingsProvider(settingsMgr)
 	}
-	apiSrv := handler.NewServer(version, cfg.ForgeURL, cfg.AdminToken, st, pm, eng, upd).
-		WithForgeType(cfg.ForgeType).
-		WithAuthService(authSvc).
-		WithSettingsManager(settingsMgr).
-		WithNotifier(notifier).
-		WithRealtimeBroker(rtBroker).
-		WithRuntimeInfo(handler.RuntimeInfo{
-			PublicURL:        cfg.PublicURL,
-			ForgeURL:         cfg.ForgeURL,
-			ForgePublicURL:   cfg.ForgePublicURL,
-			SQLitePath:       cfg.SQLitePath,
-			EnvPRStatusRepos: cfg.PRStatusRepos,
-		})
-	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
-		WithRecorder(st).
-		WithEventNotifier(notifier)
-	var webHandler http.Handler
-	if cfg.WebEnabled {
-		webHandler = webui.NewHandler()
-	}
-	var metricsHandler = metrics.NewHandler(version, cfg.ForgeType, st, pm, eng)
-	mcpSrv := mcpserver.New(handler.NewMCPBackend(apiSrv), version)
-	mcpHandler := mcphttp.NewHandler(mcpSrv, apiSrv.AuthService(), logger)
-	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{
-		WebEnabled:     cfg.WebEnabled,
-		WebHandler:     webHandler,
-		MetricsEnabled: cfg.MetricsEnabled,
-		MetricsHandler: metricsHandler,
-		MCPHandler:     mcpHandler,
-	})
-	return &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           ginEngine,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
+	return authSvc
 }

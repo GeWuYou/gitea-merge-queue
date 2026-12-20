@@ -160,16 +160,25 @@ jobs:
       - name: Run backend identifier governance check (ID001-ID010)
         working-directory: backend
         run: go run ./cmd/id-check
+      - name: Run Go AST SQL safety guard (SQL001/SQL002)
+        working-directory: backend
+        run: go run ./cmd/sql-check
       - name: Run go vet and race tests
         working-directory: backend
         run: |
           go vet ./...
           go test -race -count=1 -cover ./...
-      - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.15.0
-          working-directory: backend
+      - name: Run pinned golangci-lint format check and strict lint
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          bin="$(go -C tools tool -n golangci-lint)"
+          diff_out="$("$bin" fmt --diff)"
+          if [ -n "$diff_out" ]; then
+            printf '%s\n' "$diff_out" >&2
+            exit 1
+          fi
+          "$bin" run ./...
       - name: Scan reachable Go vulnerabilities with govulncheck
         working-directory: backend
         run: go -C tools tool govulncheck -C .. ./...
