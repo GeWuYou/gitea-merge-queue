@@ -11,6 +11,11 @@ import sys
 import tempfile
 from typing import Any
 
+ALLOWED_TOP_LEVEL_KEYS = frozenset({"allow"})
+ALLOWED_ENTRY_KEYS = frozenset({"id", "reason", "tracking", "path", "operation"})
+REQUIRED_ENTRY_KEYS = ("id", "reason", "tracking")
+OPTIONAL_ENTRY_KEYS = ("path", "operation")
+
 
 def repo_root_default() -> pathlib.Path:
     return pathlib.Path(__file__).resolve().parents[2]
@@ -43,18 +48,68 @@ def resolve_git_ref_spec(repo_root: pathlib.Path, base: str) -> str:
     raise RuntimeError(f"Base git spec ref not found (tried {', '.join(candidates)})")
 
 
+def _require_non_empty_string(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must be a non-empty string")
+    return value.strip()
+
+
+def validate_approved_allowlist(data: Any, source_label: str = "approved-breaking.json") -> list[dict[str, str]]:
+    """Validate strict allowlist JSON schema and return normalized entries."""
+    if not isinstance(data, dict):
+        raise ValueError(f"{source_label}: root must be a JSON object with an 'allow' array")
+    unknown_top = sorted(set(data.keys()) - ALLOWED_TOP_LEVEL_KEYS)
+    if unknown_top:
+        raise ValueError(f"{source_label}: unknown top-level field(s): {', '.join(unknown_top)}")
+    if "allow" not in data or not isinstance(data["allow"], list):
+        raise ValueError(f"{source_label}: 'allow' must be a JSON array")
+
+    entries: list[dict[str, str]] = []
+    seen_keys: dict[tuple[str, str, str], int] = {}
+
+    for idx, item in enumerate(data["allow"]):
+        prefix = f"{source_label}: allow[{idx}]"
+        if not isinstance(item, dict):
+            raise ValueError(
+                f"{prefix} must be a JSON object with required fields 'id', 'reason', and 'tracking' "
+                f"(bare string IDs and non-object entries are not permitted)"
+            )
+        unknown_fields = sorted(set(item.keys()) - ALLOWED_ENTRY_KEYS)
+        if unknown_fields:
+            raise ValueError(f"{prefix} contains unknown field(s): {', '.join(unknown_fields)}")
+
+        entry: dict[str, str] = {}
+        for field in REQUIRED_ENTRY_KEYS:
+            if field not in item:
+                raise ValueError(f"{prefix} is missing required field '{field}'")
+            entry[field] = _require_non_empty_string(item[field], f"{prefix}.{field}")
+
+        for field in OPTIONAL_ENTRY_KEYS:
+            if field in item:
+                val = _require_non_empty_string(item[field], f"{prefix}.{field}")
+                entry[field] = val.upper() if field == "operation" else val
+
+        dedup_key = (entry["id"], entry.get("path", ""), entry.get("operation", "").upper())
+        if dedup_key in seen_keys:
+            prev_idx = seen_keys[dedup_key]
+            raise ValueError(
+                f"{prefix} duplicates allow[{prev_idx}] "
+                f"(id={dedup_key[0]!r}, path={dedup_key[1]!r}, operation={dedup_key[2]!r})"
+            )
+        seen_keys[dedup_key] = idx
+        entries.append(entry)
+
+    return entries
+
+
 def load_approved_allowlist(approved_path: pathlib.Path) -> list[dict[str, str]]:
     if not approved_path.exists():
         return []
-    data = json.loads(approved_path.read_text(encoding="utf-8"))
-    raw_allow = data.get("allow", []) if isinstance(data, dict) else []
-    entries: list[dict[str, str]] = []
-    for item in raw_allow:
-        if isinstance(item, str):
-            entries.append({"id": item})
-        elif isinstance(item, dict):
-            entries.append({k: str(v) for k, v in item.items() if v is not None})
-    return entries
+    try:
+        data = json.loads(approved_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{approved_path}: invalid JSON: {exc}") from exc
+    return validate_approved_allowlist(data, str(approved_path))
 
 
 def is_change_approved(change: dict[str, Any], allowlist: list[dict[str, str]]) -> bool:
@@ -141,7 +196,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"✗ Revision spec not found: {rev_path}", file=sys.stderr)
         return 1
 
-    allowlist = load_approved_allowlist(approved_path)
+    try:
+        allowlist = load_approved_allowlist(approved_path)
+    except ValueError as exc:
+        print(f"✗ Invalid OpenAPI breaking allowlist: {exc}", file=sys.stderr)
+        return 1
+
     tmp_path: pathlib.Path | None = None
     try:
         if is_git_ref_spec(args.base):
