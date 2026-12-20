@@ -1,0 +1,67 @@
+package mcpserver
+
+import (
+	"context"
+
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/railclient"
+)
+
+// Backend defines the operations an MCP Server invokes against MergeRail (remote HTTP railclient or in-process handler).
+type Backend interface {
+	DiagnosticBrief(ctx context.Context, window, repo string) (generated.DiagnosticBriefResponse, error)
+	Overview(ctx context.Context) (generated.OverviewResponse, error)
+	Analytics(ctx context.Context, window, repo string) (generated.AnalyticsResponse, error)
+	GetRepoQueue(ctx context.Context, owner, repo string) (generated.RepoQueueView, error)
+	ListQueues(ctx context.Context) (generated.QueueListResponse, error)
+	QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID string) (generated.QueueItemDiagnostics, error)
+	ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error)
+	ListEvents(ctx context.Context, repo, kind string, pr, limit, offset int, cursor string) (generated.AuditEventListResponse, error)
+	ListSecurityAuditLogs(ctx context.Context, query railclient.SecurityAuditQuery) (generated.SecurityAuditListResponse, error)
+	ListRepos(ctx context.Context) (generated.RepoDiagnosticsListResponse, error)
+	ListAvailableRepos(ctx context.Context, query string) (generated.AvailableReposResponse, error)
+	LinkRepo(ctx context.Context, owner, repo string, req generated.LinkRepoRequest) (generated.LinkRepoResponse, error)
+	UnlinkRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	GetGlobalPolicy(ctx context.Context) (generated.GlobalPolicy, error)
+	ListRunnerPools(ctx context.Context) (generated.RunnerPoolListResponse, error)
+	UpsertRunnerPool(ctx context.Context, name string, req generated.RunnerPool) (generated.RunnerPool, error)
+	DeleteRunnerPool(ctx context.Context, name string) (generated.ActionResult, error)
+	ListRepoOverrides(ctx context.Context) (generated.RepoOverrideListResponse, error)
+	PatchRepoOverride(ctx context.Context, owner, repo string, patch railclient.RepoOverridePatch) (generated.RepoOverride, error)
+	DeleteRepoOverride(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	PatchGlobalPolicy(ctx context.Context, patch railclient.PolicyPatch) (generated.GlobalPolicy, error)
+	ReconcileAll(ctx context.Context) (generated.ActionResult, error)
+	ReconcileRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	PauseRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	ResumeRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	AbortRepoBatch(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	RetryPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
+	PromotePR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
+	EjectPR(ctx context.Context, owner, repo string, pr int, reason string) (generated.ActionResult, error)
+	SyncRepoLabels(ctx context.Context, owner, repo string) (generated.SyncLabelsResponse, error)
+	EnableRepoBatchPrerequisites(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	GetNamingCatalog(ctx context.Context, repo string) (generated.NamingCatalogResponse, error)
+	PreviewNaming(ctx context.Context, req generated.NamingPreviewRequest) (generated.NamingPreviewResponse, error)
+	UpdateNaming(ctx context.Context, req generated.UpdateNamingRequest) (generated.UpdateNamingResponse, error)
+	ListUsers(ctx context.Context) (generated.UserListResponse, error)
+	UpdateUser(ctx context.Context, id string, req generated.UpdateUserRequest) (generated.UserProfile, error)
+	ListAuthSessions(ctx context.Context) (generated.AuthSessionListResponse, error)
+	RevokeAuthSession(ctx context.Context, familyID string) (generated.ActionResult, error)
+	ListAPITokens(ctx context.Context) (generated.APITokenListResponse, error)
+	CreateAPIToken(ctx context.Context, req generated.CreateAPITokenRequest) (generated.CreateAPITokenResponse, error)
+	RevokeAPIToken(ctx context.Context, id string) (generated.ActionResult, error)
+	ListPasskeys(ctx context.Context) (generated.PasskeyListResponse, error)
+	RenamePasskey(ctx context.Context, id, name string) (generated.PasskeyView, error)
+	DeletePasskey(ctx context.Context, id string) (generated.ActionResult, error)
+	GetSystemSettings(ctx context.Context) (generated.SystemSettingsResponse, error)
+	PatchSystemSettings(ctx context.Context, patch railclient.SystemSettingsPatch) (generated.SystemSettingsResponse, error)
+	ProbeForgeConnection(ctx context.Context) (generated.ForgeProbeResponse, error)
+	CreateSystemBackup(ctx context.Context) (generated.SystemBackupResponse, error)
+	SendTestNotification(ctx context.Context) (generated.NotifyTestResponse, error)
+	GetSystemUpdate(ctx context.Context) (generated.UpdateInfoResponse, error)
+	CheckSystemUpdate(ctx context.Context) (generated.UpdateInfoResponse, error)
+	ApplySystemUpdate(ctx context.Context, req generated.ApplyUpdateRequest) (generated.UpdateOperationStatus, error)
+	GetSystemUpdateStatus(ctx context.Context) (generated.UpdateOperationStatus, error)
+}
+
+var _ Backend = (*railclient.Client)(nil)

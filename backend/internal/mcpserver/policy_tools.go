@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/railclient"
@@ -100,6 +101,41 @@ func policyToolDefinitions() []toolDefinition {
 					"repo_denylist":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				},
 			},
+		},
+		{
+			Name:        "mq_list_pools",
+			Description: "List all configured runner concurrency pools and their repository match patterns.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			Name:        "mq_upsert_pool",
+			Description: "Create or update a runner concurrency pool limiting simultaneous active merge pipelines across matching repositories.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"name", "max_active"},
+				"properties": map[string]any{
+					"name":          map[string]any{"type": "string", "description": "Runner pool name"},
+					"max_active":    map[string]any{"type": "integer", "minimum": 1, "description": "Maximum concurrent active pipelines"},
+					"enabled":       map[string]any{"type": "boolean", "description": "Whether the pool is enabled (default true)"},
+					"repo_patterns": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Glob patterns matching owner/repo (default [\"*\"])"},
+				},
+			},
+		},
+		{
+			Name:        "mq_delete_pool",
+			Description: "Delete a runner concurrency pool by name.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"name"},
+				"properties": map[string]any{
+					"name": map[string]any{"type": "string", "description": "Runner pool name"},
+				},
+			},
+		},
+		{
+			Name:        "mq_reconcile_all",
+			Description: "Trigger an immediate merge queue reconciliation pass across all managed repositories.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 	}
 }
@@ -203,4 +239,51 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		RepoAllowlist:          a.RepoAllowlist,
 		RepoDenylist:           a.RepoDenylist,
 	})
+}
+
+func (s *Server) callUpsertPool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		Name         string    `json:"name"`
+		MaxActive    int       `json:"max_active"`
+		Enabled      *bool     `json:"enabled"`
+		RepoPatterns *[]string `json:"repo_patterns"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(a.Name)
+	if name == "" {
+		return nil, fmt.Errorf("pool name is required")
+	}
+	if a.MaxActive < 1 {
+		return nil, fmt.Errorf("max_active must be >= 1")
+	}
+	enabled := true
+	if a.Enabled != nil {
+		enabled = *a.Enabled
+	}
+	patterns := []string{"*"}
+	if a.RepoPatterns != nil {
+		patterns = append([]string(nil), (*a.RepoPatterns)...)
+	}
+	return s.client.UpsertRunnerPool(ctx, name, generated.RunnerPool{
+		Name:         name,
+		MaxActive:    a.MaxActive,
+		Enabled:      enabled,
+		RepoPatterns: patterns,
+	})
+}
+
+func (s *Server) callDeletePool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(a.Name)
+	if name == "" {
+		return nil, fmt.Errorf("pool name is required")
+	}
+	return s.client.DeleteRunnerPool(ctx, name)
 }

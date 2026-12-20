@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
-	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
 const (
@@ -27,41 +26,6 @@ func IsSupportedProtocolVersion(v string) bool {
 		return false
 	}
 }
-
-// Backend defines the operations an MCP Server invokes against MergeRail (remote HTTP railclient or in-process handler).
-type Backend interface {
-	DiagnosticBrief(ctx context.Context, window, repo string) (generated.DiagnosticBriefResponse, error)
-	Overview(ctx context.Context) (generated.OverviewResponse, error)
-	Analytics(ctx context.Context, window, repo string) (generated.AnalyticsResponse, error)
-	GetRepoQueue(ctx context.Context, owner, repo string) (generated.RepoQueueView, error)
-	ListQueues(ctx context.Context) (generated.QueueListResponse, error)
-	QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID string) (generated.QueueItemDiagnostics, error)
-	ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error)
-	ListEvents(ctx context.Context, repo, kind string, pr, limit, offset int) (generated.AuditEventListResponse, error)
-	ListRepos(ctx context.Context) (generated.RepoDiagnosticsListResponse, error)
-	ListAvailableRepos(ctx context.Context, query string) (generated.AvailableReposResponse, error)
-	LinkRepo(ctx context.Context, owner, repo string, req generated.LinkRepoRequest) (generated.LinkRepoResponse, error)
-	UnlinkRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
-	GetGlobalPolicy(ctx context.Context) (generated.GlobalPolicy, error)
-	ListRepoOverrides(ctx context.Context) (generated.RepoOverrideListResponse, error)
-	PatchRepoOverride(ctx context.Context, owner, repo string, patch railclient.RepoOverridePatch) (generated.RepoOverride, error)
-	DeleteRepoOverride(ctx context.Context, owner, repo string) (generated.ActionResult, error)
-	PatchGlobalPolicy(ctx context.Context, patch railclient.PolicyPatch) (generated.GlobalPolicy, error)
-	ReconcileRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
-	PauseRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
-	ResumeRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
-	AbortRepoBatch(ctx context.Context, owner, repo string) (generated.ActionResult, error)
-	RetryPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
-	PromotePR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
-	EjectPR(ctx context.Context, owner, repo string, pr int, reason string) (generated.ActionResult, error)
-	SyncRepoLabels(ctx context.Context, owner, repo string) (generated.SyncLabelsResponse, error)
-	EnableRepoBatchPrerequisites(ctx context.Context, owner, repo string) (generated.ActionResult, error)
-	GetNamingCatalog(ctx context.Context, repo string) (generated.NamingCatalogResponse, error)
-	PreviewNaming(ctx context.Context, req generated.NamingPreviewRequest) (generated.NamingPreviewResponse, error)
-	UpdateNaming(ctx context.Context, req generated.UpdateNamingRequest) (generated.UpdateNamingResponse, error)
-}
-
-var _ Backend = (*railclient.Client)(nil)
 
 // Server implements a zero-dependency JSON-RPC 2.0 MCP server backed by a Backend.
 type Server struct {
@@ -315,13 +279,15 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 	case "mq_list_events":
 		var a struct {
-			Repo  string `json:"repo"`
-			PR    int    `json:"pr"`
-			Kind  string `json:"kind"`
-			Limit int    `json:"limit"`
+			Repo   string `json:"repo"`
+			PR     int    `json:"pr"`
+			Kind   string `json:"kind"`
+			Cursor string `json:"cursor"`
+			Limit  int    `json:"limit"`
+			Offset int    `json:"offset"`
 		}
 		if err = json.Unmarshal(rawArgs, &a); err == nil {
-			data, err = s.client.ListEvents(ctx, a.Repo, a.Kind, a.PR, a.Limit, 0)
+			data, err = s.client.ListEvents(ctx, a.Repo, a.Kind, a.PR, a.Limit, a.Offset, a.Cursor)
 		}
 	case "mq_list_repos":
 		data, err = s.client.ListRepos(ctx)
@@ -398,6 +364,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 	case "mq_patch_policy":
 		data, err = s.callPatchPolicy(ctx, rawArgs)
+	case "mq_list_pools":
+		data, err = s.client.ListRunnerPools(ctx)
+	case "mq_upsert_pool":
+		data, err = s.callUpsertPool(ctx, rawArgs)
+	case "mq_delete_pool":
+		data, err = s.callDeletePool(ctx, rawArgs)
+	case "mq_reconcile_all":
+		data, err = s.client.ReconcileAll(ctx)
 	case "mq_get_naming":
 		data, err = s.callGetNaming(ctx, rawArgs)
 	case "mq_preview_naming":
@@ -453,9 +427,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			}
 		}
 	default:
-		return toolCallResult{
-			Content: []toolContent{{Type: "text", Text: "unknown tool: " + name}},
-			IsError: true,
+		var handled bool
+		if data, handled, err = s.callAccessTool(ctx, name, rawArgs); !handled {
+			if data, handled, err = s.callSystemTool(ctx, name, rawArgs); !handled {
+				return toolCallResult{
+					Content: []toolContent{{Type: "text", Text: "unknown tool: " + name}},
+					IsError: true,
+				}
+			}
 		}
 	}
 
@@ -551,14 +530,16 @@ func toolDefinitions() []toolDefinition {
 		},
 		{
 			Name:        "mq_list_events",
-			Description: "List recent merge queue audit events (enqueued, branch_updated, merged, ejected, queued_pr_ci_cancelled, policy_updated, etc.).",
+			Description: "List recent merge queue audit events (enqueued, branch_updated, merged, ejected, queued_pr_ci_cancelled, policy_updated, etc.) with optional keyset cursor pagination.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"repo":  map[string]any{"type": "string"},
-					"pr":    map[string]any{"type": "integer"},
-					"kind":  map[string]any{"type": "string"},
-					"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
+					"repo":   map[string]any{"type": "string"},
+					"pr":     map[string]any{"type": "integer"},
+					"kind":   map[string]any{"type": "string"},
+					"cursor": map[string]any{"type": "string", "description": "Opaque keyset pagination cursor from next_cursor"},
+					"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 200},
+					"offset": map[string]any{"type": "integer", "minimum": 0},
 				},
 			},
 		},
@@ -625,5 +606,7 @@ func toolDefinitions() []toolDefinition {
 		},
 	}
 	defs := append(base, policyToolDefinitions()...)
-	return append(defs, namingToolDefinitions()...)
+	defs = append(defs, namingToolDefinitions()...)
+	defs = append(defs, accessToolDefinitions()...)
+	return append(defs, systemToolDefinitions()...)
 }

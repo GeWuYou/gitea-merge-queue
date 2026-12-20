@@ -35,6 +35,10 @@ check-api-breaking base="origin/main:openapi/openapi.yaml":
 check-backend-size:
     python3 checks/backend/check_file_size_budget.py
 
+# Enforce 100% AI-Native Parity between OpenAPI operations, mergerail CLI, and MCP tools.
+check-ai-native-parity:
+    python3 -B checks/backend/check_ai_native_parity.py
+
 # Enforce forward-only immutable SQLite migrations and SQL sprintf injection guard.
 check-sql-migrations:
     python3 checks/backend/check_sql_migrations.py
