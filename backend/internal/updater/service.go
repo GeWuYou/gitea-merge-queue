@@ -254,7 +254,7 @@ func (s *Service) WriteStatus(st OperationStatus) error {
 	if strings.TrimSpace(s.opts.StateDir) == "" {
 		return nil
 	}
-	if err := os.MkdirAll(s.opts.StateDir, 0o755); err != nil {
+	if err := os.MkdirAll(s.opts.StateDir, 0o750); err != nil {
 		return fmt.Errorf("create update state dir: %w", err)
 	}
 	if st.UpdatedAt.IsZero() {
@@ -266,7 +266,7 @@ func (s *Service) WriteStatus(st OperationStatus) error {
 	}
 	tmpPath := filepath.Join(s.opts.StateDir, "status.json.tmp")
 	finalPath := filepath.Join(s.opts.StateDir, "status.json")
-	if err := os.WriteFile(tmpPath, raw, 0o644); err != nil {
+	if err := os.WriteFile(tmpPath, raw, 0o600); err != nil {
 		return fmt.Errorf("write temp update status: %w", err)
 	}
 	if err := os.Rename(tmpPath, finalPath); err != nil {

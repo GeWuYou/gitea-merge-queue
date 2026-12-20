@@ -166,7 +166,7 @@ func defaultNotifierCachePath() (string, error) {
 }
 
 func readNotifierCache(p string) (updateCheckCache, bool) {
-	raw, err := os.ReadFile(p)
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: reads user CLI update-check cache path derived from config dir
 	if err != nil {
 		return updateCheckCache{}, false
 	}

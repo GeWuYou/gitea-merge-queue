@@ -594,7 +594,7 @@ func (s *Service) PollCLIAuth(ctx context.Context, deviceCode, codeVerifier, use
 		}
 		consumed, cErr := s.store.ConsumeCLIAuthRequest(ctx, req.ID)
 		if cErr != nil {
-			return CLIAuthPollResult{Status: "expired_token"}, nil
+			return CLIAuthPollResult{Status: "expired_token"}, nil //nolint:nilerr // OAuth device poll reports already-consumed/expired request via status payload
 		}
 		pair, issErr := s.issueCLISessionFromRequest(ctx, consumed, userAgent, ip)
 		if issErr != nil {

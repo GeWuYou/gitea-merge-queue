@@ -52,7 +52,7 @@ func (c *Client) CreateStatusComment(ctx context.Context, owner, repo string, nu
 		http.StatusUnprocessableEntity, http.StatusLocked, http.StatusTooManyRequests:
 		return err
 	default:
-		return fmt.Errorf("%w: %v", forge.ErrCommentCreateUnconfirmed, err)
+		return fmt.Errorf("%w: %w", forge.ErrCommentCreateUnconfirmed, err)
 	}
 }
 

@@ -111,7 +111,7 @@ func (s *Server) ProbeForgeConnection(ctx context.Context, _ generated.ProbeForg
 	latencyMs := time.Since(start).Milliseconds()
 	if err != nil {
 		msg := err.Error()
-		return generated.ProbeForgeConnection200JSONResponse{
+		return generated.ProbeForgeConnection200JSONResponse{ //nolint:nilerr // probe endpoint intentionally returns HTTP 200 with ok=false and diagnostic message
 			Ok:        false,
 			ForgeType: s.forgeType,
 			LatencyMs: latencyMs,

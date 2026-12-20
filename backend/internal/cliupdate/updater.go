@@ -545,7 +545,7 @@ func extractVerifiedBinary(archivePath, assetName, expectedBinary, targetDir str
 }
 
 func extractFromTarGz(archivePath, expectedBinary, targetDir string, mode os.FileMode) (string, error) {
-	f, err := os.Open(archivePath)
+	f, err := os.Open(archivePath) //nolint:gosec // G304: opens verified temporary release archive downloaded by updater
 	if err != nil {
 		return "", err
 	}
