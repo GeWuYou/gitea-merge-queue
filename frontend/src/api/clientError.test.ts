@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from './client'
-import { parseResponse } from './clientError'
+import { parseResponse, resolveApiErrorMessage } from './clientError'
 
 const BODY_UUID_V7 = '01955e3c-1111-7aaa-8bbb-0123456789ab'
 const HEADER_UUID_V7 = '01955e3c-2222-7ccc-9ddd-fedcba987654'
@@ -66,6 +66,54 @@ describe('ApiError requestId extraction', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(ApiError)
       expect((err as ApiError).requestId).toBeNull()
+    }
+  })
+
+  it('extracts message_key and structured details and resolves localized fallback messages', async () => {
+    const res = new Response(
+      JSON.stringify({
+        code: 'cursor_filter_mismatch',
+        message: 'pagination cursor does not match the active query filters',
+        message_key: 'error.cursor_filter_mismatch',
+        request_id: BODY_UUID_V7,
+        details: [
+          {
+            location: 'query',
+            path: 'cursor',
+            code: 'cursor_filter_mismatch',
+            message: 'pagination cursor does not match the active query filters',
+            message_key: 'error.cursor_filter_mismatch',
+          },
+        ],
+      }),
+      {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      },
+    )
+
+    try {
+      await parseResponse(res)
+      expect.unreachable('Expected parseResponse to reject')
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError)
+      const apiErr = err as ApiError
+      expect(apiErr.messageKey).toBe('error.cursor_filter_mismatch')
+      expect(apiErr.details).toEqual([
+        {
+          location: 'query',
+          path: 'cursor',
+          code: 'cursor_filter_mismatch',
+          message: 'pagination cursor does not match the active query filters',
+          messageKey: 'error.cursor_filter_mismatch',
+        },
+      ])
+      expect(
+        resolveApiErrorMessage(apiErr, {
+          'error.cursor_filter_mismatch': 'Pagination cursor does not match active filters.',
+        }),
+      ).toBe('Pagination cursor does not match active filters.')
+      expect(resolveApiErrorMessage(apiErr, {})).toBe('pagination cursor does not match the active query filters')
     }
   })
 })

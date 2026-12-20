@@ -402,12 +402,12 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	case "diagnose":
 		fs := flag.NewFlagSet("queues diagnose", flag.ContinueOnError)
 		fs.SetOutput(stderr)
-		attempt := fs.Int64("attempt-id", 0, "Inspect the exact queue attempt ID from history")
+		attempt := fs.String("attempt-id", "", "Inspect the exact queue attempt UUIDv7 from history")
 		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		if fs.NArg() != 2 || *attempt < 0 {
+		if fs.NArg() != 2 {
 			return fmt.Errorf("usage: mergerail queues diagnose [--attempt-id ID] [--json] <owner/repo> <pr>")
 		}
 		owner, repo, err := parseRepoArg(fs.Arg(0))
@@ -418,7 +418,7 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		if err != nil || pr < 1 {
 			return fmt.Errorf("pr must be a positive integer")
 		}
-		result, err := cli.QueueItemDiagnostics(ctx, owner, repo, pr, *attempt)
+		result, err := cli.QueueItemDiagnostics(ctx, owner, repo, pr, strings.TrimSpace(*attempt))
 		if err != nil {
 			return err
 		}
@@ -517,7 +517,7 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 }
 
 func printQueueItemDiagnostics(w io.Writer, result generated.QueueItemDiagnostics) {
-	outf(w, "%s #%d (attempt %d): %s / %s\n", result.RepoFullName, result.PrNumber, result.AttemptID, result.State, result.Reason)
+	outf(w, "%s #%d (attempt %s): %s / %s\n", result.RepoFullName, result.PrNumber, result.AttemptID, result.State, result.Reason)
 	outf(w, "Observed %s\n", result.ObservedAt.Format(time.RFC3339))
 	if result.Since != nil {
 		outf(w, "Since %s\n", result.Since.Format(time.RFC3339))
@@ -820,7 +820,7 @@ func runTokens(ctx context.Context, opts globalOpts, args []string, stdout, stde
 			if t.RevokedAt != nil {
 				status = "revoked"
 			}
-			outf(stdout, "#%-3d %-24s role=%-8s prefix=%-12s status=%-7s scopes=%v\n",
+			outf(stdout, "%-36s %-24s role=%-8s prefix=%-12s status=%-7s scopes=%v\n",
 				t.ID, t.Name, t.Role, t.TokenPrefix, status, t.Scopes)
 		}
 		return nil
@@ -856,14 +856,14 @@ func runTokens(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		if *asJSON {
 			return writeJSON(stdout, res)
 		}
-		outf(stdout, "Created token #%d (%s, role=%s)\nToken (shown once): %s\n", res.Token.ID, res.Token.Name, res.Token.Role, res.PlainToken)
+		outf(stdout, "Created token %s (%s, role=%s)\nToken (shown once): %s\n", res.Token.ID, res.Token.Name, res.Token.Role, res.PlainToken)
 		return nil
 	case "revoke":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: mergerail tokens revoke <id>")
 		}
-		id, err := strconv.Atoi(args[1])
-		if err != nil || id <= 0 {
+		id := strings.TrimSpace(args[1])
+		if id == "" {
 			return fmt.Errorf("invalid token id %q", args[1])
 		}
 		res, err := cli.RevokeAPIToken(ctx, id)
@@ -908,7 +908,7 @@ func runPasskeys(ctx context.Context, opts globalOpts, args []string, stdout, st
 			if pk.LastUsedAt != nil {
 				lastUsed = pk.LastUsedAt.Format("2006-01-02 15:04:05")
 			}
-			outf(stdout, "#%-3d %-28s user=%-14s synced=%-5v last_used=%s\n",
+			outf(stdout, "%-36s %-28s user=%-14s synced=%-5v last_used=%s\n",
 				pk.ID, pk.Name, pk.Username, pk.BackupState, lastUsed)
 		}
 		return nil
@@ -916,8 +916,8 @@ func runPasskeys(ctx context.Context, opts globalOpts, args []string, stdout, st
 		if len(args) < 2 {
 			return fmt.Errorf("usage: mergerail passkeys delete <id> [--json]")
 		}
-		id, err := strconv.Atoi(args[1])
-		if err != nil || id <= 0 {
+		id := strings.TrimSpace(args[1])
+		if id == "" {
 			return fmt.Errorf("invalid passkey id %q", args[1])
 		}
 		fs := flag.NewFlagSet("passkeys delete", flag.ContinueOnError)

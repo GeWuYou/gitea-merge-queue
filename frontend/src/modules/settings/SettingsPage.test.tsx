@@ -50,7 +50,7 @@ describe('SettingsPage admin workspace', () => {
       auth_required: true,
       authenticated: true,
       user: {
-        id: 1,
+        id: '0195b4e2-3d9a-7000-8000-000000000001',
         username: 'admin',
         display_name: 'Admin',
         role: 'admin',
@@ -72,7 +72,7 @@ describe('SettingsPage admin workspace', () => {
       auth_required: true,
       authenticated: true,
       user: {
-        id: 2,
+        id: '0195b4e2-3d9a-7000-8000-000000000002',
         username: 'viewer',
         display_name: 'Viewer',
         role: 'viewer',

@@ -26,7 +26,7 @@ func (s *Server) resolveNamingSampleContext(
 		return fallback, generated.BuiltinSample
 	}
 
-	var targetID int64
+	var targetID string
 	if candidateRefPtr != nil && strings.TrimSpace(*candidateRefPtr) != "" {
 		if space, id, pErr := domain.ParseRef(*candidateRefPtr); pErr == nil && space == domain.RefSpaceCandidate {
 			targetID = id
@@ -36,7 +36,7 @@ func (s *Server) resolveNamingSampleContext(
 	var chosen *domain.QueueBatch
 	if active, err := s.store.ListActiveBatchesByRepo(ctx, fullName); err == nil {
 		for i := range active {
-			if targetID == 0 || active[i].ID == targetID {
+			if targetID == "" || active[i].ID == targetID {
 				chosen = &active[i]
 				break
 			}
@@ -46,7 +46,7 @@ func (s *Server) resolveNamingSampleContext(
 		since := time.Now().Add(-7 * 24 * time.Hour)
 		if recent, err := s.store.ListBatchesSince(ctx, &since, fullName); err == nil {
 			for i := len(recent) - 1; i >= 0; i-- {
-				if targetID == 0 || recent[i].ID == targetID {
+				if targetID == "" || recent[i].ID == targetID {
 					chosen = &recent[i]
 					break
 				}

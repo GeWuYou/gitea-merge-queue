@@ -22,10 +22,11 @@
     "boundaries:check": "bun run checks/check-module-boundaries.ts",
     "file-size:check": "bun run checks/check-file-size-budget.ts",
     "event-parity:check": "bun run checks/check-event-kind-parity.ts",
+    "identifiers:check": "bun run checks/check-identifiers.ts",
     "performance:check": "bun run checks/check-performance-budget.ts",
     "brand:export": "bun run scripts/export-brand-assets.ts",
     "test": "vitest run",
-    "check:all": "bun run typecheck && bun run lint && bun run format:check && bun run stylelint && bun run deadcode:check && bun run dupcode:check && bun run theme-tokens:check && bun run design-tokens:check && bun run governance:check && bun run a11y:check && bun run skeleton:check && bun run boundaries:check && bun run file-size:check && bun run event-parity:check && bun run test && bun run build && bun run mock-exclusion:check && bun run performance:check",
+    "check:all": "bun run typecheck && bun run lint && bun run format:check && bun run stylelint && bun run deadcode:check && bun run dupcode:check && bun run theme-tokens:check && bun run design-tokens:check && bun run governance:check && bun run a11y:check && bun run skeleton:check && bun run boundaries:check && bun run file-size:check && bun run event-parity:check && bun run identifiers:check && bun run test && bun run build && bun run mock-exclusion:check && bun run performance:check",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -174,7 +174,7 @@ func (s *observedStore) UpsertUserByExternal(ctx context.Context, u domain.User,
 	return out, err
 }
 
-func (s *observedStore) UpdateUserRoleAndStatus(ctx context.Context, id int64, role string, disabled bool) (domain.User, error) {
+func (s *observedStore) UpdateUserRoleAndStatus(ctx context.Context, id string, role string, disabled bool) (domain.User, error) {
 	out, err := s.Store.UpdateUserRoleAndStatus(ctx, id, role, disabled)
 	if err == nil {
 		s.broker.Publish(TopicAccess)
@@ -206,7 +206,7 @@ func (s *observedStore) CreateAPIToken(ctx context.Context, tok domain.APIToken)
 	return out, err
 }
 
-func (s *observedStore) RevokeAPIToken(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error {
+func (s *observedStore) RevokeAPIToken(ctx context.Context, id string, ownerUserID string, allowAny bool) error {
 	err := s.Store.RevokeAPIToken(ctx, id, ownerUserID, allowAny)
 	if err == nil {
 		s.broker.Publish(TopicAccess)
@@ -222,7 +222,7 @@ func (s *observedStore) CreatePasskey(ctx context.Context, pk domain.PasskeyCred
 	return out, err
 }
 
-func (s *observedStore) RenamePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool, name string) (domain.PasskeyCredential, error) {
+func (s *observedStore) RenamePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool, name string) (domain.PasskeyCredential, error) {
 	out, err := s.Store.RenamePasskey(ctx, id, ownerUserID, allowAny, name)
 	if err == nil {
 		s.broker.Publish(TopicAccess)
@@ -230,7 +230,7 @@ func (s *observedStore) RenamePasskey(ctx context.Context, id int64, ownerUserID
 	return out, err
 }
 
-func (s *observedStore) DeletePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error {
+func (s *observedStore) DeletePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool) error {
 	err := s.Store.DeletePasskey(ctx, id, ownerUserID, allowAny)
 	if err == nil {
 		s.broker.Publish(TopicAccess)
@@ -238,7 +238,7 @@ func (s *observedStore) DeletePasskey(ctx context.Context, id int64, ownerUserID
 	return err
 }
 
-func (s *observedStore) ApproveCLIAuthRequest(ctx context.Context, id string, userID int64, role string, scopes []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time) (domain.CLIAuthRequest, error) {
+func (s *observedStore) ApproveCLIAuthRequest(ctx context.Context, id string, userID string, role string, scopes []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time) (domain.CLIAuthRequest, error) {
 	out, err := s.Store.ApproveCLIAuthRequest(ctx, id, userID, role, scopes, expiresInDays, authCodeHash, authCodeExpiresAt)
 	if err == nil {
 		s.broker.Publish(TopicAccess)

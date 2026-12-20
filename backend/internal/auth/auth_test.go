@@ -20,7 +20,8 @@ func TestJWT_SignVerifyAndRejectAlgNoneAndExpired(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 
-	tok, err := IssueAccessToken(secret, 42, "alice", "operator", "fam-1", now, 15*time.Minute)
+	userID := "0195b4e2-3d9a-7000-8000-000000000042"
+	tok, err := IssueAccessToken(secret, userID, "alice", "operator", "fam-1", now, 15*time.Minute)
 	if err != nil {
 		t.Fatalf("IssueAccessToken: %v", err)
 	}
@@ -29,7 +30,7 @@ func TestJWT_SignVerifyAndRejectAlgNoneAndExpired(t *testing.T) {
 		t.Fatalf("VerifyAccessToken valid: %v", err)
 	}
 	uid, _ := claims.UserID()
-	if uid != 42 || claims.Username != "alice" || claims.Role != "operator" || claims.SessionID != "fam-1" {
+	if uid != userID || claims.Username != "alice" || claims.Role != "operator" || claims.SessionID != "fam-1" {
 		t.Fatalf("unexpected claims: %+v", claims)
 	}
 
@@ -166,7 +167,7 @@ func TestRBACCapabilitiesAndScopedAPIToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	viewer := Actor{UserID: 1, Username: "v", Role: RoleViewer, Capabilities: CapabilitiesForRole(RoleViewer)}
+	viewer := Actor{UserID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "v", Role: RoleViewer, Capabilities: CapabilitiesForRole(RoleViewer)}
 	if err := Authorize(&viewer, CapDashboardRead); err != nil {
 		t.Fatalf("viewer should read dashboard: %v", err)
 	}

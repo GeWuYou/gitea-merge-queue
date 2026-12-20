@@ -7,15 +7,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
-	"github.com/google/uuid"
 )
 
 const (
@@ -65,44 +63,6 @@ type CLIAuthPollResult struct {
 	Status          string // "approved" | "authorization_pending" | "slow_down" | "access_denied" | "expired_token"
 	PollIntervalSec int
 	Token           *TokenPair
-}
-
-// ValidateLoopbackURI strictly validates an RFC 8252 loopback redirect URI for CLI OAuth2:
-// ONLY scheme "http", host "127.0.0.1" or "::1", port 1024..65535, exact path "/callback",
-// and empty userinfo, query, and fragment.
-func ValidateLoopbackURI(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", fmt.Errorf("%w: loopback_uri is required for loopback mode", domain.ErrInvalidPolicy)
-	}
-	if strings.ContainsAny(trimmed, " \t\r\n?#") {
-		return "", fmt.Errorf("%w: loopback_uri must not contain whitespace, query, or fragment", domain.ErrInvalidPolicy)
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil {
-		return "", fmt.Errorf("%w: malformed loopback_uri", domain.ErrInvalidPolicy)
-	}
-	if u.Scheme != "http" {
-		return "", fmt.Errorf("%w: loopback_uri scheme must be http", domain.ErrInvalidPolicy)
-	}
-	if u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", fmt.Errorf("%w: loopback_uri must not include userinfo, query, or fragment", domain.ErrInvalidPolicy)
-	}
-	if u.Path != "/callback" || u.RawPath != "" {
-		return "", fmt.Errorf("%w: loopback_uri path must be /callback", domain.ErrInvalidPolicy)
-	}
-	host, portStr, err := net.SplitHostPort(u.Host)
-	if err != nil {
-		return "", fmt.Errorf("%w: loopback_uri must include an explicit port", domain.ErrInvalidPolicy)
-	}
-	if host != "127.0.0.1" && host != "::1" {
-		return "", fmt.Errorf("%w: loopback_uri host must be 127.0.0.1 or ::1", domain.ErrInvalidPolicy)
-	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil || strconv.Itoa(port) != portStr || port < 1024 || port > 65535 {
-		return "", fmt.Errorf("%w: loopback_uri port must be between 1024 and 65535", domain.ErrInvalidPolicy)
-	}
-	return "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/callback", nil
 }
 
 // ComputePKCES256Challenge computes the RFC 7636 S256 code challenge for verifier.
@@ -223,7 +183,10 @@ func (s *Service) StartCLIAuth(ctx context.Context, in CLIAuthStartInput, r *htt
 		return CLIAuthStartResult{}, fmt.Errorf("%w: unsupported mode %q", domain.ErrInvalidPolicy, in.Mode)
 	}
 
-	reqID := uuid.NewString()
+	reqID, err := businessid.New()
+	if err != nil {
+		return CLIAuthStartResult{}, err
+	}
 	deviceCode, err := randomTokenString(32)
 	if err != nil {
 		return CLIAuthStartResult{}, err
@@ -369,7 +332,7 @@ func (s *Service) ApproveCLIAuthRequest(
 	}
 
 	userID := actor.UserID
-	if userID <= 0 {
+	if userID == "" {
 		u, uErr := s.store.EnsureBreakGlassUser(ctx)
 		if uErr != nil {
 			return CLIAuthApproveResult{}, uErr
@@ -698,7 +661,10 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 		days = MaxCLIRefreshDays
 	}
 	refreshExp := now.Add(time.Duration(days) * 24 * time.Hour)
-	familyID := uuid.NewString()
+	familyID, err := businessid.New()
+	if err != nil {
+		return TokenPair{}, err
+	}
 	rawRefresh, err := randomTokenString(32)
 	if err != nil {
 		return TokenPair{}, err
@@ -740,7 +706,7 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 		Action:     domain.AuditActionCLIExchanged,
 		Result:     domain.AuditResultSuccess,
 		ActorType:  domain.AuditActorCLI,
-		ActorID:    strconv.FormatInt(user.ID, 10),
+		ActorID:    user.ID,
 		ActorName:  user.Username,
 		TargetType: "session",
 		TargetID:   shortID(familyID),

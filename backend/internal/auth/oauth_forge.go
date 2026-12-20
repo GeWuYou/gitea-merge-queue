@@ -216,10 +216,10 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 			Action:       domain.AuditActionLoginFailed,
 			Result:       domain.AuditResultDenied,
 			ActorType:    domain.AuditActorUser,
-			ActorID:      strconv.FormatInt(user.ID, 10),
+			ActorID:      user.ID,
 			ActorName:    user.Username,
 			TargetType:   "user",
-			TargetID:     strconv.FormatInt(user.ID, 10),
+			TargetID:     user.ID,
 			IPAddress:    c.ClientIP(),
 			RequestID:    requestid.FromContext(c),
 			Summary:      fmt.Sprintf("Denied %s OAuth2 sign-in for disabled user %s", forge.DisplayName(s.opts.ForgeType), user.Username),
@@ -241,7 +241,7 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 		Action:       domain.AuditActionOAuthLogin,
 		Result:       domain.AuditResultSuccess,
 		ActorType:    domain.AuditActorUser,
-		ActorID:      strconv.FormatInt(user.ID, 10),
+		ActorID:      user.ID,
 		ActorName:    user.Username,
 		TargetType:   "session",
 		TargetID:     shortID(pair.Actor.SessionFamilyID),
@@ -357,8 +357,8 @@ func (s *Service) requestForgeOAuthToken(ctx context.Context, form url.Values) (
 	return out, nil
 }
 
-func (s *Service) persistForgeOAuthToken(ctx context.Context, userID int64, tok forgeOAuthToken) {
-	if userID <= 0 || tok.AccessToken == "" {
+func (s *Service) persistForgeOAuthToken(ctx context.Context, userID string, tok forgeOAuthToken) {
+	if strings.TrimSpace(userID) == "" || tok.AccessToken == "" {
 		return
 	}
 	accessEnc, err := s.encryptOAuthSecret(tok.AccessToken)
@@ -379,8 +379,8 @@ func (s *Service) persistForgeOAuthToken(ctx context.Context, userID int64, tok 
 
 // GetUserForgeAccessToken decrypts the user's cached Forge OAuth2 access token,
 // refreshing it transparently when near expiry.
-func (s *Service) GetUserForgeAccessToken(ctx context.Context, userID int64) (string, bool, error) {
-	if userID <= 0 {
+func (s *Service) GetUserForgeAccessToken(ctx context.Context, userID string) (string, bool, error) {
+	if strings.TrimSpace(userID) == "" {
 		return "", false, nil
 	}
 	accessEnc, refreshEnc, expiresAt, err := s.store.GetUserGiteaOAuthToken(ctx, userID)

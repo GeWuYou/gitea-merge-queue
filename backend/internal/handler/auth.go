@@ -6,7 +6,6 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
-	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/gin-gonic/gin"
 )
@@ -97,32 +96,20 @@ func (s *Server) Login(ctx context.Context, request generated.LoginRequestObject
 		}
 		if ok, retry := s.authSvc.AllowLoginRate(ip); !ok {
 			return rateLimitedLoginResponse{
-				body: generated.ErrorResponse{
-					Code:      "rate_limited",
-					Message:   "too many login attempts; try again later",
-					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-				},
+				body:       buildErrorResponse(ctx, "rate_limited", "too many login attempts; try again later"),
 				retryAfter: auth.FormatRetryAfter(retry),
 			}, nil
 		}
 	}
 
 	if request.Body == nil || !s.authSvc.AdminTokenEnabled() {
-		return generated.Login401JSONResponse{
-			Code:      "unauthorized",
-			Message:   "admin token login is not enabled or missing token",
-			RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-		}, nil
+		return generated.Login401JSONResponse(buildErrorResponse(ctx, "unauthorized", "admin token login is not enabled or missing token")), nil
 	}
 
 	reqCtx := requestContext(ctx)
 	pair, err := s.authSvc.LoginWithAdminToken(reqCtx, request.Body.Token, ua, ip)
 	if err != nil {
-		return generated.Login401JSONResponse{ //nolint:nilerr // oapi-codegen strict handler encodes auth failure as 401 response
-			Code:      "unauthorized",
-			Message:   "invalid admin token",
-			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-		}, nil
+		return generated.Login401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "invalid admin token")), nil //nolint:nilerr // oapi-codegen strict handler encodes auth failure as 401 response
 	}
 	userProfile := s.actorToUserProfile(reqCtx, pair.Actor)
 	caps := auth.CapabilityStrings(pair.Actor.Capabilities)
@@ -155,11 +142,7 @@ func (s *Server) RefreshAuth(ctx context.Context, _ generated.RefreshAuthRequest
 		}
 		if ok, retry := s.authSvc.AllowRefreshRate(ip); !ok {
 			return rateLimitedLoginResponse{
-				body: generated.ErrorResponse{
-					Code:      "rate_limited",
-					Message:   "too many refresh attempts",
-					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-				},
+				body:       buildErrorResponse(ctx, "rate_limited", "too many refresh attempts"),
 				retryAfter: auth.FormatRetryAfter(retry),
 			}, nil
 		}
@@ -176,13 +159,10 @@ func (s *Server) RefreshAuth(ctx context.Context, _ generated.RefreshAuthRequest
 				code = "token_reused"
 				msg = "refresh token replay detected; session family revoked"
 			}
+			errResp := buildErrorResponse(reqCtx, code, msg)
 			return clearAuthCookieResponse{
-				req: httpReq,
-				err401: &generated.ErrorResponse{
-					Code:      code,
-					Message:   msg,
-					RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-				},
+				req:    httpReq,
+				err401: &errResp,
 			}, nil
 		}
 		return nil, err
@@ -282,7 +262,7 @@ func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusReq
 }
 
 func (s *Server) actorToUserProfile(ctx context.Context, a auth.Actor) *generated.UserProfile {
-	if a.UserID > 0 {
+	if a.UserID != "" {
 		if u, err := s.store.GetUserByID(ctx, a.UserID); err == nil && u != nil {
 			p := s.toUserProfileDTO(*u)
 			return &p
@@ -297,7 +277,7 @@ func (s *Server) actorToUserProfile(ctx context.Context, a auth.Actor) *generate
 		avatar = s.authSvc.RewritePublicURL(avatar)
 	}
 	return &generated.UserProfile{
-		ID:          int(a.UserID),
+		ID:          a.UserID,
 		Username:    a.Username,
 		DisplayName: display,
 		AvatarURL:   strPtrOrNil(avatar),

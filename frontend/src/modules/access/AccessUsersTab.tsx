@@ -35,7 +35,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
   const [pageSize, setPageSize] = useState(20)
 
   const updateUserMut = useMutation({
-    mutationFn: ({ id, role, disabled }: { id: number; role: UserRole; disabled: boolean }) =>
+    mutationFn: ({ id, role, disabled }: { id: string; role: UserRole; disabled: boolean }) =>
       api.updateUser(id, { role, disabled }),
     onSuccess: () => {
       showToast('success', t.access.userUpdated)

@@ -75,11 +75,11 @@ func (s BatchState) IsTerminal() bool {
 
 // QueueBatch tracks a group of PRs tested together on an ephemeral batch PR.
 type QueueBatch struct {
-	ID             int64          `json:"id"`
+	ID             string         `json:"id"`
 	RepoFullName   string         `json:"repo_full_name"`
 	BaseBranch     string         `json:"base_branch"`
 	BaseSHA        string         `json:"base_sha"`
-	ParentBatchID  int64          `json:"parent_batch_id,omitempty"`
+	ParentBatchID  string         `json:"parent_batch_id,omitempty"`
 	TrainPosition  int            `json:"train_position,omitempty"`
 	BatchBranch    string         `json:"batch_branch"`
 	BatchPRNumber  int            `json:"batch_pr_number"`
@@ -143,7 +143,7 @@ func ClassifyEjectReason(reason string) EjectCategory {
 
 // QueueItem represents a single PR tracked by the merge queue.
 type QueueItem struct {
-	ID                 int64         `json:"id"`
+	ID                 string        `json:"id"`
 	RepoFullName       string        `json:"repo_full_name"`
 	PRNumber           int           `json:"pr_number"`
 	BaseBranch         string        `json:"base_branch"`
@@ -162,7 +162,7 @@ type QueueItem struct {
 	AuthorPushCount    int           `json:"author_push_count"`
 	ConflictCheckCount int           `json:"conflict_check_count"`
 	BranchUpdateCount  int           `json:"branch_update_count"`
-	BatchID            int64         `json:"batch_id,omitempty"`
+	BatchID            string        `json:"batch_id,omitempty"`
 	ForceSerial        bool          `json:"force_serial,omitempty"`
 	EjectCategory      EjectCategory `json:"eject_category,omitempty"`
 	MergedByQueue      bool          `json:"merged_by_queue"`
@@ -239,7 +239,7 @@ type RepoKindCount struct {
 
 // AuditEvent captures an immutable queue state transition event.
 type AuditEvent struct {
-	ID           int64     `json:"id"`
+	ID           string    `json:"id"`
 	RepoFullName string    `json:"repo_full_name"`
 	PRNumber     int       `json:"pr_number"`
 	Kind         string    `json:"kind"`
@@ -254,7 +254,7 @@ type AuditEvent struct {
 
 // SecurityAuditLog captures an append-only security or administrative audit record.
 type SecurityAuditLog struct {
-	ID           int64                  `json:"id"`
+	ID           string                 `json:"id"`
 	Category     SecurityAuditCategory  `json:"category"`
 	Action       SecurityAuditAction    `json:"action"`
 	Result       SecurityAuditResult    `json:"result"`
@@ -272,22 +272,25 @@ type SecurityAuditLog struct {
 
 // SecurityAuditFilter filters paginated security audit log queries.
 type SecurityAuditFilter struct {
-	Category   string
-	Action     string
-	Result     string
-	Actor      string
-	TargetType string
-	TargetID   string
-	Query      string
-	Since      *time.Time
-	Until      *time.Time
-	Limit      int
-	Offset     int
+	Category        string
+	Action          string
+	Result          string
+	Actor           string
+	TargetType      string
+	TargetID        string
+	Query           string
+	Since           *time.Time
+	Until           *time.Time
+	Limit           int
+	Offset          int
+	CursorCreatedAt string
+	CursorID        string
+	FetchExtra      bool
 }
 
 // User represents a console user authenticated via Gitea OAuth2 or break-glass token.
 type User struct {
-	ID          int64     `json:"id"`
+	ID          string    `json:"id"`
 	Username    string    `json:"username"`
 	DisplayName string    `json:"display_name"`
 	AvatarURL   string    `json:"avatar_url"`
@@ -303,12 +306,12 @@ type User struct {
 
 // AuthSession represents one refresh token rotation record within a session family.
 type AuthSession struct {
-	ID            int64     `json:"id"`
+	ID            string    `json:"id"`
 	FamilyID      string    `json:"family_id"`
-	UserID        int64     `json:"user_id"`
+	UserID        string    `json:"user_id"`
 	Username      string    `json:"username,omitempty"`
 	TokenHash     string    `json:"-"`
-	RotatedFromID int64     `json:"rotated_from_id,omitempty"`
+	RotatedFromID string    `json:"rotated_from_id,omitempty"`
 	ConsumedAt    time.Time `json:"consumed_at,omitempty"`
 	RevokedAt     time.Time `json:"revoked_at,omitempty"`
 	ExpiresAt     time.Time `json:"expires_at"`
@@ -324,7 +327,7 @@ type AuthSession struct {
 // AuthSessionFamilyStatus describes the active state and scope caps of a session family.
 type AuthSessionFamilyStatus struct {
 	FamilyID    string
-	UserID      int64
+	UserID      string
 	Active      bool
 	SessionKind string
 	ClientName  string
@@ -368,7 +371,7 @@ type CLIAuthRequest struct {
 	RequestedIP         string               `json:"requested_ip"`
 	RequestedPreset     string               `json:"requested_preset,omitempty"`
 	Status              CLIAuthRequestStatus `json:"status"`
-	ApprovedUserID      int64                `json:"approved_user_id,omitempty"`
+	ApprovedUserID      string               `json:"approved_user_id,omitempty"`
 	ApprovedRole        string               `json:"approved_role,omitempty"`
 	ApprovedScopes      []string             `json:"approved_scopes,omitempty"`
 	ApprovedExpiresDays int                  `json:"approved_expires_in_days,omitempty"`
@@ -391,9 +394,9 @@ func (r CLIAuthRequest) Mode() string {
 
 // APIToken represents a revocable service/automation API token (mrk_...).
 type APIToken struct {
-	ID          int64      `json:"id"`
+	ID          string     `json:"id"`
 	Name        string     `json:"name"`
-	UserID      int64      `json:"user_id"`
+	UserID      string     `json:"user_id"`
 	Username    string     `json:"username,omitempty"`
 	Role        string     `json:"role"`
 	Scopes      []string   `json:"scopes"`
@@ -407,8 +410,8 @@ type APIToken struct {
 
 // PasskeyCredential represents a WebAuthn / FIDO2 discoverable passkey bound to a console user.
 type PasskeyCredential struct {
-	ID              int64      `json:"id"`
-	UserID          int64      `json:"user_id"`
+	ID              string     `json:"id"`
+	UserID          string     `json:"user_id"`
 	Username        string     `json:"username,omitempty"`
 	Name            string     `json:"name"`
 	CredentialID    string     `json:"credential_id"`

@@ -79,11 +79,11 @@ func TestQueueDiagnosticsUsesRecordedAttemptAndLocalEvidence(t *testing.T) {
 		}
 		return item
 	}
-	read := func(pr int, attemptID int64, token string) *httptest.ResponseRecorder {
+	read := func(pr int, attemptID string, token string) *httptest.ResponseRecorder {
 		t.Helper()
 		path := fmt.Sprintf("/api/v1/queues/acme/widget/items/%d/diagnostics", pr)
-		if attemptID > 0 {
-			path += fmt.Sprintf("?attempt_id=%d", attemptID)
+		if attemptID != "" {
+			path += "?attempt_id=" + attemptID
 		}
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		if token != "" {
@@ -93,7 +93,7 @@ func TestQueueDiagnosticsUsesRecordedAttemptAndLocalEvidence(t *testing.T) {
 		r.ServeHTTP(rec, req)
 		return rec
 	}
-	check := func(pr int, attemptID int64, reason generated.QueueDiagnosticReason) generated.QueueItemDiagnostics {
+	check := func(pr int, attemptID string, reason generated.QueueDiagnosticReason) generated.QueueItemDiagnostics {
 		t.Helper()
 		rec := read(pr, attemptID, "local-fixture-key")
 		var result generated.QueueItemDiagnostics
@@ -110,12 +110,12 @@ func TestQueueDiagnosticsUsesRecordedAttemptAndLocalEvidence(t *testing.T) {
 	}
 
 	save(1, domain.StateQueued, nil)
-	full := check(1, 0, generated.QueueDiagnosticReasonRunnerPoolFull)
+	full := check(1, "", generated.QueueDiagnosticReasonRunnerPoolFull)
 	if full.Pool == nil || full.Pool.Active != 1 || full.Pool.MaxActive != 1 || full.Since != nil {
 		t.Fatalf("pool evidence should be current occupancy with unknown onset: %+v", full)
 	}
 	save(2, domain.StateWaitingDep, func(item *domain.QueueItem) { item.DependsOn = []int{1} })
-	dep := check(2, 0, generated.QueueDiagnosticReasonWaitingDependencies)
+	dep := check(2, "", generated.QueueDiagnosticReasonWaitingDependencies)
 	if dep.Dependencies == nil || len(*dep.Dependencies) != 1 || (*dep.Dependencies)[0] != 1 {
 		t.Fatalf("missing dependency evidence: %+v", dep)
 	}
@@ -125,13 +125,13 @@ func TestQueueDiagnosticsUsesRecordedAttemptAndLocalEvidence(t *testing.T) {
 			Summary: "Required checks have not appeared",
 		}
 	})
-	check(3, 0, generated.QueueDiagnosticReasonChecksNotSeen)
+	check(3, "", generated.QueueDiagnosticReasonChecksNotSeen)
 	pr.CIObservation.Reason = "checks_running"
 	pr.CIObservation.URL = "https://forge.test/acme/widget/actions/runs/4"
 	if err := st.UpdateQueueItem(ctx, pr); err != nil {
 		t.Fatal(err)
 	}
-	running := check(3, 0, generated.QueueDiagnosticReasonChecksRunning)
+	running := check(3, "", generated.QueueDiagnosticReasonChecksRunning)
 	if running.Evidence[0].URL == nil || !running.ObservedAt.Equal(fresh) {
 		t.Fatalf("missing exact CI evidence: %+v", running)
 	}
@@ -139,20 +139,20 @@ func TestQueueDiagnosticsUsesRecordedAttemptAndLocalEvidence(t *testing.T) {
 	if err := st.UpdateQueueItem(ctx, pr); err != nil {
 		t.Fatal(err)
 	}
-	check(3, 0, generated.QueueDiagnosticReasonUnknown)
+	check(3, "", generated.QueueDiagnosticReasonUnknown)
 	pr.CIObservation.ObservedAt = fresh
 	pr.HeadSHA = "fresh-unobserved-head"
 	if err := st.UpdateQueueItem(ctx, pr); err != nil {
 		t.Fatal(err)
 	}
-	check(3, 0, generated.QueueDiagnosticReasonUnknown)
+	check(3, "", generated.QueueDiagnosticReasonUnknown)
 
 	pr.State = domain.StateMerging
 	pr.MergeAttemptMethod = "merge"
 	if err := st.UpdateQueueItem(ctx, pr); err != nil {
 		t.Fatal(err)
 	}
-	check(3, 0, generated.QueueDiagnosticReasonMergeConfirmationPending)
+	check(3, "", generated.QueueDiagnosticReasonMergeConfirmationPending)
 
 	old := save(4, domain.StateEjected, func(item *domain.QueueItem) {
 		item.CompletedAt = fresh
@@ -172,13 +172,13 @@ func TestQueueDiagnosticsUsesRecordedAttemptAndLocalEvidence(t *testing.T) {
 	if failure.AttemptID != old.ID || failure.State != "EJECTED" || !failure.ObservedAt.Equal(fresh) || len(failure.Evidence) != 1 {
 		t.Fatalf("history attempt was overwritten: %+v", failure)
 	}
-	if got := check(4, 0, generated.QueueDiagnosticReasonWaitingDependencies); got.AttemptID != current.ID || len(got.Evidence) != 2 {
+	if got := check(4, "", generated.QueueDiagnosticReasonWaitingDependencies); got.AttemptID != current.ID || len(got.Evidence) != 2 {
 		t.Fatalf("default did not select current attempt: %+v", got)
 	}
 	if got := read(4, pr.ID, "local-fixture-key"); got.Code != http.StatusNotFound {
 		t.Fatalf("mismatched attempt ID returned %d: %s", got.Code, got.Body.String())
 	}
-	if got := read(4, 0, ""); got.Code != http.StatusUnauthorized {
+	if got := read(4, "", ""); got.Code != http.StatusUnauthorized {
 		t.Fatalf("missing credentials returned %d", got.Code)
 	}
 }

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
-	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/notify"
@@ -47,6 +47,8 @@ type Server struct {
 	realtime        *realtime.Broker
 	streamHeartbeat time.Duration
 	runtimeInfo     RuntimeInfo
+	cursorKeyOnce   sync.Once
+	cursorKey       []byte
 }
 
 var _ generated.StrictServerInterface = (*Server)(nil)
@@ -167,12 +169,7 @@ func (s *Server) GetReady(ctx context.Context, _ generated.GetReadyRequestObject
 		}
 	}
 	if !dbOK || !forgeOK {
-		reqID := diagnostics.RequestID(ctx)
-		return generated.GetReady503JSONResponse{
-			Code:      "not_ready",
-			Message:   "database or forge connectivity check failed",
-			RequestID: strPtrOrNil(reqID),
-		}, nil
+		return generated.GetReady503JSONResponse(buildErrorResponse(ctx, "not_ready", "database or forge connectivity check failed")), nil
 	}
 	return generated.GetReady200JSONResponse{
 		Status:   "ready",

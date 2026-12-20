@@ -117,7 +117,7 @@ func CountPoolActive(allOpen []domain.QueueItem, batches []domain.QueueBatch, po
 	}
 	serialBranches := make(map[string]struct{})
 	for _, it := range allOpen {
-		if !it.State.IsActive() || it.BatchID > 0 {
+		if !it.State.IsActive() || it.BatchID != "" {
 			continue
 		}
 		if !itemBelongsToPool(it.RepoFullName, pool, resolvePool) {

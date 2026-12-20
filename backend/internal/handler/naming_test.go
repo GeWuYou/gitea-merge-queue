@@ -167,7 +167,7 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 	// 5. MCP tools end-to-end (including JSON null -> reset_slots auto-mapping).
 	mcpSrv := mcpserver.New(handler.NewMCPBackend(srv), "test")
 	adminActor := auth.Actor{
-		UserID:       1,
+		UserID:       "0195b4e2-3d9a-7000-8000-000000000001",
 		Username:     "ai-agent",
 		DisplayName:  "AI Agent",
 		Role:         auth.RoleAdmin,

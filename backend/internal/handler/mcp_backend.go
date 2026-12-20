@@ -95,10 +95,9 @@ func (b *mcpBackend) ListQueues(ctx context.Context) (generated.QueueListRespons
 	return generated.QueueListResponse{}, fmt.Errorf("unexpected response type %T", resp)
 }
 
-func (b *mcpBackend) QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID int64) (generated.QueueItemDiagnostics, error) {
+func (b *mcpBackend) QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID string) (generated.QueueItemDiagnostics, error) {
 	var params generated.GetQueueItemDiagnosticsParams
-	if attemptID > 0 {
-		id := attemptID
+	if id := strings.TrimSpace(attemptID); id != "" {
 		params.AttemptID = &id
 	}
 	resp, err := b.srv.GetQueueItemDiagnostics(ctx, generated.GetQueueItemDiagnosticsRequestObject{

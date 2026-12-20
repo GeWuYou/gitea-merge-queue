@@ -513,8 +513,9 @@ func TestCLIAuthCrossModeBypassRejected(t *testing.T) {
 
 	// Even if a loopback request has a known device_code in SQLite, PollCLIAuth MUST reject it!
 	knownDeviceCode := "known-loopback-device-code-secret"
+	lbReqID := "0195b4e2-3d9a-7000-8000-000000000101"
 	if _, err := st.CreateCLIAuthRequest(ctx, domain.CLIAuthRequest{
-		ID:             "lb-known-dev",
+		ID:             lbReqID,
 		UserCode:       "LBAA-2222",
 		DeviceCodeHash: hashSecret(knownDeviceCode),
 		CodeChallenge:  challenge,
@@ -528,7 +529,7 @@ func TestCLIAuthCrossModeBypassRejected(t *testing.T) {
 	if _, err := svc.PollCLIAuth(ctx, knownDeviceCode, verifier, "CLI", "127.0.0.1"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("PollCLIAuth on pending loopback request expected ErrUnauthorized, got %v", err)
 	}
-	if _, err := svc.ApproveCLIAuthRequest(ctx, "lb-known-dev", webAdmin, RoleViewer, nil, 7); err != nil {
+	if _, err := svc.ApproveCLIAuthRequest(ctx, lbReqID, webAdmin, RoleViewer, nil, 7); err != nil {
 		t.Fatalf("ApproveCLIAuthRequest loopback: %v", err)
 	}
 	if _, err := svc.PollCLIAuth(ctx, knownDeviceCode, verifier, "CLI", "127.0.0.1"); !errors.Is(err, domain.ErrUnauthorized) {
@@ -538,7 +539,7 @@ func TestCLIAuthCrossModeBypassRejected(t *testing.T) {
 	// 2. Device request must NOT be exchangeable via ExchangeCLIAuthCode, even if auth_code_hash were populated!
 	knownAuthCode := "known-device-auth-code-secret"
 	if _, err := st.CreateCLIAuthRequest(ctx, domain.CLIAuthRequest{
-		ID:                "dev-known-code",
+		ID:                "0195b4e2-3d9a-7000-8000-000000000102",
 		UserCode:          "DVAA-3333",
 		DeviceCodeHash:    hashSecret("dev-known-code-device"),
 		CodeChallenge:     challenge,

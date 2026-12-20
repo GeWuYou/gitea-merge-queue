@@ -164,7 +164,7 @@ func TestForgeSanitizersAndMemberFolding(t *testing.T) {
 
 	// RenderCandidateBody must use B-N, code-span member titles, and never emit #<candidateID>.
 	body := RenderCandidateBody(CandidateBodyInput{
-		CandidateID: 11,
+		CandidateID: "11",
 		Kind:        CandidateKindSingle,
 		BaseBranch:  "main",
 		BaseSHA:     "1234567890abcdef",
@@ -181,7 +181,7 @@ func TestForgeSanitizersAndMemberFolding(t *testing.T) {
 
 	// Truncation guard on candidate_pr_title > 200 runes.
 	longCtx := NamingRenderContext{
-		CandidateID: 11,
+		CandidateID: "11",
 		Kind:        CandidateKindBatch,
 		BaseBranch:  "release/very-long-branch-name",
 		MemberPRs:   []int{101, 102, 103, 104, 105, 106, 107},

@@ -7,6 +7,7 @@ This directory records consequential, durable architectural decisions for MergeR
 | ID | Title | Status | Date |
 | :--- | :--- | :--- | :--- |
 | [ADR-001](./adr-001-sqlite-single-binary-and-ai-native.md) | Single-Binary SQLite, OpenAPI-First, and AI-Native Parity | Accepted | 2026-12-20 |
+| [ADR-002](./adr-002-uuidv7-identifiers.md) | UUIDv7 Entity Primary Keys, Nullable Foreign Keys, and Identifier Governance | Accepted | 2026-12-20 |
 
 ## Authoring Convention
 

@@ -241,7 +241,7 @@ func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
 		BackupState:     true,
 		CredentialJSON:  `{"ID":"Y3JlZC1hYmMtMTIz"}`,
 	})
-	if err != nil || pk.ID <= 0 {
+	if err != nil || pk.ID == "" {
 		t.Fatalf("CreatePasskey: %+v err=%v", pk, err)
 	}
 
@@ -272,7 +272,7 @@ func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
 	if err := st.UpdatePasskeyUsage(ctx, pk.ID, 7, true, true, false, `{"updated":true}`, usedAt); err != nil {
 		t.Fatalf("UpdatePasskeyUsage: %v", err)
 	}
-	all, err := st.ListPasskeys(ctx, 0)
+	all, err := st.ListPasskeys(ctx, "")
 	if err != nil || len(all) != 1 || all[0].SignCount != 7 || all[0].LastUsedAt == nil {
 		t.Fatalf("ListPasskeys after usage update: %+v err=%v", all, err)
 	}

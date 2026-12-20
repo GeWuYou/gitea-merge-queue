@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 type failingReader struct{ err error }
@@ -63,5 +64,25 @@ func TestNewV7PropagatesEntropyFailureWithoutFallback(t *testing.T) {
 	}
 	if id != "" {
 		t.Fatalf("expected empty id on error (no UUIDv4 fallback), got %q", id)
+	}
+}
+
+func TestNewV7AtOrdersByTimestampAndSequence(t *testing.T) {
+	t1 := time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2025, 1, 15, 10, 0, 1, 0, time.UTC)
+	a, err := NewV7At(t1, 0)
+	if err != nil || !ValidV7(a) {
+		t.Fatalf("NewV7At(t1, 0) = %q, err=%v", a, err)
+	}
+	b, err := NewV7At(t1, 1)
+	if err != nil || !ValidV7(b) {
+		t.Fatalf("NewV7At(t1, 1) = %q, err=%v", b, err)
+	}
+	c, err := NewV7At(t2, 0)
+	if err != nil || !ValidV7(c) {
+		t.Fatalf("NewV7At(t2, 0) = %q, err=%v", c, err)
+	}
+	if a >= b || b >= c {
+		t.Fatalf("expected monotonic UUIDv7 order a < b < c, got %q, %q, %q", a, b, c)
 	}
 }

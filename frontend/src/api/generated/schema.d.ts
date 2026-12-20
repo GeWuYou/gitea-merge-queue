@@ -1086,6 +1086,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Format: uuid
+         * @description Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+         */
+        ResourceID: string;
+        /**
+         * Format: uuid
+         * @description Canonical lowercase RFC 9562 UUIDv7 diagnostic and request correlation identifier.
+         */
+        DiagnosticID: string;
+        ErrorDetail: {
+            /** @enum {string} */
+            location: "path" | "query" | "header" | "body";
+            path: string;
+            code: string;
+            message: string;
+            message_key?: string;
+        };
         HealthResponse: {
             status: string;
             version: string;
@@ -1099,7 +1117,9 @@ export interface components {
         ErrorResponse: {
             code: string;
             message: string;
-            request_id?: string;
+            message_key?: string;
+            request_id?: components["schemas"]["DiagnosticID"];
+            details?: components["schemas"]["ErrorDetail"][];
         };
         ActionResult: {
             ok: boolean;
@@ -1111,7 +1131,7 @@ export interface components {
         /** @enum {string} */
         UserRole: "viewer" | "operator" | "admin";
         UserProfile: {
-            id: number;
+            id: components["schemas"]["ResourceID"];
             username: string;
             display_name: string;
             avatar_url?: string;
@@ -1152,8 +1172,8 @@ export interface components {
             capabilities?: string[];
         };
         AuthSessionView: {
-            family_id: string;
-            user_id: number;
+            family_id: components["schemas"]["ResourceID"];
+            user_id: components["schemas"]["ResourceID"];
             username: string;
             user_agent: string;
             ip: string;
@@ -1183,7 +1203,7 @@ export interface components {
             requested_preset?: string;
         };
         CLIAuthStartResponse: {
-            request_id: string;
+            request_id: components["schemas"]["ResourceID"];
             user_code: string;
             device_code: string;
             authorize_url: string;
@@ -1191,7 +1211,7 @@ export interface components {
             poll_interval_sec: number;
         };
         CLIAuthRequestView: {
-            request_id: string;
+            request_id: components["schemas"]["ResourceID"];
             user_code: string;
             client_name: string;
             requested_ip: string;
@@ -1270,8 +1290,8 @@ export interface components {
             name: string;
         };
         PasskeyView: {
-            id: number;
-            user_id: number;
+            id: components["schemas"]["ResourceID"];
+            user_id: components["schemas"]["ResourceID"];
             username: string;
             name: string;
             transports: string[];
@@ -1287,9 +1307,9 @@ export interface components {
             passkeys: components["schemas"]["PasskeyView"][];
         };
         APITokenView: {
-            id: number;
+            id: components["schemas"]["ResourceID"];
             name: string;
-            user_id: number;
+            user_id: components["schemas"]["ResourceID"];
             username: string;
             role: components["schemas"]["UserRole"];
             scopes: string[];
@@ -1341,8 +1361,7 @@ export interface components {
             max_active: number;
         };
         QueueItemDiagnostics: {
-            /** Format: int64 */
-            attempt_id: number;
+            attempt_id: components["schemas"]["ResourceID"];
             repo_full_name: string;
             pr_number: number;
             state: components["schemas"]["QueueState"];
@@ -1368,7 +1387,7 @@ export interface components {
             next_action: components["schemas"]["QueueDiagnosticAction"];
         };
         QueueItem: {
-            id: number;
+            id: components["schemas"]["ResourceID"];
             repo_full_name: string;
             pr_number: number;
             base_branch: string;
@@ -1385,7 +1404,7 @@ export interface components {
             author_push_count?: number;
             conflict_check_count?: number;
             branch_update_count?: number;
-            batch_id?: number;
+            batch_id?: components["schemas"]["ResourceID"];
             force_serial?: boolean;
             eject_category?: components["schemas"]["EjectCategory"];
             ci_timeout_min?: number;
@@ -1404,7 +1423,7 @@ export interface components {
             updated_at: string;
         };
         QueueHistoryItem: {
-            id: number;
+            id: components["schemas"]["ResourceID"];
             repo_full_name: string;
             pr_number: number;
             base_branch: string;
@@ -1415,7 +1434,7 @@ export interface components {
             html_url?: string;
             state: components["schemas"]["QueueState"];
             branch_update_count: number;
-            batch_id?: number;
+            batch_id?: components["schemas"]["ResourceID"];
             merged_by_queue: boolean;
             eject_category?: components["schemas"]["EjectCategory"];
             last_error?: string;
@@ -1440,11 +1459,11 @@ export interface components {
         /** @enum {string} */
         EnrollmentMode: "label" | "auto_ready";
         ActiveBatchView: {
-            id: number;
+            id: components["schemas"]["ResourceID"];
             repo_full_name: string;
             base_branch: string;
             base_sha?: string;
-            parent_batch_id?: number;
+            parent_batch_id?: components["schemas"]["ResourceID"];
             train_position?: number;
             batch_branch: string;
             batch_pr_number: number;
@@ -1789,7 +1808,7 @@ export interface components {
             existing: string[];
         };
         AuditEvent: {
-            id: number;
+            id: components["schemas"]["ResourceID"];
             repo_full_name: string;
             pr_number: number;
             kind: string;
@@ -1805,6 +1824,8 @@ export interface components {
         AuditEventListResponse: {
             events: components["schemas"]["AuditEvent"][];
             total: number;
+            next_cursor?: string | null;
+            has_more?: boolean;
         };
         /** @enum {string} */
         SecurityAuditCategory: "auth" | "access" | "policy" | "repo" | "system";
@@ -1813,7 +1834,7 @@ export interface components {
         /** @enum {string} */
         SecurityAuditActorType: "user" | "api_token" | "cli" | "mcp" | "system";
         SecurityAuditLog: {
-            id: number;
+            id: components["schemas"]["ResourceID"];
             category: components["schemas"]["SecurityAuditCategory"];
             action: string;
             result: components["schemas"]["SecurityAuditResult"];
@@ -1834,6 +1855,8 @@ export interface components {
             total: number;
             limit: number;
             offset: number;
+            next_cursor?: string | null;
+            has_more?: boolean;
         };
         /** @enum {string} */
         UpdateExecutorMode: "disabled" | "sidecar" | "webhook";
@@ -2118,7 +2141,8 @@ export interface components {
         NamingValidationErrorResponse: {
             code: string;
             message: string;
-            request_id?: string;
+            message_key?: string;
+            request_id?: components["schemas"]["DiagnosticID"];
             errors: components["schemas"]["NamingValidationError"][];
         };
     };
@@ -2328,7 +2352,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                family_id: string;
+                family_id: components["schemas"]["ResourceID"];
             };
             cookie?: never;
         };
@@ -2394,7 +2418,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: components["schemas"]["ResourceID"];
             };
             cookie?: never;
         };
@@ -2551,7 +2575,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: components["schemas"]["ResourceID"];
             };
             cookie?: never;
         };
@@ -2573,7 +2597,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: components["schemas"]["ResourceID"];
             };
             cookie?: never;
         };
@@ -2641,7 +2665,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                id: components["schemas"]["ResourceID"];
             };
             cookie?: never;
         };
@@ -2672,7 +2696,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                id: components["schemas"]["ResourceID"];
             };
             cookie?: never;
         };
@@ -2698,7 +2722,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                id: components["schemas"]["ResourceID"];
             };
             cookie?: never;
         };
@@ -2866,7 +2890,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: components["schemas"]["ResourceID"];
             };
             cookie?: never;
         };
@@ -3101,7 +3125,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Exact queue item ID from history. Defaults to the current or most recent attempt. */
-                attempt_id?: number;
+                attempt_id?: components["schemas"]["ResourceID"];
             };
             header?: never;
             path: {
@@ -3735,6 +3759,8 @@ export interface operations {
                 kind?: string;
                 since?: string;
                 until?: string;
+                /** @description Opaque integrity-checked keyset pagination cursor bound to the active filters. */
+                cursor?: string;
                 limit?: number;
                 offset?: number;
             };
@@ -3753,6 +3779,15 @@ export interface operations {
                     "application/json": components["schemas"]["AuditEventListResponse"];
                 };
             };
+            /** @description Invalid or filter-mismatched pagination cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listSecurityAuditLogs: {
@@ -3765,6 +3800,8 @@ export interface operations {
                 q?: string;
                 since?: string;
                 until?: string;
+                /** @description Opaque integrity-checked keyset pagination cursor bound to the active filters. */
+                cursor?: string;
                 limit?: number;
                 offset?: number;
             };
@@ -3781,6 +3818,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SecurityAuditListResponse"];
+                };
+            };
+            /** @description Invalid or filter-mismatched pagination cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Missing users.manage capability */

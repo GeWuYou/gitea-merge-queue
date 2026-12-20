@@ -58,7 +58,8 @@ import type {
 } from './types'
 
 export * from './types'
-export { ApiError } from './clientError'
+export { ApiError, resolveApiErrorMessage, type ApiErrorDetail } from './clientError'
+export { isBusinessId } from '@/platform/businessId'
 export {
   getAccessToken,
   refreshSessionOnce,
@@ -148,22 +149,24 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ challenge_id: challengeId, name, credential }),
     }),
-  renamePasskey: (id: number, name: string) =>
-    request<PasskeyView>(`/api/v1/auth/passkeys/${id}`, {
+  renamePasskey: (id: string, name: string) =>
+    request<PasskeyView>(`/api/v1/auth/passkeys/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify({ name }),
     }),
-  deletePasskey: (id: number) => request<ActionResult>(`/api/v1/auth/passkeys/${id}`, { method: 'DELETE' }),
+  deletePasskey: (id: string) =>
+    request<ActionResult>(`/api/v1/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listAPITokens: () => request<APITokenListResponse>('/api/v1/auth/tokens'),
   createAPIToken: (body: CreateAPITokenRequest) =>
     request<CreateAPITokenResponse>('/api/v1/auth/tokens', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  revokeAPIToken: (id: number) => request<ActionResult>(`/api/v1/auth/tokens/${id}`, { method: 'DELETE' }),
+  revokeAPIToken: (id: string) =>
+    request<ActionResult>(`/api/v1/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listUsers: () => request<UserListResponse>('/api/v1/users'),
-  updateUser: (id: number, body: UpdateUserRequest) =>
-    request<UserProfile>(`/api/v1/users/${id}`, {
+  updateUser: (id: string, body: UpdateUserRequest) =>
+    request<UserProfile>(`/api/v1/users/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
@@ -176,9 +179,9 @@ export const api = {
       `/api/v1/analytics${buildQuery({ window: params?.window, repo: params?.repo, tz_offset_min: params?.tzOffsetMin })}`,
     ),
   listQueues: () => request<QueueListResponse>('/api/v1/queues'),
-  getQueueItemDiagnostics: (owner: string, repo: string, pr: number, attemptId?: number, signal?: AbortSignal) =>
+  getQueueItemDiagnostics: (owner: string, repo: string, pr: number, attemptId?: string, signal?: AbortSignal) =>
     request<QueueItemDiagnostics>(
-      `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/diagnostics${attemptId === undefined ? '' : `?attempt_id=${attemptId}`}`,
+      `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/diagnostics${attemptId ? `?attempt_id=${encodeURIComponent(attemptId)}` : ''}`,
       { signal },
     ),
   listQueueHistory: (params?: { repo?: string; state?: string; limit?: number; offset?: number }) =>
@@ -279,6 +282,7 @@ export const api = {
     until?: string
     limit?: number
     offset?: number
+    cursor?: string
   }) => request<AuditEventListResponse>(`/api/v1/events${buildQuery(params)}`),
   getSecurityAuditLogs: (params?: {
     category?: SecurityAuditCategory
@@ -290,6 +294,7 @@ export const api = {
     until?: string
     limit?: number
     offset?: number
+    cursor?: string
   }) => request<SecurityAuditListResponse>(`/api/v1/audit-logs${buildQuery(params)}`),
 
   getSystemUpdate: () => request<UpdateInfoResponse>('/api/v1/system/update'),

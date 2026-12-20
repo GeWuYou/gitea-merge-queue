@@ -3,8 +3,9 @@ package domain
 import (
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
+
+	"github.com/GeWuYou/mergerail/internal/businessid"
 )
 
 // RegistryStatus describes the lifecycle status of a registered identifier or enum value.
@@ -67,7 +68,8 @@ type FrozenIdentifierEntry struct {
 }
 
 var (
-	refPattern = regexp.MustCompile(`^([A-Z]{1,3})-([1-9][0-9]*)$`)
+	refPrefixPattern        = regexp.MustCompile(`^[A-Z]{1,3}$`)
+	legacyPositiveIntIDExpr = regexp.MustCompile(`^[1-9][0-9]*$`)
 
 	refRegistryEntries = []RefRegistryEntry{
 		{
@@ -217,10 +219,11 @@ func IsActiveCandidateKind(k CandidateKind) bool {
 }
 
 // FormatRef formats an internal MergeRail ID under an active RefSpace as "<PREFIX>-<ID>".
-// Reserved or unregistered prefixes and non-positive IDs are rejected.
-func FormatRef(space RefSpace, id int64) (string, error) {
-	if id <= 0 {
-		return "", fmt.Errorf("invalid ref id %d: must be positive", id)
+// Reserved or unregistered prefixes and invalid IDs are rejected.
+func FormatRef(space RefSpace, id string) (string, error) {
+	trimmed := strings.TrimSpace(id)
+	if !isValidRefID(trimmed) {
+		return "", fmt.Errorf("invalid ref id %q: expected UUIDv7 or positive integer", id)
 	}
 	entry, ok := LookupRefSpace(space)
 	if !ok {
@@ -229,44 +232,49 @@ func FormatRef(space RefSpace, id int64) (string, error) {
 	if entry.Status != RegistryStatusActive {
 		return "", fmt.Errorf("ref space %q is %s and cannot be rendered", space, entry.Status)
 	}
-	return fmt.Sprintf("%s-%d", entry.Prefix, id), nil
+	return fmt.Sprintf("%s-%s", entry.Prefix, trimmed), nil
 }
 
-// FormatCandidateRef renders a candidate ID using the active B- prefix (e.g. "B-11").
-func FormatCandidateRef(id int64) string {
-	if id <= 0 {
+// FormatCandidateRef renders a candidate ID using the active B- prefix (e.g. "B-0196...").
+func FormatCandidateRef(id string) string {
+	trimmed := strings.TrimSpace(id)
+	if !isValidRefID(trimmed) {
 		return string(RefSpaceCandidate) + "-0"
 	}
-	return fmt.Sprintf("%s-%d", RefSpaceCandidate, id)
+	return fmt.Sprintf("%s-%s", RefSpaceCandidate, trimmed)
 }
 
-// FormatAttemptRef renders a queue attempt ID using the active A- prefix (e.g. "A-42").
-func FormatAttemptRef(id int64) string {
-	if id <= 0 {
+// FormatAttemptRef renders a queue attempt ID using the active A- prefix (e.g. "A-0196...").
+func FormatAttemptRef(id string) string {
+	trimmed := strings.TrimSpace(id)
+	if !isValidRefID(trimmed) {
 		return string(RefSpaceAttempt) + "-0"
 	}
-	return fmt.Sprintf("%s-%d", RefSpaceAttempt, id)
+	return fmt.Sprintf("%s-%s", RefSpaceAttempt, trimmed)
 }
 
-// ParseRef parses and validates a formatted internal reference such as "B-11" or "A-42".
+// ParseRef parses and validates a formatted internal reference such as "B-0196..." or legacy "B-11".
 // Reserved or unknown prefixes are rejected.
-func ParseRef(raw string) (RefSpace, int64, error) {
+func ParseRef(raw string) (RefSpace, string, error) {
 	trimmed := strings.TrimSpace(raw)
-	m := refPattern.FindStringSubmatch(trimmed)
-	if m == nil {
-		return "", 0, fmt.Errorf("invalid reference %q: expected <PREFIX>-<POSITIVE_INT>", raw)
+	prefix, idPart, ok := strings.Cut(trimmed, "-")
+	if !ok || !refPrefixPattern.MatchString(prefix) {
+		return "", "", fmt.Errorf("invalid reference %q: expected <PREFIX>-<ID>", raw)
 	}
-	space := RefSpace(m[1])
+	space := RefSpace(prefix)
 	entry, ok := LookupRefSpace(space)
 	if !ok {
-		return "", 0, fmt.Errorf("unknown reference prefix %q in %q", space, raw)
+		return "", "", fmt.Errorf("unknown reference prefix %q in %q", space, raw)
 	}
 	if entry.Status != RegistryStatusActive {
-		return "", 0, fmt.Errorf("reference prefix %q is %s", space, entry.Status)
+		return "", "", fmt.Errorf("reference prefix %q is %s", space, entry.Status)
 	}
-	id, err := strconv.ParseInt(m[2], 10, 64)
-	if err != nil || id <= 0 {
-		return "", 0, fmt.Errorf("invalid numeric id in reference %q", raw)
+	if !isValidRefID(idPart) {
+		return "", "", fmt.Errorf("invalid id in reference %q", raw)
 	}
-	return space, id, nil
+	return space, idPart, nil
+}
+
+func isValidRefID(id string) bool {
+	return businessid.Valid(id) || legacyPositiveIntIDExpr.MatchString(id)
 }

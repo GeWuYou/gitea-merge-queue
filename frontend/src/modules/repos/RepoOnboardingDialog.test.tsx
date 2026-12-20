@@ -12,7 +12,7 @@ import { ReposPage } from './ReposPage'
 const fullName = 'example/sample'
 const head = 'f123456789abc'
 const observation: AuditEvent = {
-  id: 12,
+  id: '0195b4e2-3d9a-7000-8000-000000000012',
   kind: 'dry_run_merge_ready',
   message: 'Current PR checks passed',
   repo_full_name: fullName,
@@ -59,7 +59,7 @@ function brief(enqueuedAt = '2026-12-19T09:00:00Z'): DiagnosticBriefResponse {
         enrollment_mode: 'label',
         items: [
           {
-            id: 42,
+            id: '0195b4e2-3d9a-7000-8000-000000000042',
             repo_full_name: fullName,
             pr_number: 17,
             base_branch: 'main',

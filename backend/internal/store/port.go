@@ -9,13 +9,16 @@ import (
 
 // EventFilter filters paginated queue state transition event queries.
 type EventFilter struct {
-	RepoFullName string
-	PRNumber     int
-	Kind         string
-	Since        *time.Time
-	Until        *time.Time
-	Limit        int
-	Offset       int
+	RepoFullName    string
+	PRNumber        int
+	Kind            string
+	Since           *time.Time
+	Until           *time.Time
+	Limit           int
+	Offset          int
+	CursorCreatedAt string
+	CursorID        string
+	FetchExtra      bool
 }
 
 // HistoryFilter filters paginated completed queue item history queries.
@@ -40,11 +43,11 @@ type QueueDiagnosticSnapshot struct {
 type ActiveQueueSlot struct {
 	RepoFullName string
 	BaseBranch   string
-	BatchID      int64
+	BatchID      string
 }
 
 type Store interface {
-	GetQueueDiagnosticSnapshot(ctx context.Context, repoFullName string, prNumber int, attemptID int64, includeSlots bool) (*QueueDiagnosticSnapshot, error)
+	GetQueueDiagnosticSnapshot(ctx context.Context, repoFullName string, prNumber int, attemptID string, includeSlots bool) (*QueueDiagnosticSnapshot, error)
 
 	Ping(ctx context.Context) error
 	Close() error
@@ -113,18 +116,18 @@ type Store interface {
 	GetOrCreateSystemSecret(ctx context.Context, key string, generator func() (string, error)) (string, error)
 	UpsertUserByExternal(ctx context.Context, u domain.User, defaultRole string) (domain.User, error)
 	EnsureBreakGlassUser(ctx context.Context) (domain.User, error)
-	GetUserByID(ctx context.Context, id int64) (*domain.User, error)
+	GetUserByID(ctx context.Context, id string) (*domain.User, error)
 	ListUsers(ctx context.Context) ([]domain.User, error)
-	UpdateUserRoleAndStatus(ctx context.Context, id int64, role string, disabled bool) (domain.User, error)
-	SaveUserGiteaOAuthToken(ctx context.Context, userID int64, accessEnc, refreshEnc string, expiresAt *time.Time) error
-	GetUserGiteaOAuthToken(ctx context.Context, userID int64) (accessEnc, refreshEnc string, expiresAt *time.Time, err error)
+	UpdateUserRoleAndStatus(ctx context.Context, id string, role string, disabled bool) (domain.User, error)
+	SaveUserGiteaOAuthToken(ctx context.Context, userID string, accessEnc, refreshEnc string, expiresAt *time.Time) error
+	GetUserGiteaOAuthToken(ctx context.Context, userID string) (accessEnc, refreshEnc string, expiresAt *time.Time, err error)
 
 	CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error)
 	FindAuthSessionByTokenHash(ctx context.Context, tokenHash string) (*domain.AuthSession, error)
 	GetAuthSessionFamilyStatus(ctx context.Context, familyID string) (*domain.AuthSessionFamilyStatus, error)
 	RotateAuthSession(ctx context.Context, oldTokenHash, newTokenHash string, newExpiresAt time.Time, userAgent, ip string) (rotated domain.AuthSession, reusedFamilyID string, err error)
 	RevokeAuthSessionFamily(ctx context.Context, familyID string) error
-	ListActiveAuthSessions(ctx context.Context, userID int64) ([]domain.AuthSession, error)
+	ListActiveAuthSessions(ctx context.Context, userID string) ([]domain.AuthSession, error)
 	DeleteExpiredAuthSessions(ctx context.Context, before time.Time) error
 
 	// CLI/MCP browser OAuth2 & device authorization requests
@@ -132,7 +135,7 @@ type Store interface {
 	GetCLIAuthRequestByID(ctx context.Context, id string) (*domain.CLIAuthRequest, error)
 	GetCLIAuthRequestByDeviceHash(ctx context.Context, deviceCodeHash string) (*domain.CLIAuthRequest, error)
 	GetCLIAuthRequestByAuthCodeHash(ctx context.Context, authCodeHash string) (*domain.CLIAuthRequest, error)
-	ApproveCLIAuthRequest(ctx context.Context, id string, userID int64, role string, scopes []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time) (domain.CLIAuthRequest, error)
+	ApproveCLIAuthRequest(ctx context.Context, id string, userID string, role string, scopes []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time) (domain.CLIAuthRequest, error)
 	DenyCLIAuthRequest(ctx context.Context, id string) error
 	ConsumeCLIAuthRequest(ctx context.Context, id string) (domain.CLIAuthRequest, error)
 	PruneExpiredCLIAuthRequests(ctx context.Context, before time.Time) error
@@ -145,11 +148,11 @@ type Store interface {
 
 	CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain.APIToken, error)
 	FindAPITokenByHash(ctx context.Context, tokenHash string) (*domain.APIToken, error)
-	TouchAPIToken(ctx context.Context, id int64, at time.Time) error
-	ListAPITokens(ctx context.Context, userID int64) ([]domain.APIToken, error)
-	RevokeAPIToken(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error
+	TouchAPIToken(ctx context.Context, id string, at time.Time) error
+	ListAPITokens(ctx context.Context, userID string) ([]domain.APIToken, error)
+	RevokeAPIToken(ctx context.Context, id string, ownerUserID string, allowAny bool) error
 
-	TouchUserLastLogin(ctx context.Context, userID int64, at time.Time) error
+	TouchUserLastLogin(ctx context.Context, userID string, at time.Time) error
 
 	// System settings (single-row CAS)
 	GetSystemSettings(ctx context.Context) (*domain.SystemSettingsRecord, error)
@@ -158,11 +161,11 @@ type Store interface {
 	// WebAuthn / Passkey credentials
 	CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) (domain.PasskeyCredential, error)
 	GetPasskeyByCredentialID(ctx context.Context, credentialID string) (*domain.PasskeyCredential, error)
-	ListPasskeys(ctx context.Context, userID int64) ([]domain.PasskeyCredential, error)
+	ListPasskeys(ctx context.Context, userID string) ([]domain.PasskeyCredential, error)
 	CountPasskeys(ctx context.Context) (int, error)
-	UpdatePasskeyUsage(ctx context.Context, id int64, signCount uint32, backupEligible, backupState, cloneWarning bool, credentialJSON string, usedAt time.Time) error
-	RenamePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool, name string) (domain.PasskeyCredential, error)
-	DeletePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error
+	UpdatePasskeyUsage(ctx context.Context, id string, signCount uint32, backupEligible, backupState, cloneWarning bool, credentialJSON string, usedAt time.Time) error
+	RenamePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool, name string) (domain.PasskeyCredential, error)
+	DeletePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool) error
 }
 
 // KnownRepoChangeTracker is optionally implemented by Store adapters to report whether

@@ -74,7 +74,7 @@ func TestForgeReferenceHygiene(t *testing.T) {
 func TestCandidatePRNamingAndCommitTemplateHygiene(t *testing.T) {
 	eff := domain.EffectivePolicy{GlobalPolicy: domain.DefaultGlobalPolicy()}
 	batchRow := domain.QueueBatch{
-		ID:        11,
+		ID:        "11",
 		MemberPRs: []int{495, 496},
 	}
 	included := []gitops.BuiltMember{
@@ -112,7 +112,7 @@ func TestCandidatePRNamingAndCommitTemplateHygiene(t *testing.T) {
 	}
 
 	// Commit message function preserves author title verbatim + appends MergeRail-Candidate trailer.
-	msgFn := buildCandidateCommitMessageFunc(eff, 11, domain.CandidateKindBatch, "main")
+	msgFn := buildCandidateCommitMessageFunc(eff, "11", domain.CandidateKindBatch, "main")
 	cTitle, cBody := msgFn(gitops.BatchPRInput{
 		PRNumber: 495, BaseBranch: "main", HeadBranch: "fix/overflow", Title: "fix(ui): Closes #12 overflow",
 	}, "merge")
@@ -134,7 +134,7 @@ func TestCandidatePRNamingAndCommitTemplateHygiene(t *testing.T) {
 func TestBuildSerialMergeOptionsNaming(t *testing.T) {
 	eff := domain.EffectivePolicy{GlobalPolicy: domain.DefaultGlobalPolicy()}
 	item := domain.QueueItem{
-		ID:         42,
+		ID:         "42",
 		PRNumber:   495,
 		BaseBranch: "main",
 		HeadBranch: "feat/overdrive",

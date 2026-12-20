@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/store"
 	_ "modernc.org/sqlite"
@@ -24,7 +25,8 @@ var migrationsFS embed.FS
 
 // Store implements store.Store backed by pure-Go SQLite in WAL mode.
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	dbPath string
 }
 
 var _ store.Store = (*Store)(nil)
@@ -55,13 +57,16 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("ping sqlite: %w", err)
 	}
-	s := &Store{db: db}
+	s := &Store{db: db, dbPath: dbPath}
 	if err := s.migrate(ctx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate sqlite: %w", err)
 	}
 	return s, nil
 }
+
+// DB exposes the underlying SQL handle for read-only schema inspection tools (e.g. id-check).
+func (s *Store) DB() *sql.DB { return s.db }
 
 func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
@@ -83,6 +88,12 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 		if exists > 0 {
+			continue
+		}
+		if version == migration013Version {
+			if err := s.applyMigration013(ctx, version); err != nil {
+				return fmt.Errorf("apply migration %s: %w", version, err)
+			}
 			continue
 		}
 		raw, err := migrationsFS.ReadFile("migrations/" + version)
@@ -436,18 +447,25 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 		item.StateEnteredAt = now
 	}
 	item.UpdatedAt = now
+	if strings.TrimSpace(item.ID) == "" {
+		newID, idErr := businessid.New()
+		if idErr != nil {
+			return domain.QueueItem{}, idErr
+		}
+		item.ID = newID
+	}
 	depsJSON := marshalInts(item.DependsOn)
-	res, err := s.db.ExecContext(ctx, `
+	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO queue_items (
-			repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
+			id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
 			title, author, html_url, state, priority_weight, priority_label, depends_on_json,
 			author_push_count, conflict_check_count, branch_update_count, batch_id, force_serial, eject_category, merged_by_queue,
 			last_error, last_ci_summary, last_ci_url, merge_attempt_method,
 			enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at, ci_observation_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		item.RepoFullName, item.PRNumber, item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		item.ID, item.RepoFullName, item.PRNumber, item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel, depsJSON,
-		item.AuthorPushCount, item.ConflictCheckCount, item.BranchUpdateCount, item.BatchID, boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
+		item.AuthorPushCount, item.ConflictCheckCount, item.BranchUpdateCount, nullIfEmpty(item.BatchID), boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
 		item.LastError, item.LastCISummary, item.LastCIURL, item.MergeAttemptMethod,
 		formatTime(item.EnqueuedAt), formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), marshalCIObservation(item.CIObservation))
 	if err != nil {
@@ -457,11 +475,6 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 		}
 		return domain.QueueItem{}, err
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return domain.QueueItem{}, err
-	}
-	item.ID = id
 	return item, nil
 }
 
@@ -483,7 +496,7 @@ func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) erro
 		item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel,
 		depsJSON, item.AuthorPushCount, item.ConflictCheckCount,
-		item.BranchUpdateCount, item.BatchID, boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
+		item.BranchUpdateCount, nullIfEmpty(item.BatchID), boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
 		item.LastError, item.LastCISummary, item.LastCIURL, item.MergeAttemptMethod,
 		formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt),
 		formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), marshalCIObservation(item.CIObservation), item.ID)
@@ -553,183 +566,6 @@ func (s *Store) ListCompletedItemsSince(ctx context.Context, since *time.Time, r
 	}
 	defer func() { _ = rows.Close() }()
 	return scanQueueItems(rows)
-}
-
-func (s *Store) CountEventsSince(ctx context.Context, kind string, since time.Time) (int, error) {
-	var cnt int
-	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(1) FROM audit_events WHERE kind = ? AND created_at >= ?`,
-		kind, formatTime(since.UTC())).Scan(&cnt)
-	return cnt, err
-}
-
-func (s *Store) AppendEvent(ctx context.Context, ev domain.AuditEvent) error {
-	if ev.CreatedAt.IsZero() {
-		ev.CreatedAt = time.Now().UTC()
-	}
-	if ev.DetailsJSON == "" {
-		ev.DetailsJSON = "{}"
-	}
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO audit_events (repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, details_json, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ev.RepoFullName, ev.PRNumber, ev.Kind, ev.FromState, ev.ToState, ev.HeadSHA, ev.Actor, ev.Message, ev.DetailsJSON, formatTime(ev.CreatedAt))
-	return err
-}
-
-func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]domain.AuditEvent, int, error) {
-	var conds []string
-	var args []any
-	if repo := strings.TrimSpace(filter.RepoFullName); repo != "" {
-		if strings.Contains(repo, "/") {
-			conds = append(conds, "repo_full_name COLLATE NOCASE = ?")
-		} else {
-			conds = append(conds, "instr(lower(repo_full_name), lower(?)) > 0")
-		}
-		args = append(args, repo)
-	}
-	if filter.PRNumber > 0 {
-		conds = append(conds, "pr_number = ?")
-		args = append(args, filter.PRNumber)
-	}
-	if filter.Kind != "" {
-		conds = append(conds, "kind = ?")
-		args = append(args, filter.Kind)
-	}
-	if filter.Since != nil && !filter.Since.IsZero() {
-		conds = append(conds, "created_at >= ?")
-		args = append(args, formatTime(filter.Since.UTC()))
-	}
-	if filter.Until != nil && !filter.Until.IsZero() {
-		conds = append(conds, "created_at <= ?")
-		args = append(args, formatTime(filter.Until.UTC()))
-	}
-	where := ""
-	if len(conds) > 0 {
-		where = "WHERE " + strings.Join(conds, " AND ")
-	}
-	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM audit_events `+where, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	limit := filter.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	offset := filter.Offset
-	if offset < 0 {
-		offset = 0
-	}
-	queryArgs := append(append([]any{}, args...), limit, offset)
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, repo_full_name, pr_number, kind, from_state, to_state, head_sha, actor, message, details_json, created_at
-		FROM audit_events `+where+`
-		ORDER BY id DESC
-		LIMIT ? OFFSET ?`, queryArgs...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer func() { _ = rows.Close() }()
-	events := make([]domain.AuditEvent, 0)
-	for rows.Next() {
-		var ev domain.AuditEvent
-		var createdAt string
-		if err := rows.Scan(&ev.ID, &ev.RepoFullName, &ev.PRNumber, &ev.Kind, &ev.FromState, &ev.ToState, &ev.HeadSHA, &ev.Actor, &ev.Message, &ev.DetailsJSON, &createdAt); err != nil {
-			return nil, 0, err
-		}
-		ev.CreatedAt = parseTime(createdAt)
-		events = append(events, ev)
-	}
-	return events, total, rows.Err()
-}
-
-func (s *Store) ListAnalyticsEvents(ctx context.Context, since *time.Time, repoFullName string) ([]domain.AuditEvent, error) {
-	var conds []string
-	var args []any
-	if since != nil {
-		conds = append(conds, "created_at >= ?")
-		args = append(args, formatTime(since.UTC()))
-	}
-	if strings.TrimSpace(repoFullName) != "" {
-		conds = append(conds, "lower(repo_full_name) = lower(?)")
-		args = append(args, strings.TrimSpace(repoFullName))
-	}
-	where := ""
-	if len(conds) > 0 {
-		where = "WHERE " + strings.Join(conds, " AND ")
-	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, repo_full_name, pr_number, kind, message, created_at
-		FROM audit_events `+where+`
-		ORDER BY created_at ASC, id ASC`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := make([]domain.AuditEvent, 0)
-	for rows.Next() {
-		var ev domain.AuditEvent
-		var createdAt string
-		if err := rows.Scan(&ev.ID, &ev.RepoFullName, &ev.PRNumber, &ev.Kind, &ev.Message, &createdAt); err != nil {
-			return nil, err
-		}
-		ev.CreatedAt = parseTime(createdAt)
-		out = append(out, ev)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) FirstEventTime(ctx context.Context) (*time.Time, error) {
-	var raw sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT MIN(created_at) FROM audit_events`).Scan(&raw)
-	if err != nil || !raw.Valid || raw.String == "" {
-		return nil, err
-	}
-	t := parseTime(raw.String)
-	if t.IsZero() {
-		return nil, nil
-	}
-	return &t, nil
-}
-
-func (s *Store) CountAllEventsByKind(ctx context.Context) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT kind, COUNT(1) FROM audit_events GROUP BY kind`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := make(map[string]int)
-	for rows.Next() {
-		var kind string
-		var cnt int
-		if err := rows.Scan(&kind, &cnt); err != nil {
-			return nil, err
-		}
-		out[kind] = cnt
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) CountRepoEventsByKind(ctx context.Context) ([]domain.RepoKindCount, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT repo_full_name, kind, COUNT(1)
-		FROM audit_events
-		WHERE kind IN ('merged', 'merge_reconciled', 'merged_externally', 'ejected', 'branch_updated', 'superseded_main_ci_cancelled', 'queued_pr_ci_cancelled', 'candidate_ci_cancelled', 'batch_merged')
-		GROUP BY repo_full_name, kind
-		ORDER BY repo_full_name ASC, kind ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := make([]domain.RepoKindCount, 0)
-	for rows.Next() {
-		var rc domain.RepoKindCount
-		if err := rows.Scan(&rc.RepoFullName, &rc.Kind, &rc.Count); err != nil {
-			return nil, err
-		}
-		out = append(out, rc)
-	}
-	return out, rows.Err()
 }
 
 func (s *Store) AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error {
@@ -925,17 +761,19 @@ func scanQueueItems(rows *sql.Rows) ([]domain.QueueItem, error) {
 	items := make([]domain.QueueItem, 0)
 	for rows.Next() {
 		var it domain.QueueItem
+		var batchID sql.NullString
 		var stateStr, depsRaw, ejectCat, enqAt, promAt, ciAt, compAt, stateAt, updAt, ciRaw string
 		var forceSerialInt, mergedByQueueInt int
 		if err := rows.Scan(
 			&it.ID, &it.RepoFullName, &it.PRNumber, &it.BaseBranch, &it.HeadBranch, &it.HeadSHA, &it.BaseSHA, &it.BotUpdatedSHA,
 			&it.Title, &it.Author, &it.HTMLURL, &stateStr, &it.PriorityWeight, &it.PriorityLabel, &depsRaw,
-			&it.AuthorPushCount, &it.ConflictCheckCount, &it.BranchUpdateCount, &it.BatchID, &forceSerialInt, &ejectCat, &mergedByQueueInt,
+			&it.AuthorPushCount, &it.ConflictCheckCount, &it.BranchUpdateCount, &batchID, &forceSerialInt, &ejectCat, &mergedByQueueInt,
 			&it.LastError, &it.LastCISummary, &it.LastCIURL, &it.MergeAttemptMethod,
 			&enqAt, &promAt, &ciAt, &compAt, &stateAt, &updAt, &ciRaw,
 		); err != nil {
 			return nil, err
 		}
+		it.BatchID = batchID.String
 		it.State = domain.QueueState(stateStr)
 		it.ForceSerial = forceSerialInt != 0
 		it.EjectCategory = domain.EjectCategory(ejectCat)

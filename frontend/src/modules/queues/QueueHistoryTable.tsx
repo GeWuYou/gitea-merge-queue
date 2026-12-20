@@ -137,7 +137,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
           ) : (
             <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
           )}
-          {item.batch_id != null && item.batch_id > 0 && (
+          {item.batch_id && (
             <Badge variant="primary">
               {t.queues.batchHistoryBadge.replace('{ref}', formatCandidateRef(item.batch_id))}
             </Badge>

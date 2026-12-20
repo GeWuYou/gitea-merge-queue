@@ -18,7 +18,7 @@ describe('SecurityAuditPage admin-only audit console', () => {
       auth_required: true,
       authenticated: true,
       user: {
-        id: 1,
+        id: '0195b4e2-3d9a-7000-8000-000000000001',
         username: 'admin',
         display_name: 'Admin',
         role: 'admin',
@@ -40,7 +40,7 @@ describe('SecurityAuditPage admin-only audit console', () => {
       auth_required: true,
       authenticated: true,
       user: {
-        id: 2,
+        id: '0195b4e2-3d9a-7000-8000-000000000002',
         username: 'operator',
         display_name: 'Operator',
         role: 'operator',
@@ -72,7 +72,7 @@ describe('SecurityAuditPage admin-only audit console', () => {
       offset: 0,
       items: [
         {
-          id: 42,
+          id: '0195b4e2-3d9a-7000-8000-000000000042',
           category: 'auth',
           action: 'auth.token_replay_revoked',
           result: 'denied',
@@ -106,7 +106,10 @@ describe('SecurityAuditPage admin-only audit console', () => {
     // Expand structured metadata via AppCollapsible.
     const metaBtns = screen.getAllByRole('button', { name: /展开元数据/i })
     fireEvent.click(metaBtns[0])
-    expect(screen.getAllByTestId('audit-meta-collapsible-42')[0]).toHaveAttribute('data-open', 'true')
+    expect(screen.getAllByTestId('audit-meta-collapsible-0195b4e2-3d9a-7000-8000-000000000042')[0]).toHaveAttribute(
+      'data-open',
+      'true',
+    )
     expect(screen.getAllByText(/"family_prefix": "fam-9988"/).length).toBeGreaterThanOrEqual(1)
 
     // Filter by category=auth -> URL updates and API re-queries.

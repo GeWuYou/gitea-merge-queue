@@ -5,7 +5,7 @@ import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
 interface AuditMetadataCellProps {
-  id: number
+  id: string
   summary: string
   metadataJson?: string
 }

@@ -32,7 +32,7 @@ export function getTokenStatus(
 interface ServiceTokensSectionProps {
   tokens: readonly APITokenView[]
   onCreateClick: () => void
-  onRevokeToken: (id: number) => void
+  onRevokeToken: (id: string) => void
   isRevoking?: boolean
 }
 

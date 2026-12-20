@@ -27,7 +27,7 @@ describe('AuditLogPage URL-synced AppPagination', () => {
       total: 120,
       events: [
         {
-          id: 101,
+          id: '0195b4e2-3d9a-7000-8000-000000000101',
           repo_full_name: 'acme/app',
           pr_number: 42,
           kind: 'merged',

@@ -1,8 +1,10 @@
+import { BUSINESS_ID_SOURCE } from './businessId'
+
 /**
  * Canonical lowercase UUIDv7 diagnostic / request identifier validation and extraction.
  * Matches RFC 9562 UUIDv7 values emitted by the Go backend (`backend/internal/diagnostics`).
  */
-export const DIAGNOSTIC_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+export const DIAGNOSTIC_ID_PATTERN = new RegExp(BUSINESS_ID_SOURCE)
 
 export function isDiagnosticId(v: unknown): v is string {
   return typeof v === 'string' && DIAGNOSTIC_ID_PATTERN.test(v)

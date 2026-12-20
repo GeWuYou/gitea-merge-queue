@@ -393,12 +393,12 @@ func (c *Client) GetRepoQueue(ctx context.Context, owner, repo string) (generate
 	return out, err
 }
 
-func (c *Client) QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID int64) (generated.QueueItemDiagnostics, error) {
+func (c *Client) QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID string) (generated.QueueItemDiagnostics, error) {
 	var out generated.QueueItemDiagnostics
 	path := fmt.Sprintf("/api/v1/queues/%s/%s/items/%d/diagnostics", url.PathEscape(owner), url.PathEscape(repo), pr)
 	query := url.Values{}
-	if attemptID > 0 {
-		query.Set("attempt_id", strconv.FormatInt(attemptID, 10))
+	if id := strings.TrimSpace(attemptID); id != "" {
+		query.Set("attempt_id", id)
 	}
 	err := c.doJSON(ctx, http.MethodGet, withQuery(path, query), nil, &out)
 	return out, err
@@ -586,9 +586,9 @@ func (c *Client) ListPasskeys(ctx context.Context) (generated.PasskeyListRespons
 	return out, err
 }
 
-func (c *Client) DeletePasskey(ctx context.Context, id int) (generated.ActionResult, error) {
+func (c *Client) DeletePasskey(ctx context.Context, id string) (generated.ActionResult, error) {
 	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/auth/passkeys/%d", id)
+	p := fmt.Sprintf("/api/v1/auth/passkeys/%s", url.PathEscape(strings.TrimSpace(id)))
 	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
 	return out, err
 }
@@ -627,9 +627,9 @@ func (c *Client) CreateAPIToken(ctx context.Context, req generated.CreateAPIToke
 	return out, err
 }
 
-func (c *Client) RevokeAPIToken(ctx context.Context, id int) (generated.ActionResult, error) {
+func (c *Client) RevokeAPIToken(ctx context.Context, id string) (generated.ActionResult, error) {
 	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/auth/tokens/%d", id)
+	p := fmt.Sprintf("/api/v1/auth/tokens/%s", url.PathEscape(strings.TrimSpace(id)))
 	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
 	return out, err
 }

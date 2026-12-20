@@ -141,7 +141,7 @@ func (e *Engine) tryStartSpeculativeTrainSlot(
 	serialHeadByBase := make(map[string]*domain.QueueItem)
 	for i := range reloaded {
 		it := reloaded[i]
-		if it.BatchID == 0 && it.State.IsActive() {
+		if it.BatchID == "" && it.State.IsActive() {
 			cp := it
 			serialHeadByBase[it.BaseBranch] = &cp
 		}
@@ -166,7 +166,7 @@ func (e *Engine) tryStartSpeculativeTrainSlot(
 		}
 
 		var parentSHA, parentRef string
-		var parentBatchID int64
+		var parentBatchID string
 		var nextPos int
 		if len(branchBatches) > 0 {
 			tail := branchBatches[len(branchBatches)-1]
@@ -183,7 +183,7 @@ func (e *Engine) tryStartSpeculativeTrainSlot(
 			}
 			parentSHA = serialHead.HeadSHA
 			parentRef = fmt.Sprintf("refs/pull/%d/head", serialHead.PRNumber)
-			parentBatchID = 0
+			parentBatchID = ""
 			nextPos = 1
 		} else {
 			continue
@@ -275,7 +275,7 @@ func (e *Engine) promoteSpeculativeTrain(
 		oldPos := b.TrainPosition
 		b.TrainPosition = oldPos - 1
 		if b.TrainPosition == 0 {
-			b.ParentBatchID = 0
+			b.ParentBatchID = ""
 		}
 		b.UpdatedAt = now
 		if err := e.store.UpdateBatch(ctx, b); err != nil {
@@ -363,7 +363,7 @@ func (e *Engine) finishTrainCascadeAbort(
 	batch.UpdatedAt = now
 	for _, prNum := range batch.MemberPRs {
 		if it, ok := itemByPR[prNum]; ok && it.BatchID == batch.ID {
-			it.BatchID = 0
+			it.BatchID = ""
 			it.ForceSerial = false
 			if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventTrainCascadeAborted, reason) {
 				return

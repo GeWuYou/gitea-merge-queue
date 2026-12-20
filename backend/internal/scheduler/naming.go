@@ -20,7 +20,7 @@ func deriveCandidateKind(opts candidateOpts, memberCount int) domain.CandidateKi
 
 func buildCandidateCommitMessageFunc(
 	eff domain.EffectivePolicy,
-	batchID int64,
+	batchID string,
 	kind domain.CandidateKind,
 	baseBranch string,
 ) func(gitops.BatchPRInput, string) (string, string) {

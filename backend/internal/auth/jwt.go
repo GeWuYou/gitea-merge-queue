@@ -8,9 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/GeWuYou/mergerail/internal/businessid"
 )
 
 const (
@@ -36,18 +37,21 @@ type AccessClaims struct {
 	ExpiresAt int64  `json:"exp"`
 }
 
-// UserID parses the numeric user ID from Subject.
-func (c AccessClaims) UserID() (int64, error) {
-	return strconv.ParseInt(c.Subject, 10, 64)
+// UserID validates and returns the UUIDv7 user ID from Subject.
+func (c AccessClaims) UserID() (string, error) {
+	if !businessid.Valid(c.Subject) {
+		return "", errors.New("invalid jwt subject user id")
+	}
+	return c.Subject, nil
 }
 
 // IssueAccessToken signs a short-lived HS256 JWT using stdlib HMAC-SHA256.
-func IssueAccessToken(secret []byte, userID int64, username, role, familyID string, now time.Time, ttl time.Duration) (string, error) {
+func IssueAccessToken(secret []byte, userID string, username, role, familyID string, now time.Time, ttl time.Duration) (string, error) {
 	return IssueAccessTokenWithAudience(secret, userID, username, role, familyID, "", now, ttl)
 }
 
 // IssueAccessTokenWithAudience signs a short-lived HS256 JWT optionally bound to an RFC 8707 audience URI.
-func IssueAccessTokenWithAudience(secret []byte, userID int64, username, role, familyID, audience string, now time.Time, ttl time.Duration) (string, error) {
+func IssueAccessTokenWithAudience(secret []byte, userID string, username, role, familyID, audience string, now time.Time, ttl time.Duration) (string, error) {
 	if len(secret) < 16 {
 		return "", errors.New("jwt signing secret too short")
 	}
@@ -57,7 +61,7 @@ func IssueAccessTokenWithAudience(secret []byte, userID int64, username, role, f
 	}
 	claims := AccessClaims{
 		Issuer:    jwtIssuer,
-		Subject:   strconv.FormatInt(userID, 10),
+		Subject:   strings.TrimSpace(userID),
 		Audience:  strings.TrimSpace(audience),
 		Username:  username,
 		Role:      role,

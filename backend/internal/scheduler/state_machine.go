@@ -205,7 +205,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		return err
 	}
 	for i := range reloaded {
-		if !reloaded[i].State.IsActive() || reloaded[i].BatchID > 0 {
+		if !reloaded[i].State.IsActive() || reloaded[i].BatchID != "" {
 			continue
 		}
 		if eff.DryRun && reloaded[i].MergeAttemptMethod == "" {
@@ -286,7 +286,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		if latest, lErr := e.store.ListOpenQueueItemsByRepo(ctx, fullName); lErr == nil {
 			activeByBranch := make(map[string]map[string]bool)
 			queuedByBranch := make(map[string][]domain.QueueItem)
-			activeBatchIDs := make(map[int64]bool)
+			activeBatchIDs := make(map[string]bool)
 			if activeBatches, bErr := e.store.ListActiveBatchesByRepo(ctx, fullName); bErr == nil {
 				for _, b := range activeBatches {
 					activeBatchIDs[b.ID] = true
@@ -299,14 +299,14 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 				}
 			}
 			for _, it := range latest {
-				if it.State.IsActive() && it.BatchID == 0 {
+				if it.State.IsActive() && it.BatchID == "" {
 					if activeByBranch[it.BaseBranch] == nil {
 						activeByBranch[it.BaseBranch] = make(map[string]bool)
 					}
 					if it.HeadSHA != "" {
 						activeByBranch[it.BaseBranch][strings.ToLower(it.HeadSHA)] = true
 					}
-				} else if it.State == domain.StateQueued || it.State == domain.StateWaitingDep || (it.State.IsActive() && it.BatchID > 0 && activeBatchIDs[it.BatchID]) {
+				} else if it.State == domain.StateQueued || it.State == domain.StateWaitingDep || (it.State.IsActive() && it.BatchID != "" && activeBatchIDs[it.BatchID]) {
 					queuedByBranch[it.BaseBranch] = append(queuedByBranch[it.BaseBranch], it)
 				}
 			}
@@ -945,7 +945,7 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 			e.logger.Warn("post eject comment failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
 		}
 	}
-	wasActiveSerial := item.State.IsActive() && item.BatchID == 0
+	wasActiveSerial := item.State.IsActive() && item.BatchID == ""
 	if !e.transition(ctx, &item, domain.StateEjected, domain.QueueEventEjected, reason) {
 		return false
 	}
@@ -1029,7 +1029,7 @@ func (e *Engine) isPREligible(
 
 func (e *Engine) removeItem(ctx context.Context, item domain.QueueItem, reason string) {
 	wasActive := item.State.IsActive()
-	wasActiveSerial := wasActive && item.BatchID == 0
+	wasActiveSerial := wasActive && item.BatchID == ""
 	e.transition(ctx, &item, domain.StateRemoved, domain.QueueEventRemoved, reason)
 	if wasActive {
 		if owner, repo, ok := splitRepoFullName(item.RepoFullName); ok {

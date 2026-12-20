@@ -12,7 +12,7 @@ function LocationProbe() {
 }
 
 const sampleUser: UserProfile = {
-  id: 1,
+  id: '0195b4e2-3d9a-7000-8000-000000000001',
   username: 'gewuyou',
   display_name: 'Ge WuYou',
   avatar_url: 'https://example.com/avatar.png',

@@ -7,13 +7,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
-	"github.com/google/uuid"
 )
 
 const (
@@ -129,74 +128,6 @@ func NormalizeResourceURI(raw string) string {
 		u.Path = strings.TrimRight(u.Path, "/")
 	}
 	return u.String()
-}
-
-// ValidateOAuthRedirectURI validates an OAuth 2.1 redirect_uri for remote MCP clients.
-// Permits RFC 8252 loopback HTTP (127.0.0.1, localhost, [::1] with explicit port),
-// HTTPS with non-empty host, or allowlisted IDE/agent custom schemes.
-func ValidateOAuthRedirectURI(raw string) (string, error) {
-	if raw == "" {
-		return "", fmt.Errorf("%w: redirect_uri must not be empty", domain.ErrInvalidPolicy)
-	}
-	if strings.ContainsAny(raw, " \t\r\n") {
-		return "", fmt.Errorf("%w: redirect_uri must not contain whitespace", domain.ErrInvalidPolicy)
-	}
-	if strings.Contains(raw, "#") {
-		return "", fmt.Errorf("%w: redirect_uri must not contain a fragment", domain.ErrInvalidPolicy)
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "", fmt.Errorf("%w: malformed redirect_uri", domain.ErrInvalidPolicy)
-	}
-	if u.User != nil || u.Fragment != "" {
-		return "", fmt.Errorf("%w: redirect_uri must not contain userinfo or fragment", domain.ErrInvalidPolicy)
-	}
-
-	scheme := strings.ToLower(u.Scheme)
-	switch scheme {
-	case "http":
-		if u.Opaque != "" {
-			return "", fmt.Errorf("%w: invalid http redirect_uri", domain.ErrInvalidPolicy)
-		}
-		host, portStr, splitErr := net.SplitHostPort(u.Host)
-		if splitErr != nil {
-			return "", fmt.Errorf("%w: loopback http redirect_uri must include an explicit port", domain.ErrInvalidPolicy)
-		}
-		hostLower := strings.ToLower(host)
-		if hostLower != "127.0.0.1" && hostLower != "localhost" && hostLower != "::1" {
-			return "", fmt.Errorf("%w: http redirect_uri is only allowed for loopback hosts (127.0.0.1, localhost, ::1)", domain.ErrInvalidPolicy)
-		}
-		port, pErr := strconv.Atoi(portStr)
-		if pErr != nil || strconv.Itoa(port) != portStr || port < 1 || port > 65535 {
-			return "", fmt.Errorf("%w: loopback redirect_uri port must be 1..65535", domain.ErrInvalidPolicy)
-		}
-		return raw, nil
-
-	case "https":
-		if u.Opaque != "" {
-			return "", fmt.Errorf("%w: invalid https redirect_uri", domain.ErrInvalidPolicy)
-		}
-		hostname := u.Hostname()
-		if hostname == "" {
-			return "", fmt.Errorf("%w: https redirect_uri must include a non-empty host", domain.ErrInvalidPolicy)
-		}
-		if portStr := u.Port(); portStr != "" {
-			port, pErr := strconv.Atoi(portStr)
-			if pErr != nil || strconv.Itoa(port) != portStr || port < 1 || port > 65535 {
-				return "", fmt.Errorf("%w: https redirect_uri port must be 1..65535", domain.ErrInvalidPolicy)
-			}
-		}
-		return raw, nil
-
-	case "cursor", "vscode", "vscode-insiders", "windsurf", "antigravity", "claude":
-		if u.Host == "" && strings.TrimLeft(u.Path, "/") == "" && strings.TrimSpace(u.Opaque) == "" {
-			return "", fmt.Errorf("%w: custom-scheme redirect_uri must include a host or path", domain.ErrInvalidPolicy)
-		}
-		return raw, nil
-
-	default:
-		return "", fmt.Errorf("%w: unsupported redirect_uri scheme %q", domain.ErrInvalidPolicy, u.Scheme)
-	}
 }
 
 // AllowOAuthRegisterRate checks per-IP sliding-window rate limit for RFC 7591 client registration.
@@ -332,7 +263,10 @@ func (s *Service) StartMCPOAuthAuthorize(
 		}
 	}
 
-	reqID := uuid.NewString()
+	reqID, err := businessid.New()
+	if err != nil {
+		return "", nil, validatedRedirectURI, err
+	}
 	deviceCode, err := randomTokenString(32)
 	if err != nil {
 		return "", nil, validatedRedirectURI, err
@@ -425,7 +359,10 @@ func (s *Service) ExchangeMCPOAuthCode(
 		days = MaxCLIRefreshDays
 	}
 	refreshExp := now.Add(time.Duration(days) * 24 * time.Hour)
-	familyID := uuid.NewString()
+	familyID, err := businessid.New()
+	if err != nil {
+		return TokenPair{}, nil, err
+	}
 	rawRefresh, err := randomTokenString(32)
 	if err != nil {
 		return TokenPair{}, nil, err
@@ -470,7 +407,7 @@ func (s *Service) ExchangeMCPOAuthCode(
 		Action:     domain.AuditActionMCPExchanged,
 		Result:     domain.AuditResultSuccess,
 		ActorType:  domain.AuditActorMCP,
-		ActorID:    strconv.FormatInt(user.ID, 10),
+		ActorID:    user.ID,
 		ActorName:  user.Username,
 		TargetType: "session",
 		TargetID:   shortID(familyID),

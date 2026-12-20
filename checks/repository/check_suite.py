@@ -99,6 +99,10 @@ def groups() -> dict[str, list[Check]]:
             check("docs-check-tests", python, "-B", "-m", "unittest", "checks/docs/test_validate_docs_indexes.py"),
             check("repository-check-tests", python, "-B", "-m", "unittest", "checks/repository/test_repository_checks.py"),
         ],
+        "identifiers": [
+            check("backend-identifiers", "go", "run", "./cmd/id-check", cwd="backend"),
+            check("frontend-identifiers", "bun", "run", "identifiers:check", cwd="frontend"),
+        ],
         "compose": [
             check(
                 "compose-standalone",

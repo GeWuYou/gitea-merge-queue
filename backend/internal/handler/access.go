@@ -3,11 +3,10 @@ package handler
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
-	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 )
@@ -34,18 +33,14 @@ func (s *Server) UpdateUser(ctx context.Context, request generated.UpdateUserReq
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil || !auth.IsValidRole(string(request.Body.Role)) {
+	if request.Body == nil || !auth.IsValidRole(string(request.Body.Role)) || !businessid.Valid(request.ID) {
 		return nil, domain.ErrInvalidPolicy
 	}
-	updated, err := s.store.UpdateUserRoleAndStatus(ctx, int64(request.ID), string(request.Body.Role), request.Body.Disabled)
+	updated, err := s.store.UpdateUserRoleAndStatus(ctx, request.ID, string(request.Body.Role), request.Body.Disabled)
 	if err != nil {
 		if isErr(err, domain.ErrLastAdmin) {
 			httpresponse.RecordRejection(ctx, "last_admin", err)
-			return generated.UpdateUser409JSONResponse{
-				Code:      "last_admin",
-				Message:   "cannot disable or demote the last active administrator",
-				RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-			}, nil
+			return generated.UpdateUser409JSONResponse(buildErrorResponse(ctx, "last_admin", "cannot disable or demote the last active administrator")), nil
 		}
 		return nil, err
 	}
@@ -53,7 +48,7 @@ func (s *Server) UpdateUser(ctx context.Context, request generated.UpdateUserReq
 		Category:     domain.AuditCategoryAccess,
 		Action:       domain.AuditActionRoleUpdated,
 		TargetType:   "user",
-		TargetID:     strconv.FormatInt(updated.ID, 10),
+		TargetID:     updated.ID,
 		Summary:      fmt.Sprintf("Updated user %s to role=%s, disabled=%v", updated.Username, updated.Role, updated.Disabled),
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"username": updated.Username, "role": updated.Role, "disabled": updated.Disabled}),
 	})
@@ -68,7 +63,7 @@ func (s *Server) ListAuthSessions(ctx context.Context, _ generated.ListAuthSessi
 	}
 	filterUserID := actor.UserID
 	if auth.Authorize(actor, auth.CapUsersManage) == nil {
-		filterUserID = 0 // admins can inspect all active sessions
+		filterUserID = "" // admins can inspect all active sessions
 	}
 	sessions, err := s.store.ListActiveAuthSessions(ctx, filterUserID)
 	if err != nil {
@@ -95,7 +90,7 @@ func (s *Server) ListAuthSessions(ctx context.Context, _ generated.ListAuthSessi
 		}
 		out = append(out, generated.AuthSessionView{
 			FamilyID:    sess.FamilyID,
-			UserID:      int(sess.UserID),
+			UserID:      sess.UserID,
 			Username:    sess.Username,
 			UserAgent:   sess.UserAgent,
 			IP:          sess.IP,
@@ -161,7 +156,7 @@ func (s *Server) ListAPITokens(ctx context.Context, _ generated.ListAPITokensReq
 	}
 	filterUserID := actor.UserID
 	if auth.Authorize(actor, auth.CapUsersManage) == nil {
-		filterUserID = 0
+		filterUserID = ""
 	}
 	tokens, err := s.store.ListAPITokens(ctx, filterUserID)
 	if err != nil {
@@ -199,7 +194,7 @@ func (s *Server) CreateAPIToken(ctx context.Context, request generated.CreateAPI
 		Category:     domain.AuditCategoryAccess,
 		Action:       domain.AuditActionAPITokenCreated,
 		TargetType:   "api_token",
-		TargetID:     strconv.FormatInt(created.ID, 10),
+		TargetID:     created.ID,
 		Summary:      fmt.Sprintf("Created service API token %q (%s..., role=%s)", created.Name, created.TokenPrefix, created.Role),
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"token_id": created.ID, "name": created.Name, "token_prefix": created.TokenPrefix, "role": created.Role, "scopes": created.Scopes}),
 	})
@@ -215,16 +210,19 @@ func (s *Server) RevokeAPIToken(ctx context.Context, request generated.RevokeAPI
 	if err != nil {
 		return nil, err
 	}
+	if !businessid.Valid(request.ID) {
+		return nil, domain.ErrNotFound
+	}
 	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
-	if err := s.store.RevokeAPIToken(ctx, int64(request.ID), actor.UserID, isAdmin); err != nil {
+	if err := s.store.RevokeAPIToken(ctx, request.ID, actor.UserID, isAdmin); err != nil {
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
 		Category:     domain.AuditCategoryAccess,
 		Action:       domain.AuditActionAPITokenRevoked,
 		TargetType:   "api_token",
-		TargetID:     strconv.Itoa(request.ID),
-		Summary:      fmt.Sprintf("Revoked service API token #%d", request.ID),
+		TargetID:     request.ID,
+		Summary:      fmt.Sprintf("Revoked service API token %s", request.ID),
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"token_id": request.ID, "by_admin": isAdmin}),
 	})
 	return generated.RevokeAPIToken200JSONResponse{Ok: true, Message: "api token revoked"}, nil
@@ -236,7 +234,7 @@ func (s *Server) toUserProfileDTO(u domain.User) generated.UserProfile {
 		avatar = s.authSvc.RewritePublicURL(avatar)
 	}
 	return generated.UserProfile{
-		ID:          int(u.ID),
+		ID:          u.ID,
 		Username:    u.Username,
 		DisplayName: u.DisplayName,
 		AvatarURL:   strPtrOrNil(avatar),
@@ -255,9 +253,9 @@ func toAPITokenDTO(tok domain.APIToken) generated.APITokenView {
 		scopes = []string{}
 	}
 	return generated.APITokenView{
-		ID:          int(tok.ID),
+		ID:          tok.ID,
 		Name:        tok.Name,
-		UserID:      int(tok.UserID),
+		UserID:      tok.UserID,
 		Username:    tok.Username,
 		Role:        generated.UserRole(tok.Role),
 		Scopes:      scopes,

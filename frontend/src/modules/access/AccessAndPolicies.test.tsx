@@ -22,7 +22,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       auth_required: true,
       authenticated: true,
       user: {
-        id: 1,
+        id: '0195b4e2-3d9a-7000-8000-000000000001',
         username: 'admin',
         display_name: 'Admin',
         role: 'admin',
@@ -74,7 +74,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     vi.spyOn(api, 'listUsers').mockResolvedValue({
       users: [
         {
-          id: 1,
+          id: '0195b4e2-3d9a-7000-8000-000000000001',
           username: 'admin',
           display_name: 'Admin',
           role: 'admin',
@@ -89,9 +89,9 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     vi.spyOn(api, 'listAPITokens').mockResolvedValue({
       tokens: [
         {
-          id: 1,
+          id: '0195b4e2-3d9a-7000-8000-000000000011',
           name: 'active-token',
-          user_id: 1,
+          user_id: '0195b4e2-3d9a-7000-8000-000000000001',
           username: 'admin',
           role: 'viewer',
           scopes: ['metrics.read'],
@@ -99,9 +99,9 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
           created_at: '2026-12-19T00:00:00Z',
         },
         {
-          id: 2,
+          id: '0195b4e2-3d9a-7000-8000-000000000012',
           name: 'old-revoked-token',
-          user_id: 1,
+          user_id: '0195b4e2-3d9a-7000-8000-000000000001',
           username: 'admin',
           role: 'viewer',
           scopes: ['dashboard.read', 'queues.read'],
@@ -163,7 +163,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     const dialogRevokeButtons = screen.getAllByRole('button', { name: 'Revoke' })
     fireEvent.click(dialogRevokeButtons[dialogRevokeButtons.length - 1])
     await waitFor(() => {
-      expect(revokeTokenSpy).toHaveBeenCalledWith(1)
+      expect(revokeTokenSpy).toHaveBeenCalledWith('0195b4e2-3d9a-7000-8000-000000000011')
     })
   })
 
@@ -175,7 +175,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       sessions: [
         {
           family_id: 'fam-cli-1',
-          user_id: 1,
+          user_id: '0195b4e2-3d9a-7000-8000-000000000001',
           username: 'admin',
           user_agent: 'mergerail-cli/1.0',
           ip: '127.0.0.1',
@@ -189,7 +189,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
         },
         {
           family_id: 'fam-mcp-1',
-          user_id: 1,
+          user_id: '0195b4e2-3d9a-7000-8000-000000000001',
           username: 'admin',
           user_agent: 'Cursor/1.0',
           ip: '127.0.0.1',
@@ -203,7 +203,7 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
         },
         {
           family_id: 'fam-web-1',
-          user_id: 1,
+          user_id: '0195b4e2-3d9a-7000-8000-000000000001',
           username: 'admin',
           user_agent: 'Mozilla/5.0',
           ip: '10.0.0.2',
@@ -217,9 +217,9 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     const revokeSpy = vi.spyOn(api, 'revokeAuthSession').mockResolvedValue({ ok: true, message: 'revoked' })
     const createTokenSpy = vi.spyOn(api, 'createAPIToken').mockResolvedValue({
       token: {
-        id: 10,
+        id: '0195b4e2-3d9a-7000-8000-00000000001a',
         name: 'ai-queue-operator',
-        user_id: 1,
+        user_id: '0195b4e2-3d9a-7000-8000-000000000001',
         username: 'admin',
         role: 'operator',
         scopes: [

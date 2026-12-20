@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
@@ -27,18 +28,25 @@ func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domai
 		batch.StateEnteredAt = now
 	}
 	batch.UpdatedAt = now
+	if strings.TrimSpace(batch.ID) == "" {
+		newID, idErr := businessid.New()
+		if idErr != nil {
+			return domain.QueueBatch{}, idErr
+		}
+		batch.ID = newID
+	}
 	membersJSON := marshalInts(batch.MemberPRs)
 	commitsJSON := marshalIntStringMap(batch.MemberCommits)
 
-	res, err := s.db.ExecContext(ctx, `
+	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO queue_batches (
-			repo_full_name, base_branch, base_sha, parent_batch_id, train_position,
+			id, repo_full_name, base_branch, base_sha, parent_batch_id, train_position,
 			batch_branch, batch_pr_number, batch_pr_url,
 			batch_head_sha, state, member_prs_json, member_commits_json,
 			last_error, last_ci_summary, last_ci_url,
 			created_at, state_entered_at, updated_at, completed_at, ci_observation_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		batch.RepoFullName, batch.BaseBranch, batch.BaseSHA, batch.ParentBatchID, batch.TrainPosition,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		batch.ID, batch.RepoFullName, batch.BaseBranch, batch.BaseSHA, nullIfEmpty(batch.ParentBatchID), batch.TrainPosition,
 		batch.BatchBranch, batch.BatchPRNumber, batch.BatchPRURL,
 		batch.BatchHeadSHA, string(batch.State), membersJSON, commitsJSON,
 		batch.LastError, batch.LastCISummary, batch.LastCIURL,
@@ -52,11 +60,6 @@ func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domai
 		}
 		return domain.QueueBatch{}, err
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return domain.QueueBatch{}, err
-	}
-	batch.ID = id
 	return batch, nil
 }
 
@@ -72,7 +75,7 @@ func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error 
 			last_error = ?, last_ci_summary = ?, last_ci_url = ?,
 			state_entered_at = ?, updated_at = ?, completed_at = ?, ci_observation_json = ?
 		WHERE id = ?`,
-		batch.BaseSHA, batch.ParentBatchID, batch.TrainPosition,
+		batch.BaseSHA, nullIfEmpty(batch.ParentBatchID), batch.TrainPosition,
 		batch.BatchBranch, batch.BatchPRNumber, batch.BatchPRURL,
 		batch.BatchHeadSHA, string(batch.State), marshalInts(batch.MemberPRs), marshalIntStringMap(batch.MemberCommits),
 		batch.LastError, batch.LastCISummary, batch.LastCIURL,
@@ -148,9 +151,10 @@ func scanBatches(rows *sql.Rows) ([]domain.QueueBatch, error) {
 	out := make([]domain.QueueBatch, 0)
 	for rows.Next() {
 		var b domain.QueueBatch
+		var parentBatchID sql.NullString
 		var stateStr, membersRaw, commitsRaw, createdAt, enteredAt, updatedAt, completedAt, ciRaw string
 		if err := rows.Scan(
-			&b.ID, &b.RepoFullName, &b.BaseBranch, &b.BaseSHA, &b.ParentBatchID, &b.TrainPosition,
+			&b.ID, &b.RepoFullName, &b.BaseBranch, &b.BaseSHA, &parentBatchID, &b.TrainPosition,
 			&b.BatchBranch, &b.BatchPRNumber, &b.BatchPRURL,
 			&b.BatchHeadSHA, &stateStr, &membersRaw, &commitsRaw,
 			&b.LastError, &b.LastCISummary, &b.LastCIURL,
@@ -158,6 +162,7 @@ func scanBatches(rows *sql.Rows) ([]domain.QueueBatch, error) {
 		); err != nil {
 			return nil, err
 		}
+		b.ParentBatchID = parentBatchID.String
 		b.State = domain.BatchState(stateStr)
 		_ = json.Unmarshal([]byte(membersRaw), &b.MemberPRs)
 		if b.MemberPRs == nil {
