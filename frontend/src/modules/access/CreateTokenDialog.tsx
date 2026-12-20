@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { api, type UserRole } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -90,7 +91,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
       setCreatedPlain(res.plain_token)
       void qc.invalidateQueries({ queryKey: ['access-tokens'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   function resetAndClose() {
@@ -196,6 +197,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
               <div className="space-y-1.5">
                 <Label>{t.access.tokenRole}</Label>
                 <AppSelect
+                  layout="field"
                   value={tokenRole}
                   ariaLabel={t.access.tokenRole}
                   onValueChange={(v) => setTokenRole(v as UserRole)}
@@ -205,6 +207,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
               <div className="space-y-1.5">
                 <Label>{t.access.tokenScopePreset}</Label>
                 <AppSelect
+                  layout="field"
                   value={scopePreset}
                   ariaLabel={t.access.tokenScopePreset}
                   onValueChange={(v) => setScopePreset(v as ScopePreset)}

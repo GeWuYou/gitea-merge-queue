@@ -29,6 +29,7 @@ import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
+import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 import { AuditMetadataCell } from './AuditMetadataCell'
 
@@ -283,7 +284,13 @@ export function SecurityAuditPage() {
         key: 'summary',
         label: t.audit.summary,
         cellClassName: 'min-w-[16rem]',
-        render: (rec) => <AuditMetadataCell id={rec.id} summary={rec.summary} metadataJson={rec.metadata_json} />,
+        render: (rec) => (
+          <AuditMetadataCell
+            id={rec.id}
+            summary={resolveLocalizedMessage(rec.summary_key, rec.summary_params, rec.summary, locale)}
+            metadataJson={rec.metadata_json}
+          />
+        ),
       },
     ],
     [copiedReqId, copyRequestId, locale, t.audit],
@@ -319,23 +326,23 @@ export function SecurityAuditPage() {
             filters={
               <>
                 <AppSelect
+                  layout="compact"
                   value={categoryFilter}
                   onValueChange={(v) => updateParams({ category: v || null, action: null, page: null })}
-                  className="w-full sm:w-40"
                   ariaLabel={t.audit.filterCategory}
                   options={categoryOptions}
                 />
                 <AppSelect
+                  layout="compact"
                   value={actionFilter}
                   onValueChange={(v) => updateParams({ action: v || null, page: null })}
-                  className="w-full sm:w-48"
                   ariaLabel={t.audit.filterAction}
                   options={actionOptions}
                 />
                 <AppSelect
+                  layout="compact"
                   value={resultFilter}
                   onValueChange={(v) => updateParams({ result: v || null, page: null })}
-                  className="w-full sm:w-36"
                   ariaLabel={t.audit.filterResult}
                   options={resultOptions}
                 />
@@ -391,7 +398,11 @@ export function SecurityAuditPage() {
                     {(rec.target_type || rec.target_id) && <span className="break-all">{formatTarget(rec)}</span>}
                     {rec.ip_address && <span className="tabular-nums">{rec.ip_address}</span>}
                   </div>
-                  <AuditMetadataCell id={rec.id} summary={rec.summary} metadataJson={rec.metadata_json} />
+                  <AuditMetadataCell
+                    id={rec.id}
+                    summary={resolveLocalizedMessage(rec.summary_key, rec.summary_params, rec.summary, locale)}
+                    metadataJson={rec.metadata_json}
+                  />
                 </article>
               )
             }}

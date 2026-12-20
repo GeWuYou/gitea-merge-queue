@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import { AlertTriangle, RotateCw } from 'lucide-react'
 import { AppPagination } from '@/components/ui/AppPagination'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/controls'
+import { AppScrollArea, Skeleton } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -133,12 +133,11 @@ export function AppDataTable<T>({
             ))}
           </div>
 
-          <div
-            tabIndex={0}
-            className={cn(
-              desktopVisibilityClass,
-              'overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
-            )}
+          <AppScrollArea
+            orientation="horizontal"
+            viewportTabIndex={0}
+            className={cn(desktopVisibilityClass, 'w-full')}
+            viewportClassName="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
           >
             <table className={cn('w-full text-left text-sm', tableClassName)}>
               <thead className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-xs text-[var(--app-fg-muted)]">
@@ -202,7 +201,7 @@ export function AppDataTable<T>({
                 })}
               </tbody>
             </table>
-          </div>
+          </AppScrollArea>
         </>
       )}
 

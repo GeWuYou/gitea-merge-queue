@@ -1148,10 +1148,14 @@ type ActiveBatchView struct {
 	CreatedAt     time.Time `json:"created_at"`
 
 	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
-	ID            ResourceID `json:"id"`
-	LastCiSummary *string    `json:"last_ci_summary,omitempty"`
-	LastCiURL     *string    `json:"last_ci_url,omitempty"`
-	MemberPrs     []int      `json:"member_prs"`
+	ID               ResourceID `json:"id"`
+	LastCiSummary    *string    `json:"last_ci_summary,omitempty"`
+	LastCiSummaryKey *string    `json:"last_ci_summary_key,omitempty"`
+
+	// LastCiSummaryParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	LastCiSummaryParams *LocalizedParams `json:"last_ci_summary_params,omitempty"`
+	LastCiURL           *string          `json:"last_ci_url,omitempty"`
+	MemberPrs           []int            `json:"member_prs"`
 
 	// ParentBatchID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
 	ParentBatchID  *ResourceID          `json:"parent_batch_id,omitempty"`
@@ -1235,12 +1239,16 @@ type AuditEvent struct {
 	HeadSha     *string   `json:"head_sha,omitempty"`
 
 	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
-	ID           ResourceID `json:"id"`
-	Kind         string     `json:"kind"`
-	Message      string     `json:"message"`
-	PrNumber     int        `json:"pr_number"`
-	RepoFullName string     `json:"repo_full_name"`
-	ToState      *string    `json:"to_state,omitempty"`
+	ID         ResourceID `json:"id"`
+	Kind       string     `json:"kind"`
+	Message    string     `json:"message"`
+	MessageKey *string    `json:"message_key,omitempty"`
+
+	// MessageParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	MessageParams *LocalizedParams `json:"message_params,omitempty"`
+	PrNumber      int              `json:"pr_number"`
+	RepoFullName  string           `json:"repo_full_name"`
+	ToState       *string          `json:"to_state,omitempty"`
 }
 
 // AuditEventListResponse defines model for AuditEventListResponse.
@@ -1649,6 +1657,9 @@ type LinkRepoResponse struct {
 	Warnings                  []string        `json:"warnings"`
 }
 
+// LocalizedParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+type LocalizedParams map[string]string
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	Token string `json:"token"`
@@ -1883,8 +1894,12 @@ type QueueDiagnosticAction string
 type QueueDiagnosticEvidence struct {
 	Kind       QueueDiagnosticEvidenceKind `json:"kind"`
 	Message    string                      `json:"message"`
-	ObservedAt *time.Time                  `json:"observed_at,omitempty"`
-	URL        *string                     `json:"url,omitempty"`
+	MessageKey *string                     `json:"message_key,omitempty"`
+
+	// MessageParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	MessageParams *LocalizedParams `json:"message_params,omitempty"`
+	ObservedAt    *time.Time       `json:"observed_at,omitempty"`
+	URL           *string          `json:"url,omitempty"`
 }
 
 // QueueDiagnosticEvidenceKind defines model for QueueDiagnosticEvidence.Kind.
@@ -1918,18 +1933,26 @@ type QueueHistoryItem struct {
 	HTMLURL           *string        `json:"html_url,omitempty"`
 
 	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
-	ID            ResourceID `json:"id"`
-	LastCiSummary *string    `json:"last_ci_summary,omitempty"`
-	LastCiURL     *string    `json:"last_ci_url,omitempty"`
-	LastError     *string    `json:"last_error,omitempty"`
-	LeadTimeSec   *int       `json:"lead_time_sec"`
-	MergedByQueue bool       `json:"merged_by_queue"`
-	PrNumber      int        `json:"pr_number"`
-	PromotedAt    *time.Time `json:"promoted_at,omitempty"`
-	RepoFullName  string     `json:"repo_full_name"`
-	State         QueueState `json:"state"`
-	Title         string     `json:"title"`
-	WaitTimeSec   *int       `json:"wait_time_sec"`
+	ID               ResourceID `json:"id"`
+	LastCiSummary    *string    `json:"last_ci_summary,omitempty"`
+	LastCiSummaryKey *string    `json:"last_ci_summary_key,omitempty"`
+
+	// LastCiSummaryParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	LastCiSummaryParams *LocalizedParams `json:"last_ci_summary_params,omitempty"`
+	LastCiURL           *string          `json:"last_ci_url,omitempty"`
+	LastError           *string          `json:"last_error,omitempty"`
+	LastErrorKey        *string          `json:"last_error_key,omitempty"`
+
+	// LastErrorParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	LastErrorParams *LocalizedParams `json:"last_error_params,omitempty"`
+	LeadTimeSec     *int             `json:"lead_time_sec"`
+	MergedByQueue   bool             `json:"merged_by_queue"`
+	PrNumber        int              `json:"pr_number"`
+	PromotedAt      *time.Time       `json:"promoted_at,omitempty"`
+	RepoFullName    string           `json:"repo_full_name"`
+	State           QueueState       `json:"state"`
+	Title           string           `json:"title"`
+	WaitTimeSec     *int             `json:"wait_time_sec"`
 }
 
 // QueueHistoryResponse defines model for QueueHistoryResponse.
@@ -1960,19 +1983,27 @@ type QueueItem struct {
 	HTMLURL            *string        `json:"html_url,omitempty"`
 
 	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
-	ID             ResourceID `json:"id"`
-	LastCiSummary  *string    `json:"last_ci_summary,omitempty"`
-	LastCiURL      *string    `json:"last_ci_url,omitempty"`
-	LastError      *string    `json:"last_error,omitempty"`
-	PrNumber       int        `json:"pr_number"`
-	PriorityLabel  *string    `json:"priority_label,omitempty"`
-	PriorityWeight int        `json:"priority_weight"`
-	PromotedAt     *time.Time `json:"promoted_at,omitempty"`
-	RepoFullName   string     `json:"repo_full_name"`
-	State          QueueState `json:"state"`
-	StateEnteredAt *time.Time `json:"state_entered_at,omitempty"`
-	Title          string     `json:"title"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	ID               ResourceID `json:"id"`
+	LastCiSummary    *string    `json:"last_ci_summary,omitempty"`
+	LastCiSummaryKey *string    `json:"last_ci_summary_key,omitempty"`
+
+	// LastCiSummaryParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	LastCiSummaryParams *LocalizedParams `json:"last_ci_summary_params,omitempty"`
+	LastCiURL           *string          `json:"last_ci_url,omitempty"`
+	LastError           *string          `json:"last_error,omitempty"`
+	LastErrorKey        *string          `json:"last_error_key,omitempty"`
+
+	// LastErrorParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	LastErrorParams *LocalizedParams `json:"last_error_params,omitempty"`
+	PrNumber        int              `json:"pr_number"`
+	PriorityLabel   *string          `json:"priority_label,omitempty"`
+	PriorityWeight  int              `json:"priority_weight"`
+	PromotedAt      *time.Time       `json:"promoted_at,omitempty"`
+	RepoFullName    string           `json:"repo_full_name"`
+	State           QueueState       `json:"state"`
+	StateEnteredAt  *time.Time       `json:"state_entered_at,omitempty"`
+	Title           string           `json:"title"`
+	UpdatedAt       time.Time        `json:"updated_at"`
 }
 
 // QueueItemDiagnostics defines model for QueueItemDiagnostics.
@@ -2056,26 +2087,30 @@ type RepoAnalytics struct {
 
 // RepoDiagnostic defines model for RepoDiagnostic.
 type RepoDiagnostic struct {
-	AllowFastForwardOnlyMerge  *bool           `json:"allow_fast_forward_only_merge,omitempty"`
-	AllowManualMerge           *bool           `json:"allow_manual_merge,omitempty"`
-	AutodetectManualMerge      *bool           `json:"autodetect_manual_merge,omitempty"`
-	BatchCompatible            *bool           `json:"batch_compatible,omitempty"`
-	BatchIncompatibilityReason *string         `json:"batch_incompatibility_reason,omitempty"`
-	BlockAdminMergeOverride    bool            `json:"block_admin_merge_override"`
-	BlockOnOutdatedBranch      bool            `json:"block_on_outdated_branch"`
-	DefaultBranch              string          `json:"default_branch"`
-	DefaultMergeStyle          string          `json:"default_merge_style"`
-	DryRun                     bool            `json:"dry_run"`
-	EnrollmentMode             *EnrollmentMode `json:"enrollment_mode,omitempty"`
-	FullName                   string          `json:"full_name"`
-	HasBranchProtection        bool            `json:"has_branch_protection"`
-	HTMLURL                    *string         `json:"html_url,omitempty"`
-	Managed                    bool            `json:"managed"`
-	Paused                     bool            `json:"paused"`
-	PoolName                   string          `json:"pool_name"`
-	RequiredApprovals          *int            `json:"required_approvals,omitempty"`
-	StatusCheckContexts        []string        `json:"status_check_contexts"`
-	StatusCheckEnabled         bool            `json:"status_check_enabled"`
+	AllowFastForwardOnlyMerge *bool   `json:"allow_fast_forward_only_merge,omitempty"`
+	AllowManualMerge          *bool   `json:"allow_manual_merge,omitempty"`
+	AutodetectManualMerge     *bool   `json:"autodetect_manual_merge,omitempty"`
+	BatchCompatible           *bool   `json:"batch_compatible,omitempty"`
+	BatchIncompatibilityCode  *string `json:"batch_incompatibility_code,omitempty"`
+
+	// BatchIncompatibilityParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	BatchIncompatibilityParams *LocalizedParams `json:"batch_incompatibility_params,omitempty"`
+	BatchIncompatibilityReason *string          `json:"batch_incompatibility_reason,omitempty"`
+	BlockAdminMergeOverride    bool             `json:"block_admin_merge_override"`
+	BlockOnOutdatedBranch      bool             `json:"block_on_outdated_branch"`
+	DefaultBranch              string           `json:"default_branch"`
+	DefaultMergeStyle          string           `json:"default_merge_style"`
+	DryRun                     bool             `json:"dry_run"`
+	EnrollmentMode             *EnrollmentMode  `json:"enrollment_mode,omitempty"`
+	FullName                   string           `json:"full_name"`
+	HasBranchProtection        bool             `json:"has_branch_protection"`
+	HTMLURL                    *string          `json:"html_url,omitempty"`
+	Managed                    bool             `json:"managed"`
+	Paused                     bool             `json:"paused"`
+	PoolName                   string           `json:"pool_name"`
+	RequiredApprovals          *int             `json:"required_approvals,omitempty"`
+	StatusCheckContexts        []string         `json:"status_check_contexts"`
+	StatusCheckEnabled         bool             `json:"status_check_enabled"`
 }
 
 // RepoDiagnosticsListResponse defines model for RepoDiagnosticsListResponse.
@@ -2200,8 +2235,12 @@ type SecurityAuditLog struct {
 	RequestID    *string             `json:"request_id,omitempty"`
 	Result       SecurityAuditResult `json:"result"`
 	Summary      string              `json:"summary"`
-	TargetID     *string             `json:"target_id,omitempty"`
-	TargetType   *string             `json:"target_type,omitempty"`
+	SummaryKey   *string             `json:"summary_key,omitempty"`
+
+	// SummaryParams Optional key-value interpolation parameters paired with a *_key / *_code localization field.
+	SummaryParams *LocalizedParams `json:"summary_params,omitempty"`
+	TargetID      *string          `json:"target_id,omitempty"`
+	TargetType    *string          `json:"target_type,omitempty"`
 }
 
 // SecurityAuditResult defines model for SecurityAuditResult.

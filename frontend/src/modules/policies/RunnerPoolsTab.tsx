@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { ConfirmDialog, Input, Label, Switch } from '@/components/ui/controls'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { csvToList } from './policyHelpers'
@@ -31,7 +32,7 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
       void qc.invalidateQueries({ queryKey: ['policy-pools'] })
       void qc.invalidateQueries({ queryKey: ['overview'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const deletePoolMut = useMutation({
@@ -41,7 +42,7 @@ export function RunnerPoolsTab({ canWritePolicies }: { canWritePolicies: boolean
       void qc.invalidateQueries({ queryKey: ['policy-pools'] })
       void qc.invalidateQueries({ queryKey: ['overview'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   function handleSavePool(e: React.FormEvent) {

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { formatCandidateRef } from '@/lib/refs'
 import { formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
+import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 
@@ -197,7 +198,12 @@ export function RepoQueueCard({
             <StateStepper state={q.active_head.state} />
 
             <StageElapsedFooter
-              summary={q.active_head.last_ci_summary || `${q.active_head.head_branch} → ${q.active_head.base_branch}`}
+              summary={resolveLocalizedMessage(
+                q.active_head.last_ci_summary_key,
+                q.active_head.last_ci_summary_params,
+                q.active_head.last_ci_summary || `${q.active_head.head_branch} → ${q.active_head.base_branch}`,
+                locale,
+              )}
               stateEnteredAt={q.active_head.state_entered_at}
               ciTimeoutMin={q.active_head.ci_timeout_min}
               ciUrl={q.active_head.last_ci_url}
@@ -263,7 +269,12 @@ export function RepoQueueCard({
             <StateStepper state={batch.state === 'MERGING' ? 'MERGING' : 'WAITING_CI'} />
 
             <StageElapsedFooter
-              summary={batch.last_ci_summary || batch.batch_branch}
+              summary={resolveLocalizedMessage(
+                batch.last_ci_summary_key,
+                batch.last_ci_summary_params,
+                batch.last_ci_summary || batch.batch_branch,
+                locale,
+              )}
               stateEnteredAt={batch.state_entered_at}
               ciTimeoutMin={batch.ci_timeout_min}
               ciUrl={batch.last_ci_url}

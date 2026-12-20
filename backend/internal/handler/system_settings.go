@@ -92,6 +92,15 @@ func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.Upd
 			saved.Settings.UpdateCleanupOldArtifacts,
 			secretStatus,
 		),
+		SummaryKey: "audit_summary.system_settings_updated",
+		SummaryParams: map[string]string{
+			"version":       fmt.Sprintf("%d", saved.Version),
+			"log_level":     saved.Settings.LogLevel,
+			"webauthn":      fmt.Sprintf("%t", saved.Settings.WebAuthnEnabled),
+			"channel":       saved.Settings.UpdateChannel,
+			"cleanup":       fmt.Sprintf("%t", saved.Settings.UpdateCleanupOldArtifacts),
+			"notify_secret": secretStatus,
+		},
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
 			"version":                       saved.Version,
 			"log_level":                     saved.Settings.LogLevel,
@@ -154,11 +163,16 @@ func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSyste
 		return nil, fmt.Errorf("stat backup file: %w", err)
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategorySystem,
-		Action:       domain.AuditActionSystemBackupCreated,
-		TargetType:   "backup",
-		TargetID:     filename,
-		Summary:      fmt.Sprintf("Created SQLite backup %s (%d bytes)", filename, fi.Size()),
+		Category:   domain.AuditCategorySystem,
+		Action:     domain.AuditActionSystemBackupCreated,
+		TargetType: "backup",
+		TargetID:   filename,
+		Summary:    fmt.Sprintf("Created SQLite backup %s (%d bytes)", filename, fi.Size()),
+		SummaryKey: "audit_summary.system_backup_created",
+		SummaryParams: map[string]string{
+			"filename": filename,
+			"size":     fmt.Sprintf("%d", fi.Size()),
+		},
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"filename": filename, "size_bytes": fi.Size()}),
 	})
 	return generated.CreateSystemBackup200JSONResponse{

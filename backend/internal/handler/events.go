@@ -112,17 +112,19 @@ func toAuditEventDTOs(events []domain.AuditEvent) []generated.AuditEvent {
 	out := make([]generated.AuditEvent, 0, len(events))
 	for _, ev := range events {
 		out = append(out, generated.AuditEvent{
-			ID:           ev.ID,
-			RepoFullName: ev.RepoFullName,
-			PrNumber:     ev.PRNumber,
-			Kind:         ev.Kind,
-			FromState:    strPtrOrNil(ev.FromState),
-			ToState:      strPtrOrNil(ev.ToState),
-			HeadSha:      strPtrOrNil(ev.HeadSHA),
-			Actor:        strPtrOrNil(ev.Actor),
-			Message:      ev.Message,
-			DetailsJSON:  strPtrOrNil(ev.DetailsJSON),
-			CreatedAt:    ev.CreatedAt,
+			ID:            ev.ID,
+			RepoFullName:  ev.RepoFullName,
+			PrNumber:      ev.PRNumber,
+			Kind:          ev.Kind,
+			FromState:     strPtrOrNil(ev.FromState),
+			ToState:       strPtrOrNil(ev.ToState),
+			HeadSha:       strPtrOrNil(ev.HeadSHA),
+			Actor:         strPtrOrNil(ev.Actor),
+			Message:       ev.Message,
+			MessageKey:    strPtrOrNil(ev.MessageKey),
+			MessageParams: localizedParamsPtr(ev.MessageParams),
+			DetailsJSON:   strPtrOrNil(ev.DetailsJSON),
+			CreatedAt:     ev.CreatedAt,
 		})
 	}
 	return out

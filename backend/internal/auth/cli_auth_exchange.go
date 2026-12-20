@@ -129,15 +129,17 @@ func (s *Service) RefreshCLI(ctx context.Context, rawRefreshToken, userAgent, ip
 	if err != nil {
 		if errors.Is(err, domain.ErrTokenReused) {
 			s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-				Category:     domain.AuditCategoryAuth,
-				Action:       domain.AuditActionTokenReplayRevoked,
-				Result:       domain.AuditResultDenied,
-				ActorType:    domain.AuditActorSystem,
-				TargetType:   "session",
-				TargetID:     shortID(reusedFamilyID),
-				IPAddress:    ip,
-				Summary:      fmt.Sprintf("Revoked CLI session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
-				MetadataJSON: MarshalAuditMetadata(map[string]any{"session_kind": "cli", "family_prefix": shortID(reusedFamilyID)}),
+				Category:      domain.AuditCategoryAuth,
+				Action:        domain.AuditActionTokenReplayRevoked,
+				Result:        domain.AuditResultDenied,
+				ActorType:     domain.AuditActorSystem,
+				TargetType:    "session",
+				TargetID:      shortID(reusedFamilyID),
+				IPAddress:     ip,
+				Summary:       fmt.Sprintf("Revoked CLI session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+				SummaryKey:    "audit_summary.token_replay_revoked",
+				SummaryParams: map[string]string{"kind": "cli", "family": shortID(reusedFamilyID), "ip": ip},
+				MetadataJSON:  MarshalAuditMetadata(map[string]any{"session_kind": "cli", "family_prefix": shortID(reusedFamilyID)}),
 			})
 		}
 		return TokenPair{}, err
@@ -221,16 +223,18 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 	}
 
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:   domain.AuditCategoryAuth,
-		Action:     domain.AuditActionCLIExchanged,
-		Result:     domain.AuditResultSuccess,
-		ActorType:  domain.AuditActorCLI,
-		ActorID:    user.ID,
-		ActorName:  user.Username,
-		TargetType: "session",
-		TargetID:   shortID(familyID),
-		IPAddress:  ip,
-		Summary:    fmt.Sprintf("Issued CLI session %s for %q (mode=%s, role=%s, ip=%s)", shortID(familyID), req.ClientName, req.Mode(), effRole, ip),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionCLIExchanged,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     domain.AuditActorCLI,
+		ActorID:       user.ID,
+		ActorName:     user.Username,
+		TargetType:    "session",
+		TargetID:      shortID(familyID),
+		IPAddress:     ip,
+		Summary:       fmt.Sprintf("Issued CLI session %s for %q (mode=%s, role=%s, ip=%s)", shortID(familyID), req.ClientName, req.Mode(), effRole, ip),
+		SummaryKey:    "audit_summary.cli_exchanged",
+		SummaryParams: map[string]string{"family": shortID(familyID), "client": req.ClientName, "mode": req.Mode(), "role": string(effRole), "ip": ip},
 		MetadataJSON: MarshalAuditMetadata(map[string]any{
 			"client_name": req.ClientName,
 			"mode":        req.Mode(),

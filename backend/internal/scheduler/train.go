@@ -309,13 +309,15 @@ func (e *Engine) promoteSpeculativeTrain(
 			return
 		}
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName: fullName,
-			PRNumber:     b.BatchPRNumber,
-			Kind:         string(domain.QueueEventTrainPromoted),
-			FromState:    string(b.State),
-			ToState:      string(b.State),
-			HeadSHA:      b.BatchHeadSHA,
-			Message:      fmt.Sprintf("Promoted %s (%s) from train slot %d to slot %d after predecessor merged (%s)", domain.FormatCandidateRef(b.ID), formatPRList(b.MemberPRs), oldPos, b.TrainPosition, shortSHA(mergedSHA)),
+			RepoFullName:  fullName,
+			PRNumber:      b.BatchPRNumber,
+			Kind:          string(domain.QueueEventTrainPromoted),
+			FromState:     string(b.State),
+			ToState:       string(b.State),
+			HeadSHA:       b.BatchHeadSHA,
+			Message:       fmt.Sprintf("Promoted %s (%s) from train slot %d to slot %d after predecessor merged (%s)", domain.FormatCandidateRef(b.ID), formatPRList(b.MemberPRs), oldPos, b.TrainPosition, shortSHA(mergedSHA)),
+			MessageKey:    "event_msg.train_promoted",
+			MessageParams: map[string]string{"ref": domain.FormatCandidateRef(b.ID), "prs": formatPRList(b.MemberPRs), "from_slot": strconv.Itoa(oldPos), "to_slot": strconv.Itoa(b.TrainPosition), "sha": shortSHA(mergedSHA)},
 		})
 	}
 	e.NotifyRepo(owner, repo)

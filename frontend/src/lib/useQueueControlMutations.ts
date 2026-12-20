@@ -1,5 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { api } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
+import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
 function splitRepoFullName(full: string): [string, string] {
@@ -22,6 +24,8 @@ export function useQueueControlMutations({
   onEjected,
 }: UseQueueControlMutationsOptions) {
   const showToast = useUIStore((s) => s.showToast)
+  const locale = useUIStore((s) => s.locale)
+  const t = getMessages(locale)
 
   const reconcileAllMut = useMutation({
     mutationFn: api.reconcileAll,
@@ -29,7 +33,7 @@ export function useQueueControlMutations({
       showToast('success', reconcileAllDoneLabel)
       onRefresh()
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const reconcileMut = useMutation({
@@ -41,7 +45,7 @@ export function useQueueControlMutations({
       showToast('success', reconcileRepoDoneLabel)
       onRefresh()
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const ejectMut = useMutation({
@@ -53,7 +57,7 @@ export function useQueueControlMutations({
       onEjected()
       onRefresh()
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   return { reconcileAllMut, reconcileMut, ejectMut }

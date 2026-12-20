@@ -2,6 +2,7 @@ import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { Button } from './button'
+import { AppScrollArea } from './scroll-area'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -30,13 +31,19 @@ export function DialogContent({
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--app-scrim)] backdrop-blur-xs app-overlay-backdrop" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[min(92vw,34rem)] max-h-[88dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface-raised)] p-4 sm:p-6 text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] focus:outline-none',
+          'fixed left-1/2 top-1/2 z-50 flex flex-col w-[min(92vw,34rem)] max-h-[88dvh] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface-raised)] text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] focus:outline-none',
           motion === 'drawer-left' ? 'app-drawer-motion-left' : 'app-dialog-motion',
           className,
         )}
         {...props}
       >
-        {children}
+        {motion === 'drawer-left' ? (
+          children
+        ) : (
+          <AppScrollArea className="flex-1 min-h-0" viewportClassName="p-4 sm:p-6">
+            {children}
+          </AppScrollArea>
+        )}
         {showClose && (
           <DialogPrimitive.Close
             aria-label={closeLabel}

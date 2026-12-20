@@ -13,10 +13,12 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { api, type UpdateOperationState } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AppCheckbox } from '@/components/ui/checkbox'
 import {
+  AppScrollArea,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -33,7 +35,6 @@ import { UpdateProgressPanel } from './UpdateProgressPanel'
 function normalizeVer(v?: string): string {
   return (v ?? '').trim().replace(/^v/, '')
 }
-
 function isRunningState(state?: UpdateOperationState): boolean {
   return state === 'backing_up' || state === 'pulling' || state === 'recreating' || state === 'verifying'
 }
@@ -71,7 +72,7 @@ export function UpdateDialog() {
       qc.setQueryData(['system-update'], next)
       showToast('info', next.update_available ? `${t.update.updateAvailable}: ${next.latest_tag}` : t.update.upToDate)
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const applyMut = useMutation({
@@ -87,7 +88,7 @@ export function UpdateDialog() {
       setReconnecting(false)
       void qc.invalidateQueries({ queryKey: ['system-update'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const activeOp = info?.operation
@@ -135,9 +136,7 @@ export function UpdateDialog() {
       }
     }
 
-    const id = window.setInterval(() => {
-      void tick()
-    }, 1500)
+    const id = window.setInterval(() => void tick(), 1500)
     return () => {
       cancelled = true
       window.clearInterval(id)
@@ -302,56 +301,60 @@ export function UpdateDialog() {
                   </a>
                 )}
               </div>
-              <div className="max-h-48 overflow-y-auto app-scroll rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/55 p-3.5 space-y-1.5 text-xs text-[var(--app-fg)] leading-relaxed">
-                {noteLines.map((line, i) => {
-                  const isHeading = line.startsWith('#')
-                  const clean = line.replace(/^#+\s*/, '').replace(/\*\*(.*?)\*\*/g, '$1')
-                  const mdLink = clean.match(/^(.*?)\[([^\]]+)\]\((https:\/\/[^\s)]+)\)(.*)$/)
-                  if (mdLink) {
+              <AppScrollArea className="max-h-48 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/55">
+                <div className="p-3.5 space-y-1.5 text-xs text-[var(--app-fg)] leading-relaxed">
+                  {noteLines.map((line, i) => {
+                    const isHeading = line.startsWith('#')
+                    const clean = line.replace(/^#+\s*/, '').replace(/\*\*(.*?)\*\*/g, '$1')
+                    const mdLink = clean.match(/^(.*?)\[([^\]]+)\]\((https:\/\/[^\s)]+)\)(.*)$/)
+                    if (mdLink) {
+                      return (
+                        <div key={i} className="text-[var(--app-fg-muted)] break-words">
+                          {mdLink[1]}
+                          <a
+                            href={mdLink[3]}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[var(--app-primary-text)] hover:underline"
+                          >
+                            {mdLink[2]}
+                          </a>
+                          {mdLink[4]}
+                        </div>
+                      )
+                    }
+                    const bareUrl = clean.match(/^(.*?)(https:\/\/\S+)(.*)$/)
+                    if (bareUrl) {
+                      return (
+                        <div key={i} className="text-[var(--app-fg-muted)] break-words">
+                          {bareUrl[1]}
+                          <a
+                            href={bareUrl[2]}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[var(--app-primary-text)] hover:underline"
+                          >
+                            {bareUrl[2]}
+                          </a>
+                          {bareUrl[3]}
+                        </div>
+                      )
+                    }
                     return (
-                      <div key={i} className="text-[var(--app-fg-muted)] break-words">
-                        {mdLink[1]}
-                        <a
-                          href={mdLink[3]}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[var(--app-primary-text)] hover:underline"
-                        >
-                          {mdLink[2]}
-                        </a>
-                        {mdLink[4]}
+                      <div
+                        key={i}
+                        className={
+                          isHeading
+                            ? 'font-semibold text-[var(--app-fg)] pt-1'
+                            : 'text-[var(--app-fg-muted)] break-words'
+                        }
+                      >
+                        {clean}
                       </div>
                     )
-                  }
-                  const bareUrl = clean.match(/^(.*?)(https:\/\/\S+)(.*)$/)
-                  if (bareUrl) {
-                    return (
-                      <div key={i} className="text-[var(--app-fg-muted)] break-words">
-                        {bareUrl[1]}
-                        <a
-                          href={bareUrl[2]}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[var(--app-primary-text)] hover:underline"
-                        >
-                          {bareUrl[2]}
-                        </a>
-                        {bareUrl[3]}
-                      </div>
-                    )
-                  }
-                  return (
-                    <div
-                      key={i}
-                      className={
-                        isHeading ? 'font-semibold text-[var(--app-fg)] pt-1' : 'text-[var(--app-fg-muted)] break-words'
-                      }
-                    >
-                      {clean}
-                    </div>
-                  )
-                })}
-              </div>
+                  })}
+                </div>
+              </AppScrollArea>
             </div>
           )}
 
@@ -397,9 +400,14 @@ export function UpdateDialog() {
               <div className="text-xs font-semibold text-[var(--app-fg)]">{t.update.manualTitle}</div>
               <p className="text-xs text-[var(--app-fg-muted)]">{t.update.manualDesc}</p>
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <code className="w-full sm:flex-1 min-w-0 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-mono text-[var(--app-fg)] overflow-x-auto">
-                  {manualCommand}
-                </code>
+                <AppScrollArea
+                  orientation="horizontal"
+                  className="w-full sm:flex-1 min-w-0 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)]"
+                >
+                  <code className="block whitespace-nowrap px-3 py-2 text-xs font-mono text-[var(--app-fg)]">
+                    {manualCommand}
+                  </code>
+                </AppScrollArea>
                 <Button size="sm" variant="outline" className="w-full sm:w-auto shrink-0" onClick={handleCopy}>
                   {copied ? (
                     <Check className="h-3.5 w-3.5 text-[var(--app-success)]" />

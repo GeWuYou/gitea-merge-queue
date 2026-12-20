@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type APITokenView } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { CliMcpQuickstartCard } from './CliMcpQuickstartCard'
@@ -26,7 +27,7 @@ export function AccessTokensTab({ tokens, isAdmin, isOperatorOrAbove, onOpenSess
       showToast('success', t.access.tokenRevoked)
       void qc.invalidateQueries({ queryKey: ['access-tokens'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mergerail.example.com'

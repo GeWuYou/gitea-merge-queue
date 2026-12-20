@@ -184,16 +184,18 @@ func (s *Service) persistRegisteredPasskey(
 	}
 
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionPasskeyRegistered,
-		Result:       domain.AuditResultSuccess,
-		ActorType:    domain.AuditActorUser,
-		ActorID:      user.ID,
-		ActorName:    user.Username,
-		TargetType:   "passkey",
-		TargetID:     created.ID,
-		Summary:      fmt.Sprintf("Registered passkey %q", created.Name),
-		MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": created.ID, "name": created.Name, "transports": created.Transports}),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionPasskeyRegistered,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     domain.AuditActorUser,
+		ActorID:       user.ID,
+		ActorName:     user.Username,
+		TargetType:    "passkey",
+		TargetID:      created.ID,
+		Summary:       fmt.Sprintf("Registered passkey %q", created.Name),
+		SummaryKey:    "audit_summary.passkey_registered",
+		SummaryParams: map[string]string{"name": created.Name},
+		MetadataJSON:  MarshalAuditMetadata(map[string]any{"passkey_id": created.ID, "name": created.Name, "transports": created.Transports}),
 	})
 	return created, nil
 }
@@ -287,17 +289,19 @@ func (s *Service) FinishPasskeyLogin(
 		return TokenPair{}, err
 	}
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionPasskeyLogin,
-		Result:       domain.AuditResultSuccess,
-		ActorType:    domain.AuditActorUser,
-		ActorID:      matchedUser.ID,
-		ActorName:    matchedUser.Username,
-		TargetType:   "passkey",
-		TargetID:     matchedPK.ID,
-		IPAddress:    ip,
-		Summary:      fmt.Sprintf("Signed in via Passkey %q (%s)", matchedPK.Name, matchedUser.Role),
-		MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": matchedPK.ID, "name": matchedPK.Name, "role": matchedUser.Role}),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionPasskeyLogin,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     domain.AuditActorUser,
+		ActorID:       matchedUser.ID,
+		ActorName:     matchedUser.Username,
+		TargetType:    "passkey",
+		TargetID:      matchedPK.ID,
+		IPAddress:     ip,
+		Summary:       fmt.Sprintf("Signed in via Passkey %q (%s)", matchedPK.Name, matchedUser.Role),
+		SummaryKey:    "audit_summary.passkey_login",
+		SummaryParams: map[string]string{"name": matchedPK.Name, "role": matchedUser.Role},
+		MetadataJSON:  MarshalAuditMetadata(map[string]any{"passkey_id": matchedPK.ID, "name": matchedPK.Name, "role": matchedUser.Role}),
 	})
 	return pair, nil
 }
@@ -355,30 +359,34 @@ func (s *Service) recordPasskeyLoginUsage(
 		return
 	}
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionPasskeyCloneWarning,
-		Result:       domain.AuditResultSuccess,
-		ActorType:    domain.AuditActorSystem,
-		ActorID:      user.ID,
-		ActorName:    user.Username,
-		TargetType:   "passkey",
-		TargetID:     pk.ID,
-		IPAddress:    ip,
-		Summary:      fmt.Sprintf("Passkey %q triggered authenticator clone warning during sign-in", pk.Name),
-		MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": pk.ID, "name": pk.Name, "sign_count": verifiedCred.Authenticator.SignCount, "clone_warning": true}),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionPasskeyCloneWarning,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     domain.AuditActorSystem,
+		ActorID:       user.ID,
+		ActorName:     user.Username,
+		TargetType:    "passkey",
+		TargetID:      pk.ID,
+		IPAddress:     ip,
+		Summary:       fmt.Sprintf("Passkey %q triggered authenticator clone warning during sign-in", pk.Name),
+		SummaryKey:    "audit_summary.passkey_clone_warning",
+		SummaryParams: map[string]string{"name": pk.Name},
+		MetadataJSON:  MarshalAuditMetadata(map[string]any{"passkey_id": pk.ID, "name": pk.Name, "sign_count": verifiedCred.Authenticator.SignCount, "clone_warning": true}),
 	})
 }
 
 func (s *Service) auditPasskeyLoginFailure(ctx context.Context, ip, targetID, summary, reason string) {
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionLoginFailed,
-		Result:       domain.AuditResultFailed,
-		ActorType:    domain.AuditActorSystem,
-		TargetType:   "passkey",
-		TargetID:     targetID,
-		IPAddress:    ip,
-		Summary:      summary,
-		MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "passkey", "reason": reason}),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionLoginFailed,
+		Result:        domain.AuditResultFailed,
+		ActorType:     domain.AuditActorSystem,
+		TargetType:    "passkey",
+		TargetID:      targetID,
+		IPAddress:     ip,
+		Summary:       summary,
+		SummaryKey:    "audit_summary.login_failed",
+		SummaryParams: map[string]string{"method": "passkey", "reason": reason},
+		MetadataJSON:  MarshalAuditMetadata(map[string]any{"method": "passkey", "reason": reason}),
 	})
 }

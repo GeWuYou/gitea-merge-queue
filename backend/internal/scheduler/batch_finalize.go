@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,7 +43,7 @@ func (e *Engine) finalizeBatch(
 	batch.State = domain.BatchMerged
 	batch.CompletedAt = now
 	batch.UpdatedAt = now
-	batch.LastError = ""
+	clearBatchLastError(&batch)
 	if err := e.store.UpdateBatch(ctx, batch); err != nil {
 		e.logger.Warn("persist reconciled candidate failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
@@ -50,13 +51,15 @@ func (e *Engine) finalizeBatch(
 	e.setBisectCap(batch.RepoFullName, batch.BaseBranch, 0)
 
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: batch.RepoFullName,
-		PRNumber:     batch.BatchPRNumber,
-		Kind:         string(domain.QueueEventBatchMerged),
-		FromState:    string(domain.BatchMerging),
-		ToState:      string(domain.BatchMerged),
-		HeadSHA:      mergeSHA,
-		Message:      fmt.Sprintf("Merged %s (%s) via fast-forward-only (sha=%s)", domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs), shortSHA(mergeSHA)),
+		RepoFullName:  batch.RepoFullName,
+		PRNumber:      batch.BatchPRNumber,
+		Kind:          string(domain.QueueEventBatchMerged),
+		FromState:     string(domain.BatchMerging),
+		ToState:       string(domain.BatchMerged),
+		HeadSHA:       mergeSHA,
+		Message:       fmt.Sprintf("Merged %s (%s) via fast-forward-only (sha=%s)", domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs), shortSHA(mergeSHA)),
+		MessageKey:    "event_msg.batch_merged",
+		MessageParams: map[string]string{"ref": domain.FormatCandidateRef(batch.ID), "prs": formatPRList(batch.MemberPRs), "sha": shortSHA(mergeSHA)},
 	})
 	e.promoteSpeculativeTrain(ctx, owner, repo, batch.BaseBranch, mergeSHA, itemByPR)
 	e.wakeRemainingAfterBatchMerge(ctx, owner, repo, eff, batch, mergeSHA)
@@ -89,9 +92,10 @@ func (e *Engine) finalizeBatchMember(
 	if tracked && it.BatchID == batch.ID {
 		it.ForceSerial = false
 		it.MergedByQueue = true
-		it.LastError = ""
-		if !e.transition(ctx, &it, domain.StateMerged, domain.QueueEventMerged,
-			fmt.Sprintf("Merged PR #%d via %s (batch_pr=#%d, sha=%s)", prNum, domain.FormatCandidateRef(batch.ID), batch.BatchPRNumber, shortSHA(commitSHA))) {
+		clearItemLastError(&it)
+		if !e.transitionLocalized(ctx, &it, domain.StateMerged, domain.QueueEventMerged,
+			fmt.Sprintf("Merged PR #%d via %s (batch_pr=#%d, sha=%s)", prNum, domain.FormatCandidateRef(batch.ID), batch.BatchPRNumber, shortSHA(commitSHA)),
+			"event_msg.merged", map[string]string{"pr": strconv.Itoa(prNum), "sha": shortSHA(commitSHA)}) {
 			return false
 		}
 		delete(itemByPR, prNum)
@@ -113,8 +117,9 @@ func (e *Engine) handleUnmergedBatchMember(
 			it.BatchID = ""
 			it.BaseBranch = pr.BaseBranch
 			it.HeadSHA = pr.HeadSHA
-			if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventBatchMemberChanged,
-				fmt.Sprintf("Candidate %s landed before current member head or target could be confirmed", domain.FormatCandidateRef(batch.ID))) {
+			if !e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventBatchMemberChanged,
+				fmt.Sprintf("Candidate %s landed before current member head or target could be confirmed", domain.FormatCandidateRef(batch.ID)),
+				"event_msg.batch_member_changed", map[string]string{"ref": domain.FormatCandidateRef(batch.ID)}) {
 				return false, false
 			}
 		}
@@ -276,7 +281,7 @@ func (e *Engine) finishBatchAbort(ctx context.Context, owner, repo string, batch
 	now := e.now()
 	previous := batch.State
 	batch.State = domain.BatchAborted
-	batch.LastError = reason
+	setBatchLastError(&batch, reason, "queue_err.raw_detail", rawDetailParams(reason))
 	batch.CompletedAt = now
 	batch.UpdatedAt = now
 	for _, prNum := range batch.MemberPRs {
@@ -285,7 +290,7 @@ func (e *Engine) finishBatchAbort(ctx context.Context, owner, repo string, batch
 			if forceSerial {
 				it.ForceSerial = true
 			}
-			if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventBatchAborted, reason) {
+			if !e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventBatchAborted, reason, "event_msg.batch_aborted", map[string]string{"reason": reason}) {
 				return false
 			}
 			itemByPR[prNum] = it
@@ -296,14 +301,16 @@ func (e *Engine) finishBatchAbort(ctx context.Context, owner, repo string, batch
 		return false
 	}
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: batch.RepoFullName,
-		PRNumber:     batch.BatchPRNumber,
-		Kind:         string(domain.QueueEventBatchAborted),
-		Actor:        auth.ActorUsername(ctx),
-		FromState:    string(previous),
-		ToState:      string(domain.BatchAborted),
-		HeadSHA:      batch.BatchHeadSHA,
-		Message:      reason,
+		RepoFullName:  batch.RepoFullName,
+		PRNumber:      batch.BatchPRNumber,
+		Kind:          string(domain.QueueEventBatchAborted),
+		Actor:         auth.ActorUsername(ctx),
+		FromState:     string(previous),
+		ToState:       string(domain.BatchAborted),
+		HeadSHA:       batch.BatchHeadSHA,
+		Message:       reason,
+		MessageKey:    "event_msg.batch_aborted",
+		MessageParams: map[string]string{"reason": reason},
 	})
 	e.NotifyRepo(owner, repo)
 	return true
@@ -322,7 +329,7 @@ func (e *Engine) fallbackBatch(
 	e.cleanupBatchRemote(ctx, owner, repo, batch)
 	now := e.now()
 	batch.State = domain.BatchFallback
-	batch.LastError = reason
+	setBatchLastError(&batch, reason, "queue_err.raw_detail", rawDetailParams(reason))
 	batch.CompletedAt = now
 	batch.UpdatedAt = now
 	if len(batch.MemberPRs) == 1 {
@@ -339,13 +346,15 @@ func (e *Engine) fallbackBatch(
 		return
 	}
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: batch.RepoFullName,
-		PRNumber:     batch.BatchPRNumber,
-		Kind:         string(domain.QueueEventBatchFallback),
-		FromState:    string(domain.BatchWaitingCI),
-		ToState:      string(domain.BatchFallback),
-		HeadSHA:      batch.BatchHeadSHA,
-		Message:      fmt.Sprintf("Candidate %s (%s) failed (%s); falling back to %s", domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs), reason, strategy),
+		RepoFullName:  batch.RepoFullName,
+		PRNumber:      batch.BatchPRNumber,
+		Kind:          string(domain.QueueEventBatchFallback),
+		FromState:     string(domain.BatchWaitingCI),
+		ToState:       string(domain.BatchFallback),
+		HeadSHA:       batch.BatchHeadSHA,
+		Message:       fmt.Sprintf("Candidate %s (%s) failed (%s); falling back to %s", domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs), reason, strategy),
+		MessageKey:    "event_msg.batch_fallback",
+		MessageParams: map[string]string{"ref": domain.FormatCandidateRef(batch.ID), "prs": formatPRList(batch.MemberPRs), "reason": reason, "strategy": strategy},
 	})
 	e.notify(
 		domain.NotifyEventBatchFallback,
@@ -402,8 +411,9 @@ func (e *Engine) requeueFallbackMembers(
 		if !useBisect {
 			it.ForceSerial = true
 		}
-		if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventBatchFallback,
-			fmt.Sprintf("Candidate %s failed CI; falling back to %s isolation (%s)", domain.FormatCandidateRef(batch.ID), strategy, reason)) {
+		if !e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventBatchFallback,
+			fmt.Sprintf("Candidate %s failed CI; falling back to %s isolation (%s)", domain.FormatCandidateRef(batch.ID), strategy, reason),
+			"event_msg.batch_fallback", map[string]string{"ref": domain.FormatCandidateRef(batch.ID), "prs": formatPRList(batch.MemberPRs), "reason": reason, "strategy": strategy}) {
 			return false
 		}
 		itemByPR[prNum] = it

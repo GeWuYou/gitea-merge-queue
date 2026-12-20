@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpCircle, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
@@ -7,7 +7,15 @@ import { CONSOLE_ROUTES } from '@/app/routeManifest'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, Tooltip, TooltipProvider } from '@/components/ui/controls'
+import {
+  AppScrollArea,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  Tooltip,
+  TooltipProvider,
+} from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval, useRealtimeStream } from '@/lib/useRealtimeStream'
 import { cn } from '@/lib/utils'
@@ -35,6 +43,11 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const location = useLocation()
   const { isAdmin } = useAuthCapabilities()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const mainScrollRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 })
+  }, [location.pathname])
 
   useRealtimeStream(true)
   const overviewRefetchMs = useAdaptiveRefetchInterval(5000)
@@ -325,10 +338,12 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           </header>
 
           {/* Bounded Main Scroll Area */}
-          <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden app-scroll">
-            <div className="max-w-[92rem] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
-              <Outlet />
-            </div>
+          <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
+            <AppScrollArea className="flex-1 min-h-0" viewportRef={mainScrollRef}>
+              <div className="max-w-[92rem] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+                <Outlet />
+              </div>
+            </AppScrollArea>
           </main>
         </div>
 

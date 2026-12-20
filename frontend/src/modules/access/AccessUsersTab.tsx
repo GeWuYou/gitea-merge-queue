@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Shield, Users } from 'lucide-react'
 import { api, type UserProfile, type UserRole } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import {
   AppDataTable,
   AppListFilterToolbar,
@@ -16,6 +17,7 @@ import { DomainCard } from '@/components/ui/card'
 import { AppSelect, EmptyState, Switch } from '@/components/ui/controls'
 import { formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
+import { formatUserSource } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 
 export interface AccessUsersTabProps {
@@ -42,7 +44,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
       void qc.invalidateQueries({ queryKey: ['access-users'] })
       void qc.invalidateQueries({ queryKey: ['auth'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const roleOptions = useMemo(
@@ -120,7 +122,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
       {
         key: 'source',
         label: t.access.colSource,
-        render: (u) => <Badge variant="neutral">{u.source}</Badge>,
+        render: (u) => <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>,
       },
       {
         key: 'role',
@@ -128,6 +130,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
         cellClassName: 'w-48',
         render: (u) => (
           <AppSelect
+            layout="inline"
             value={u.role}
             ariaLabel={t.access.colRole}
             onValueChange={(nextRole) =>
@@ -158,7 +161,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
         render: (u) => (u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'),
       },
     ],
-    [locale, roleOptions, t.access, updateUserMut],
+    [locale, roleOptions, t, updateUserMut],
   )
 
   const columnSettings = useTableColumnSettings('access-users', columns)
@@ -192,6 +195,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
               filters={
                 <>
                   <AppSelect
+                    layout="compact"
                     value={roleFilter}
                     onValueChange={(v) => {
                       setRoleFilter(v)
@@ -199,9 +203,9 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
                     }}
                     ariaLabel={t.access.colRole}
                     options={[{ value: '', label: t.access.filterRoleAll }, ...roleOptions]}
-                    className="w-full sm:w-40"
                   />
                   <AppSelect
+                    layout="compact"
                     value={statusFilter}
                     onValueChange={(v) => {
                       setStatusFilter(v)
@@ -213,7 +217,6 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
                       { value: 'enabled', label: t.access.enabled },
                       { value: 'disabled', label: t.access.disabled },
                     ]}
-                    className="w-full sm:w-36"
                   />
                 </>
               }
@@ -244,17 +247,18 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
                     <div className="font-mono text-sm font-semibold text-[var(--app-fg)] truncate">{u.username}</div>
                     <div className="text-xs text-[var(--app-fg-muted)] truncate">{u.display_name}</div>
                   </div>
-                  <Badge variant="neutral">{u.source}</Badge>
+                  <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>
                 </div>
                 <div className="flex items-center gap-2">
                   <AppSelect
+                    layout="inline"
                     value={u.role}
                     ariaLabel={`${t.access.colRole}: ${u.username}`}
                     onValueChange={(nextRole) =>
                       updateUserMut.mutate({ id: u.id, role: nextRole as UserRole, disabled: u.disabled })
                     }
                     options={roleOptions}
-                    className="flex-1 h-9 text-xs"
+                    className="h-9 text-xs"
                   />
                   <Switch
                     checked={!u.disabled}

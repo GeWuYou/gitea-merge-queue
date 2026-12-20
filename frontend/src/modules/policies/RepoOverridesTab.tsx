@@ -6,6 +6,7 @@ import type { NamingTemplates } from '@/api/naming'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { AppSelect, ConfirmDialog, EmptyState, Input, Label, Switch } from '@/components/ui/controls'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { buildRepoOverridePayload, normalizeNamingTemplates, triBoolToSelect } from './policyHelpers'
@@ -64,7 +65,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       void qc.invalidateQueries({ queryKey: ['queues'] })
       void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const deleteOverrideMut = useMutation({
@@ -75,7 +76,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       void qc.invalidateQueries({ queryKey: ['queues'] })
       void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   function handleSaveOverride(e: React.FormEvent) {
@@ -152,6 +153,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
           <div className="space-y-1.5">
             <Label>{t.policies.enrollmentMode}</Label>
             <AppSelect
+              layout="field"
               value={ovEnrollmentMode}
               ariaLabel={t.policies.enrollmentMode}
               onValueChange={setOvEnrollmentMode}
@@ -165,6 +167,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
           <div className="space-y-1.5">
             <Label>{t.policies.mergeMethod}</Label>
             <AppSelect
+              layout="field"
               value={ovMergeMethod}
               ariaLabel={t.policies.mergeMethod}
               onValueChange={setOvMergeMethod}
@@ -182,6 +185,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
           <div className="space-y-1.5">
             <Label>{t.policies.overrideDryRunLabel}</Label>
             <AppSelect
+              layout="field"
               value={ovDryRun}
               ariaLabel={t.policies.overrideDryRunLabel}
               onValueChange={(v) => setOvDryRun(v as 'inherit' | 'true' | 'false')}
@@ -217,6 +221,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             <div key={field.key} className="space-y-1.5">
               <Label>{field.label}</Label>
               <AppSelect
+                layout="field"
                 value={field.value}
                 ariaLabel={field.label}
                 onValueChange={(v) => field.onChange(v as 'inherit' | 'true' | 'false')}
@@ -231,6 +236,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
           <div className="space-y-1.5">
             <Label>{t.policies.overrideUpdateStyle}</Label>
             <AppSelect
+              layout="field"
               value={ovUpdateStyle}
               ariaLabel={t.policies.overrideUpdateStyle}
               onValueChange={setOvUpdateStyle}
@@ -244,6 +250,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
           <div className="space-y-1.5">
             <Label>{t.policies.overrideDeleteBranch}</Label>
             <AppSelect
+              layout="field"
               value={ovDeleteBranch}
               ariaLabel={t.policies.overrideDeleteBranch}
               onValueChange={setOvDeleteBranch}
@@ -294,6 +301,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
           <div className="space-y-1.5">
             <Label>{t.policies.overridePRStatusComment}</Label>
             <AppSelect
+              layout="field"
               value={ovPRStatusComment}
               ariaLabel={t.policies.overridePRStatusComment}
               onValueChange={(v) => setOvPRStatusComment(v as 'inherit' | 'true' | 'false')}
@@ -309,6 +317,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             value={ovNaming}
             canWrite={canWritePolicies}
             t={t}
+            locale={locale}
             onChange={setOvNaming}
           />
           <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-6 pt-1">

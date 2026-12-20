@@ -126,11 +126,13 @@ func (e *Engine) cancelQueuedPRCI(
 		}
 		e.markCancelledRun(fullName, r.ID, now)
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName: fullName,
-			PRNumber:     item.PRNumber,
-			Kind:         string(domain.QueueEventQueuedPRCICancelled),
-			HeadSHA:      r.HeadSHA,
-			Message:      fmt.Sprintf("Cancelled preempted PR #%d CI run #%d (%s) while active head/batch holds %s", item.PRNumber, r.RunNumber, r.Path, baseBranch),
+			RepoFullName:  fullName,
+			PRNumber:      item.PRNumber,
+			Kind:          string(domain.QueueEventQueuedPRCICancelled),
+			HeadSHA:       r.HeadSHA,
+			Message:       fmt.Sprintf("Cancelled preempted PR #%d CI run #%d (%s) while active head/batch holds %s", item.PRNumber, r.RunNumber, r.Path, baseBranch),
+			MessageKey:    "event_msg.queued_pr_ci_cancelled",
+			MessageParams: map[string]string{"pr": strconv.Itoa(item.PRNumber), "run": strconv.FormatInt(r.RunNumber, 10), "path": r.Path, "base": baseBranch},
 		})
 	}
 }
@@ -222,11 +224,13 @@ func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, p
 		e.markRetriggerGrace(fullName, headSHA, now)
 		retriggered++
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName: fullName,
-			PRNumber:     prNumber,
-			Kind:         string(domain.QueueEventQueuedPRCIRetriggered),
-			HeadSHA:      headSHA,
-			Message:      fmt.Sprintf("Retriggered previously preempted CI run #%d (%s) for promoted PR #%d", r.RunNumber, r.Path, prNumber),
+			RepoFullName:  fullName,
+			PRNumber:      prNumber,
+			Kind:          string(domain.QueueEventQueuedPRCIRetriggered),
+			HeadSHA:       headSHA,
+			Message:       fmt.Sprintf("Retriggered previously preempted CI run #%d (%s) for promoted PR #%d", r.RunNumber, r.Path, prNumber),
+			MessageKey:    "event_msg.queued_pr_ci_retriggered",
+			MessageParams: map[string]string{"run": strconv.FormatInt(r.RunNumber, 10), "path": r.Path, "pr": strconv.Itoa(prNumber)},
 		})
 	}
 	if retriggered > 0 {

@@ -28,6 +28,8 @@ const (
 type CheckEvaluation struct {
 	Outcome            CheckOutcome
 	Summary            string
+	SummaryKey         string
+	SummaryParams      map[string]string
 	URL                string
 	AwaitingAppearance bool
 	EvidenceIncomplete bool
@@ -128,9 +130,15 @@ func findFailedActionRun(prRuns []forge.ActionRun) (CheckEvaluation, bool) {
 	for _, r := range prRuns {
 		if isFailedConclusion(r.Conclusion) {
 			return CheckEvaluation{
-				Outcome: ChecksFailed,
-				Summary: fmt.Sprintf("Actions run #%d (%s) concluded with %s", r.RunNumber, r.Path, r.Conclusion),
-				URL:     r.HTMLURL,
+				Outcome:    ChecksFailed,
+				Summary:    fmt.Sprintf("Actions run #%d (%s) concluded with %s", r.RunNumber, r.Path, r.Conclusion),
+				SummaryKey: "ci.actions_run_concluded",
+				SummaryParams: map[string]string{
+					"run":        strconv.FormatInt(r.RunNumber, 10),
+					"path":       r.Path,
+					"conclusion": r.Conclusion,
+				},
+				URL: r.HTMLURL,
 			}, true
 		}
 	}
@@ -156,9 +164,14 @@ func evaluateRequiredContextChecks(
 		}
 		if isFailureStatus(st.Status) {
 			return CheckEvaluation{
-				Outcome: ChecksFailed,
-				Summary: fmt.Sprintf("Required check %q failed (%s)", reqCtx, st.Status),
-				URL:     st.TargetURL,
+				Outcome:    ChecksFailed,
+				Summary:    fmt.Sprintf("Required check %q failed (%s)", reqCtx, st.Status),
+				SummaryKey: "ci.required_check_failed",
+				SummaryParams: map[string]string{
+					"check":  reqCtx,
+					"status": st.Status,
+				},
+				URL: st.TargetURL,
 			}
 		}
 		if passURL == "" {
@@ -171,38 +184,60 @@ func evaluateRequiredContextChecks(
 	if len(missing) > 0 {
 		if now.Sub(headObservedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
 			return CheckEvaluation{
-				Outcome: ChecksMissing,
-				Summary: fmt.Sprintf("Required checks did not appear within %ds: %s", eff.CIAppearTimeoutSec, strings.Join(missing, ", ")),
+				Outcome:    ChecksMissing,
+				Summary:    fmt.Sprintf("Required checks did not appear within %ds: %s", eff.CIAppearTimeoutSec, strings.Join(missing, ", ")),
+				SummaryKey: "ci.required_checks_missing",
+				SummaryParams: map[string]string{
+					"timeout": strconv.Itoa(eff.CIAppearTimeoutSec),
+					"checks":  strings.Join(missing, ", "),
+				},
 			}
 		}
 		return CheckEvaluation{
-			Outcome:            ChecksPending,
-			Summary:            fmt.Sprintf("Waiting for required checks to start: %s", strings.Join(missing, ", ")),
+			Outcome:    ChecksPending,
+			Summary:    fmt.Sprintf("Waiting for required checks to start: %s", strings.Join(missing, ", ")),
+			SummaryKey: "ci.waiting_required_checks",
+			SummaryParams: map[string]string{
+				"checks": strings.Join(missing, ", "),
+			},
 			AwaitingAppearance: true,
 			URL:                passURL,
 		}
 	}
 	if len(pending) > 0 {
 		return CheckEvaluation{
-			Outcome: ChecksPending,
-			Summary: fmt.Sprintf("Checks in progress: %s", strings.Join(pending, ", ")),
-			URL:     passURL,
+			Outcome:    ChecksPending,
+			Summary:    fmt.Sprintf("Checks in progress: %s", strings.Join(pending, ", ")),
+			SummaryKey: "ci.checks_in_progress",
+			SummaryParams: map[string]string{
+				"checks": strings.Join(pending, ", "),
+			},
+			URL: passURL,
 		}
 	}
 	// Ensure no PR actions run is still actively running when required statuses appear green.
 	for _, r := range prRuns {
 		if r.Status == "queued" || r.Status == "in_progress" || r.Status == "waiting" {
 			return CheckEvaluation{
-				Outcome: ChecksPending,
-				Summary: fmt.Sprintf("Actions run #%d still %s", r.RunNumber, r.Status),
-				URL:     r.HTMLURL,
+				Outcome:    ChecksPending,
+				Summary:    fmt.Sprintf("Actions run #%d still %s", r.RunNumber, r.Status),
+				SummaryKey: "ci.actions_run_still",
+				SummaryParams: map[string]string{
+					"run":    strconv.FormatInt(r.RunNumber, 10),
+					"status": r.Status,
+				},
+				URL: r.HTMLURL,
 			}
 		}
 	}
 	return CheckEvaluation{
-		Outcome: ChecksPassed,
-		Summary: fmt.Sprintf("All %d required check(s) passed", len(requiredContexts)),
-		URL:     passURL,
+		Outcome:    ChecksPassed,
+		Summary:    fmt.Sprintf("All %d required check(s) passed", len(requiredContexts)),
+		SummaryKey: "ci.all_required_checks_passed",
+		SummaryParams: map[string]string{
+			"count": strconv.Itoa(len(requiredContexts)),
+		},
+		URL: passURL,
 	}
 }
 
@@ -220,22 +255,33 @@ func evaluateFallbackChecks(
 	for ctxName, st := range statusByCtx {
 		if isFailureStatus(st.Status) {
 			return CheckEvaluation{
-				Outcome: ChecksFailed,
-				Summary: fmt.Sprintf("Check %q failed (%s)", ctxName, st.Status),
-				URL:     firstFailURL,
+				Outcome:    ChecksFailed,
+				Summary:    fmt.Sprintf("Check %q failed (%s)", ctxName, st.Status),
+				SummaryKey: "ci.check_failed",
+				SummaryParams: map[string]string{
+					"check":  ctxName,
+					"status": st.Status,
+				},
+				URL: firstFailURL,
 			}
 		}
 	}
 	if len(statusByCtx) == 0 && len(prRuns) == 0 {
 		if now.Sub(headObservedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
 			return CheckEvaluation{
-				Outcome: ChecksMissing,
-				Summary: fmt.Sprintf("No CI checks or Actions runs appeared for %s within %ds", shortSHA(headSHA), eff.CIAppearTimeoutSec),
+				Outcome:    ChecksMissing,
+				Summary:    fmt.Sprintf("No CI checks or Actions runs appeared for %s within %ds", shortSHA(headSHA), eff.CIAppearTimeoutSec),
+				SummaryKey: "ci.no_checks_appeared",
+				SummaryParams: map[string]string{
+					"sha":     shortSHA(headSHA),
+					"timeout": strconv.Itoa(eff.CIAppearTimeoutSec),
+				},
 			}
 		}
 		return CheckEvaluation{
 			Outcome:            ChecksPending,
 			Summary:            "Waiting for CI checks to appear",
+			SummaryKey:         "ci.waiting_checks_appear",
 			AwaitingAppearance: true,
 			EvidenceIncomplete: actionsErr != nil,
 		}
@@ -243,9 +289,14 @@ func evaluateFallbackChecks(
 	for ctxName, st := range statusByCtx {
 		if !strings.EqualFold(st.Status, "success") {
 			return CheckEvaluation{
-				Outcome: ChecksPending,
-				Summary: fmt.Sprintf("Check %q is %s", ctxName, st.Status),
-				URL:     st.TargetURL,
+				Outcome:    ChecksPending,
+				Summary:    fmt.Sprintf("Check %q is %s", ctxName, st.Status),
+				SummaryKey: "ci.check_status",
+				SummaryParams: map[string]string{
+					"check":  ctxName,
+					"status": st.Status,
+				},
+				URL: st.TargetURL,
 			}
 		}
 	}
@@ -257,9 +308,14 @@ func evaluateFallbackChecks(
 		lastURL = firstNonEmptyStatusURL(statusByCtx)
 	}
 	return CheckEvaluation{
-		Outcome: ChecksPassed,
-		Summary: fmt.Sprintf("All checks passed (%d status, %d runs)", len(statusByCtx), len(prRuns)),
-		URL:     lastURL,
+		Outcome:    ChecksPassed,
+		Summary:    fmt.Sprintf("All checks passed (%d status, %d runs)", len(statusByCtx), len(prRuns)),
+		SummaryKey: "ci.all_checks_passed",
+		SummaryParams: map[string]string{
+			"statuses": strconv.Itoa(len(statusByCtx)),
+			"runs":     strconv.Itoa(len(prRuns)),
+		},
+		URL: lastURL,
 	}
 }
 
@@ -271,16 +327,26 @@ func evaluateFallbackActionRuns(prRuns []forge.ActionRun) (CheckEvaluation, bool
 		}
 		if r.Status != "completed" {
 			return CheckEvaluation{
-				Outcome: ChecksPending,
-				Summary: fmt.Sprintf("Actions run #%d is %s", r.RunNumber, r.Status),
-				URL:     r.HTMLURL,
+				Outcome:    ChecksPending,
+				Summary:    fmt.Sprintf("Actions run #%d is %s", r.RunNumber, r.Status),
+				SummaryKey: "ci.actions_run_status",
+				SummaryParams: map[string]string{
+					"run":    strconv.FormatInt(r.RunNumber, 10),
+					"status": r.Status,
+				},
+				URL: r.HTMLURL,
 			}, true, lastURL
 		}
 		if !strings.EqualFold(r.Conclusion, "success") {
 			return CheckEvaluation{
-				Outcome: ChecksFailed,
-				Summary: fmt.Sprintf("Actions run #%d concluded with %q", r.RunNumber, r.Conclusion),
-				URL:     r.HTMLURL,
+				Outcome:    ChecksFailed,
+				Summary:    fmt.Sprintf("Actions run #%d concluded with %q", r.RunNumber, r.Conclusion),
+				SummaryKey: "ci.actions_run_concluded_quoted",
+				SummaryParams: map[string]string{
+					"run":        strconv.FormatInt(r.RunNumber, 10),
+					"conclusion": r.Conclusion,
+				},
+				URL: r.HTMLURL,
 			}, true, lastURL
 		}
 	}

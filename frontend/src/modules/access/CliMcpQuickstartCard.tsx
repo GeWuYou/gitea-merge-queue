@@ -3,6 +3,7 @@ import { Check, ChevronDown, Copy, ExternalLink, Laptop, Terminal } from 'lucide
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AppCollapsible } from '@/components/ui/collapsible'
+import { AppScrollArea } from '@/components/ui/controls'
 import { useCopyWithFeedback } from '@/lib/useCopyWithFeedback'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -40,9 +41,9 @@ function CopySnippetRow({ text, copied, ariaLabel, alignStart = false, onCopy }:
         alignStart ? 'items-start sm:items-center' : 'items-center',
       )}
     >
-      <pre className="m-0 min-w-0 flex-1 overflow-x-auto font-mono text-xs text-[var(--app-fg)] leading-5 select-all">
-        {text}
-      </pre>
+      <AppScrollArea orientation="horizontal" className="min-w-0 flex-1">
+        <pre className="m-0 font-mono text-xs text-[var(--app-fg)] leading-5 select-all whitespace-pre">{text}</pre>
+      </AppScrollArea>
       <Button
         type="button"
         size="iconSm"
@@ -199,9 +200,11 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                     {t.access.quickstartEndpointLabel}
                   </span>
                   <div className="flex items-center gap-1.5 rounded-lg bg-[var(--app-bg)] border border-[var(--app-border)]/80 px-2.5 py-1 min-w-0 max-w-full">
-                    <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs text-[var(--app-fg)] select-all">
-                      {mcpUrl}
-                    </code>
+                    <AppScrollArea orientation="horizontal" className="min-w-0 flex-1">
+                      <code className="block whitespace-nowrap font-mono text-xs text-[var(--app-fg)] select-all">
+                        {mcpUrl}
+                      </code>
+                    </AppScrollArea>
                     <Button
                       type="button"
                       size="iconSm"

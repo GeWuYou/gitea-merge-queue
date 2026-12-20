@@ -202,11 +202,16 @@ func (s *Server) RenamePasskey(ctx context.Context, request generated.RenamePass
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionPasskeyRenamed,
-		TargetType:   "passkey",
-		TargetID:     request.ID,
-		Summary:      fmt.Sprintf("Renamed passkey %s to %q", request.ID, updated.Name),
+		Category:   domain.AuditCategoryAuth,
+		Action:     domain.AuditActionPasskeyRenamed,
+		TargetType: "passkey",
+		TargetID:   request.ID,
+		Summary:    fmt.Sprintf("Renamed passkey %s to %q", request.ID, updated.Name),
+		SummaryKey: "audit_summary.passkey_renamed",
+		SummaryParams: map[string]string{
+			"id":   request.ID,
+			"name": updated.Name,
+		},
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"passkey_id": request.ID, "name": updated.Name}),
 	})
 	return generated.RenamePasskey200JSONResponse(toPasskeyDTO(updated)), nil
@@ -227,11 +232,15 @@ func (s *Server) DeletePasskey(ctx context.Context, request generated.DeletePass
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionPasskeyDeleted,
-		TargetType:   "passkey",
-		TargetID:     request.ID,
-		Summary:      fmt.Sprintf("Deleted passkey %s", request.ID),
+		Category:   domain.AuditCategoryAuth,
+		Action:     domain.AuditActionPasskeyDeleted,
+		TargetType: "passkey",
+		TargetID:   request.ID,
+		Summary:    fmt.Sprintf("Deleted passkey %s", request.ID),
+		SummaryKey: "audit_summary.passkey_deleted",
+		SummaryParams: map[string]string{
+			"id": request.ID,
+		},
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"passkey_id": request.ID, "by_admin": isAdmin}),
 	})
 	return generated.DeletePasskey200JSONResponse{Ok: true, Message: "passkey deleted"}, nil

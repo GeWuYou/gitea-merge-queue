@@ -55,6 +55,7 @@ export function UpdatesSettingsCard({
         <div className="space-y-1.5">
           <Label>{t.settings.updates.updateChannel}</Label>
           <AppSelect
+            layout="field"
             value={updateChannel}
             ariaLabel={t.settings.updates.updateChannel}
             onValueChange={(v) => onChange({ update_channel: v as SystemUpdateChannel })}

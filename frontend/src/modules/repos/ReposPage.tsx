@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card'
 import { AppSelect, ConfirmDialog, EmptyState, PageHeader, Tooltip, TooltipProvider } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime } from '@/lib/utils'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { LinkRepoDialog } from './LinkRepoDialog'
@@ -72,7 +73,7 @@ export function ReposPage() {
       showToast('success', `${t.repos.synced}: +${res.created.length} / =${res.existing.length}`)
       refreshRepoData(fullName)
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const enableBatchMut = useMutation({
@@ -84,7 +85,7 @@ export function ReposPage() {
       showToast('success', t.repos.batchPrereqEnabled)
       refreshRepoData(fullName)
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const unlinkMut = useMutation({
@@ -102,7 +103,7 @@ export function ReposPage() {
       void qc.invalidateQueries({ queryKey: ['overview'] })
       void qc.invalidateQueries({ queryKey: ['policy-global'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const repos = useMemo(() => data?.repos ?? [], [data?.repos])
@@ -289,6 +290,7 @@ export function ReposPage() {
             filters={
               poolFilterOptions.length > 1 ? (
                 <AppSelect
+                  layout="compact"
                   value={poolFilter}
                   onValueChange={(v) => {
                     setPoolFilter(v)
@@ -296,7 +298,6 @@ export function ReposPage() {
                   }}
                   options={poolFilterOptions}
                   ariaLabel={t.repos.pool}
-                  className="w-full sm:w-44"
                 />
               ) : undefined
             }

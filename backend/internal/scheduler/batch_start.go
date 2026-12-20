@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -306,11 +307,13 @@ func (e *Engine) handleCandidateBuildFeedback(
 	for _, conf := range buildRes.Conflicted {
 		if it, ok := candByPR[conf.PRNumber]; ok {
 			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-				RepoFullName: fullName,
-				PRNumber:     conf.PRNumber,
-				Kind:         string(domain.QueueEventBatchConflictEjected),
-				HeadSHA:      conf.HeadSHA,
-				Message:      fmt.Sprintf("Ejected PR #%d during %s construction due to Git conflict: %s", conf.PRNumber, domain.FormatCandidateRef(batchID), conf.Reason),
+				RepoFullName:  fullName,
+				PRNumber:      conf.PRNumber,
+				Kind:          string(domain.QueueEventBatchConflictEjected),
+				HeadSHA:       conf.HeadSHA,
+				Message:       fmt.Sprintf("Ejected PR #%d during %s construction due to Git conflict: %s", conf.PRNumber, domain.FormatCandidateRef(batchID), conf.Reason),
+				MessageKey:    "event_msg.batch_conflict_ejected",
+				MessageParams: map[string]string{"pr": strconv.Itoa(conf.PRNumber), "ref": domain.FormatCandidateRef(batchID), "reason": conf.Reason},
 			})
 			e.eject(ctx, owner, repo, eff, it, domain.EjectConflict,
 				fmt.Sprintf("Merge conflict during %s against `%s`: %s. Please rebase/merge `%s` locally.", domain.FormatCandidateRef(batchID), chosenBase, conf.Reason, chosenBase), "")
@@ -393,20 +396,25 @@ func (e *Engine) openAndActivateCandidatePR(
 			}
 			it.CIStartedAt = startedAt
 			it.LastCISummary = fmt.Sprintf("[%s] Waiting for batch PR #%d CI", domain.FormatCandidateRef(batchRow.ID), batchPR.Number)
+			it.LastCISummaryKey = "ci.batch_waiting_ci"
+			it.LastCISummaryParams = map[string]string{"ref": domain.FormatCandidateRef(batchRow.ID), "pr": strconv.Itoa(batchPR.Number)}
 			it.LastCIURL = batchPR.HTMLURL
-			e.transition(ctx, &it, domain.StateWaitingCI, domain.QueueEventBatchCreated,
-				fmt.Sprintf("Included in %s (PR #%d @ %s)", domain.FormatCandidateRef(batchRow.ID), batchPR.Number, shortSHA(buildRes.BatchHeadSHA)))
+			e.transitionLocalized(ctx, &it, domain.StateWaitingCI, domain.QueueEventBatchCreated,
+				fmt.Sprintf("Included in %s (PR #%d @ %s)", domain.FormatCandidateRef(batchRow.ID), batchPR.Number, shortSHA(buildRes.BatchHeadSHA)),
+				"event_msg.batch_created", map[string]string{"ref": domain.FormatCandidateRef(batchRow.ID), "pr": strconv.Itoa(batchPR.Number), "sha": shortSHA(buildRes.BatchHeadSHA)})
 		}
 	}
 
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: fullName,
-		PRNumber:     batchPR.Number,
-		Kind:         string(domain.QueueEventBatchCreated),
-		FromState:    string(domain.BatchBuilding),
-		ToState:      string(domain.BatchWaitingCI),
-		HeadSHA:      buildRes.BatchHeadSHA,
-		Message:      fmt.Sprintf("Created %s (%s) via PR #%d on %s", domain.FormatCandidateRef(batchRow.ID), formatPRList(includedPRs), batchPR.Number, batchRow.BatchBranch),
+		RepoFullName:  fullName,
+		PRNumber:      batchPR.Number,
+		Kind:          string(domain.QueueEventBatchCreated),
+		FromState:     string(domain.BatchBuilding),
+		ToState:       string(domain.BatchWaitingCI),
+		HeadSHA:       buildRes.BatchHeadSHA,
+		Message:       fmt.Sprintf("Created %s (%s) via PR #%d on %s", domain.FormatCandidateRef(batchRow.ID), formatPRList(includedPRs), batchPR.Number, batchRow.BatchBranch),
+		MessageKey:    "event_msg.batch_created",
+		MessageParams: map[string]string{"ref": domain.FormatCandidateRef(batchRow.ID), "pr": strconv.Itoa(batchPR.Number), "sha": shortSHA(buildRes.BatchHeadSHA)},
 	})
 	return true
 }

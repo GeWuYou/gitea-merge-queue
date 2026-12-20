@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
-import { api, type QueueItemDiagnostics } from '@/api/client'
+import { api } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -14,83 +14,9 @@ import {
 } from '@/components/ui/controls'
 import { formatDateTime } from '@/lib/utils'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import type { Locale } from '@/locales'
+import { getMessages, type Locale } from '@/locales'
+import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
-
-const messages = {
-  en: {
-    button: 'Queue details',
-    failure: 'Queue details are unavailable.',
-    refresh: 'Try again',
-    observed: 'Observed',
-    since: 'Since',
-    candidate: 'Candidate',
-    dependencies: 'Recorded dependencies',
-    evidence: 'Evidence',
-    next: 'Next step',
-    open: 'Open evidence',
-    reasons: {
-      waiting_dependencies: 'Waiting for dependencies',
-      runner_pool_full: 'Runner pool is full',
-      checks_not_seen: 'Required checks have not appeared',
-      checks_running: 'CI checks are queued or running',
-      ci_failed: 'CI checks failed',
-      merge_confirmation_pending: 'Waiting for the merge result',
-      candidate_confirmation_pending: 'Waiting for the candidate result',
-      merged: 'Merged',
-      ejected: 'Ejected from the queue',
-      removed: 'Removed from the queue',
-      unknown: 'Current blocker is unknown',
-    },
-    actions: {
-      review_dependencies: 'Review the recorded dependency PRs.',
-      wait_for_slot: 'Wait for a Runner pool slot.',
-      inspect_ci: 'Check the CI workflow and its latest run.',
-      wait_for_confirmation: 'Wait for Forge confirmation before retrying.',
-      inspect_events: 'Review the recorded queue events.',
-      none: '',
-    },
-  },
-  'zh-CN': {
-    button: '队列详情',
-    failure: '暂时无法获取队列详情。',
-    refresh: '重新加载',
-    observed: '观测时间',
-    since: '最早观测时间',
-    candidate: '候选提交',
-    dependencies: '已记录的依赖',
-    evidence: '依据',
-    next: '下一步',
-    open: '查看来源',
-    reasons: {
-      waiting_dependencies: '等待依赖合并',
-      runner_pool_full: 'Runner 算力池已满',
-      checks_not_seen: '必需检查尚未出现',
-      checks_running: 'CI 检查正在排队或执行',
-      ci_failed: 'CI 检查失败',
-      merge_confirmation_pending: '等待确认合并结果',
-      candidate_confirmation_pending: '等待确认候选结果',
-      merged: '已合并',
-      ejected: '已踢出队列',
-      removed: '已移出队列',
-      unknown: '当前阻塞原因未知',
-    },
-    actions: {
-      review_dependencies: '查看已记录的依赖 PR。',
-      wait_for_slot: '等待 Runner 算力池释放槽位。',
-      inspect_ci: '检查 CI 工作流和最近一次运行。',
-      wait_for_confirmation: '等待代码托管平台确认结果，再考虑重试。',
-      inspect_events: '查看已记录的队列事件。',
-      none: '',
-    },
-  },
-} satisfies Record<
-  Locale,
-  {
-    reasons: Record<QueueItemDiagnostics['reason'], string>
-    actions: Record<QueueItemDiagnostics['next_action'], string>
-  } & Record<string, unknown>
->
 
 type DiagnosticProps = {
   repo: string
@@ -102,7 +28,7 @@ type DiagnosticProps = {
 export function QueueDiagnosticButton({ repo, pr, attemptId, compact }: DiagnosticProps) {
   const locale = useUIStore((s) => s.locale)
   const [open, setOpen] = useState(false)
-  const t = messages[locale]
+  const t = getMessages(locale).queues.diagnostics
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -124,7 +50,7 @@ export function QueueDiagnosticButton({ repo, pr, attemptId, compact }: Diagnost
 }
 
 function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { locale: Locale }) {
-  const t = messages[locale]
+  const t = getMessages(locale).queues.diagnostics
   const [owner, name] = repo.split('/')
   const diagPollMs = useAdaptiveRefetchInterval(5000)
   const { data, error, refetch } = useQuery({
@@ -194,7 +120,9 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
                 key={`${entry.kind}-${entry.observed_at ?? ''}-${index}`}
                 className="space-y-0.5 text-[var(--app-fg-muted)]"
               >
-                <p className="break-words">{entry.message}</p>
+                <p className="break-words">
+                  {resolveLocalizedMessage(entry.message_key, entry.message_params, entry.message, locale)}
+                </p>
                 {entry.observed_at && (
                   <time className="block text-xs" dateTime={entry.observed_at}>
                     {formatDate(entry.observed_at)}

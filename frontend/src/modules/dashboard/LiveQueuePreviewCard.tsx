@@ -20,6 +20,7 @@ import { EmptyState, Skeleton } from '@/components/ui/controls'
 import { StateStepper } from './StateStepper'
 import { formatElapsedSince, formatNumber, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
+import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 
 interface LiveQueuePreviewCardProps {
@@ -167,7 +168,14 @@ export function LiveQueuePreviewCard({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">
-                    <span className="font-mono truncate">{batch.last_ci_summary || batch.batch_branch}</span>
+                    <span className="font-mono truncate">
+                      {resolveLocalizedMessage(
+                        batch.last_ci_summary_key,
+                        batch.last_ci_summary_params,
+                        batch.last_ci_summary || batch.batch_branch,
+                        locale,
+                      )}
+                    </span>
                     <span className="inline-flex items-center gap-1 tabular-nums shrink-0">
                       <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)]" />
                       {formatElapsedSince(batch.state_entered_at, nowMs)}
@@ -210,7 +218,12 @@ export function LiveQueuePreviewCard({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--app-border)]/70 text-xs text-[var(--app-fg-muted)]">
                     <span className="truncate font-mono">
-                      {q.active_head.last_ci_summary || `${q.active_head.head_branch} → ${q.active_head.base_branch}`}
+                      {resolveLocalizedMessage(
+                        q.active_head.last_ci_summary_key,
+                        q.active_head.last_ci_summary_params,
+                        q.active_head.last_ci_summary || `${q.active_head.head_branch} → ${q.active_head.base_branch}`,
+                        locale,
+                      )}
                     </span>
                     <div className="flex items-center gap-3 shrink-0 tabular-nums">
                       <span className="inline-flex items-center gap-1">

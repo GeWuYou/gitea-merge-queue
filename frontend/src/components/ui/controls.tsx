@@ -18,7 +18,9 @@ export {
   DialogTrigger,
   type DialogContentProps,
 } from './dialog'
-export { AppSelect, type AppSelectProps, type SelectOption } from './select'
+export { AppSelect, type AppSelectProps, type SelectLayout, type SelectOption } from './select'
+export { AppScrollArea, type AppScrollAreaProps } from './scroll-area'
+export { AppHoverPopover, type AppHoverPopoverProps } from './hover-popover'
 
 /* ── Label ──────────────────────────────────────────────────────────────── */
 export const Label = React.forwardRef<

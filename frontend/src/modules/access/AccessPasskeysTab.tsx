@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, Fingerprint, Pencil, Trash2, X } from 'lucide-react'
 import { api, type PasskeyView } from '@/api/client'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
@@ -48,7 +49,7 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
       showToast('success', t.access.passkeyRenamed)
       void qc.invalidateQueries({ queryKey: ['access-passkeys'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const deletePasskeyMut = useMutation({
@@ -58,7 +59,7 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
       void qc.invalidateQueries({ queryKey: ['access-passkeys'] })
       void qc.invalidateQueries({ queryKey: ['auth'] })
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   return (

@@ -122,20 +122,22 @@ func toSecurityAuditLogDTOs(items []domain.SecurityAuditLog) []generated.Securit
 	out := make([]generated.SecurityAuditLog, 0, len(items))
 	for _, rec := range items {
 		out = append(out, generated.SecurityAuditLog{
-			ID:           rec.ID,
-			Category:     generated.SecurityAuditCategory(rec.Category),
-			Action:       string(rec.Action),
-			Result:       generated.SecurityAuditResult(rec.Result),
-			ActorType:    generated.SecurityAuditActorType(rec.ActorType),
-			ActorID:      strPtrOrNil(rec.ActorID),
-			ActorName:    strPtrOrNil(rec.ActorName),
-			TargetType:   strPtrOrNil(rec.TargetType),
-			TargetID:     strPtrOrNil(rec.TargetID),
-			IPAddress:    strPtrOrNil(rec.IPAddress),
-			RequestID:    strPtrOrNil(rec.RequestID),
-			Summary:      rec.Summary,
-			MetadataJSON: strPtrOrNil(rec.MetadataJSON),
-			CreatedAt:    rec.CreatedAt,
+			ID:            rec.ID,
+			Category:      generated.SecurityAuditCategory(rec.Category),
+			Action:        string(rec.Action),
+			Result:        generated.SecurityAuditResult(rec.Result),
+			ActorType:     generated.SecurityAuditActorType(rec.ActorType),
+			ActorID:       strPtrOrNil(rec.ActorID),
+			ActorName:     strPtrOrNil(rec.ActorName),
+			TargetType:    strPtrOrNil(rec.TargetType),
+			TargetID:      strPtrOrNil(rec.TargetID),
+			IPAddress:     strPtrOrNil(rec.IPAddress),
+			RequestID:     strPtrOrNil(rec.RequestID),
+			Summary:       rec.Summary,
+			SummaryKey:    strPtrOrNil(rec.SummaryKey),
+			SummaryParams: localizedParamsPtr(rec.SummaryParams),
+			MetadataJSON:  strPtrOrNil(rec.MetadataJSON),
+			CreatedAt:     rec.CreatedAt,
 		})
 	}
 	return out

@@ -140,18 +140,20 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 	}
 	if user.Disabled {
 		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-			Category:     domain.AuditCategoryAuth,
-			Action:       domain.AuditActionLoginFailed,
-			Result:       domain.AuditResultDenied,
-			ActorType:    domain.AuditActorUser,
-			ActorID:      user.ID,
-			ActorName:    user.Username,
-			TargetType:   "user",
-			TargetID:     user.ID,
-			IPAddress:    c.ClientIP(),
-			RequestID:    requestid.FromContext(c),
-			Summary:      fmt.Sprintf("Denied %s OAuth2 sign-in for disabled user %s", forge.DisplayName(s.opts.ForgeType), user.Username),
-			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": "account_disabled", "forge_type": s.opts.ForgeType}),
+			Category:      domain.AuditCategoryAuth,
+			Action:        domain.AuditActionLoginFailed,
+			Result:        domain.AuditResultDenied,
+			ActorType:     domain.AuditActorUser,
+			ActorID:       user.ID,
+			ActorName:     user.Username,
+			TargetType:    "user",
+			TargetID:      user.ID,
+			IPAddress:     c.ClientIP(),
+			RequestID:     requestid.FromContext(c),
+			Summary:       fmt.Sprintf("Denied %s OAuth2 sign-in for disabled user %s", forge.DisplayName(s.opts.ForgeType), user.Username),
+			SummaryKey:    "audit_summary.login_failed",
+			SummaryParams: map[string]string{"method": "oauth", "reason": "account_disabled", "username": user.Username, "forge": forge.DisplayName(s.opts.ForgeType)},
+			MetadataJSON:  MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": "account_disabled", "forge_type": s.opts.ForgeType}),
 		})
 		c.Redirect(http.StatusFound, "/?auth_error=account_disabled")
 		return
@@ -165,18 +167,20 @@ func (s *Service) HandleForgeCallback(c *gin.Context) {
 		return
 	}
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionOAuthLogin,
-		Result:       domain.AuditResultSuccess,
-		ActorType:    domain.AuditActorUser,
-		ActorID:      user.ID,
-		ActorName:    user.Username,
-		TargetType:   "session",
-		TargetID:     shortID(pair.Actor.SessionFamilyID),
-		IPAddress:    c.ClientIP(),
-		RequestID:    requestid.FromContext(c),
-		Summary:      fmt.Sprintf("Signed in via %s OAuth2 (%s)", forge.DisplayName(s.opts.ForgeType), user.Role),
-		MetadataJSON: MarshalAuditMetadata(map[string]any{"forge_type": s.opts.ForgeType, "role": user.Role}),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionOAuthLogin,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     domain.AuditActorUser,
+		ActorID:       user.ID,
+		ActorName:     user.Username,
+		TargetType:    "session",
+		TargetID:      shortID(pair.Actor.SessionFamilyID),
+		IPAddress:     c.ClientIP(),
+		RequestID:     requestid.FromContext(c),
+		Summary:       fmt.Sprintf("Signed in via %s OAuth2 (%s)", forge.DisplayName(s.opts.ForgeType), user.Role),
+		SummaryKey:    "audit_summary.oauth_login",
+		SummaryParams: map[string]string{"forge": forge.DisplayName(s.opts.ForgeType), "role": user.Role},
+		MetadataJSON:  MarshalAuditMetadata(map[string]any{"forge_type": s.opts.ForgeType, "role": user.Role}),
 	})
 
 	SetRefreshCookie(c.Writer, c.Request, pair.RefreshToken, s.RefreshTTLSeconds())
@@ -222,16 +226,18 @@ func (s *Service) validateForgeCallbackRequest(c *gin.Context) (string, oauthSta
 
 func (s *Service) auditForgeOAuthFailure(c *gin.Context, reason, summary string) {
 	s.recordSecurityAudit(c.Request.Context(), domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionLoginFailed,
-		Result:       domain.AuditResultFailed,
-		ActorType:    domain.AuditActorSystem,
-		TargetType:   "oauth",
-		TargetID:     s.opts.ForgeType,
-		IPAddress:    c.ClientIP(),
-		RequestID:    requestid.FromContext(c),
-		Summary:      summary,
-		MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": reason, "forge_type": s.opts.ForgeType}),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionLoginFailed,
+		Result:        domain.AuditResultFailed,
+		ActorType:     domain.AuditActorSystem,
+		TargetType:    "oauth",
+		TargetID:      s.opts.ForgeType,
+		IPAddress:     c.ClientIP(),
+		RequestID:     requestid.FromContext(c),
+		Summary:       summary,
+		SummaryKey:    "audit_summary.login_failed",
+		SummaryParams: map[string]string{"method": "oauth", "reason": reason, "forge": forge.DisplayName(s.opts.ForgeType)},
+		MetadataJSON:  MarshalAuditMetadata(map[string]any{"method": "oauth", "reason": reason, "forge_type": s.opts.ForgeType}),
 	})
 }
 

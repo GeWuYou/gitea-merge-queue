@@ -246,6 +246,8 @@ func (s *Server) toRepoDiagnosticDTO(d scheduler.RepoDiagnostic) generated.RepoD
 		AutodetectManualMerge:      boolPtr(d.AutodetectManualMerge),
 		BatchCompatible:            boolPtr(d.BatchCompatible),
 		BatchIncompatibilityReason: strPtrOrNil(d.BatchIncompatibility),
+		BatchIncompatibilityCode:   strPtrOrNil(d.BatchIncompatibilityCode),
+		BatchIncompatibilityParams: localizedParamsPtr(d.BatchIncompatibilityParams),
 		StatusCheckContexts:        ctxs,
 		HTMLURL:                    strPtrOrNil(s.rewritePublicURL(d.HTMLURL)),
 	}

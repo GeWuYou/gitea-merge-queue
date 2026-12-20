@@ -10,8 +10,9 @@ import {
 } from '@/api/naming'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input, Label } from '@/components/ui/controls'
-import type { getMessages } from '@/locales'
+import { Input, Label, Tooltip } from '@/components/ui/controls'
+import type { getMessages, Locale } from '@/locales'
+import { getNamingErrorCopy, getNamingSlotCopy, getNamingVariableDesc } from '@/locales/namingPresentation'
 
 interface NamingSlotEditorProps {
   spec: NamingSlotSpec
@@ -23,6 +24,7 @@ interface NamingSlotEditorProps {
   isOverrideMode?: boolean
   repo?: string
   t: ReturnType<typeof getMessages>
+  locale: Locale
   onChange: (next: string | null) => void
 }
 
@@ -49,6 +51,7 @@ export function NamingSlotEditor({
   isOverrideMode = false,
   repo,
   t,
+  locale,
   onChange,
 }: NamingSlotEditorProps) {
   const isSet = value !== null && value !== undefined
@@ -56,6 +59,7 @@ export function NamingSlotEditor({
   const [preview, setPreview] = useState<NamingPreviewResponse | null>(null)
 
   const allowedVars = variables.filter((v) => spec.allowed_variables.includes(v.key))
+  const slotCopy = getNamingSlotCopy(spec.slot, locale, spec.label, spec.description)
 
   useEffect(() => {
     let cancelled = false
@@ -96,7 +100,7 @@ export function NamingSlotEditor({
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <Label htmlFor={inputId} className="font-medium text-[var(--app-fg)]">
-            {spec.label}
+            {slotCopy.label}
           </Label>
           <Badge variant={source && source !== 'default' ? 'primary' : 'neutral'} className="font-mono text-[11px]">
             {sourceLabel(source, t)}
@@ -119,7 +123,7 @@ export function NamingSlotEditor({
         )}
       </div>
 
-      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{spec.description}</p>
+      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{slotCopy.description}</p>
 
       {spec.allow_newlines ? (
         <textarea
@@ -150,18 +154,22 @@ export function NamingSlotEditor({
       )}
 
       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-        {allowedVars.map((v) => (
-          <button
-            key={v.key}
-            type="button"
-            disabled={!canWrite}
-            aria-label={`${v.name}: ${v.description} (${v.example})`}
-            onClick={() => handleInsertVar(v.name)}
-            className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:border-[var(--app-primary)] hover:text-[var(--app-fg)] transition-colors disabled:opacity-50"
-          >
-            {v.name}
-          </button>
-        ))}
+        {allowedVars.map((v) => {
+          const desc = getNamingVariableDesc(v.key, locale, v.description)
+          return (
+            <Tooltip key={v.key} content={`${desc} (${v.example})`}>
+              <button
+                type="button"
+                disabled={!canWrite}
+                aria-label={`${v.name}: ${desc} (${v.example})`}
+                onClick={() => handleInsertVar(v.name)}
+                className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:border-[var(--app-primary)] hover:text-[var(--app-fg)] transition-colors disabled:opacity-50"
+              >
+                {v.name}
+              </button>
+            </Tooltip>
+          )
+        })}
       </div>
 
       {preview && (
@@ -202,15 +210,18 @@ export function NamingSlotEditor({
             </pre>
           ) : (
             <ul className="space-y-1 m-0 p-0 list-none">
-              {preview.errors.map((err, idx) => (
-                <li key={`${err.code}-${idx}`} className="text-[var(--app-danger)] space-y-0.5 break-words">
-                  <div className="font-mono text-[11px]">
-                    [{err.code}] {err.variable ? `${err.variable} — ` : ''}
-                    {err.message}
-                  </div>
-                  {err.hint && <div className="text-[11px] text-[var(--app-fg-muted)]">{err.hint}</div>}
-                </li>
-              ))}
+              {preview.errors.map((err, idx) => {
+                const errCopy = getNamingErrorCopy(err, locale)
+                return (
+                  <li key={`${err.code}-${idx}`} className="text-[var(--app-danger)] space-y-0.5 break-words">
+                    <div className="font-mono text-[11px]">
+                      [{err.code}] {err.variable ? `${err.variable} — ` : ''}
+                      {errCopy.message}
+                    </div>
+                    {errCopy.hint && <div className="text-[11px] text-[var(--app-fg-muted)]">{errCopy.hint}</div>}
+                  </li>
+                )
+              })}
             </ul>
           )}
         </div>

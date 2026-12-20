@@ -36,6 +36,32 @@ func MessageKeyForCode(code string) string {
 	return "error." + code
 }
 
+// AllErrorCodes returns every canonical HTTP API error code exposed by MergeRail.
+func AllErrorCodes() []string {
+	return []string{
+		"already_queued",
+		"bad_request",
+		"cursor_filter_mismatch",
+		"forbidden",
+		"internal_error",
+		"invalid_cursor",
+		"invalid_naming",
+		"invalid_policy",
+		"last_admin",
+		"not_found",
+		"not_ready",
+		"pr_not_open",
+		"rate_limited",
+		"stream_capacity_exceeded",
+		"stream_unavailable",
+		"streaming_unsupported",
+		"token_reused",
+		"unauthorized",
+		"update_in_progress",
+		"version_conflict",
+	}
+}
+
 // Writer centralizes structured request logging, recovery, and canonical error responses.
 type Writer struct {
 	logger *slog.Logger

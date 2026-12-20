@@ -16,7 +16,7 @@ const activeBatchStatesSQL = `('BUILDING', 'WAITING_CI', 'MERGING')`
 const batchSelectCols = `id, repo_full_name, base_branch, base_sha, parent_batch_id, train_position,
        batch_branch, batch_pr_number, batch_pr_url,
        batch_head_sha, state, member_prs_json, member_commits_json,
-       last_error, last_ci_summary, last_ci_url,
+       last_error, last_error_key, last_error_params_json, last_ci_summary, last_ci_summary_key, last_ci_summary_params_json, last_ci_url,
        created_at, state_entered_at, updated_at, completed_at, ci_observation_json`
 
 // CreateBatch inserts a new speculative queue batch record.
@@ -44,13 +44,13 @@ func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domai
 			id, repo_full_name, base_branch, base_sha, parent_batch_id, train_position,
 			batch_branch, batch_pr_number, batch_pr_url,
 			batch_head_sha, state, member_prs_json, member_commits_json,
-			last_error, last_ci_summary, last_ci_url,
+			last_error, last_error_key, last_error_params_json, last_ci_summary, last_ci_summary_key, last_ci_summary_params_json, last_ci_url,
 			created_at, state_entered_at, updated_at, completed_at, ci_observation_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		batch.ID, batch.RepoFullName, batch.BaseBranch, batch.BaseSHA, nullIfEmpty(batch.ParentBatchID), batch.TrainPosition,
 		batch.BatchBranch, batch.BatchPRNumber, batch.BatchPRURL,
 		batch.BatchHeadSHA, string(batch.State), membersJSON, commitsJSON,
-		batch.LastError, batch.LastCISummary, batch.LastCIURL,
+		batch.LastError, batch.LastErrorKey, domain.EncodeMessageParamsJSON(batch.LastErrorParams), batch.LastCISummary, batch.LastCISummaryKey, domain.EncodeMessageParamsJSON(batch.LastCISummaryParams), batch.LastCIURL,
 		formatTime(batch.CreatedAt), formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt), marshalCIObservation(batch.CIObservation))
 	if err != nil {
 		msg := err.Error()
@@ -74,13 +74,13 @@ func (s *Store) UpdateBatch(ctx context.Context, batch domain.QueueBatch) error 
 			base_sha = ?, parent_batch_id = ?, train_position = ?,
 			batch_branch = ?, batch_pr_number = ?, batch_pr_url = ?,
 			batch_head_sha = ?, state = ?, member_prs_json = ?, member_commits_json = ?,
-			last_error = ?, last_ci_summary = ?, last_ci_url = ?,
+			last_error = ?, last_error_key = ?, last_error_params_json = ?, last_ci_summary = ?, last_ci_summary_key = ?, last_ci_summary_params_json = ?, last_ci_url = ?,
 			state_entered_at = ?, updated_at = ?, completed_at = ?, ci_observation_json = ?
 		WHERE id = ?`,
 		batch.BaseSHA, nullIfEmpty(batch.ParentBatchID), batch.TrainPosition,
 		batch.BatchBranch, batch.BatchPRNumber, batch.BatchPRURL,
 		batch.BatchHeadSHA, string(batch.State), marshalInts(batch.MemberPRs), marshalIntStringMap(batch.MemberCommits),
-		batch.LastError, batch.LastCISummary, batch.LastCIURL,
+		batch.LastError, batch.LastErrorKey, domain.EncodeMessageParamsJSON(batch.LastErrorParams), batch.LastCISummary, batch.LastCISummaryKey, domain.EncodeMessageParamsJSON(batch.LastCISummaryParams), batch.LastCIURL,
 		formatTime(batch.StateEnteredAt), formatTime(batch.UpdatedAt), formatOptionalTime(batch.CompletedAt), marshalCIObservation(batch.CIObservation), batch.ID)
 	return err
 }
@@ -158,16 +158,18 @@ func scanBatches(rows *sql.Rows) ([]domain.QueueBatch, error) {
 	for rows.Next() {
 		var b domain.QueueBatch
 		var parentBatchID sql.NullString
-		var stateStr, membersRaw, commitsRaw, createdAt, enteredAt, updatedAt, completedAt, ciRaw string
+		var stateStr, membersRaw, commitsRaw, errParamsRaw, ciSumParamsRaw, createdAt, enteredAt, updatedAt, completedAt, ciRaw string
 		if err := rows.Scan(
 			&b.ID, &b.RepoFullName, &b.BaseBranch, &b.BaseSHA, &parentBatchID, &b.TrainPosition,
 			&b.BatchBranch, &b.BatchPRNumber, &b.BatchPRURL,
 			&b.BatchHeadSHA, &stateStr, &membersRaw, &commitsRaw,
-			&b.LastError, &b.LastCISummary, &b.LastCIURL,
+			&b.LastError, &b.LastErrorKey, &errParamsRaw, &b.LastCISummary, &b.LastCISummaryKey, &ciSumParamsRaw, &b.LastCIURL,
 			&createdAt, &enteredAt, &updatedAt, &completedAt, &ciRaw,
 		); err != nil {
 			return nil, err
 		}
+		b.LastErrorParams = domain.DecodeMessageParamsJSON(errParamsRaw)
+		b.LastCISummaryParams = domain.DecodeMessageParamsJSON(ciSumParamsRaw)
 		b.ParentBatchID = parentBatchID.String
 		b.State = domain.BatchState(stateStr)
 		_ = json.Unmarshal([]byte(membersRaw), &b.MemberPRs)

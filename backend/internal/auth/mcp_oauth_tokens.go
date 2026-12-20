@@ -133,16 +133,18 @@ func (s *Service) issueMCPOAuthSession(
 
 	_ = s.store.TouchOAuthClient(ctx, consumed.OAuthClientID, now)
 	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:   domain.AuditCategoryAuth,
-		Action:     domain.AuditActionMCPExchanged,
-		Result:     domain.AuditResultSuccess,
-		ActorType:  domain.AuditActorMCP,
-		ActorID:    user.ID,
-		ActorName:  user.Username,
-		TargetType: "session",
-		TargetID:   shortID(familyID),
-		IPAddress:  ip,
-		Summary:    fmt.Sprintf("Issued MCP OAuth session %s for %q (role=%s, resource=%s, ip=%s)", shortID(familyID), consumed.ClientName, effRole, consumed.OAuthResource, ip),
+		Category:      domain.AuditCategoryAuth,
+		Action:        domain.AuditActionMCPExchanged,
+		Result:        domain.AuditResultSuccess,
+		ActorType:     domain.AuditActorMCP,
+		ActorID:       user.ID,
+		ActorName:     user.Username,
+		TargetType:    "session",
+		TargetID:      shortID(familyID),
+		IPAddress:     ip,
+		Summary:       fmt.Sprintf("Issued MCP OAuth session %s for %q (role=%s, resource=%s, ip=%s)", shortID(familyID), consumed.ClientName, effRole, consumed.OAuthResource, ip),
+		SummaryKey:    "audit_summary.mcp_exchanged",
+		SummaryParams: map[string]string{"family": shortID(familyID), "client": consumed.ClientName, "role": string(effRole), "resource": consumed.OAuthResource, "ip": ip},
 		MetadataJSON: MarshalAuditMetadata(map[string]any{
 			"client_name": consumed.ClientName,
 			"client_id":   consumed.OAuthClientID,
@@ -242,15 +244,17 @@ func (s *Service) RefreshMCPOAuthToken(
 func (s *Service) handleMCPRefreshRotationError(ctx context.Context, err error, reusedFamilyID, ip string) (TokenPair, *OAuthError, error) {
 	if errors.Is(err, domain.ErrTokenReused) {
 		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-			Category:     domain.AuditCategoryAuth,
-			Action:       domain.AuditActionTokenReplayRevoked,
-			Result:       domain.AuditResultDenied,
-			ActorType:    domain.AuditActorSystem,
-			TargetType:   "session",
-			TargetID:     shortID(reusedFamilyID),
-			IPAddress:    ip,
-			Summary:      fmt.Sprintf("Revoked MCP session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
-			MetadataJSON: MarshalAuditMetadata(map[string]any{"session_kind": "mcp", "family_prefix": shortID(reusedFamilyID)}),
+			Category:      domain.AuditCategoryAuth,
+			Action:        domain.AuditActionTokenReplayRevoked,
+			Result:        domain.AuditResultDenied,
+			ActorType:     domain.AuditActorSystem,
+			TargetType:    "session",
+			TargetID:      shortID(reusedFamilyID),
+			IPAddress:     ip,
+			Summary:       fmt.Sprintf("Revoked MCP session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+			SummaryKey:    "audit_summary.token_replay_revoked",
+			SummaryParams: map[string]string{"kind": "mcp", "family": shortID(reusedFamilyID), "ip": ip},
+			MetadataJSON:  MarshalAuditMetadata(map[string]any{"session_kind": "mcp", "family_prefix": shortID(reusedFamilyID)}),
 		})
 		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "refresh token reuse detected; session family revoked"}, nil
 	}

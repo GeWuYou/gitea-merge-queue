@@ -41,8 +41,8 @@ func (s *Store) AppendSecurityAudit(ctx context.Context, entry domain.SecurityAu
 			actor_type, actor_id, actor_name,
 			target_type, target_id,
 			ip_address, request_id,
-			summary, metadata_json, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			summary, summary_key, summary_params_json, metadata_json, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		entry.ID,
 		string(entry.Category),
 		string(entry.Action),
@@ -55,6 +55,8 @@ func (s *Store) AppendSecurityAudit(ctx context.Context, entry domain.SecurityAu
 		entry.IPAddress,
 		entry.RequestID,
 		entry.Summary,
+		entry.SummaryKey,
+		domain.EncodeMessageParamsJSON(entry.SummaryParams),
 		entry.MetadataJSON,
 		formatTime(entry.CreatedAt),
 	)
@@ -126,7 +128,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 				actor_type, actor_id, actor_name,
 				target_type, target_id,
 				ip_address, request_id,
-				summary, metadata_json, created_at
+				summary, summary_key, summary_params_json, metadata_json, created_at
 			FROM security_audit_logs WHERE `+strings.Join(pageConds, " AND ")+`
 			ORDER BY created_at DESC, id DESC
 			LIMIT ?`, pageArgs...)
@@ -138,7 +140,7 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 				actor_type, actor_id, actor_name,
 				target_type, target_id,
 				ip_address, request_id,
-				summary, metadata_json, created_at
+				summary, summary_key, summary_params_json, metadata_json, created_at
 			FROM security_audit_logs `+where+`
 			ORDER BY created_at DESC, id DESC
 			LIMIT ? OFFSET ?`, queryArgs...)
@@ -156,7 +158,7 @@ func scanSecurityAudits(rows *sql.Rows) ([]domain.SecurityAuditLog, error) {
 	items := make([]domain.SecurityAuditLog, 0)
 	for rows.Next() {
 		var rec domain.SecurityAuditLog
-		var category, action, result, actorType, createdAt string
+		var category, action, result, actorType, paramsRaw, createdAt string
 		if err := rows.Scan(
 			&rec.ID,
 			&category,
@@ -170,11 +172,14 @@ func scanSecurityAudits(rows *sql.Rows) ([]domain.SecurityAuditLog, error) {
 			&rec.IPAddress,
 			&rec.RequestID,
 			&rec.Summary,
+			&rec.SummaryKey,
+			&paramsRaw,
 			&rec.MetadataJSON,
 			&createdAt,
 		); err != nil {
 			return nil, err
 		}
+		rec.SummaryParams = domain.DecodeMessageParamsJSON(paramsRaw)
 		rec.Category = domain.SecurityAuditCategory(category)
 		rec.Action = domain.SecurityAuditAction(action)
 		rec.Result = domain.SecurityAuditResult(result)

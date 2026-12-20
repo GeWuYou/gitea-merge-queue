@@ -80,7 +80,7 @@ func (e *Engine) recheckCandidateBeforeMerge(
 }
 
 func (e *Engine) recordPendingBatchMergeIntent(ctx context.Context, batch *domain.QueueBatch) bool {
-	batch.LastError = "Merge write pending candidate PR readback"
+	setBatchLastError(batch, "Merge write pending candidate PR readback", "queue_err.merge_write_pending_candidate_readback", nil)
 	batch.UpdatedAt = e.now()
 	if err := e.store.UpdateBatch(ctx, *batch); err != nil {
 		e.logger.Warn("persist candidate merge attempt failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
@@ -185,10 +185,10 @@ func (e *Engine) confirmBatchMemberPR(
 }
 
 func (e *Engine) recordBatchMergeProblem(ctx context.Context, batch domain.QueueBatch, reason string) {
-	if batch.LastError == reason {
+	if batch.LastError == reason && batch.LastErrorKey == "queue_err.raw_detail" {
 		return
 	}
-	batch.LastError = reason
+	setBatchLastError(&batch, reason, "queue_err.raw_detail", rawDetailParams(reason))
 	batch.UpdatedAt = e.now()
 	if err := e.store.UpdateBatch(ctx, batch); err != nil {
 		e.logger.Warn("record pending candidate failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)

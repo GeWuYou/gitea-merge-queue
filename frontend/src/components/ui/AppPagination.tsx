@@ -107,12 +107,13 @@ export function AppPagination({
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2 max-w-full min-w-0">
         {onPageSizeChange && pageSizes.length > 0 && (
           <AppSelect
+            layout="inline"
             value={String(safePageSize)}
             onValueChange={handlePageSizeChange}
             options={pageSizeOptions}
             disabled={disabled}
             ariaLabel={t.pagination.pageSizeLabel}
-            className="w-auto min-w-[6.5rem] h-9 text-xs"
+            className="h-9 text-xs"
           />
         )}
 

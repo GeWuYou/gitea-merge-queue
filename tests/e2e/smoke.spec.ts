@@ -247,13 +247,56 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
         const metrics = await page.evaluate(() => ({
           scrollWidth: document.documentElement.scrollWidth,
           innerWidth: window.innerWidth,
+          scrollHeight: document.documentElement.scrollHeight,
+          innerHeight: window.innerHeight,
+          htmlOverflowY: getComputedStyle(document.documentElement).overflowY,
+          bodyOverflowY: getComputedStyle(document.body).overflowY,
         }))
         expect(
           metrics.scrollWidth,
           `Horizontal overflow on ${route} at ${vp.width}x${vp.height} (scrollWidth=${metrics.scrollWidth}, innerWidth=${metrics.innerWidth})`,
         ).toBeLessThanOrEqual(metrics.innerWidth + 1)
+        expect(
+          metrics.htmlOverflowY,
+          `html overflowY must stay hidden on ${route} at ${vp.width}x${vp.height}`,
+        ).toBe('hidden')
+        expect(
+          metrics.bodyOverflowY,
+          `body overflowY must stay hidden on ${route} at ${vp.width}x${vp.height}`,
+        ).toBe('hidden')
+        expect(
+          metrics.scrollHeight,
+          `Root vertical overflow on ${route} at ${vp.width}x${vp.height} (scrollHeight=${metrics.scrollHeight}, innerHeight=${metrics.innerHeight})`,
+        ).toBeLessThanOrEqual(metrics.innerHeight + 1)
       }
     }
+
+    // Verify KPI popovers on / and bounded select + zh-CN naming localization on /policies at 1440x900.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.evaluate(() => {
+      window.localStorage.setItem('mq_locale', 'zh-CN')
+    })
+    await page.goto(`${env.baseURL}/`, { waitUntil: 'domcontentloaded' })
+    await waitForUiSettled(page, '/')
+    const kpiCards = page.locator('[data-testid^="kpi-card-"]')
+    await expect(kpiCards).toHaveCount(8)
+    for (let i = 0; i < 8; i += 1) {
+      await expect(kpiCards.nth(i).locator('dd')).toHaveCount(1)
+    }
+    await kpiCards.first().locator('button').click()
+    await expect(page.getByTestId('kpi-popover-auto_merged')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await navigateSpa(page, '/policies')
+    await waitForUiSettled(page, '/policies')
+    const presetSelect = page.getByRole('combobox', { name: /模板预设/ })
+    await expect(presetSelect).toBeVisible()
+    const presetBox = await presetSelect.boundingBox()
+    expect(presetBox?.width ?? 0).toBeLessThanOrEqual(360)
+    await expect(page.locator('main')).not.toContainText('Clear MergeRail prefix')
+    await page.getByTestId('naming-preset-help').click()
+    await expect(page.getByTestId('naming-preset-compare-popover')).toBeVisible()
+    await page.keyboard.press('Escape')
 
     // WCAG 2.2 AA Axe audit in BOTH Light and Dark themes on all 8 main routes.
     await page.setViewportSize({ width: 1440, height: 900 })

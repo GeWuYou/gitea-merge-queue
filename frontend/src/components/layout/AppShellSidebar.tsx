@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import type { ConsoleRouteId } from '@/app/routeManifest'
 import { Badge } from '@/components/ui/badge'
-import { Tooltip } from '@/components/ui/controls'
+import { AppScrollArea, Tooltip } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 
 export const CONSOLE_ROUTE_ICONS: Record<ConsoleRouteId, ComponentType<{ className?: string }>> = {
@@ -54,50 +54,52 @@ export function AppShellNav({
   onNavigate?: () => void
 }) {
   return (
-    <nav className="flex-1 overflow-y-auto app-scroll px-2.5 py-3 space-y-5" aria-label={ariaLabel}>
-      {navGroups.map((group, gIdx) => (
-        <div key={group.title} className="space-y-1">
-          {!collapsed ? (
-            <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]">
-              {group.title}
-            </div>
-          ) : (
-            gIdx > 0 && <div className="mx-3 my-2 h-px bg-[var(--app-border)]" />
-          )}
-          {group.items.map((item) => {
-            const Icon = item.icon
-            const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
-            return (
-              <Tooltip key={item.to} content={item.label} disabled={!collapsed}>
-                <NavLink
-                  to={item.to}
-                  end={item.end}
-                  onClick={onNavigate}
-                  data-active={isActive ? 'true' : 'false'}
-                  className={cn(
-                    'app-rail-indicator relative flex items-center rounded-xl text-sm font-medium transition-colors',
-                    collapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3.5 h-10',
-                    !isActive &&
-                      'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
-                  )}
-                >
-                  <Icon className="h-[18px] w-[18px] shrink-0" />
-                  {!collapsed && <span className="truncate flex-1">{item.label}</span>}
-                  {item.badge > 0 &&
-                    (collapsed ? (
-                      <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--app-primary)]" />
-                    ) : (
-                      <span className="inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] text-[11px] font-semibold tabular-nums">
-                        {item.badge}
-                      </span>
-                    ))}
-                </NavLink>
-              </Tooltip>
-            )
-          })}
-        </div>
-      ))}
-    </nav>
+    <AppScrollArea className="flex-1 min-h-0">
+      <nav className="px-2.5 py-3 space-y-5" aria-label={ariaLabel}>
+        {navGroups.map((group, gIdx) => (
+          <div key={group.title} className="space-y-1">
+            {!collapsed ? (
+              <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--app-fg-faint)]">
+                {group.title}
+              </div>
+            ) : (
+              gIdx > 0 && <div className="mx-3 my-2 h-px bg-[var(--app-border)]" />
+            )}
+            {group.items.map((item) => {
+              const Icon = item.icon
+              const isActive = item.end ? pathname === item.to : pathname.startsWith(item.to)
+              return (
+                <Tooltip key={item.to} content={item.label} disabled={!collapsed}>
+                  <NavLink
+                    to={item.to}
+                    end={item.end}
+                    onClick={onNavigate}
+                    data-active={isActive ? 'true' : 'false'}
+                    className={cn(
+                      'app-rail-indicator relative flex items-center rounded-xl text-sm font-medium transition-colors',
+                      collapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3.5 h-10',
+                      !isActive &&
+                        'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
+                    )}
+                  >
+                    <Icon className="h-[18px] w-[18px] shrink-0" />
+                    {!collapsed && <span className="truncate flex-1">{item.label}</span>}
+                    {item.badge > 0 &&
+                      (collapsed ? (
+                        <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--app-primary)]" />
+                      ) : (
+                        <span className="inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] text-[11px] font-semibold tabular-nums">
+                          {item.badge}
+                        </span>
+                      ))}
+                  </NavLink>
+                </Tooltip>
+              )
+            })}
+          </div>
+        ))}
+      </nav>
+    </AppScrollArea>
   )
 }
 

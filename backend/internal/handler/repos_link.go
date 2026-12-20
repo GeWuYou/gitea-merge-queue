@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
@@ -57,11 +58,18 @@ func (s *Server) LinkRepo(ctx context.Context, request generated.LinkRepoRequest
 	labelsCreated, batchEnabled, repoDTO := s.applyLinkedRepoSideEffects(ctx, owner, repoName, opts, botCanAccess, &warnings)
 
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryRepo,
-		Action:       domain.AuditActionRepoLinked,
-		TargetType:   "repo",
-		TargetID:     fullName,
-		Summary:      fmt.Sprintf("Linked repository %s to merge queue (bot_granted=%v, labels_created=%d, batch_prereqs=%v)", fullName, botGranted, len(labelsCreated), batchEnabled),
+		Category:   domain.AuditCategoryRepo,
+		Action:     domain.AuditActionRepoLinked,
+		TargetType: "repo",
+		TargetID:   fullName,
+		Summary:    fmt.Sprintf("Linked repository %s to merge queue (bot_granted=%v, labels_created=%d, batch_prereqs=%v)", fullName, botGranted, len(labelsCreated), batchEnabled),
+		SummaryKey: "audit_summary.repo_linked",
+		SummaryParams: map[string]string{
+			"repo":          fullName,
+			"bot_granted":   strconv.FormatBool(botGranted),
+			"labels_count":  strconv.Itoa(len(labelsCreated)),
+			"batch_prereqs": strconv.FormatBool(batchEnabled),
+		},
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName, "bot_granted": botGranted, "labels_created": labelsCreated, "batch_prereqs": batchEnabled, "pool": opts.poolName}),
 	})
 
@@ -277,12 +285,14 @@ func (s *Server) UnlinkRepo(ctx context.Context, request generated.UnlinkRepoReq
 	}
 
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryRepo,
-		Action:       domain.AuditActionRepoUnlinked,
-		TargetType:   "repo",
-		TargetID:     fullName,
-		Summary:      fmt.Sprintf("Unlinked repository %s from merge queue", fullName),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
+		Category:      domain.AuditCategoryRepo,
+		Action:        domain.AuditActionRepoUnlinked,
+		TargetType:    "repo",
+		TargetID:      fullName,
+		Summary:       fmt.Sprintf("Unlinked repository %s from merge queue", fullName),
+		SummaryKey:    "audit_summary.repo_unlinked",
+		SummaryParams: map[string]string{"repo": fullName},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
 	})
 
 	return generated.UnlinkRepo200JSONResponse{

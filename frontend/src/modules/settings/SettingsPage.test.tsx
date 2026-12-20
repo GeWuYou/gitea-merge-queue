@@ -153,10 +153,9 @@ describe('SettingsPage admin workspace', () => {
     expect(screen.getByDisplayValue('https://mr.example.invalid/webhook')).toBeInTheDocument()
 
     const nav = screen.getByRole('navigation')
-    expect(nav.className).toContain('overflow-x-auto')
-    expect(nav.className).toContain('flex-nowrap')
     const sectionBtns = nav.querySelectorAll('button[data-section]')
     expect(sectionBtns).toHaveLength(4)
+    expect(sectionBtns[0]?.parentElement?.className).toContain('flex-nowrap')
     for (const btn of sectionBtns) {
       expect(btn.className).toContain('shrink-0')
       expect(btn.className).toContain('whitespace-nowrap')

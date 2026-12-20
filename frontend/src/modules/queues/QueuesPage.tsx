@@ -21,6 +21,7 @@ import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn } from '@/lib/utils'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { QueueHistoryTable } from './QueueHistoryTable'
@@ -131,7 +132,7 @@ export function QueuesPage() {
       return paused ? api.resumeRepo(o, r) : api.pauseRepo(o, r)
     },
     onSuccess: refreshAll,
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const promoteMut = useMutation({
@@ -140,7 +141,7 @@ export function QueuesPage() {
       return api.promoteItem(o, r, pr)
     },
     onSuccess: refreshAll,
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const abortBatchMut = useMutation({
@@ -153,7 +154,7 @@ export function QueuesPage() {
       showToast('success', t.queues.batchAborted)
       refreshAll()
     },
-    onError: (e: Error) => showToast('error', e.message),
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
   const handleTabChange = (nextTab: string) => {

@@ -67,6 +67,7 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
           <div className="space-y-1.5">
             <Label>{t.policies.batchFallbackStrategy}</Label>
             <AppSelect
+              layout="field"
               value={form.batch_fallback_strategy ?? 'bisect'}
               ariaLabel={t.policies.batchFallbackStrategy}
               onValueChange={(v) =>
@@ -84,6 +85,7 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
           <div className="space-y-1.5">
             <Label>{t.policies.batchCommitStyle}</Label>
             <AppSelect
+              layout="field"
               value={form.batch_commit_style ?? 'merge'}
               ariaLabel={t.policies.batchCommitStyle}
               onValueChange={(v) =>

@@ -19,7 +19,9 @@ import { getEjectCategoryMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatDateTime, formatDuration, formatRelativeTime, shortSha } from '@/lib/utils'
+import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
+import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 
@@ -75,7 +77,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
     },
     onError: (e: Error) => {
       setRetryTarget(null)
-      showToast('error', e.message)
+      showToast('error', resolveApiErrorMessage(e, t.apiErrors))
     },
   })
 
@@ -191,7 +193,9 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
           <>
             {renderOutcomeBadges(item)}
             {item.last_error && (
-              <p className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words">{item.last_error}</p>
+              <p className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words">
+                {resolveLocalizedMessage(item.last_error_key, item.last_error_params, item.last_error, locale)}
+              </p>
             )}
           </>
         ),
@@ -282,12 +286,12 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
           searchPlaceholder={t.events.filterRepo}
           filters={
             <AppSelect
+              layout="compact"
               value={stateFilter}
               onValueChange={(v) => {
                 setStateFilter(v)
                 setPage(1)
               }}
-              className="w-full sm:w-48"
               ariaLabel={t.queues.historyAllStates}
               options={stateOptions}
             />
@@ -340,7 +344,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
 
               {item.last_error && (
                 <p className="text-xs text-[var(--app-fg-muted)] line-clamp-2 break-words leading-relaxed">
-                  {item.last_error}
+                  {resolveLocalizedMessage(item.last_error_key, item.last_error_params, item.last_error, locale)}
                 </p>
               )}
 

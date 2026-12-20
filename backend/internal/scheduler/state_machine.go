@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -198,12 +199,10 @@ func (e *Engine) enqueueNewPullRequest(
 	}
 	itemByPR[pr.Number] = created
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: fullName,
-		PRNumber:     pr.Number,
-		Kind:         string(domain.QueueEventEnqueued),
-		ToState:      string(initialState),
-		HeadSHA:      pr.HeadSHA,
-		Message:      fmt.Sprintf("Enqueued PR #%d (%s) with priority %d", pr.Number, pr.Title, weight),
+		RepoFullName: fullName, PRNumber: pr.Number, Kind: string(domain.QueueEventEnqueued),
+		ToState: string(initialState), HeadSHA: pr.HeadSHA,
+		Message:    fmt.Sprintf("Enqueued PR #%d (%s) with priority %d", pr.Number, pr.Title, weight),
+		MessageKey: "event_msg.enqueued", MessageParams: map[string]string{"pr": strconv.Itoa(pr.Number), "title": pr.Title, "priority": strconv.Itoa(weight)},
 	})
 }
 
@@ -228,7 +227,7 @@ func (e *Engine) cleanupTrackedItems(
 				continue
 			}
 			if fetched.Merged {
-				e.transition(ctx, &it, domain.StateMerged, domain.QueueEventMergedExternally, "PR was merged outside the merge queue")
+				e.transitionLocalized(ctx, &it, domain.StateMerged, domain.QueueEventMergedExternally, "PR was merged outside the merge queue", "event_msg.merged_externally", nil)
 			} else {
 				e.removeItem(ctx, it, "PR closed")
 			}
@@ -253,7 +252,7 @@ func (e *Engine) promoteSatisfiedDependencies(
 			continue
 		}
 		if e.allDepsMerged(ctx, owner, repo, it.DependsOn, prByNum) {
-			e.transition(ctx, &it, domain.StateQueued, domain.QueueEventDependenciesSatisfied, "All Depends-On pull requests merged")
+			e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventDependenciesSatisfied, "All Depends-On pull requests merged", "event_msg.dependencies_satisfied", nil)
 			itemByPR[prNum] = it
 		}
 	}
@@ -282,7 +281,7 @@ func (e *Engine) advanceActiveRepoWork(
 			continue
 		}
 		if eff.DryRun && reloaded[i].MergeAttemptMethod == "" {
-			e.transition(ctx, &reloaded[i], domain.StateQueued, domain.QueueEventDryRunRequeued, "Released the serial slot for dry-run observation")
+			e.transitionLocalized(ctx, &reloaded[i], domain.StateQueued, domain.QueueEventDryRunRequeued, "Released the serial slot for dry-run observation", "event_msg.dry_run_requeued", nil)
 			continue
 		}
 		e.advanceActiveHead(ctx, owner, repo, repoInfo, eff, reloaded[i])
@@ -333,7 +332,7 @@ func (e *Engine) runPromotionLoop(
 		}
 		if !e.reserveRunnerSlot(ctx, fullName, func() bool {
 			clearDryRunObservation(&head)
-			return e.transition(ctx, &head, domain.StateCheckingHead, domain.QueueEventPromotedToHead, "Promoted to active queue head")
+			return e.transitionLocalized(ctx, &head, domain.StateCheckingHead, domain.QueueEventPromotedToHead, "Promoted to active queue head", "event_msg.promoted_to_head", nil)
 		}) {
 			break
 		}
