@@ -11,6 +11,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 )
 
+// GetGlobalPolicy returns the current global merge queue policy.
 func (s *Server) GetGlobalPolicy(ctx context.Context, _ generated.GetGlobalPolicyRequestObject) (generated.GetGlobalPolicyResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
 		return nil, err
@@ -18,6 +19,7 @@ func (s *Server) GetGlobalPolicy(ctx context.Context, _ generated.GetGlobalPolic
 	return generated.GetGlobalPolicy200JSONResponse(toGlobalPolicyDTO(s.policy.Global())), nil
 }
 
+// UpdateGlobalPolicy persists a new global merge queue policy with optimistic CAS versioning.
 func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.UpdateGlobalPolicyRequestObject) (generated.UpdateGlobalPolicyResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
 	if err != nil {
@@ -61,6 +63,7 @@ func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.Updat
 	return generated.UpdateGlobalPolicy200JSONResponse(toGlobalPolicyDTO(saved)), nil
 }
 
+// ListRunnerPools lists configured CI runner concurrency pools.
 func (s *Server) ListRunnerPools(ctx context.Context, _ generated.ListRunnerPoolsRequestObject) (generated.ListRunnerPoolsResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
 		return nil, err
@@ -73,6 +76,7 @@ func (s *Server) ListRunnerPools(ctx context.Context, _ generated.ListRunnerPool
 	return generated.ListRunnerPools200JSONResponse{Pools: out}, nil
 }
 
+// UpsertRunnerPool creates or updates a named CI runner pool.
 func (s *Server) UpsertRunnerPool(ctx context.Context, request generated.UpsertRunnerPoolRequestObject) (generated.UpsertRunnerPoolResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
 	if err != nil {
@@ -102,6 +106,7 @@ func (s *Server) UpsertRunnerPool(ctx context.Context, request generated.UpsertR
 	return generated.UpsertRunnerPool200JSONResponse(toRunnerPoolDTO(saved)), nil
 }
 
+// DeleteRunnerPool removes a named CI runner pool.
 func (s *Server) DeleteRunnerPool(ctx context.Context, request generated.DeleteRunnerPoolRequestObject) (generated.DeleteRunnerPoolResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
 	if err != nil {
@@ -121,6 +126,7 @@ func (s *Server) DeleteRunnerPool(ctx context.Context, request generated.DeleteR
 	return generated.DeleteRunnerPool200JSONResponse{Ok: true, Message: "runner pool deleted"}, nil
 }
 
+// ListRepoOverrides lists all per-repository policy overrides.
 func (s *Server) ListRepoOverrides(ctx context.Context, _ generated.ListRepoOverridesRequestObject) (generated.ListRepoOverridesResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
 		return nil, err
@@ -133,6 +139,7 @@ func (s *Server) ListRepoOverrides(ctx context.Context, _ generated.ListRepoOver
 	return generated.ListRepoOverrides200JSONResponse{Overrides: out}, nil
 }
 
+// UpsertRepoOverride creates or updates a per-repository policy override.
 func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.UpsertRepoOverrideRequestObject) (generated.UpsertRepoOverrideResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
 	if err != nil {
@@ -157,6 +164,7 @@ func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.Upser
 	return generated.UpsertRepoOverride200JSONResponse(toRepoOverrideDTO(saved)), nil
 }
 
+// DeleteRepoOverride deletes a per-repository policy override.
 func (s *Server) DeleteRepoOverride(ctx context.Context, request generated.DeleteRepoOverrideRequestObject) (generated.DeleteRepoOverrideResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
 	if err != nil {

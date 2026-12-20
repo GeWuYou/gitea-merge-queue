@@ -15,6 +15,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
+// GetQueueItemDiagnostics explains the current or historical attempt state of a queued pull request.
 func (s *Server) GetQueueItemDiagnostics(ctx context.Context, request generated.GetQueueItemDiagnosticsRequestObject) (generated.GetQueueItemDiagnosticsResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
 		return nil, err

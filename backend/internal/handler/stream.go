@@ -75,41 +75,8 @@ func writeSSEFrame(w http.ResponseWriter, flusher http.Flusher, event string, pa
 // HandleStream serves GET /api/v1/stream as an authenticated, capability-filtered SSE invalidation stream.
 func (s *Server) HandleStream(errorWriter *httpresponse.Writer) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		actor := auth.ActorFromContext(c)
-		if actor == nil && !s.AuthRequired() && s.authSvc != nil {
-			local := s.authSvc.SyntheticLocalAdmin()
-			actor = &local
-		}
-		if actor == nil {
-			c.Header("WWW-Authenticate", "Bearer")
-			errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
-			return
-		}
-
-		allowed, allowedList := allowedTopicsForActor(actor)
-		if len(allowedList) == 0 {
-			errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "at least one streamable read capability required")
-			return
-		}
-
-		if s.realtime == nil {
-			errorWriter.WriteError(c, http.StatusServiceUnavailable, "stream_unavailable", "realtime stream broker unavailable")
-			return
-		}
-
-		flusher, ok := c.Writer.(http.Flusher)
+		flusher, allowedList, sub, ok := s.initStreamSubscription(c, errorWriter)
 		if !ok {
-			errorWriter.WriteError(c, http.StatusInternalServerError, "streaming_unsupported", "response writer does not support flushing")
-			return
-		}
-
-		sub, err := s.realtime.Subscribe(allowed)
-		if err != nil {
-			if errors.Is(err, realtime.ErrCapacityExceeded) {
-				errorWriter.WriteError(c, http.StatusServiceUnavailable, "stream_capacity_exceeded", "too many concurrent realtime stream connections")
-				return
-			}
-			errorWriter.WriteError(c, http.StatusServiceUnavailable, "stream_unavailable", "realtime stream is shutting down")
 			return
 		}
 		defer s.realtime.Unsubscribe(sub)
@@ -130,35 +97,80 @@ func (s *Server) HandleStream(errorWriter *httpresponse.Writer) gin.HandlerFunc 
 		}); err != nil {
 			return
 		}
+		s.serveSSELoop(c, flusher, sub)
+	}
+}
 
-		heartbeatInterval := s.streamHeartbeat
-		if heartbeatInterval <= 0 {
-			heartbeatInterval = 25 * time.Second
+func (s *Server) initStreamSubscription(
+	c *gin.Context,
+	errorWriter *httpresponse.Writer,
+) (http.Flusher, []realtime.Topic, *realtime.Subscriber, bool) {
+	actor := auth.ActorFromContext(c)
+	if actor == nil && !s.AuthRequired() && s.authSvc != nil {
+		local := s.authSvc.SyntheticLocalAdmin()
+		actor = &local
+	}
+	if actor == nil {
+		c.Header("WWW-Authenticate", "Bearer")
+		errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return nil, nil, nil, false
+	}
+
+	allowed, allowedList := allowedTopicsForActor(actor)
+	if len(allowedList) == 0 {
+		errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "at least one streamable read capability required")
+		return nil, nil, nil, false
+	}
+	if s.realtime == nil {
+		errorWriter.WriteError(c, http.StatusServiceUnavailable, "stream_unavailable", "realtime stream broker unavailable")
+		return nil, nil, nil, false
+	}
+	flusher, ok := c.Writer.(http.Flusher)
+	if !ok {
+		errorWriter.WriteError(c, http.StatusInternalServerError, "streaming_unsupported", "response writer does not support flushing")
+		return nil, nil, nil, false
+	}
+
+	sub, err := s.realtime.Subscribe(allowed)
+	if err != nil {
+		if errors.Is(err, realtime.ErrCapacityExceeded) {
+			errorWriter.WriteError(c, http.StatusServiceUnavailable, "stream_capacity_exceeded", "too many concurrent realtime stream connections")
+			return nil, nil, nil, false
 		}
-		ticker := time.NewTicker(heartbeatInterval)
-		defer ticker.Stop()
+		errorWriter.WriteError(c, http.StatusServiceUnavailable, "stream_unavailable", "realtime stream is shutting down")
+		return nil, nil, nil, false
+	}
+	return flusher, allowedList, sub, true
+}
 
-		reqCtx := c.Request.Context()
-		for {
-			select {
-			case <-reqCtx.Done():
+func (s *Server) serveSSELoop(c *gin.Context, flusher http.Flusher, sub *realtime.Subscriber) {
+	heartbeatInterval := s.streamHeartbeat
+	if heartbeatInterval <= 0 {
+		heartbeatInterval = 25 * time.Second
+	}
+	ticker := time.NewTicker(heartbeatInterval)
+	defer ticker.Stop()
+
+	reqCtx := c.Request.Context()
+	for {
+		select {
+		case <-reqCtx.Done():
+			return
+		case topics, open := <-sub.Events():
+			if !open {
 				return
-			case topics, open := <-sub.Events():
-				if !open {
-					return
-				}
-				if err := writeSSEFrame(c.Writer, flusher, "invalidate", sseInvalidatePayload{
-					Topics: topics,
-					TS:     time.Now().UTC().Format(time.RFC3339),
-				}); err != nil {
-					return
-				}
-			case <-ticker.C:
-				if err := writeSSEFrame(c.Writer, flusher, "heartbeat", sseHeartbeatPayload{
-					TS: time.Now().UTC().Format(time.RFC3339),
-				}); err != nil {
-					return
-				}
+			}
+			if err := writeSSEFrame(c.Writer, flusher, "invalidate", sseInvalidatePayload{
+				Topics: topics,
+				TS:     time.Now().UTC().Format(time.RFC3339),
+			}); err != nil {
+				return
+			}
+		case <-ticker.C:
+			if err := writeSSEFrame(c.Writer, flusher, "heartbeat", sseHeartbeatPayload{
+				TS: time.Now().UTC().Format(time.RFC3339),
+			}); err != nil {
+				return
 			}
 		}
 	}

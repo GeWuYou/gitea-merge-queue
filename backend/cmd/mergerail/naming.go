@@ -121,6 +121,22 @@ func runNamingPreview(ctx context.Context, cli *railclient.Client, opts globalOp
 }
 
 func runNamingSet(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	req, asJSON, err := parseNamingSetRequest(opts, args, stderr)
+	if err != nil {
+		return err
+	}
+	res, err := cli.UpdateNaming(ctx, req)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return writeJSON(stdout, res)
+	}
+	printNamingUpdateResult(stdout, res)
+	return nil
+}
+
+func parseNamingSetRequest(opts globalOpts, args []string, stderr io.Writer) (generated.UpdateNamingRequest, bool, error) {
 	fs := flag.NewFlagSet("naming set", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	scope := fs.String("scope", "global", "global|repo")
@@ -134,7 +150,7 @@ func runNamingSet(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 	dryRun := fs.Bool("dry-run", false, "Validate and preview diff without saving")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return generated.UpdateNamingRequest{}, false, err
 	}
 
 	visited := make(map[string]bool)
@@ -150,36 +166,7 @@ func runNamingSet(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 	if r := strings.TrimSpace(*repo); r != "" {
 		req.Repo = &r
 	}
-	tpls := &generated.NamingTemplates{}
-	hasTemplates := false
-	if visited["candidate-pr-title"] {
-		v := *candTitle
-		tpls.CandidatePrTitle = &v
-		hasTemplates = true
-	}
-	if visited["merge-commit-title"] {
-		v := *mergeTitle
-		tpls.MergeCommitTitle = &v
-		hasTemplates = true
-	}
-	if visited["merge-commit-body"] {
-		v := *mergeBody
-		tpls.MergeCommitBody = &v
-		hasTemplates = true
-	}
-	if visited["squash-commit-title"] {
-		v := *squashTitle
-		tpls.SquashCommitTitle = &v
-		hasTemplates = true
-	}
-	if visited["squash-commit-body"] {
-		v := *squashBody
-		tpls.SquashCommitBody = &v
-		hasTemplates = true
-	}
-	if hasTemplates {
-		req.Templates = tpls
-	}
+	req.Templates = collectNamingTemplates(visited, *candTitle, *mergeTitle, *mergeBody, *squashTitle, *squashBody)
 	if rawResets := splitCSV(*resetCSV); len(rawResets) > 0 {
 		resets := make([]generated.NamingSlot, 0, len(rawResets))
 		for _, r := range rawResets {
@@ -187,14 +174,34 @@ func runNamingSet(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 		}
 		req.ResetSlots = &resets
 	}
+	return req, *asJSON, nil
+}
 
-	res, err := cli.UpdateNaming(ctx, req)
-	if err != nil {
-		return err
+func collectNamingTemplates(
+	visited map[string]bool,
+	candTitle, mergeTitle, mergeBody, squashTitle, squashBody string,
+) *generated.NamingTemplates {
+	tpls := &generated.NamingTemplates{}
+	hasTemplates := false
+	setIfVisited := func(flagName string, val string, dst **string) {
+		if visited[flagName] {
+			v := val
+			*dst = &v
+			hasTemplates = true
+		}
 	}
-	if *asJSON {
-		return writeJSON(stdout, res)
+	setIfVisited("candidate-pr-title", candTitle, &tpls.CandidatePrTitle)
+	setIfVisited("merge-commit-title", mergeTitle, &tpls.MergeCommitTitle)
+	setIfVisited("merge-commit-body", mergeBody, &tpls.MergeCommitBody)
+	setIfVisited("squash-commit-title", squashTitle, &tpls.SquashCommitTitle)
+	setIfVisited("squash-commit-body", squashBody, &tpls.SquashCommitBody)
+	if !hasTemplates {
+		return nil
 	}
+	return tpls
+}
+
+func printNamingUpdateResult(stdout io.Writer, res generated.UpdateNamingResponse) {
 	status := "Applied"
 	if !res.Applied {
 		status = "Dry-run"
@@ -207,5 +214,4 @@ func runNamingSet(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 	for _, ch := range res.Changes {
 		outf(stdout, "  %-20s -> [%s] %s\n", ch.Slot, ch.SourceAfter, ch.Preview)
 	}
-	return nil
 }

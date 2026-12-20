@@ -27,16 +27,35 @@ import (
 )
 
 func TestListSecurityAuditLogsRBACAndStreamTopicIsolation(t *testing.T) {
+	r, viewerTok, operatorTok := newAuditRBACTestStack(t)
+	assertAuditLogRBACResponses(t, r, viewerTok, operatorTok)
+
+	// 2. SSE stream: operator does NOT receive "audit" topic; admin DOES receive "audit" topic.
+	ts := httptest.NewServer(r)
+	defer ts.Close()
+
+	opTopics := readStreamConnectedTopics(t, ts.URL, operatorTok)
+	if slices.Contains(opTopics, "audit") {
+		t.Fatalf("operator stream must NOT include audit topic: %v", opTopics)
+	}
+	adminTopics := readStreamConnectedTopics(t, ts.URL, "admin-secret")
+	if !slices.Contains(adminTopics, "audit") {
+		t.Fatalf("admin stream must include audit topic: %v", adminTopics)
+	}
+}
+
+func newAuditRBACTestStack(t *testing.T) (http.Handler, string, string) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
 	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "audit-rbac.db"))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	defer func() { _ = rawStore.Close() }()
+	t.Cleanup(func() { _ = rawStore.Close() })
 
 	broker := realtime.NewBroker(realtime.WithCoalesceWindow(0))
-	defer broker.Close()
+	t.Cleanup(broker.Close)
 	st := realtime.ObserveStore(rawStore, broker)
 
 	fc := stubForge{}
@@ -80,8 +99,11 @@ func TestListSecurityAuditLogsRBACAndStreamTopicIsolation(t *testing.T) {
 		RequestID:  "req-audit-1",
 		Summary:    "Revoked session family abc12345 after refresh token replay",
 	})
+	return r, viewerTok, operatorTok
+}
 
-	// 1. Viewer -> 403 Forbidden.
+func assertAuditLogRBACResponses(t *testing.T, r http.Handler, viewerTok, operatorTok string) {
+	t.Helper()
 	for _, tc := range []struct {
 		name  string
 		token string
@@ -111,38 +133,25 @@ func TestListSecurityAuditLogsRBACAndStreamTopicIsolation(t *testing.T) {
 			}
 		}
 	}
+}
 
-	// 2. SSE stream: operator does NOT receive "audit" topic; admin DOES receive "audit" topic.
-	ts := httptest.NewServer(r)
-	defer ts.Close()
-
-	checkStreamTopics := func(tok string) []string {
-		t.Helper()
-		sCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		req, _ := http.NewRequestWithContext(sCtx, http.MethodGet, ts.URL+"/api/v1/stream", nil)
-		req.Header.Set("Authorization", "Bearer "+tok)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("stream GET: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		frame := readNextSSEFrame(t, bufio.NewReader(resp.Body))
-		var payload struct {
-			Topics []string `json:"topics"`
-		}
-		if err := json.Unmarshal([]byte(frame.data), &payload); err != nil {
-			t.Fatalf("unmarshal connected frame: %v", err)
-		}
-		return payload.Topics
+func readStreamConnectedTopics(t *testing.T, tsURL, tok string) []string {
+	t.Helper()
+	sCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(sCtx, http.MethodGet, tsURL+"/api/v1/stream", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("stream GET: %v", err)
 	}
-
-	opTopics := checkStreamTopics(operatorTok)
-	if slices.Contains(opTopics, "audit") {
-		t.Fatalf("operator stream must NOT include audit topic: %v", opTopics)
+	defer func() { _ = resp.Body.Close() }()
+	frame := readNextSSEFrame(t, bufio.NewReader(resp.Body))
+	var payload struct {
+		Topics []string `json:"topics"`
 	}
-	adminTopics := checkStreamTopics("admin-secret")
-	if !slices.Contains(adminTopics, "audit") {
-		t.Fatalf("admin stream must include audit topic: %v", adminTopics)
+	if err := json.Unmarshal([]byte(frame.data), &payload); err != nil {
+		t.Fatalf("unmarshal connected frame: %v", err)
 	}
+	return payload.Topics
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 )
 
+// GetOverview returns the dashboard overview summary, queue counts, and runner pool utilization.
 func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequestObject) (generated.GetOverviewResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
 		return nil, err

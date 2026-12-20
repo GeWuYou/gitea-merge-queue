@@ -16,71 +16,14 @@ import (
 	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
-func TestCLIAuthLoginLoopbackStatusAndLogout(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", tmp)
-	t.Setenv("MERGERAIL_URL", "")
-	t.Setenv("MERGERAIL_TOKEN", "")
-
-	origOpener := browserOpener
-	defer func() { browserOpener = origOpener }()
-	browserOpener = func(string) error { return nil }
-
-	var logoutCalled atomic.Bool
+func newLoopbackAuthTestServer(logoutCalled *atomic.Bool) *httptest.Server {
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/cli/start":
-			var req generated.CLIAuthStartRequest
-			_ = json.NewDecoder(r.Body).Decode(&req)
-			reqID := "req-loopback-1"
-			resp := generated.CLIAuthStartResponse{
-				RequestID:       reqID,
-				UserCode:        "ABCD-2345",
-				DeviceCode:      "dev-code-1",
-				AuthorizeURL:    srv.URL + "/cli/authorize/" + reqID,
-				ExpiresIn:       30,
-				PollIntervalSec: 1,
-			}
-			// Simulate browser user approving and hitting loopback callback asynchronously!
-			if req.LoopbackURI != nil && *req.LoopbackURI != "" {
-				cbBase := *req.LoopbackURI
-				go func() {
-					time.Sleep(30 * time.Millisecond)
-					// First send mismatched state (must return 400 and keep waiting).
-					badResp, err := http.Get(cbBase + "?code=auth-code-1&state=wrong-state")
-					if err == nil {
-						_ = badResp.Body.Close()
-					}
-					// Now send valid state + code.
-					q := url.Values{}
-					q.Set("code", "auth-code-1")
-					q.Set("state", reqID)
-					goodResp, err := http.Get(cbBase + "?" + q.Encode())
-					if err == nil {
-						_ = goodResp.Body.Close()
-					}
-				}()
-			}
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(resp)
+			handleTestLoopbackStart(w, r, srv.URL)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/cli/exchange":
-			var req generated.CLIAuthExchangeRequest
-			_ = json.NewDecoder(r.Body).Decode(&req)
-			if req.Code != "auth-code-1" || len(req.CodeVerifier) < 43 {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			_ = json.NewEncoder(w).Encode(generated.CLITokenResponse{
-				AccessToken:      "cli-jwt-1",
-				TokenType:        "Bearer",
-				ExpiresIn:        900,
-				RefreshToken:     "cli-ref-1",
-				RefreshExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour),
-				User:             generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
-				Role:             generated.UserRoleOperator,
-				Capabilities:     []string{"dashboard.read", "queues.read"},
-			})
+			handleTestLoopbackExchange(w, r)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/me":
 			caps := []string{"dashboard.read", "queues.read"}
 			_ = json.NewEncoder(w).Encode(generated.AuthStatusResponse{
@@ -98,6 +41,73 @@ func TestCLIAuthLoginLoopbackStatusAndLogout(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
+	return srv
+}
+
+func handleTestLoopbackStart(w http.ResponseWriter, r *http.Request, baseURL string) {
+	var req generated.CLIAuthStartRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	reqID := "req-loopback-1"
+	resp := generated.CLIAuthStartResponse{
+		RequestID:       reqID,
+		UserCode:        "ABCD-2345",
+		DeviceCode:      "dev-code-1",
+		AuthorizeURL:    baseURL + "/cli/authorize/" + reqID,
+		ExpiresIn:       30,
+		PollIntervalSec: 1,
+	}
+	// Simulate browser user approving and hitting loopback callback asynchronously!
+	if req.LoopbackURI != nil && *req.LoopbackURI != "" {
+		cbBase := *req.LoopbackURI
+		go func() {
+			time.Sleep(30 * time.Millisecond)
+			// First send mismatched state (must return 400 and keep waiting).
+			if badResp, err := http.Get(cbBase + "?code=auth-code-1&state=wrong-state"); err == nil {
+				_ = badResp.Body.Close()
+			}
+			q := url.Values{}
+			q.Set("code", "auth-code-1")
+			q.Set("state", reqID)
+			if goodResp, err := http.Get(cbBase + "?" + q.Encode()); err == nil {
+				_ = goodResp.Body.Close()
+			}
+		}()
+	}
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func handleTestLoopbackExchange(w http.ResponseWriter, r *http.Request) {
+	var req generated.CLIAuthExchangeRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if req.Code != "auth-code-1" || len(req.CodeVerifier) < 43 {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(generated.CLITokenResponse{
+		AccessToken:      "cli-jwt-1",
+		TokenType:        "Bearer",
+		ExpiresIn:        900,
+		RefreshToken:     "cli-ref-1",
+		RefreshExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour),
+		User:             generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+		Role:             generated.UserRoleOperator,
+		Capabilities:     []string{"dashboard.read", "queues.read"},
+	})
+}
+
+func TestCLIAuthLoginLoopbackStatusAndLogout(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("MERGERAIL_URL", "")
+	t.Setenv("MERGERAIL_TOKEN", "")
+
+	origOpener := browserOpener
+	defer func() { browserOpener = origOpener }()
+	browserOpener = func(string) error { return nil }
+
+	var logoutCalled atomic.Bool
+	srv := newLoopbackAuthTestServer(&logoutCalled)
 	defer srv.Close()
 
 	var stdout, stderr bytes.Buffer

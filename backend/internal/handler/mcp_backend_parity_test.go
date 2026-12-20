@@ -11,6 +11,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/handler"
+	"github.com/GeWuYou/mergerail/internal/mcpserver"
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/railclient"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
@@ -19,13 +20,21 @@ import (
 )
 
 func TestMCPBackendParityMethodsInProcess(t *testing.T) {
+	actCtx, backend := newMCPBackendParityFixture(t)
+	assertMCPBackendPoolsAndReconcile(actCtx, t, backend)
+	assertMCPBackendAccessMethods(actCtx, t, backend)
+	assertMCPBackendAuditAndSystemMethods(actCtx, t, backend)
+}
+
+func newMCPBackendParityFixture(t *testing.T) (context.Context, mcpserver.Backend) {
+	t.Helper()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "mcp-parity.db")
 	st, err := sqlite.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	defer func() { _ = st.Close() }()
+	t.Cleanup(func() { _ = st.Close() })
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)
@@ -53,10 +62,11 @@ func TestMCPBackendParityMethodsInProcess(t *testing.T) {
 		Role:         auth.RoleAdmin,
 		Capabilities: auth.CapabilitiesForRole(auth.RoleAdmin),
 	}
-	actCtx := auth.WithActor(ctx, adminActor)
-	backend := handler.NewMCPBackend(srv)
+	return auth.WithActor(ctx, adminActor), handler.NewMCPBackend(srv)
+}
 
-	// Pools + ReconcileAll
+func assertMCPBackendPoolsAndReconcile(actCtx context.Context, t *testing.T, backend mcpserver.Backend) {
+	t.Helper()
 	savedPool, err := backend.UpsertRunnerPool(actCtx, "fast", generated.RunnerPool{
 		Name:         "fast",
 		MaxActive:    2,
@@ -76,8 +86,10 @@ func TestMCPBackendParityMethodsInProcess(t *testing.T) {
 	if res, err := backend.ReconcileAll(actCtx); err != nil || !res.Ok {
 		t.Fatalf("ReconcileAll: %+v err=%v", res, err)
 	}
+}
 
-	// Users, Sessions, Tokens, Passkeys
+func assertMCPBackendAccessMethods(actCtx context.Context, t *testing.T, backend mcpserver.Backend) {
+	t.Helper()
 	users, err := backend.ListUsers(actCtx)
 	if err != nil || len(users.Users) == 0 {
 		t.Fatalf("ListUsers: %+v err=%v", users, err)
@@ -102,8 +114,10 @@ func TestMCPBackendParityMethodsInProcess(t *testing.T) {
 	if _, err := backend.ListPasskeys(actCtx); err != nil {
 		t.Fatalf("ListPasskeys: %v", err)
 	}
+}
 
-	// Security Audit Logs + Events
+func assertMCPBackendAuditAndSystemMethods(actCtx context.Context, t *testing.T, backend mcpserver.Backend) {
+	t.Helper()
 	audits, err := backend.ListSecurityAuditLogs(actCtx, railclient.SecurityAuditQuery{Limit: 10})
 	if err != nil || audits.Total == 0 {
 		t.Fatalf("ListSecurityAuditLogs: %+v err=%v", audits, err)
@@ -112,7 +126,6 @@ func TestMCPBackendParityMethodsInProcess(t *testing.T) {
 		t.Fatalf("ListEvents: %v", err)
 	}
 
-	// System Settings + Backup + Server Update Info/Status
 	curSettings, err := backend.GetSystemSettings(actCtx)
 	if err != nil || curSettings.Version < 1 {
 		t.Fatalf("GetSystemSettings: %+v err=%v", curSettings, err)

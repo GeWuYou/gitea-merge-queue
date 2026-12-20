@@ -23,14 +23,45 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type namingTestHarness struct {
+	srv     *handler.Server
+	eng     http.Handler
+	pm      *policy.Manager
+	st      *sqlite.Store
+	wantRef string
+}
+
+func (h namingTestHarness) doReq(method, path string, body any) *httptest.ResponseRecorder {
+	var buf bytes.Buffer
+	if body != nil {
+		_ = json.NewEncoder(&buf).Encode(body)
+	}
+	req := httptest.NewRequest(method, path, &buf)
+	req.Header.Set("Authorization", "Bearer secret-admin")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	h.eng.ServeHTTP(rec, req)
+	return rec
+}
+
 func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
+	h := newNamingTestHarness(t)
+	assertNamingCatalogAndPreview(t, h)
+	assertNamingPatchAndAudit(t, h)
+	assertNamingMCPWorkflow(t, h)
+}
+
+func newNamingTestHarness(t *testing.T) namingTestHarness {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "naming.db"))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	defer func() { _ = st.Close() }()
+	t.Cleanup(func() { _ = st.Close() })
 
 	fc := stubForge{}
 	pm, err := policy.NewManager(ctx, st, fc, nil)
@@ -70,24 +101,18 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create batch: %v", err)
 	}
-
-	doReq := func(method, path string, body any) *httptest.ResponseRecorder {
-		var buf bytes.Buffer
-		if body != nil {
-			_ = json.NewEncoder(&buf).Encode(body)
-		}
-		req := httptest.NewRequest(method, path, &buf)
-		req.Header.Set("Authorization", "Bearer secret-admin")
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		rec := httptest.NewRecorder()
-		eng.ServeHTTP(rec, req)
-		return rec
+	return namingTestHarness{
+		srv:     srv,
+		eng:     eng,
+		pm:      pm,
+		st:      st,
+		wantRef: domain.FormatCandidateRef(batch.ID),
 	}
+}
 
-	// 1. GET /api/v1/naming/catalog
-	catRec := doReq(http.MethodGet, "/api/v1/naming/catalog?repo=acme/app", nil)
+func assertNamingCatalogAndPreview(t *testing.T, h namingTestHarness) {
+	t.Helper()
+	catRec := h.doReq(http.MethodGet, "/api/v1/naming/catalog?repo=acme/app", nil)
 	if catRec.Code != http.StatusOK {
 		t.Fatalf("catalog status=%d body=%s", catRec.Code, catRec.Body.String())
 	}
@@ -99,8 +124,7 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 		t.Fatalf("unexpected catalog counts: eff=%d presets=%d refs=%d", len(cat.Effective), len(cat.Presets), len(cat.Refs))
 	}
 
-	// 2. POST /api/v1/naming/preview (live candidate + invalid template)
-	prevRec := doReq(http.MethodPost, "/api/v1/naming/preview", map[string]any{
+	prevRec := h.doReq(http.MethodPost, "/api/v1/naming/preview", map[string]any{
 		"slot":     "candidate_pr_title",
 		"template": "[MergeRail] {kind} {ref} · {members} → {base}",
 		"repo":     "acme/app",
@@ -110,12 +134,11 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 	}
 	var prev generated.NamingPreviewResponse
 	_ = json.Unmarshal(prevRec.Body.Bytes(), &prev)
-	wantRef := domain.FormatCandidateRef(batch.ID)
-	if !prev.Valid || prev.SampleSource != generated.LiveCandidate || !strings.Contains(prev.Rendered, wantRef) {
+	if !prev.Valid || prev.SampleSource != generated.LiveCandidate || !strings.Contains(prev.Rendered, h.wantRef) {
 		t.Fatalf("unexpected live preview: %+v", prev)
 	}
 
-	badPrevRec := doReq(http.MethodPost, "/api/v1/naming/preview", map[string]any{
+	badPrevRec := h.doReq(http.MethodPost, "/api/v1/naming/preview", map[string]any{
 		"slot":     "candidate_pr_title",
 		"template": "[MergeRail] #{ref} {batch_id}",
 	})
@@ -124,9 +147,11 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 	if badPrev.Valid || len(badPrev.Errors) < 2 {
 		t.Fatalf("expected invalid preview with multiple structured errors, got %+v", badPrev)
 	}
+}
 
-	// 3. PATCH /api/v1/naming dry_run does NOT persist or audit.
-	dryRec := doReq(http.MethodPatch, "/api/v1/naming", map[string]any{
+func assertNamingPatchAndAudit(t *testing.T, h namingTestHarness) {
+	t.Helper()
+	dryRec := h.doReq(http.MethodPatch, "/api/v1/naming", map[string]any{
 		"scope":   "global",
 		"dry_run": true,
 		"templates": map[string]any{
@@ -141,12 +166,11 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 	if dryResp.Applied || len(dryResp.Changes) != 1 {
 		t.Fatalf("expected unapplied dry-run with 1 change, got %+v", dryResp)
 	}
-	if pm.Global().Naming.CandidatePRTitle != nil {
+	if h.pm.Global().Naming.CandidatePRTitle != nil {
 		t.Fatal("dry-run must not mutate persisted global naming")
 	}
 
-	// 4. PATCH /api/v1/naming apply + verify security audit entry.
-	applyRec := doReq(http.MethodPatch, "/api/v1/naming", map[string]any{
+	applyRec := h.doReq(http.MethodPatch, "/api/v1/naming", map[string]any{
 		"scope": "global",
 		"templates": map[string]any{
 			"candidate_pr_title": "chore(mq): {members} ({ref})",
@@ -156,16 +180,18 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 	if applyRec.Code != http.StatusOK {
 		t.Fatalf("apply status=%d body=%s", applyRec.Code, applyRec.Body.String())
 	}
-	if got := pm.Global().EffectiveNaming(domain.SlotMergeCommitBody); got != "" {
+	if got := h.pm.Global().EffectiveNaming(domain.SlotMergeCommitBody); got != "" {
 		t.Fatalf("expected empty merge_commit_body persisted, got %q", got)
 	}
-	audits, total, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Action: string(domain.AuditActionPolicyNamingUpdated)})
+	audits, total, err := h.st.ListSecurityAudits(context.Background(), domain.SecurityAuditFilter{Action: string(domain.AuditActionPolicyNamingUpdated)})
 	if err != nil || total != 1 || len(audits) != 1 {
 		t.Fatalf("expected 1 policy.naming_updated audit entry, got total=%d len=%d err=%v", total, len(audits), err)
 	}
+}
 
-	// 5. MCP tools end-to-end (including JSON null -> reset_slots auto-mapping).
-	mcpSrv := mcpserver.New(handler.NewMCPBackend(srv), "test")
+func assertNamingMCPWorkflow(t *testing.T, h namingTestHarness) {
+	t.Helper()
+	mcpSrv := mcpserver.New(handler.NewMCPBackend(h.srv), "test")
 	adminActor := auth.Actor{
 		UserID:       "0195b4e2-3d9a-7000-8000-000000000001",
 		Username:     "ai-agent",
@@ -174,7 +200,7 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 		AuthMethod:   "api_token",
 		Capabilities: []auth.Capability{auth.CapPoliciesRead, auth.CapPoliciesWrite},
 	}
-	mcpCtx := auth.WithActor(ctx, &adminActor)
+	mcpCtx := auth.WithActor(context.Background(), &adminActor)
 
 	callMCP := func(name string, args map[string]any) (string, bool) {
 		payload, _ := json.Marshal(map[string]any{
@@ -211,7 +237,6 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 		t.Fatalf("mq_get_naming failed: isErr=%v text=%s", isErr, getText)
 	}
 
-	// Pass null in templates to reset candidate_pr_title back to default!
 	resetText, isErr := callMCP("mq_set_naming", map[string]any{
 		"scope": "global",
 		"templates": map[string]any{
@@ -221,11 +246,10 @@ func TestNamingHTTPAndMCPWorkflow(t *testing.T) {
 	if isErr || !strings.Contains(resetText, `"source_after": "default"`) {
 		t.Fatalf("mq_set_naming null reset failed: isErr=%v text=%s", isErr, resetText)
 	}
-	if pm.Global().Naming.CandidatePRTitle != nil {
+	if h.pm.Global().Naming.CandidatePRTitle != nil {
 		t.Fatal("expected candidate_pr_title to be reset to nil")
 	}
 
-	// Invalid template via MCP returns structured validation JSON in error text.
 	badText, isErr := callMCP("mq_set_naming", map[string]any{
 		"scope": "global",
 		"templates": map[string]any{

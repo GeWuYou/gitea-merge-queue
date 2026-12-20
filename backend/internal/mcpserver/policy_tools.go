@@ -11,7 +11,13 @@ import (
 )
 
 func policyToolDefinitions() []toolDefinition {
-	namingSchema := map[string]any{
+	namingSchema := policyNamingSchema()
+	defs := repoOverrideToolDefinitions(namingSchema)
+	return append(defs, globalPolicyAndPoolToolDefinitions(namingSchema)...)
+}
+
+func policyNamingSchema() map[string]any {
+	return map[string]any{
 		"type":        "object",
 		"description": "Optional naming template overrides (prefer mq_get_naming / mq_preview_naming / mq_set_naming for discovery, preview, and reset).",
 		"properties": map[string]any{
@@ -22,6 +28,9 @@ func policyToolDefinitions() []toolDefinition {
 			"squash_commit_body":  map[string]any{"type": "string"},
 		},
 	}
+}
+
+func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 	return []toolDefinition{
 		{
 			Name:        "mq_get_policy",
@@ -75,6 +84,11 @@ func policyToolDefinitions() []toolDefinition {
 				},
 			},
 		},
+	}
+}
+
+func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefinition {
+	return []toolDefinition{
 		{
 			Name:        "mq_patch_policy",
 			Description: "Partially update global merge queue policy settings with automatic CAS version handling. For naming template changes, prefer mq_get_naming / mq_preview_naming / mq_set_naming.",
@@ -142,24 +156,24 @@ func policyToolDefinitions() []toolDefinition {
 
 func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
-		Repo                    string    `json:"repo"`
-		Paused                  *bool     `json:"paused"`
-		DryRun                  *bool     `json:"dry_run"`
-		EnrollmentMode          *string   `json:"enrollment_mode"`
-		MergeMethod             *string   `json:"merge_method"`
-		UpdateStyle             *string   `json:"update_style"`
-		DeleteBranchAfterMerge  *string   `json:"delete_branch_after_merge"`
-		RequiredChecksMode      *string   `json:"required_checks_mode"`
-		ExplicitRequiredChecks  *[]string `json:"explicit_required_checks"`
-		OnActivePush            *string   `json:"on_active_push"`
-		CITimeoutMin            *int      `json:"ci_timeout_min"`
-		CancelSupersededMainCI  *bool     `json:"cancel_superseded_main_ci"`
-		CancelQueuedPRCI        *bool     `json:"cancel_queued_pr_ci"`
-		SupersededMainWorkflows *[]string `json:"superseded_main_workflows"`
-		BatchEnabled            *bool     `json:"batch_enabled"`
-		BatchMaxSize            *int      `json:"batch_max_size"`
-		BatchMinWaitSec         *int      `json:"batch_min_wait_sec"`
-		BatchFallbackStrategy   *string   `json:"batch_fallback_strategy"`
+		Repo                    string                     `json:"repo"`
+		Paused                  *bool                      `json:"paused"`
+		DryRun                  *bool                      `json:"dry_run"`
+		EnrollmentMode          *string                    `json:"enrollment_mode"`
+		MergeMethod             *string                    `json:"merge_method"`
+		UpdateStyle             *string                    `json:"update_style"`
+		DeleteBranchAfterMerge  *string                    `json:"delete_branch_after_merge"`
+		RequiredChecksMode      *string                    `json:"required_checks_mode"`
+		ExplicitRequiredChecks  *[]string                  `json:"explicit_required_checks"`
+		OnActivePush            *string                    `json:"on_active_push"`
+		CITimeoutMin            *int                       `json:"ci_timeout_min"`
+		CancelSupersededMainCI  *bool                      `json:"cancel_superseded_main_ci"`
+		CancelQueuedPRCI        *bool                      `json:"cancel_queued_pr_ci"`
+		SupersededMainWorkflows *[]string                  `json:"superseded_main_workflows"`
+		BatchEnabled            *bool                      `json:"batch_enabled"`
+		BatchMaxSize            *int                       `json:"batch_max_size"`
+		BatchMinWaitSec         *int                       `json:"batch_min_wait_sec"`
+		BatchFallbackStrategy   *string                    `json:"batch_fallback_strategy"`
 		BatchCommitStyle        *string                    `json:"batch_commit_style"`
 		SpeculativeDepth        *int                       `json:"speculative_depth"`
 		Naming                  *generated.NamingTemplates `json:"naming"`
@@ -197,24 +211,24 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 
 func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
-		Enabled                *bool     `json:"enabled"`
-		DryRun                 *bool     `json:"dry_run"`
-		EnrollmentMode         *string   `json:"enrollment_mode"`
-		MergeMethod            *string   `json:"merge_method"`
-		UpdateStyle            *string   `json:"update_style"`
-		DeleteBranchAfterMerge *string   `json:"delete_branch_after_merge"`
-		OnActivePush           *string   `json:"on_active_push"`
-		CancelSupersededMainCI *bool     `json:"cancel_superseded_main_ci"`
-		CancelQueuedPRCI       *bool     `json:"cancel_queued_pr_ci"`
-		BatchEnabled           *bool     `json:"batch_enabled"`
-		BatchMaxSize           *int      `json:"batch_max_size"`
-		BatchMinWaitSec        *int      `json:"batch_min_wait_sec"`
-		BatchFallbackStrategy  *string   `json:"batch_fallback_strategy"`
-		BatchCommitStyle       *string   `json:"batch_commit_style"`
+		Enabled                *bool                      `json:"enabled"`
+		DryRun                 *bool                      `json:"dry_run"`
+		EnrollmentMode         *string                    `json:"enrollment_mode"`
+		MergeMethod            *string                    `json:"merge_method"`
+		UpdateStyle            *string                    `json:"update_style"`
+		DeleteBranchAfterMerge *string                    `json:"delete_branch_after_merge"`
+		OnActivePush           *string                    `json:"on_active_push"`
+		CancelSupersededMainCI *bool                      `json:"cancel_superseded_main_ci"`
+		CancelQueuedPRCI       *bool                      `json:"cancel_queued_pr_ci"`
+		BatchEnabled           *bool                      `json:"batch_enabled"`
+		BatchMaxSize           *int                       `json:"batch_max_size"`
+		BatchMinWaitSec        *int                       `json:"batch_min_wait_sec"`
+		BatchFallbackStrategy  *string                    `json:"batch_fallback_strategy"`
+		BatchCommitStyle       *string                    `json:"batch_commit_style"`
 		SpeculativeDepth       *int                       `json:"speculative_depth"`
 		Naming                 *generated.NamingTemplates `json:"naming"`
 		RepoAllowlist          *[]string                  `json:"repo_allowlist"`
-		RepoDenylist           *[]string `json:"repo_denylist"`
+		RepoDenylist           *[]string                  `json:"repo_denylist"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err

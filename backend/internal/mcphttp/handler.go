@@ -1,19 +1,17 @@
+// Package mcphttp serves remote MCP Streamable HTTP (/mcp) and OAuth 2.1 endpoints.
 package mcphttp
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
-	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/mcpserver"
 	"github.com/gin-gonic/gin"
 )
@@ -67,226 +65,6 @@ func (h *Handler) RegisterRoutes(engine *gin.Engine) {
 	engine.OPTIONS("/mcp", h.handleMCPOptions)
 }
 
-func (h *Handler) handleProtectedResourceMetadata(c *gin.Context) {
-	base := h.authSvc.PublicBaseURL(c.Request)
-	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, gin.H{
-		"resource":                 h.authSvc.CanonicalMCPResourceURL(c.Request),
-		"authorization_servers":    []string{base},
-		"bearer_methods_supported": []string{"header"},
-		"scopes_supported":         auth.MCPOAuthScopes(),
-	})
-}
-
-func (h *Handler) handleAuthorizationServerMetadata(c *gin.Context) {
-	base := h.authSvc.PublicBaseURL(c.Request)
-	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, gin.H{
-		"issuer":                                base,
-		"authorization_endpoint":                base + "/oauth/authorize",
-		"token_endpoint":                        base + "/oauth/token",
-		"registration_endpoint":                 base + "/oauth/register",
-		"response_types_supported":              []string{"code"},
-		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
-		"code_challenge_methods_supported":      []string{"S256"},
-		"token_endpoint_auth_methods_supported": []string{"none"},
-		"scopes_supported":                      auth.MCPOAuthScopes(),
-	})
-}
-
-func (h *Handler) handleOAuthRegister(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	if ok, retry := h.authSvc.AllowOAuthRegisterRate(c.ClientIP()); !ok {
-		c.Header("Retry-After", auth.FormatRetryAfter(retry))
-		c.JSON(http.StatusTooManyRequests, auth.OAuthError{
-			Code:        "invalid_client_metadata",
-			Description: "too many client registration attempts; try again later",
-		})
-		return
-	}
-
-	raw, err := readLimitedBody(c.Request.Body, maxOAuthBodyBytes)
-	if err != nil {
-		status := http.StatusBadRequest
-		if errors.Is(err, errBodyTooLarge) {
-			status = http.StatusRequestEntityTooLarge
-		}
-		c.JSON(status, auth.OAuthError{
-			Code:        "invalid_client_metadata",
-			Description: err.Error(),
-		})
-		return
-	}
-
-	var req auth.OAuthClientRegistrationRequest
-	if err := json.Unmarshal(raw, &req); err != nil {
-		c.JSON(http.StatusBadRequest, auth.OAuthError{
-			Code:        "invalid_client_metadata",
-			Description: "invalid JSON registration payload",
-		})
-		return
-	}
-
-	client, err := h.authSvc.RegisterOAuthClient(c.Request.Context(), req)
-	if err != nil {
-		if errors.Is(err, domain.ErrInvalidPolicy) {
-			c.JSON(http.StatusBadRequest, auth.OAuthError{
-				Code:        "invalid_client_metadata",
-				Description: err.Error(),
-			})
-			return
-		}
-		h.logger.Error("mcp oauth client registration failed", "error", err)
-		c.JSON(http.StatusInternalServerError, auth.OAuthError{
-			Code:        "server_error",
-			Description: "failed to register oauth client",
-		})
-		return
-	}
-
-	c.JSON(http.StatusCreated, gin.H{
-		"client_id":                  client.ClientID,
-		"client_name":                client.ClientName,
-		"redirect_uris":              client.RedirectURIs,
-		"token_endpoint_auth_method": client.TokenEndpointAuthMethod,
-		"grant_types":                []string{"authorization_code", "refresh_token"},
-		"response_types":             []string{"code"},
-		"client_id_issued_at":        client.CreatedAt.Unix(),
-	})
-}
-
-func (h *Handler) handleOAuthAuthorize(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	params := auth.MCPOAuthAuthorizeParams{
-		ClientID:            c.Query("client_id"),
-		RedirectURI:         c.Query("redirect_uri"),
-		ResponseType:        c.Query("response_type"),
-		Scope:               c.Query("scope"),
-		State:               c.Query("state"),
-		CodeChallenge:       c.Query("code_challenge"),
-		CodeChallengeMethod: c.Query("code_challenge_method"),
-		Resource:            c.Query("resource"),
-		RequestedIP:         c.ClientIP(),
-	}
-
-	authorizeURL, oauthErr, validatedRedirectURI, err := h.authSvc.StartMCPOAuthAuthorize(c.Request.Context(), params, c.Request)
-	if validatedRedirectURI == "" {
-		// Unverified client_id or redirect_uri: NEVER redirect! Render a direct HTTP 400 error response.
-		desc := "invalid authorization request"
-		code := "invalid_request"
-		if oauthErr != nil {
-			code = oauthErr.Code
-			desc = oauthErr.Description
-		} else if err != nil {
-			desc = err.Error()
-		}
-		if strings.Contains(strings.ToLower(c.GetHeader("Accept")), "application/json") {
-			c.JSON(http.StatusBadRequest, auth.OAuthError{Code: code, Description: desc})
-			return
-		}
-		c.Data(http.StatusBadRequest, "text/html; charset=utf-8", []byte(renderOAuthErrorHTML(code, desc)))
-		return
-	}
-
-	if oauthErr != nil {
-		c.Redirect(http.StatusFound, auth.AppendOAuthErrorParams(validatedRedirectURI, *oauthErr, params.State))
-		return
-	}
-	if err != nil {
-		h.logger.Error("mcp oauth authorize failed", "error", err)
-		c.JSON(http.StatusInternalServerError, auth.OAuthError{
-			Code:        "server_error",
-			Description: "failed to initiate authorization",
-		})
-		return
-	}
-
-	c.Redirect(http.StatusFound, authorizeURL)
-}
-
-func (h *Handler) handleOAuthToken(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	c.Header("Pragma", "no-cache")
-
-	if ok, retry := h.authSvc.AllowOAuthTokenRate(c.ClientIP()); !ok {
-		c.Header("Retry-After", auth.FormatRetryAfter(retry))
-		c.JSON(http.StatusTooManyRequests, auth.OAuthError{
-			Code:        "temporarily_unavailable",
-			Description: "too many token requests; try again later",
-		})
-		return
-	}
-
-	form, err := parseOAuthTokenParams(c.Request)
-	if err != nil {
-		status := http.StatusBadRequest
-		if errors.Is(err, errBodyTooLarge) {
-			status = http.StatusRequestEntityTooLarge
-		}
-		c.JSON(status, auth.OAuthError{
-			Code:        "invalid_request",
-			Description: err.Error(),
-		})
-		return
-	}
-
-	reqCtx := c.Request.Context()
-	ua := c.Request.UserAgent()
-	ip := c.ClientIP()
-
-	switch strings.TrimSpace(form.GrantType) {
-	case "authorization_code":
-		pair, oauthErr, err := h.authSvc.ExchangeMCPOAuthCode(
-			reqCtx,
-			form.ClientID,
-			form.Code,
-			form.CodeVerifier,
-			form.RedirectURI,
-			form.Resource,
-			ua,
-			ip,
-		)
-		if oauthErr != nil {
-			c.JSON(http.StatusBadRequest, oauthErr)
-			return
-		}
-		if err != nil {
-			h.logger.Error("mcp oauth code exchange failed", "error", err)
-			c.JSON(http.StatusInternalServerError, auth.OAuthError{Code: "server_error", Description: "token exchange failed"})
-			return
-		}
-		writeOAuthTokenResponse(c, pair)
-
-	case "refresh_token":
-		canonical := h.authSvc.CanonicalMCPResourceURL(c.Request)
-		if res := strings.TrimSpace(form.Resource); res != "" &&
-			auth.NormalizeResourceURI(res) != auth.NormalizeResourceURI(canonical) {
-			c.JSON(http.StatusBadRequest, auth.OAuthError{
-				Code:        "invalid_target",
-				Description: "resource parameter does not match this MCP resource server",
-			})
-			return
-		}
-		pair, oauthErr, err := h.authSvc.RefreshMCPOAuthToken(reqCtx, form.RefreshToken, canonical, ua, ip)
-		if oauthErr != nil {
-			c.JSON(http.StatusBadRequest, oauthErr)
-			return
-		}
-		if err != nil {
-			h.logger.Error("mcp oauth token refresh failed", "error", err)
-			c.JSON(http.StatusInternalServerError, auth.OAuthError{Code: "server_error", Description: "token refresh failed"})
-			return
-		}
-		writeOAuthTokenResponse(c, pair)
-
-	default:
-		c.JSON(http.StatusBadRequest, auth.OAuthError{
-			Code:        "unsupported_grant_type",
-			Description: "supported grant_type values are authorization_code and refresh_token",
-		})
-	}
-}
-
 func (h *Handler) handleMCPOptions(c *gin.Context) {
 	origin := strings.TrimSpace(c.GetHeader("Origin"))
 	if origin != "" {
@@ -337,41 +115,19 @@ func (h *Handler) handleMCPDelete(c *gin.Context) {
 }
 
 func (h *Handler) handleMCPPost(c *gin.Context) {
-	if !h.applyOriginGuard(c) {
-		return
-	}
-	actor, ok := h.authenticateMCP(c)
+	actor, ok := h.authorizeMCPPost(c)
 	if !ok {
 		return
 	}
-	if !validateProtocolVersionHeader(c) {
-		return
-	}
-
-	body, err := readLimitedBody(c.Request.Body, maxMCPBodyBytes)
-	if err != nil {
-		status := http.StatusBadRequest
-		if errors.Is(err, errBodyTooLarge) {
-			status = http.StatusRequestEntityTooLarge
-		}
-		c.JSON(status, gin.H{"error": "invalid_request", "message": err.Error()})
+	body, ok := readMCPBody(c)
+	if !ok {
 		return
 	}
 
 	now := h.now()
-	incomingSID := strings.TrimSpace(c.GetHeader("Mcp-Session-Id"))
-	methodHint := peekJSONRPCMethod(body)
-
-	var activeSession mcpSession
-	hasActiveSession := false
-	if incomingSID != "" && methodHint != "initialize" {
-		sess, valid := h.sessions.validateAndTouch(incomingSID, actor, now)
-		if !valid {
-			c.JSON(http.StatusNotFound, gin.H{"error": "session_not_found", "message": "unknown or expired MCP session"})
-			return
-		}
-		activeSession = sess
-		hasActiveSession = true
+	activeSession, hasActiveSession, ok := h.resolveExistingSession(c, actor, body, now)
+	if !ok {
+		return
 	}
 
 	// Unwrap *gin.Context to immutable http.Request.Context and attach the verified Actor.
@@ -383,29 +139,86 @@ func (h *Handler) handleMCPPost(c *gin.Context) {
 		c.Data(http.StatusBadRequest, "application/json; charset=utf-8", respJSON)
 		return
 	}
+	if !h.applyMCPSessionHeaders(c, actor, method, negotiatedVersion, activeSession, hasActiveSession, now) {
+		return
+	}
+	writeMCPPostResponse(c, respJSON, isNotification)
+}
 
+func (h *Handler) authorizeMCPPost(c *gin.Context) (*auth.Actor, bool) {
+	if !h.applyOriginGuard(c) {
+		return nil, false
+	}
+	actor, ok := h.authenticateMCP(c)
+	if !ok {
+		return nil, false
+	}
+	if !validateProtocolVersionHeader(c) {
+		return nil, false
+	}
+	return actor, true
+}
+
+func readMCPBody(c *gin.Context) ([]byte, bool) {
+	body, err := readLimitedBody(c.Request.Body, maxMCPBodyBytes)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, errBodyTooLarge) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		c.JSON(status, gin.H{"error": "invalid_request", "message": err.Error()})
+		return nil, false
+	}
+	return body, true
+}
+
+func (h *Handler) resolveExistingSession(c *gin.Context, actor *auth.Actor, body []byte, now time.Time) (mcpSession, bool, bool) {
+	incomingSID := strings.TrimSpace(c.GetHeader("Mcp-Session-Id"))
+	if incomingSID == "" || peekJSONRPCMethod(body) == "initialize" {
+		return mcpSession{}, false, true
+	}
+	sess, valid := h.sessions.validateAndTouch(incomingSID, actor, now)
+	if !valid {
+		c.JSON(http.StatusNotFound, gin.H{"error": "session_not_found", "message": "unknown or expired MCP session"})
+		return mcpSession{}, false, false
+	}
+	return sess, true, true
+}
+
+func (h *Handler) applyMCPSessionHeaders(
+	c *gin.Context,
+	actor *auth.Actor,
+	method, negotiatedVersion string,
+	activeSession mcpSession,
+	hasActiveSession bool,
+	now time.Time,
+) bool {
 	if method == "initialize" {
 		newSID, sErr := h.sessions.createSession(actor, negotiatedVersion, now)
 		if sErr != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"code": "internal_error", "message": "failed to initialize MCP session"})
-			return
+			return false
 		}
 		c.Header("Mcp-Session-Id", newSID)
 		if negotiatedVersion != "" {
 			c.Header("MCP-Protocol-Version", negotiatedVersion)
 		}
-	} else if hasActiveSession {
+		return true
+	}
+	if hasActiveSession {
 		c.Header("Mcp-Session-Id", activeSession.id)
 		if activeSession.protocolVersion != "" {
 			c.Header("MCP-Protocol-Version", activeSession.protocolVersion)
 		}
 	}
+	return true
+}
 
+func writeMCPPostResponse(c *gin.Context, respJSON []byte, isNotification bool) {
 	if isNotification {
 		c.Status(http.StatusAccepted)
 		return
 	}
-
 	if prefersSSE(c.GetHeader("Accept")) {
 		c.Header("Content-Type", "text/event-stream; charset=utf-8")
 		c.Status(http.StatusOK)
@@ -458,55 +271,6 @@ func validateProtocolVersionHeader(c *gin.Context) bool {
 		return false
 	}
 	return true
-}
-
-func writeOAuthTokenResponse(c *gin.Context, pair auth.TokenPair) {
-	c.JSON(http.StatusOK, gin.H{
-		"access_token":  pair.AccessToken,
-		"token_type":    "Bearer",
-		"expires_in":    pair.ExpiresInSec,
-		"refresh_token": pair.RefreshToken,
-		"scope":         strings.Join(auth.CapabilityStrings(pair.Actor.Capabilities), " "),
-	})
-}
-
-type oauthTokenParams struct {
-	GrantType    string `json:"grant_type"`
-	ClientID     string `json:"client_id"`
-	Code         string `json:"code"`
-	CodeVerifier string `json:"code_verifier"`
-	RedirectURI  string `json:"redirect_uri"`
-	RefreshToken string `json:"refresh_token"`
-	Resource     string `json:"resource"`
-}
-
-func parseOAuthTokenParams(r *http.Request) (oauthTokenParams, error) {
-	raw, err := readLimitedBody(r.Body, maxOAuthBodyBytes)
-	if err != nil {
-		return oauthTokenParams{}, err
-	}
-	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
-	if strings.HasPrefix(ct, "application/json") {
-		var p oauthTokenParams
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return oauthTokenParams{}, errors.New("invalid JSON token request body")
-		}
-		return p, nil
-	}
-	// Default: RFC 6749 application/x-www-form-urlencoded.
-	vals, err := url.ParseQuery(string(raw))
-	if err != nil {
-		return oauthTokenParams{}, errors.New("invalid form-encoded token request body")
-	}
-	return oauthTokenParams{
-		GrantType:    vals.Get("grant_type"),
-		ClientID:     vals.Get("client_id"),
-		Code:         vals.Get("code"),
-		CodeVerifier: vals.Get("code_verifier"),
-		RedirectURI:  vals.Get("redirect_uri"),
-		RefreshToken: vals.Get("refresh_token"),
-		Resource:     vals.Get("resource"),
-	}, nil
 }
 
 var errBodyTooLarge = errors.New("request body exceeds maximum allowed size")
@@ -566,12 +330,4 @@ func prefersSSE(accept string) bool {
 		}
 	}
 	return hasSSE && !hasJSON && !hasWildcard
-}
-
-func renderOAuthErrorHTML(code, description string) string {
-	return fmt.Sprintf(
-		`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>OAuth Error</title></head><body><h1>Authorization Error (%s)</h1><p>%s</p></body></html>`,
-		html.EscapeString(code),
-		html.EscapeString(description),
-	)
 }

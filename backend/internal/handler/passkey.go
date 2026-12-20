@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// BeginPasskeyLogin starts a WebAuthn discoverable passkey authentication ceremony.
 func (s *Server) BeginPasskeyLogin(ctx context.Context, _ generated.BeginPasskeyLoginRequestObject) (generated.BeginPasskeyLoginResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
@@ -44,6 +45,7 @@ func (s *Server) BeginPasskeyLogin(ctx context.Context, _ generated.BeginPasskey
 	}, nil
 }
 
+// FinishPasskeyLogin completes a WebAuthn passkey login ceremony and issues a session.
 func (s *Server) FinishPasskeyLogin(ctx context.Context, request generated.FinishPasskeyLoginRequestObject) (generated.FinishPasskeyLoginResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
@@ -97,6 +99,7 @@ func (s *Server) FinishPasskeyLogin(ctx context.Context, request generated.Finis
 	}, nil
 }
 
+// ListPasskeys lists registered WebAuthn passkeys visible to the caller.
 func (s *Server) ListPasskeys(ctx context.Context, _ generated.ListPasskeysRequestObject) (generated.ListPasskeysResponseObject, error) {
 	reqCtx := requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapDashboardRead)
@@ -118,6 +121,7 @@ func (s *Server) ListPasskeys(ctx context.Context, _ generated.ListPasskeysReque
 	return generated.ListPasskeys200JSONResponse{Passkeys: out}, nil
 }
 
+// BeginPasskeyRegistration starts a WebAuthn passkey registration ceremony for the authenticated user.
 func (s *Server) BeginPasskeyRegistration(ctx context.Context, _ generated.BeginPasskeyRegistrationRequestObject) (generated.BeginPasskeyRegistrationResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
@@ -146,6 +150,7 @@ func (s *Server) BeginPasskeyRegistration(ctx context.Context, _ generated.Begin
 	}, nil
 }
 
+// FinishPasskeyRegistration verifies and stores a newly registered WebAuthn passkey.
 func (s *Server) FinishPasskeyRegistration(ctx context.Context, request generated.FinishPasskeyRegistrationRequestObject) (generated.FinishPasskeyRegistrationResponseObject, error) {
 	if ginCtx, ok := ctx.(*gin.Context); ok && ginCtx != nil {
 		if !s.authSvc.CheckTrustedOrigin(ginCtx.Request) {
@@ -174,6 +179,7 @@ func (s *Server) FinishPasskeyRegistration(ctx context.Context, request generate
 	return generated.FinishPasskeyRegistration201JSONResponse(toPasskeyDTO(created)), nil
 }
 
+// RenamePasskey updates the display name of a registered passkey.
 func (s *Server) RenamePasskey(ctx context.Context, request generated.RenamePasskeyRequestObject) (generated.RenamePasskeyResponseObject, error) {
 	reqCtx := requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapDashboardRead)
@@ -206,6 +212,7 @@ func (s *Server) RenamePasskey(ctx context.Context, request generated.RenamePass
 	return generated.RenamePasskey200JSONResponse(toPasskeyDTO(updated)), nil
 }
 
+// DeletePasskey revokes and deletes a registered passkey by ID.
 func (s *Server) DeletePasskey(ctx context.Context, request generated.DeletePasskeyRequestObject) (generated.DeletePasskeyResponseObject, error) {
 	reqCtx := requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapDashboardRead)

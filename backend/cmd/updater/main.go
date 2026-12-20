@@ -64,50 +64,7 @@ func main() {
 		logger:          logger,
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"status":"ok","version":%q}`, version)
-	})
-	mux.HandleFunc("/apply", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		auth := strings.TrimSpace(r.Header.Get("Authorization"))
-		if !strings.HasPrefix(strings.ToLower(auth), "bearer ") ||
-			subtle.ConstantTimeCompare([]byte(strings.TrimSpace(auth[7:])), []byte(token)) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
-		if err != nil {
-			http.Error(w, "read body failed", http.StatusBadRequest)
-			return
-		}
-		sig := strings.TrimSpace(r.Header.Get("X-MergeRail-Signature"))
-		wantSig := "sha256=" + updater.SignPayload(body, token)
-		if subtle.ConstantTimeCompare([]byte(sig), []byte(wantSig)) != 1 {
-			http.Error(w, "invalid signature", http.StatusUnauthorized)
-			return
-		}
-		var payload updater.ApplyPayload
-		if err := json.Unmarshal(body, &payload); err != nil {
-			http.Error(w, "invalid json payload", http.StatusBadRequest)
-			return
-		}
-		if err := exec.ValidatePayload(payload); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		if !exec.StartAsync(payload) {
-			http.Error(w, "update already in progress", http.StatusConflict)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusAccepted)
-		_, _ = fmt.Fprintf(w, `{"accepted":true,"operation_id":%q}`, payload.OperationID)
-	})
+	mux := newUpdaterMux(token, exec)
 
 	srv := &http.Server{
 		Addr:              addr,
@@ -138,6 +95,64 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+}
+
+func newUpdaterMux(token string, exec *Executor) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"status":"ok","version":%q}`, version)
+	})
+	mux.HandleFunc("/apply", handleApplyUpdate(token, exec))
+	return mux
+}
+
+func handleApplyUpdate(token string, exec *Executor) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !isAuthorizedBearer(r.Header.Get("Authorization"), token) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+		if err != nil {
+			http.Error(w, "read body failed", http.StatusBadRequest)
+			return
+		}
+		sig := strings.TrimSpace(r.Header.Get("X-MergeRail-Signature"))
+		wantSig := "sha256=" + updater.SignPayload(body, token)
+		if subtle.ConstantTimeCompare([]byte(sig), []byte(wantSig)) != 1 {
+			http.Error(w, "invalid signature", http.StatusUnauthorized)
+			return
+		}
+		var payload updater.ApplyPayload
+		if err := json.Unmarshal(body, &payload); err != nil {
+			http.Error(w, "invalid json payload", http.StatusBadRequest)
+			return
+		}
+		if err := exec.ValidatePayload(payload); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if !exec.StartAsync(payload) {
+			http.Error(w, "update already in progress", http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = fmt.Fprintf(w, `{"accepted":true,"operation_id":%q}`, payload.OperationID)
+	}
+}
+
+func isAuthorizedBearer(header, token string) bool {
+	auth := strings.TrimSpace(header)
+	if !strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(auth[7:])), []byte(token)) == 1
 }
 
 func envOr(k, fallback string) string {

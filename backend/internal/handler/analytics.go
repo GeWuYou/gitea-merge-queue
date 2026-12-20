@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
+// GetAnalytics returns throughput, latency, trend, ejection, and webhook analytics for the requested window.
 func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalyticsRequestObject) (generated.GetAnalyticsResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
 		return nil, err
@@ -38,31 +38,8 @@ func (s *Server) GetAnalytics(ctx context.Context, request generated.GetAnalytic
 
 func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string, tzOffsetMin int) (generated.AnalyticsResponse, error) {
 	now := time.Now().UTC()
-	if tzOffsetMin < -720 {
-		tzOffsetMin = -720
-	}
-	if tzOffsetMin > 840 {
-		tzOffsetMin = 840
-	}
-
-	var since *time.Time
-	switch window {
-	case "24h":
-		t := now.Add(-24 * time.Hour)
-		since = &t
-	case "7d":
-		t := now.Add(-7 * 24 * time.Hour)
-		since = &t
-	case "30d":
-		t := now.Add(-30 * 24 * time.Hour)
-		since = &t
-	case "all":
-		since = nil
-	default:
-		window = "7d"
-		t := now.Add(-7 * 24 * time.Hour)
-		since = &t
-	}
+	tzOffsetMin = clampTZOffset(tzOffsetMin)
+	window, since := resolveAnalyticsWindow(window, now)
 
 	events, err := s.store.ListAnalyticsEvents(ctx, since, repoFilter)
 	if err != nil {
@@ -80,7 +57,75 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 	firstAt, _ := s.store.FirstEventTime(ctx)
 	whStats, _ := s.store.GetWebhookStats(ctx, now.Add(-24*time.Hour))
 
-	// 1. Summary event counts
+	summary := buildAnalyticsSummary(events, completed)
+	s.populateBatchAnalytics(ctx, since, repoFilter, &summary)
+	bucketUnit, trends := buildAnalyticsTrends(window, now, firstAt, tzOffsetMin, events)
+	repoList, managedRepos, pausedRepos := s.buildRepoAnalytics(knownRepos, openItems, events, completed, repoFilter)
+	ejectReasons := buildEjectionReasonStats(completed, events, summary.EjectedTotal)
+
+	rt := s.engine.RuntimeSnapshot()
+	return generated.AnalyticsResponse{
+		Window:          window,
+		Repo:            strPtrOrNil(repoFilter),
+		BucketUnit:      generated.AnalyticsResponseBucketUnit(bucketUnit),
+		GeneratedAt:     now,
+		DataSince:       firstAt,
+		Summary:         summary,
+		Trends:          trends,
+		Repos:           repoList,
+		EjectionReasons: ejectReasons,
+		Webhook: generated.WebhookTelemetry{
+			Received24H:    whStats.Received,
+			Accepted24H:    whStats.Accepted,
+			Ignored24H:     whStats.Ignored,
+			InvalidSig24H:  whStats.InvalidSig,
+			Failed24H:      whStats.Failed,
+			LastReceivedAt: whStats.LastReceivedAt,
+			LastEvent:      strPtrOrNil(whStats.LastEvent),
+			LastRepo:       strPtrOrNil(whStats.LastRepo),
+			LastOutcome:    strPtrOrNil(whStats.LastOutcome),
+		},
+		Runtime: generated.EngineRuntimeStats{
+			StartedAt:        rt.StartedAt,
+			UptimeSec:        rt.UptimeSec,
+			LastReconcileAt:  rt.LastReconcileAt,
+			ManagedRepos:     managedRepos,
+			PausedRepos:      pausedRepos,
+			UnprotectedRepos: rt.UnprotectedRepos,
+		},
+	}, nil
+}
+
+func clampTZOffset(tzOffsetMin int) int {
+	if tzOffsetMin < -720 {
+		return -720
+	}
+	if tzOffsetMin > 840 {
+		return 840
+	}
+	return tzOffsetMin
+}
+
+func resolveAnalyticsWindow(window string, now time.Time) (string, *time.Time) {
+	switch window {
+	case "24h":
+		t := now.Add(-24 * time.Hour)
+		return window, &t
+	case "7d":
+		t := now.Add(-7 * 24 * time.Hour)
+		return window, &t
+	case "30d":
+		t := now.Add(-30 * 24 * time.Hour)
+		return window, &t
+	case "all":
+		return window, nil
+	default:
+		t := now.Add(-7 * 24 * time.Hour)
+		return "7d", &t
+	}
+}
+
+func buildAnalyticsSummary(events []domain.AuditEvent, completed []domain.QueueItem) generated.AnalyticsSummary {
 	var summary generated.AnalyticsSummary
 	for _, ev := range events {
 		switch ev.Kind {
@@ -109,8 +154,11 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 		v := round1Float32(float64(summary.MergedByQueue) * 100.0 / float64(denom))
 		summary.AutomationRate = &v
 	}
+	populateLatencySummary(&summary, completed)
+	return summary
+}
 
-	// 2. Latency metrics (lead / wait / CI) over completed queue-merged items
+func populateLatencySummary(summary *generated.AnalyticsSummary, completed []domain.QueueItem) {
 	var leadVals, waitVals, ciVals []int
 	for _, it := range completed {
 		if it.State != domain.StateMerged || !it.MergedByQueue {
@@ -137,11 +185,31 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 	if len(ciVals) > 0 {
 		summary.AvgCiTimeSec = avgIntPtr(ciVals)
 	}
-	s.populateBatchAnalytics(ctx, since, repoFilter, &summary)
-	// 3. Time-series buckets aligned to client timezone offset
-	bucketUnit, trends := buildAnalyticsTrends(window, now, firstAt, tzOffsetMin, events)
+}
 
-	// 4. Per-repository breakdown (zero Gitea HTTP calls via EffectiveLocal)
+type repoAgg struct {
+	fullName         string
+	poolName         string
+	enrollmentMode   string
+	paused           bool
+	dryRun           bool
+	activeCount      int
+	queuedCount      int
+	mergedByQueue    int
+	mergedExternally int
+	ejected          int
+	branchUpdates    int
+	cancelledMainCI  int
+	leadTimes        []int
+}
+
+func (s *Server) buildRepoAnalytics(
+	knownRepos []domain.KnownRepo,
+	openItems []domain.QueueItem,
+	events []domain.AuditEvent,
+	completed []domain.QueueItem,
+	repoFilter string,
+) ([]generated.RepoAnalytics, int, int) {
 	gp := s.policy.Global()
 	repoMap := make(map[string]*repoAgg)
 	knownDefaultBranch := make(map[string]string, len(knownRepos))
@@ -184,6 +252,13 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 			ensureRepo(kr.FullName)
 		}
 	}
+	accumulateRepoOpenItems(openItems, repoFilter, ensureRepo)
+	accumulateRepoEvents(events, ensureRepo)
+	accumulateRepoLeadTimes(completed, ensureRepo)
+	return finalizeRepoAnalyticsList(repoMap), managedRepos, pausedRepos
+}
+
+func accumulateRepoOpenItems(openItems []domain.QueueItem, repoFilter string, ensureRepo func(string) *repoAgg) {
 	for _, it := range openItems {
 		if repoFilter != "" && !strings.EqualFold(repoFilter, it.RepoFullName) {
 			continue
@@ -195,6 +270,9 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 			agg.queuedCount++
 		}
 	}
+}
+
+func accumulateRepoEvents(events []domain.AuditEvent, ensureRepo func(string) *repoAgg) {
 	for _, ev := range events {
 		if ev.RepoFullName == "" {
 			continue
@@ -213,15 +291,21 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 			agg.cancelledMainCI++
 		}
 	}
+}
+
+func accumulateRepoLeadTimes(completed []domain.QueueItem, ensureRepo func(string) *repoAgg) {
 	for _, it := range completed {
-		if it.State == domain.StateMerged && it.MergedByQueue {
-			if sec := it.LeadTimeSec(); sec != nil {
-				agg := ensureRepo(it.RepoFullName)
-				agg.leadTimes = append(agg.leadTimes, *sec)
-			}
+		if it.State != domain.StateMerged || !it.MergedByQueue {
+			continue
+		}
+		if sec := it.LeadTimeSec(); sec != nil {
+			agg := ensureRepo(it.RepoFullName)
+			agg.leadTimes = append(agg.leadTimes, *sec)
 		}
 	}
+}
 
+func finalizeRepoAnalyticsList(repoMap map[string]*repoAgg) []generated.RepoAnalytics {
 	repoList := make([]generated.RepoAnalytics, 0, len(repoMap))
 	for _, agg := range repoMap {
 		item := generated.RepoAnalytics{
@@ -255,8 +339,14 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 		}
 		return repoList[i].RepoFullName < repoList[j].RepoFullName
 	})
+	return repoList
+}
 
-	// 5. Ejection root-cause breakdown
+func buildEjectionReasonStats(
+	completed []domain.QueueItem,
+	events []domain.AuditEvent,
+	ejectedTotal int,
+) []generated.EjectionReasonStat {
 	ejectCounts := make(map[domain.EjectCategory]int)
 	completedEjected := 0
 	for _, it := range completed {
@@ -270,7 +360,7 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 		}
 		ejectCounts[cat]++
 	}
-	if completedEjected == 0 && summary.EjectedTotal > 0 {
+	if completedEjected == 0 && ejectedTotal > 0 {
 		for _, ev := range events {
 			if ev.Kind == "ejected" {
 				ejectCounts[domain.ClassifyEjectReason(ev.Message)]++
@@ -296,205 +386,5 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 		}
 		return ejectReasons[i].Category < ejectReasons[j].Category
 	})
-
-	// 6. Webhook & runtime pulse
-	rt := s.engine.RuntimeSnapshot()
-	whDTO := generated.WebhookTelemetry{
-		Received24H:    whStats.Received,
-		Accepted24H:    whStats.Accepted,
-		Ignored24H:     whStats.Ignored,
-		InvalidSig24H:  whStats.InvalidSig,
-		Failed24H:      whStats.Failed,
-		LastReceivedAt: whStats.LastReceivedAt,
-		LastEvent:      strPtrOrNil(whStats.LastEvent),
-		LastRepo:       strPtrOrNil(whStats.LastRepo),
-		LastOutcome:    strPtrOrNil(whStats.LastOutcome),
-	}
-	rtDTO := generated.EngineRuntimeStats{
-		StartedAt:        rt.StartedAt,
-		UptimeSec:        rt.UptimeSec,
-		LastReconcileAt:  rt.LastReconcileAt,
-		ManagedRepos:     managedRepos,
-		PausedRepos:      pausedRepos,
-		UnprotectedRepos: rt.UnprotectedRepos,
-	}
-
-	return generated.AnalyticsResponse{
-		Window:          window,
-		Repo:            strPtrOrNil(repoFilter),
-		BucketUnit:      generated.AnalyticsResponseBucketUnit(bucketUnit),
-		GeneratedAt:     now,
-		DataSince:       firstAt,
-		Summary:         summary,
-		Trends:          trends,
-		Repos:           repoList,
-		EjectionReasons: ejectReasons,
-		Webhook:         whDTO,
-		Runtime:         rtDTO,
-	}, nil
-}
-
-type repoAgg struct {
-	fullName         string
-	poolName         string
-	enrollmentMode   string
-	paused           bool
-	dryRun           bool
-	activeCount      int
-	queuedCount      int
-	mergedByQueue    int
-	mergedExternally int
-	ejected          int
-	branchUpdates    int
-	cancelledMainCI  int
-	leadTimes        []int
-}
-
-func buildAnalyticsTrends(
-	window string,
-	nowUTC time.Time,
-	firstAt *time.Time,
-	tzOffsetMin int,
-	events []domain.AuditEvent,
-) (string, []generated.AnalyticsTrendPoint) {
-	loc := time.FixedZone("client", tzOffsetMin*60)
-	nowLocal := nowUTC.In(loc)
-
-	var unit string
-	var starts []time.Time
-	switch window {
-	case "24h":
-		unit = "hour"
-		endHour := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), nowLocal.Hour(), 0, 0, 0, loc)
-		starts = make([]time.Time, 24)
-		for i := range 24 {
-			starts[i] = endHour.Add(time.Duration(i-23) * time.Hour)
-		}
-	case "7d":
-		unit = "day"
-		today := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc)
-		starts = make([]time.Time, 7)
-		for i := range 7 {
-			starts[i] = today.AddDate(0, 0, i-6)
-		}
-	case "30d":
-		unit = "day"
-		today := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc)
-		starts = make([]time.Time, 30)
-		for i := range 30 {
-			starts[i] = today.AddDate(0, 0, i-29)
-		}
-	default: // "all"
-		today := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc)
-		startDay := today.AddDate(0, 0, -29)
-		if firstAt != nil && !firstAt.IsZero() {
-			fl := firstAt.In(loc)
-			fd := time.Date(fl.Year(), fl.Month(), fl.Day(), 0, 0, 0, 0, loc)
-			if fd.Before(startDay) {
-				startDay = fd
-			}
-		}
-		days := int(today.Sub(startDay)/(24*time.Hour)) + 1
-		if days <= 90 {
-			unit = "day"
-			starts = make([]time.Time, days)
-			for i := range days {
-				starts[i] = startDay.AddDate(0, 0, i)
-			}
-		} else {
-			unit = "week"
-			// Align startDay to Monday.
-			wd := (int(startDay.Weekday()) + 6) % 7
-			weekStart := startDay.AddDate(0, 0, -wd)
-			for !weekStart.After(today) {
-				starts = append(starts, weekStart)
-				weekStart = weekStart.AddDate(0, 0, 7)
-			}
-		}
-	}
-
-	points := make([]generated.AnalyticsTrendPoint, len(starts))
-	bucketIndex := make(map[int64]int, len(starts))
-	for i, st := range starts {
-		lbl := st.Format("01-02")
-		if unit == "hour" {
-			if st.Hour() == 0 || i == 0 {
-				lbl = st.Format("01-02 15:00")
-			} else {
-				lbl = st.Format("15:00")
-			}
-		}
-		points[i] = generated.AnalyticsTrendPoint{
-			BucketStart: st.UTC(),
-			Label:       lbl,
-		}
-		bucketIndex[st.Unix()] = i
-	}
-
-	for _, ev := range events {
-		tl := ev.CreatedAt.In(loc)
-		var key time.Time
-		switch unit {
-		case "hour":
-			key = time.Date(tl.Year(), tl.Month(), tl.Day(), tl.Hour(), 0, 0, 0, loc)
-		case "day":
-			key = time.Date(tl.Year(), tl.Month(), tl.Day(), 0, 0, 0, 0, loc)
-		case "week":
-			d := time.Date(tl.Year(), tl.Month(), tl.Day(), 0, 0, 0, 0, loc)
-			wd := (int(d.Weekday()) + 6) % 7
-			key = d.AddDate(0, 0, -wd)
-		}
-		idx, ok := bucketIndex[key.Unix()]
-		if !ok {
-			continue
-		}
-		switch ev.Kind {
-		case string(domain.QueueEventMerged), string(domain.QueueEventMergeReconciled):
-			points[idx].Merged++
-		case string(domain.QueueEventMergedExternally):
-			points[idx].MergedExternally++
-		case string(domain.QueueEventEjected):
-			points[idx].Ejected++
-		case string(domain.QueueEventBranchUpdated):
-			points[idx].BranchUpdates++
-		case string(domain.QueueEventSupersededMainCICancelled), string(domain.QueueEventQueuedPRCICancelled), string(domain.QueueEventCandidateCICancelled):
-			points[idx].CancelledMainCi++
-		case string(domain.QueueEventEnqueued):
-			points[idx].Enqueued++
-		}
-	}
-	return unit, points
-}
-
-func splitRepoPair(full string) (string, string) {
-	if parts := strings.SplitN(strings.TrimSpace(full), "/", 2); len(parts) == 2 {
-		return parts[0], parts[1]
-	}
-	return strings.TrimSpace(full), ""
-}
-
-func round1Float32(v float64) float32 {
-	return float32(math.Round(v*10) / 10)
-}
-
-func avgIntPtr(vals []int) *int {
-	if len(vals) == 0 {
-		return nil
-	}
-	sum := 0
-	for _, v := range vals {
-		sum += v
-	}
-	avg := int(math.Round(float64(sum) / float64(len(vals))))
-	return &avg
-}
-
-func p50IntPtr(vals []int) *int {
-	if len(vals) == 0 {
-		return nil
-	}
-	cp := append([]int(nil), vals...)
-	sort.Ints(cp)
-	p50 := cp[(len(cp)-1)/2]
-	return &p50
+	return ejectReasons
 }

@@ -10,65 +10,14 @@ import (
 	"github.com/GeWuYou/mergerail/internal/pagination"
 )
 
+// ListSecurityAuditLogs returns paginated security and administrative audit log entries for admins.
 func (s *Server) ListSecurityAuditLogs(ctx context.Context, request generated.ListSecurityAuditLogsRequestObject) (generated.ListSecurityAuditLogsResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
 	}
 	reqCtx := requestContext(ctx)
-	filter := domain.SecurityAuditFilter{Limit: 50, FetchExtra: true}
-	if request.Params.Category != nil {
-		filter.Category = strings.TrimSpace(string(*request.Params.Category))
-	}
-	if request.Params.Action != nil {
-		filter.Action = strings.TrimSpace(*request.Params.Action)
-	}
-	if request.Params.Result != nil {
-		filter.Result = strings.TrimSpace(string(*request.Params.Result))
-	}
-	if request.Params.Actor != nil {
-		filter.Actor = strings.TrimSpace(*request.Params.Actor)
-	}
-	if request.Params.Q != nil {
-		filter.Query = strings.TrimSpace(*request.Params.Q)
-	}
-	if request.Params.Since != nil {
-		since := request.Params.Since.UTC()
-		filter.Since = &since
-	}
-	if request.Params.Until != nil {
-		until := request.Params.Until.UTC()
-		filter.Until = &until
-	}
-	if request.Params.Limit != nil {
-		filter.Limit = *request.Params.Limit
-	}
-	if request.Params.Offset != nil {
-		filter.Offset = *request.Params.Offset
-	}
-	if filter.Limit <= 0 || filter.Limit > 200 {
-		filter.Limit = 50
-	}
-	if filter.Offset < 0 {
-		filter.Offset = 0
-	}
-
-	filterHash := pagination.HashFilters(struct {
-		Category string `json:"c"`
-		Action   string `json:"a"`
-		Result   string `json:"r"`
-		Actor    string `json:"u"`
-		Query    string `json:"q"`
-		Since    string `json:"s"`
-		Until    string `json:"t"`
-	}{
-		Category: filter.Category,
-		Action:   filter.Action,
-		Result:   filter.Result,
-		Actor:    strings.ToLower(filter.Actor),
-		Query:    strings.ToLower(filter.Query),
-		Since:    formatOptionalFilterTime(filter.Since),
-		Until:    formatOptionalFilterTime(filter.Until),
-	})
+	filter := parseSecurityAuditFilter(request.Params)
+	filterHash := hashSecurityAuditFilter(filter)
 
 	secret := s.cursorHMACSecret(reqCtx)
 	if request.Params.Cursor != nil && strings.TrimSpace(*request.Params.Cursor) != "" {
@@ -99,6 +48,77 @@ func (s *Server) ListSecurityAuditLogs(ctx context.Context, request generated.Li
 		}
 	}
 
+	return generated.ListSecurityAuditLogs200JSONResponse{
+		Items:      toSecurityAuditLogDTOs(items),
+		Total:      total,
+		Limit:      filter.Limit,
+		Offset:     filter.Offset,
+		NextCursor: nextCursor,
+		HasMore:    boolPtr(hasMore),
+	}, nil
+}
+
+func parseSecurityAuditFilter(params generated.ListSecurityAuditLogsParams) domain.SecurityAuditFilter {
+	filter := domain.SecurityAuditFilter{Limit: 50, FetchExtra: true}
+	if params.Category != nil {
+		filter.Category = strings.TrimSpace(string(*params.Category))
+	}
+	if params.Action != nil {
+		filter.Action = strings.TrimSpace(*params.Action)
+	}
+	if params.Result != nil {
+		filter.Result = strings.TrimSpace(string(*params.Result))
+	}
+	if params.Actor != nil {
+		filter.Actor = strings.TrimSpace(*params.Actor)
+	}
+	if params.Q != nil {
+		filter.Query = strings.TrimSpace(*params.Q)
+	}
+	if params.Since != nil {
+		since := params.Since.UTC()
+		filter.Since = &since
+	}
+	if params.Until != nil {
+		until := params.Until.UTC()
+		filter.Until = &until
+	}
+	if params.Limit != nil {
+		filter.Limit = *params.Limit
+	}
+	if params.Offset != nil {
+		filter.Offset = *params.Offset
+	}
+	if filter.Limit <= 0 || filter.Limit > 200 {
+		filter.Limit = 50
+	}
+	if filter.Offset < 0 {
+		filter.Offset = 0
+	}
+	return filter
+}
+
+func hashSecurityAuditFilter(filter domain.SecurityAuditFilter) string {
+	return pagination.HashFilters(struct {
+		Category string `json:"c"`
+		Action   string `json:"a"`
+		Result   string `json:"r"`
+		Actor    string `json:"u"`
+		Query    string `json:"q"`
+		Since    string `json:"s"`
+		Until    string `json:"t"`
+	}{
+		Category: filter.Category,
+		Action:   filter.Action,
+		Result:   filter.Result,
+		Actor:    strings.ToLower(filter.Actor),
+		Query:    strings.ToLower(filter.Query),
+		Since:    formatOptionalFilterTime(filter.Since),
+		Until:    formatOptionalFilterTime(filter.Until),
+	})
+}
+
+func toSecurityAuditLogDTOs(items []domain.SecurityAuditLog) []generated.SecurityAuditLog {
 	out := make([]generated.SecurityAuditLog, 0, len(items))
 	for _, rec := range items {
 		out = append(out, generated.SecurityAuditLog{
@@ -118,14 +138,7 @@ func (s *Server) ListSecurityAuditLogs(ctx context.Context, request generated.Li
 			CreatedAt:    rec.CreatedAt,
 		})
 	}
-	return generated.ListSecurityAuditLogs200JSONResponse{
-		Items:      out,
-		Total:      total,
-		Limit:      filter.Limit,
-		Offset:     filter.Offset,
-		NextCursor: nextCursor,
-		HasMore:    boolPtr(hasMore),
-	}, nil
+	return out
 }
 
 func (s *Server) recordSecurityAudit(ctx context.Context, actor *auth.Actor, entry domain.SecurityAuditLog) {

@@ -26,64 +26,18 @@ func (s *Server) resolveNamingSampleContext(
 		return fallback, generated.BuiltinSample
 	}
 
-	var targetID string
-	if candidateRefPtr != nil && strings.TrimSpace(*candidateRefPtr) != "" {
-		if space, id, pErr := domain.ParseRef(*candidateRefPtr); pErr == nil && space == domain.RefSpaceCandidate {
-			targetID = id
-		}
-	}
-
-	var chosen *domain.QueueBatch
-	if active, err := s.store.ListActiveBatchesByRepo(ctx, fullName); err == nil {
-		for i := range active {
-			if targetID == "" || active[i].ID == targetID {
-				chosen = &active[i]
-				break
-			}
-		}
-	}
-	if chosen == nil {
-		since := time.Now().Add(-7 * 24 * time.Hour)
-		if recent, err := s.store.ListBatchesSince(ctx, &since, fullName); err == nil {
-			for i := len(recent) - 1; i >= 0; i-- {
-				if targetID == "" || recent[i].ID == targetID {
-					chosen = &recent[i]
-					break
-				}
-			}
-		}
-	}
+	targetID := parseCandidateRefTargetID(candidateRefPtr)
+	chosen := s.findSampleCandidateBatch(ctx, fullName, targetID)
 	if chosen == nil {
 		return fallback, generated.BuiltinSample
 	}
 
-	resolvedKind := domain.CandidateKindBatch
-	if chosen.TrainPosition > 0 {
-		resolvedKind = domain.CandidateKindTrain
-	} else if len(chosen.MemberPRs) <= 1 {
-		resolvedKind = domain.CandidateKindSingle
-	}
+	resolvedKind := resolveBatchCandidateKind(chosen)
 	firstPR := 0
 	if len(chosen.MemberPRs) > 0 {
 		firstPR = chosen.MemberPRs[0]
 	}
-	title := fallback.Title
-	headBranch := fallback.HeadBranch
-	if firstPR > 0 {
-		if items, err := s.store.ListOpenQueueItemsByRepo(ctx, fullName); err == nil {
-			for _, it := range items {
-				if it.PRNumber == firstPR {
-					if strings.TrimSpace(it.Title) != "" {
-						title = it.Title
-					}
-					if strings.TrimSpace(it.HeadBranch) != "" {
-						headBranch = it.HeadBranch
-					}
-					break
-				}
-			}
-		}
-	}
+	title, headBranch := s.resolveFirstPRSampleDetails(ctx, fullName, firstPR, fallback.Title, fallback.HeadBranch)
 	return domain.NamingRenderContext{
 		CandidateID: chosen.ID,
 		Kind:        resolvedKind,
@@ -94,6 +48,71 @@ func (s *Server) resolveNamingSampleContext(
 		Title:       title,
 		HeadBranch:  headBranch,
 	}, generated.LiveCandidate
+}
+
+func parseCandidateRefTargetID(candidateRefPtr *string) string {
+	if candidateRefPtr == nil || strings.TrimSpace(*candidateRefPtr) == "" {
+		return ""
+	}
+	if space, id, err := domain.ParseRef(*candidateRefPtr); err == nil && space == domain.RefSpaceCandidate {
+		return id
+	}
+	return ""
+}
+
+func (s *Server) findSampleCandidateBatch(ctx context.Context, fullName, targetID string) *domain.QueueBatch {
+	if active, err := s.store.ListActiveBatchesByRepo(ctx, fullName); err == nil {
+		for i := range active {
+			if targetID == "" || active[i].ID == targetID {
+				return &active[i]
+			}
+		}
+	}
+	since := time.Now().Add(-7 * 24 * time.Hour)
+	recent, err := s.store.ListBatchesSince(ctx, &since, fullName)
+	if err != nil {
+		return nil
+	}
+	for i := len(recent) - 1; i >= 0; i-- {
+		if targetID == "" || recent[i].ID == targetID {
+			return &recent[i]
+		}
+	}
+	return nil
+}
+
+func resolveBatchCandidateKind(chosen *domain.QueueBatch) domain.CandidateKind {
+	if chosen.TrainPosition > 0 {
+		return domain.CandidateKindTrain
+	}
+	if len(chosen.MemberPRs) <= 1 {
+		return domain.CandidateKindSingle
+	}
+	return domain.CandidateKindBatch
+}
+
+func (s *Server) resolveFirstPRSampleDetails(ctx context.Context, fullName string, firstPR int, fallbackTitle, fallbackHead string) (string, string) {
+	if firstPR <= 0 {
+		return fallbackTitle, fallbackHead
+	}
+	items, err := s.store.ListOpenQueueItemsByRepo(ctx, fullName)
+	if err != nil {
+		return fallbackTitle, fallbackHead
+	}
+	title, headBranch := fallbackTitle, fallbackHead
+	for _, it := range items {
+		if it.PRNumber != firstPR {
+			continue
+		}
+		if strings.TrimSpace(it.Title) != "" {
+			title = it.Title
+		}
+		if strings.TrimSpace(it.HeadBranch) != "" {
+			headBranch = it.HeadBranch
+		}
+		break
+	}
+	return title, headBranch
 }
 
 func buildNamingCatalogResponse(resolved domain.ResolvedNaming, fullName string) generated.NamingCatalogResponse {
@@ -109,6 +128,27 @@ func buildNamingCatalogResponse(resolved domain.ResolvedNaming, fullName string)
 			RawOverride:     slot.RawOverride,
 		})
 	}
+	refDTOs, kindDTOs, frozenDTOs := buildNamingRegistryDTOs()
+	scope := generated.NamingCatalogResponseScopeGlobal
+	var repoPtr *string
+	if fullName != "" {
+		scope = generated.NamingCatalogResponseScopeRepo
+		repoPtr = &fullName
+	}
+	return generated.NamingCatalogResponse{
+		Scope:             scope,
+		Repo:              repoPtr,
+		Effective:         effective,
+		Slots:             buildNamingSlotSpecDTOs(),
+		Variables:         buildNamingVariableDTOs(),
+		Presets:           buildNamingPresetDTOs(),
+		Refs:              refDTOs,
+		CandidateKinds:    kindDTOs,
+		FrozenIdentifiers: frozenDTOs,
+	}
+}
+
+func buildNamingSlotSpecDTOs() []generated.NamingSlotSpec {
 	specs := domain.NamingSlotSpecs()
 	slotDTOs := make([]generated.NamingSlotSpec, 0, len(specs))
 	for _, spec := range specs {
@@ -125,6 +165,10 @@ func buildNamingCatalogResponse(resolved domain.ResolvedNaming, fullName string)
 			AppliesTo:         spec.AppliesTo,
 		})
 	}
+	return slotDTOs
+}
+
+func buildNamingVariableDTOs() []generated.NamingVariableSpec {
 	vars := domain.NamingVariables()
 	varDTOs := make([]generated.NamingVariableSpec, 0, len(vars))
 	for _, v := range vars {
@@ -141,6 +185,10 @@ func buildNamingCatalogResponse(resolved domain.ResolvedNaming, fullName string)
 			Sanitized:    v.Sanitized,
 		})
 	}
+	return varDTOs
+}
+
+func buildNamingPresetDTOs() []generated.NamingPreset {
 	sample := domain.DefaultNamingSampleContext(domain.CandidateKindBatch)
 	presets := domain.NamingPresets()
 	presetDTOs := make([]generated.NamingPreset, 0, len(presets))
@@ -162,6 +210,14 @@ func buildNamingCatalogResponse(resolved domain.ResolvedNaming, fullName string)
 			Examples:    examples,
 		})
 	}
+	return presetDTOs
+}
+
+func buildNamingRegistryDTOs() (
+	[]generated.RefRegistryEntry,
+	[]generated.CandidateKindEntry,
+	[]generated.FrozenIdentifierEntry,
+) {
 	refs := domain.RefRegistry()
 	refDTOs := make([]generated.RefRegistryEntry, 0, len(refs))
 	for _, r := range refs {
@@ -192,23 +248,7 @@ func buildNamingCatalogResponse(resolved domain.ResolvedNaming, fullName string)
 			Description: f.Description,
 		})
 	}
-	scope := generated.NamingCatalogResponseScopeGlobal
-	var repoPtr *string
-	if fullName != "" {
-		scope = generated.NamingCatalogResponseScopeRepo
-		repoPtr = &fullName
-	}
-	return generated.NamingCatalogResponse{
-		Scope:             scope,
-		Repo:              repoPtr,
-		Effective:         effective,
-		Slots:             slotDTOs,
-		Variables:         varDTOs,
-		Presets:           presetDTOs,
-		Refs:              refDTOs,
-		CandidateKinds:    kindDTOs,
-		FrozenIdentifiers: frozenDTOs,
-	}
+	return refDTOs, kindDTOs, frozenDTOs
 }
 
 func applyNamingMutation(base domain.NamingTemplates, patch *generated.NamingTemplates, resetSlots *[]generated.NamingSlot) domain.NamingTemplates {

@@ -13,6 +13,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/updater"
 )
 
+// GetSystemUpdate returns cached server self-update availability and status.
 func (s *Server) GetSystemUpdate(ctx context.Context, _ generated.GetSystemUpdateRequestObject) (generated.GetSystemUpdateResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
 		return nil, err
@@ -22,6 +23,7 @@ func (s *Server) GetSystemUpdate(ctx context.Context, _ generated.GetSystemUpdat
 	return generated.GetSystemUpdate200JSONResponse(toGeneratedUpdateInfo(info)), nil
 }
 
+// CheckSystemUpdate refreshes server self-update availability from upstream releases.
 func (s *Server) CheckSystemUpdate(ctx context.Context, _ generated.CheckSystemUpdateRequestObject) (generated.CheckSystemUpdateResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapSystemUpdate); err != nil {
 		return nil, err
@@ -31,6 +33,7 @@ func (s *Server) CheckSystemUpdate(ctx context.Context, _ generated.CheckSystemU
 	return generated.CheckSystemUpdate200JSONResponse(toGeneratedUpdateInfo(info)), nil
 }
 
+// ApplySystemUpdate initiates an asynchronous server self-update operation.
 func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySystemUpdateRequestObject) (generated.ApplySystemUpdateResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapSystemUpdate)
 	if err != nil {
@@ -106,6 +109,7 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 	return generated.ApplySystemUpdate202JSONResponse(toGeneratedOperationStatus(op)), nil
 }
 
+// GetSystemUpdateStatus returns the latest server self-update operation status.
 func (s *Server) GetSystemUpdateStatus(ctx context.Context, _ generated.GetSystemUpdateStatusRequestObject) (generated.GetSystemUpdateStatusResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
 		return nil, err
@@ -131,27 +135,27 @@ func (s *Server) countActiveHeads(ctx context.Context) int {
 func toGeneratedUpdateInfo(info updater.Info) generated.UpdateInfoResponse {
 	op := toGeneratedOperationStatus(info.Operation)
 	return generated.UpdateInfoResponse{
-		CurrentVersion:   info.CurrentVersion,
-		GitCommit:        info.GitCommit,
-		BuildTime:        info.BuildTime,
+		CurrentVersion:      info.CurrentVersion,
+		GitCommit:           info.GitCommit,
+		BuildTime:           info.BuildTime,
 		Channel:             generated.UpdateInfoResponseChannel(info.Channel),
 		CheckEnabled:        info.CheckEnabled,
 		CleanupOldArtifacts: info.CleanupOldArtifacts,
 		UpdateAvailable:     info.UpdateAvailable,
-		LatestVersion:    strPtrOrNil(info.LatestVersion),
-		LatestTag:        strPtrOrNil(info.LatestTag),
-		PublishedAt:      info.PublishedAt,
-		ReleaseURL:       strPtrOrNil(info.ReleaseURL),
-		ReleaseNotes:     strPtrOrNil(info.ReleaseNotes),
-		ImageRef:         strPtrOrNil(info.ImageRef),
-		ImageDigest:      strPtrOrNil(info.ImageDigest),
-		ManifestVerified: info.ManifestVerified,
-		ExecutorMode:     generated.UpdateExecutorMode(info.ExecutorMode),
-		CanApply:         info.CanApply,
-		ActiveHeads:      info.ActiveHeads,
-		LastCheckedAt:    info.LastCheckedAt,
-		CheckError:       strPtrOrNil(info.CheckError),
-		Operation:        &op,
+		LatestVersion:       strPtrOrNil(info.LatestVersion),
+		LatestTag:           strPtrOrNil(info.LatestTag),
+		PublishedAt:         info.PublishedAt,
+		ReleaseURL:          strPtrOrNil(info.ReleaseURL),
+		ReleaseNotes:        strPtrOrNil(info.ReleaseNotes),
+		ImageRef:            strPtrOrNil(info.ImageRef),
+		ImageDigest:         strPtrOrNil(info.ImageDigest),
+		ManifestVerified:    info.ManifestVerified,
+		ExecutorMode:        generated.UpdateExecutorMode(info.ExecutorMode),
+		CanApply:            info.CanApply,
+		ActiveHeads:         info.ActiveHeads,
+		LastCheckedAt:       info.LastCheckedAt,
+		CheckError:          strPtrOrNil(info.CheckError),
+		Operation:           &op,
 	}
 }
 

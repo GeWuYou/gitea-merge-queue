@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// GetSystemSettings returns runtime system settings, version, and read-only deployment info.
 func (s *Server) GetSystemSettings(ctx context.Context, _ generated.GetSystemSettingsRequestObject) (generated.GetSystemSettingsResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
@@ -28,6 +29,7 @@ func (s *Server) GetSystemSettings(ctx context.Context, _ generated.GetSystemSet
 	return generated.GetSystemSettings200JSONResponse(s.toSystemSettingsResponse(ctx, rec)), nil
 }
 
+// UpdateSystemSettings validates and persists runtime system settings with CAS version checking.
 func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.UpdateSystemSettingsRequestObject) (generated.UpdateSystemSettingsResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapUsersManage)
 	if err != nil {
@@ -103,6 +105,7 @@ func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.Upd
 	return generated.UpdateSystemSettings200JSONResponse(s.toSystemSettingsResponse(ctx, saved)), nil
 }
 
+// ProbeForgeConnection verifies connectivity to the configured Git forge.
 func (s *Server) ProbeForgeConnection(ctx context.Context, _ generated.ProbeForgeConnectionRequestObject) (generated.ProbeForgeConnectionResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
@@ -131,6 +134,7 @@ func (s *Server) ProbeForgeConnection(ctx context.Context, _ generated.ProbeForg
 	}, nil
 }
 
+// CreateSystemBackup creates an on-demand SQLite backup archive.
 func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSystemBackupRequestObject) (generated.CreateSystemBackupResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapUsersManage)
 	if err != nil {
@@ -164,6 +168,7 @@ func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSyste
 	}, nil
 }
 
+// SendTestNotification sends a test webhook notification using current settings.
 func (s *Server) SendTestNotification(ctx context.Context, _ generated.SendTestNotificationRequestObject) (generated.SendTestNotificationResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
 		return nil, err
@@ -273,20 +278,20 @@ func (s *Server) toSystemSettingsResponse(ctx context.Context, rec domain.System
 		SqlitePath:                    sqlitePath,
 		EnvPrStatusRepos:              envRepos,
 		Settings: generated.SystemSettings{
-			AccessTokenTTLMin:      rec.Settings.AccessTokenTTLMin,
-			RefreshTokenTTLDays:    rec.Settings.RefreshTokenTTLDays,
-			CliRefreshTokenTTLDays: rec.Settings.CLIRefreshTokenTTLDays,
-			DefaultOauthRole:       generated.UserRole(rec.Settings.DefaultOAuthRole),
-			WebauthnEnabled:        rec.Settings.WebAuthnEnabled,
-			LogLevel:               generated.SystemLogLevel(rec.Settings.LogLevel),
+			AccessTokenTTLMin:          rec.Settings.AccessTokenTTLMin,
+			RefreshTokenTTLDays:        rec.Settings.RefreshTokenTTLDays,
+			CliRefreshTokenTTLDays:     rec.Settings.CLIRefreshTokenTTLDays,
+			DefaultOauthRole:           generated.UserRole(rec.Settings.DefaultOAuthRole),
+			WebauthnEnabled:            rec.Settings.WebAuthnEnabled,
+			LogLevel:                   generated.SystemLogLevel(rec.Settings.LogLevel),
 			WebhookRetentionDays:       rec.Settings.WebhookRetentionDays,
 			AuditRetentionDays:         rec.Settings.AuditRetentionDays,
 			SecurityAuditRetentionDays: rec.Settings.SecurityAuditRetentionDays,
 			UpdateCheckEnabled:         rec.Settings.UpdateCheckEnabled,
-			UpdateCleanupOldArtifacts: rec.Settings.UpdateCleanupOldArtifacts,
-			UpdateChannel:             generated.SystemUpdateChannel(rec.Settings.UpdateChannel),
-			NotifyWebhookURL:       rec.Settings.NotifyWebhookURL,
-			NotifyEvents:           events,
+			UpdateCleanupOldArtifacts:  rec.Settings.UpdateCleanupOldArtifacts,
+			UpdateChannel:              generated.SystemUpdateChannel(rec.Settings.UpdateChannel),
+			NotifyWebhookURL:           rec.Settings.NotifyWebhookURL,
+			NotifyEvents:               events,
 		},
 	}
 }

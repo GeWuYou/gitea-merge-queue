@@ -55,6 +55,64 @@ func readNextSSEFrame(t *testing.T, r *bufio.Reader) sseFrame {
 	}
 }
 
+func mustCreateStreamAPIToken(t *testing.T, srv *handler.Server, rawStore *sqlite.Store, name string, role auth.Role, scopes []string) string {
+	t.Helper()
+	ctx := context.Background()
+	adminUser, err := rawStore.EnsureBreakGlassUser(ctx)
+	if err != nil {
+		t.Fatalf("ensure break-glass user: %v", err)
+	}
+	adminActor := auth.Actor{
+		UserID:       adminUser.ID,
+		Username:     adminUser.Username,
+		Role:         auth.RoleAdmin,
+		Capabilities: auth.CapabilitiesForRole(auth.RoleAdmin),
+	}
+	_, tok, err := srv.AuthService().CreateServiceAPIToken(ctx, adminActor, name, role, scopes, 7)
+	if err != nil {
+		t.Fatalf("create %s token: %v", name, err)
+	}
+	return tok
+}
+
+func assertSSEFrameTopics(t *testing.T, frame sseFrame, wantEvent string, wantTopics []string) {
+	t.Helper()
+	if wantEvent != "" && frame.event != wantEvent {
+		t.Fatalf("expected %s frame, got %+v", wantEvent, frame)
+	}
+	var payload struct {
+		Topics []string `json:"topics"`
+	}
+	if err := json.Unmarshal([]byte(frame.data), &payload); err != nil {
+		t.Fatalf("unmarshal %s frame: %v", frame.event, err)
+	}
+	if !slices.Equal(payload.Topics, wantTopics) {
+		t.Fatalf("%s topics = %v, want %v", frame.event, payload.Topics, wantTopics)
+	}
+}
+
+func assertStreamGuardRejections(t *testing.T, baseURL, metricsTok string) {
+	t.Helper()
+	resp, err := http.Get(baseURL + "/api/v1/stream?token=admin-secret")
+	if err != nil {
+		t.Fatalf("unauth GET: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without Bearer header, got %d", resp.StatusCode)
+	}
+	req403, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, baseURL+"/api/v1/stream", nil)
+	req403.Header.Set("Authorization", "Bearer "+metricsTok)
+	resp403, err := http.DefaultClient.Do(req403)
+	if err != nil {
+		t.Fatalf("metrics token GET: %v", err)
+	}
+	_ = resp403.Body.Close()
+	if resp403.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for metrics.read-only token, got %d", resp403.StatusCode)
+	}
+}
+
 func TestStreamAuthCapabilityFilteringAndRealtimeEvents(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
@@ -85,52 +143,10 @@ func TestStreamAuthCapabilityFilteringAndRealtimeEvents(t *testing.T) {
 	ts := httptest.NewServer(r)
 	defer ts.Close()
 
-	// 1. Unauthenticated request must return 401 and reject query-string tokens.
-	resp, err := http.Get(ts.URL + "/api/v1/stream?token=admin-secret")
-	if err != nil {
-		t.Fatalf("unauth GET: %v", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected 401 without Bearer header, got %d", resp.StatusCode)
-	}
+	metricsTok := mustCreateStreamAPIToken(t, srv, rawStore, "metrics-only", auth.RoleViewer, []string{string(auth.CapMetricsRead)})
+	assertStreamGuardRejections(t, ts.URL, metricsTok)
 
-	// 2. Create a metrics.read-only scoped API token -> must return 403.
-	adminUser, err := rawStore.EnsureBreakGlassUser(ctx)
-	if err != nil {
-		t.Fatalf("ensure break-glass user: %v", err)
-	}
-	adminActor := auth.Actor{
-		UserID:       adminUser.ID,
-		Username:     adminUser.Username,
-		Role:         auth.RoleAdmin,
-		Capabilities: auth.CapabilitiesForRole(auth.RoleAdmin),
-	}
-	_, metricsTok, err := srv.AuthService().CreateServiceAPIToken(
-		ctx, adminActor, "metrics-only", auth.RoleViewer, []string{string(auth.CapMetricsRead)}, 7,
-	)
-	if err != nil {
-		t.Fatalf("create metrics token: %v", err)
-	}
-	req403, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/stream", nil)
-	req403.Header.Set("Authorization", "Bearer "+metricsTok)
-	resp403, err := http.DefaultClient.Do(req403)
-	if err != nil {
-		t.Fatalf("metrics token GET: %v", err)
-	}
-	_ = resp403.Body.Close()
-	if resp403.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected 403 for metrics.read-only token, got %d", resp403.StatusCode)
-	}
-
-	// 3. Create a queues.read-only scoped API token -> only receives queues invalidations (R1).
-	_, queuesTok, err := srv.AuthService().CreateServiceAPIToken(
-		ctx, adminActor, "queues-only", auth.RoleViewer, []string{string(auth.CapQueuesRead)}, 7,
-	)
-	if err != nil {
-		t.Fatalf("create queues token: %v", err)
-	}
-
+	queuesTok := mustCreateStreamAPIToken(t, srv, rawStore, "queues-only", auth.RoleViewer, []string{string(auth.CapQueuesRead)})
 	streamCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(streamCtx, http.MethodGet, ts.URL+"/api/v1/stream", nil)
@@ -141,39 +157,16 @@ func TestStreamAuthCapabilityFilteringAndRealtimeEvents(t *testing.T) {
 	}
 	defer func() { _ = streamResp.Body.Close() }()
 
-	if streamResp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200, got %d", streamResp.StatusCode)
-	}
-	if ct := streamResp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
-		t.Fatalf("unexpected Content-Type: %q", ct)
-	}
-	if buf := streamResp.Header.Get("X-Accel-Buffering"); buf != "no" {
-		t.Fatalf("expected X-Accel-Buffering=no, got %q", buf)
+	if streamResp.StatusCode != http.StatusOK || !strings.HasPrefix(streamResp.Header.Get("Content-Type"), "text/event-stream") || streamResp.Header.Get("X-Accel-Buffering") != "no" {
+		t.Fatalf("unexpected stream headers/status: code=%d ct=%q buf=%q", streamResp.StatusCode, streamResp.Header.Get("Content-Type"), streamResp.Header.Get("X-Accel-Buffering"))
 	}
 
 	reader := bufio.NewReader(streamResp.Body)
-	first := readNextSSEFrame(t, reader)
-	if first.event != "connected" {
-		t.Fatalf("expected connected frame first, got %+v", first)
-	}
-	var connPayload struct {
-		Topics []string `json:"topics"`
-	}
-	if err := json.Unmarshal([]byte(first.data), &connPayload); err != nil {
-		t.Fatalf("unmarshal connected: %v", err)
-	}
-	if !slices.Equal(connPayload.Topics, []string{"queues"}) {
-		t.Fatalf("connected topics = %v, want [queues]", connPayload.Topics)
-	}
+	assertSSEFrameTopics(t, readNextSSEFrame(t, reader), "connected", []string{"queues"})
 
-	// Publish unauthorized settings topic, then real store queue write; only queues must arrive.
 	broker.Publish(realtime.TopicSettings)
 	if _, err := st.UpsertQueueItem(ctx, domain.QueueItem{
-		RepoFullName: "acme/demo",
-		PRNumber:     42,
-		BaseBranch:   "main",
-		HeadSHA:      "deadbeef",
-		State:        domain.StateQueued,
+		RepoFullName: "acme/demo", PRNumber: 42, BaseBranch: "main", HeadSHA: "deadbeef", State: domain.StateQueued,
 	}); err != nil {
 		t.Fatalf("UpsertQueueItem: %v", err)
 	}
@@ -183,30 +176,17 @@ func TestStreamAuthCapabilityFilteringAndRealtimeEvents(t *testing.T) {
 		f := readNextSSEFrame(t, reader)
 		switch f.event {
 		case "invalidate":
-			var p struct {
-				Topics []string `json:"topics"`
-			}
-			if err := json.Unmarshal([]byte(f.data), &p); err != nil {
-				t.Fatalf("unmarshal invalidate: %v", err)
-			}
-			if !slices.Equal(p.Topics, []string{"queues"}) {
-				t.Fatalf("invalidate topics = %v, want [queues]", p.Topics)
-			}
+			assertSSEFrameTopics(t, f, "invalidate", []string{"queues"})
 			gotInvalidate = true
 		case "heartbeat":
 			gotHeartbeat = true
 		}
 	}
 
-	// Broker close terminates the SSE stream cleanly so http.Server.Shutdown never hangs.
 	broker.Close()
 	buf := make([]byte, 16)
 	for {
-		_, err := reader.Read(buf)
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
+		if _, err := reader.Read(buf); err != nil {
 			break
 		}
 	}
@@ -230,6 +210,49 @@ func (f *mutableReposForge) CreateLabel(_ context.Context, _, _, name, color, _ 
 }
 func (f *mutableReposForge) UpdateRepoSettings(_ context.Context, owner, repo string, _ forge.RepoSettingsPatch) (forge.Repository, error) {
 	return forge.Repository{FullName: owner + "/" + repo, DefaultBranch: "main", AllowFastForwardOnlyMerge: true, AllowManualMerge: true, AutodetectManualMerge: true}, nil
+}
+
+func expectBrokerTopics(t *testing.T, sub *realtime.Subscriber, want []realtime.Topic, msg string) {
+	t.Helper()
+	select {
+	case got := <-sub.Events():
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: got %v, want %v", msg, got, want)
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatalf("%s: timed out waiting for broadcast", msg)
+	}
+}
+
+func expectNoBrokerTopics(t *testing.T, sub *realtime.Subscriber, msg string) {
+	t.Helper()
+	select {
+	case got := <-sub.Events():
+		t.Fatalf("%s: got unexpected broadcast %v", msg, got)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func assertDashboardReadStreamTopics(t *testing.T, r http.Handler, srv *handler.Server, rawStore *sqlite.Store, broker *realtime.Broker) {
+	t.Helper()
+	ts := httptest.NewServer(r)
+	defer ts.Close()
+
+	dashTok := mustCreateStreamAPIToken(t, srv, rawStore, "dash-only", auth.RoleViewer, []string{string(auth.CapDashboardRead)})
+	streamCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(streamCtx, http.MethodGet, ts.URL+"/api/v1/stream", nil)
+	req.Header.Set("Authorization", "Bearer "+dashTok)
+	streamResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("stream GET: %v", err)
+	}
+	defer func() { _ = streamResp.Body.Close() }()
+
+	reader := bufio.NewReader(streamResp.Body)
+	assertSSEFrameTopics(t, readNextSSEFrame(t, reader), "", []string{"access", "analytics", "overview", "update"})
+	broker.Publish(realtime.TopicAccess, realtime.TopicUpdate)
+	assertSSEFrameTopics(t, readNextSSEFrame(t, reader), "", []string{"access", "update"})
 }
 
 func TestReposGetDoesNotSelfTriggerSSEAndMutationsPublishTopics(t *testing.T) {
@@ -283,57 +306,23 @@ func TestReposGetDoesNotSelfTriggerSSEAndMutationsPublishTopics(t *testing.T) {
 		}
 	}
 
-	// First GET discovers a brand-new repo -> publishes TopicOverview + TopicRepos once.
 	doReq(http.MethodGet, "/api/v1/repos")
-	select {
-	case got := <-sub.Events():
-		want := []realtime.Topic{realtime.TopicOverview, realtime.TopicRepos}
-		if !slices.Equal(got, want) {
-			t.Fatalf("first GET /repos topics = %v, want %v", got, want)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("expected initial repo discovery broadcast")
-	}
+	expectBrokerTopics(t, sub, []realtime.Topic{realtime.TopicOverview, realtime.TopicRepos}, "first GET /repos")
 
-	// Repeated GET /api/v1/repos with unchanged metadata MUST publish 0 broadcasts.
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		doReq(http.MethodGet, "/api/v1/repos")
 	}
-	select {
-	case got := <-sub.Events():
-		t.Fatalf("repeated unchanged GET /repos triggered SSE loop: %v", got)
-	case <-time.After(50 * time.Millisecond):
-	}
+	expectNoBrokerTopics(t, sub, "repeated unchanged GET /repos")
 
-	// When forge metadata changes, GET /api/v1/repos publishes once, then goes silent again.
 	fc.repos[0].DefaultBranch = "trunk"
 	doReq(http.MethodGet, "/api/v1/repos")
-	select {
-	case got := <-sub.Events():
-		want := []realtime.Topic{realtime.TopicOverview, realtime.TopicRepos}
-		if !slices.Equal(got, want) {
-			t.Fatalf("metadata-changed GET /repos topics = %v, want %v", got, want)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("expected broadcast after repo metadata change")
-	}
-	doReq(http.MethodGet, "/api/v1/repos")
-	select {
-	case got := <-sub.Events():
-		t.Fatalf("expected no broadcast after metadata stabilized, got %v", got)
-	case <-time.After(50 * time.Millisecond):
-	}
+	expectBrokerTopics(t, sub, []realtime.Topic{realtime.TopicOverview, realtime.TopicRepos}, "metadata-changed GET /repos")
 
-	// SyncRepoLabels and EnableRepoBatchPrerequisites must explicitly publish TopicRepos.
+	doReq(http.MethodGet, "/api/v1/repos")
+	expectNoBrokerTopics(t, sub, "stabilized GET /repos")
+
 	doReq(http.MethodPost, "/api/v1/repos/acme/app/sync-labels")
-	select {
-	case got := <-sub.Events():
-		if !slices.Equal(got, []realtime.Topic{realtime.TopicRepos}) {
-			t.Fatalf("sync-labels topics = %v, want [repos]", got)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("expected TopicRepos on sync-labels")
-	}
+	expectBrokerTopics(t, sub, []realtime.Topic{realtime.TopicRepos}, "sync-labels")
 
 	doReq(http.MethodPost, "/api/v1/repos/acme/app/enable-batch-prerequisites")
 	seenRepos := false
@@ -349,55 +338,5 @@ func TestReposGetDoesNotSelfTriggerSSEAndMutationsPublishTopics(t *testing.T) {
 		}
 	}
 
-	// Dashboard-read token receives TopicAccess and TopicUpdate in connected frame and invalidate stream.
-	ts := httptest.NewServer(r)
-	defer ts.Close()
-	adminUser, err := rawStore.EnsureBreakGlassUser(ctx)
-	if err != nil {
-		t.Fatalf("ensure break-glass user: %v", err)
-	}
-	adminActor := auth.Actor{
-		UserID:       adminUser.ID,
-		Username:     adminUser.Username,
-		Role:         auth.RoleAdmin,
-		Capabilities: auth.CapabilitiesForRole(auth.RoleAdmin),
-	}
-	_, dashTok, err := srv.AuthService().CreateServiceAPIToken(
-		ctx, adminActor, "dash-only", auth.RoleViewer, []string{string(auth.CapDashboardRead)}, 7,
-	)
-	if err != nil {
-		t.Fatalf("create dashboard token: %v", err)
-	}
-	streamCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(streamCtx, http.MethodGet, ts.URL+"/api/v1/stream", nil)
-	req.Header.Set("Authorization", "Bearer "+dashTok)
-	streamResp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("stream GET: %v", err)
-	}
-	defer func() { _ = streamResp.Body.Close() }()
-	reader := bufio.NewReader(streamResp.Body)
-	first := readNextSSEFrame(t, reader)
-	var conn struct {
-		Topics []string `json:"topics"`
-	}
-	if err := json.Unmarshal([]byte(first.data), &conn); err != nil {
-		t.Fatalf("unmarshal connected: %v", err)
-	}
-	wantConn := []string{"access", "analytics", "overview", "update"}
-	if !slices.Equal(conn.Topics, wantConn) {
-		t.Fatalf("dashboard.read connected topics = %v, want %v", conn.Topics, wantConn)
-	}
-	broker.Publish(realtime.TopicAccess, realtime.TopicUpdate)
-	inv := readNextSSEFrame(t, reader)
-	var invPayload struct {
-		Topics []string `json:"topics"`
-	}
-	if err := json.Unmarshal([]byte(inv.data), &invPayload); err != nil {
-		t.Fatalf("unmarshal invalidate: %v", err)
-	}
-	if !slices.Equal(invPayload.Topics, []string{"access", "update"}) {
-		t.Fatalf("invalidate topics = %v, want [access update]", invPayload.Topics)
-	}
+	assertDashboardReadStreamTopics(t, r, srv, rawStore, broker)
 }

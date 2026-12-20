@@ -13,8 +13,8 @@ import (
 	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
-func TestMCPServerStdioProtocolAndTools(t *testing.T) {
-	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newStdioTestAPIServer() *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/diagnostics/brief":
 			_ = json.NewEncoder(w).Encode(generated.DiagnosticBriefResponse{
@@ -51,6 +51,10 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
+}
+
+func TestMCPServerStdioProtocolAndTools(t *testing.T) {
+	apiSrv := newStdioTestAPIServer()
 	defer apiSrv.Close()
 
 	cli := railclient.New(apiSrv.URL, "mrk_test", apiSrv.Client())
@@ -126,9 +130,9 @@ func TestMCPServerInitializeVersionNegotiationAndHandleMessage(t *testing.T) {
 	srv := New(nil, "v0.9.0-test")
 
 	cases := []struct {
-		name            string
-		params          string
-		wantNegotiated  string
+		name           string
+		params         string
+		wantNegotiated string
 	}{
 		{"omitted defaults to legacy 2024-11-05", `{}`, "2024-11-05"},
 		{"explicit 2024-11-05 echoed", `{"protocolVersion":"2024-11-05"}`, "2024-11-05"},
