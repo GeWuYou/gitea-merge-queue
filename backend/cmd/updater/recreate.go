@@ -218,11 +218,13 @@ func (e *Executor) defaultCleanup() bool {
 func (e *Executor) cleanupOldArtifacts(ctx context.Context, rollbackName, oldImageID string) updater.CleanupSummary {
 	var summary updater.CleanupSummary
 
+	removedContainers := map[string]struct{}{}
 	if err := e.docker.RemoveContainer(ctx, rollbackName, true); err != nil {
 		e.logger.Warn("failed to remove rollback container", "container", rollbackName, "error", err)
 		summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove rollback container %s: %v", rollbackName, err))
 	} else {
 		summary.RemovedContainers++
+		removedContainers[rollbackName] = struct{}{}
 	}
 
 	orphanRe := regexp.MustCompile(`^` + regexp.QuoteMeta(e.targetContainer) + `-rollback-[0-9]+$`)
@@ -254,6 +256,7 @@ func (e *Executor) cleanupOldArtifacts(ctx context.Context, rollbackName, oldIma
 				summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove orphan container %s: %v", matchedName, rmErr))
 			} else {
 				summary.RemovedContainers++
+				removedContainers[matchedName] = struct{}{}
 			}
 		}
 	}
@@ -271,6 +274,24 @@ func (e *Executor) cleanupOldArtifacts(ctx context.Context, rollbackName, oldIma
 		return summary
 	}
 
+	inUseImageIDs := map[string]struct{}{newImageID: {}}
+	for _, c := range containers {
+		wasRemoved := false
+		for _, rawName := range c.Names {
+			name := strings.TrimPrefix(strings.TrimSpace(rawName), "/")
+			if _, ok := removedContainers[name]; ok {
+				wasRemoved = true
+				break
+			}
+		}
+		if wasRemoved {
+			continue
+		}
+		if cid := strings.TrimSpace(c.ImageID); cid != "" {
+			inUseImageIDs[cid] = struct{}{}
+		}
+	}
+
 	images, err := e.docker.ListImages(ctx)
 	if err != nil {
 		e.logger.Warn("failed to list images for cleanup", "error", err)
@@ -280,42 +301,62 @@ func (e *Executor) cleanupOldArtifacts(ctx context.Context, rollbackName, oldIma
 
 	tagPrefix := strings.TrimSpace(e.allowedImage) + ":"
 	digestPrefix := strings.TrimSpace(e.allowedImage) + "@"
+	expectedSource := sourceURLForAllowedImage(e.allowedImage)
 	for _, img := range images {
 		imgID := strings.TrimSpace(img.ID)
-		if imgID == "" || imgID == newImageID {
+		if imgID == "" {
+			continue
+		}
+		if _, inUse := inUseImageIDs[imgID]; inUse {
 			continue
 		}
 		var matchingTags []string
+		var matchingDigestRefs []string
 		hasForeignTags := false
 		for _, rawTag := range img.RepoTags {
 			tag := strings.TrimSpace(rawTag)
 			if tag == "" || tag == "<none>:<none>" {
 				continue
 			}
-			if strings.HasPrefix(tag, tagPrefix) {
+			switch {
+			case strings.HasPrefix(tag, tagPrefix):
 				matchingTags = append(matchingTags, tag)
-			} else {
+			case strings.HasPrefix(tag, digestPrefix):
+				// Docker 29+ containerd image store includes pulled-by-digest refs in RepoTags.
+				matchingDigestRefs = append(matchingDigestRefs, tag)
+			default:
 				hasForeignTags = true
 			}
 		}
 		hasMatchingDigest := false
+		hasForeignDigests := false
 		for _, rawDigest := range img.RepoDigests {
-			if strings.HasPrefix(strings.TrimSpace(rawDigest), digestPrefix) {
+			dig := strings.TrimSpace(rawDigest)
+			if dig == "" || dig == "<none>@<none>" {
+				continue
+			}
+			if strings.HasPrefix(dig, digestPrefix) {
 				hasMatchingDigest = true
-				break
+			} else {
+				hasForeignDigests = true
 			}
 		}
-		isCandidate := (oldImageID != "" && imgID == oldImageID) || len(matchingTags) > 0 || hasMatchingDigest
+		refsToRemove := append(matchingTags, matchingDigestRefs...)
+		imgSource := strings.TrimRight(strings.TrimSpace(img.Labels["org.opencontainers.image.source"]), "/")
+		matchesDanglingSource := len(refsToRemove) == 0 && !hasForeignTags && !hasMatchingDigest && !hasForeignDigests &&
+			expectedSource != "" && strings.EqualFold(imgSource, expectedSource)
+
+		isCandidate := (oldImageID != "" && imgID == oldImageID) || len(refsToRemove) > 0 || hasMatchingDigest || matchesDanglingSource
 		if !isCandidate {
 			continue
 		}
 
 		anyTagRemoved := false
-		for _, tag := range matchingTags {
-			removed, conflict, rmErr := e.docker.RemoveImage(ctx, tag)
+		for _, ref := range refsToRemove {
+			removed, conflict, rmErr := e.docker.RemoveImage(ctx, ref)
 			if rmErr != nil {
-				e.logger.Warn("failed to untag old image", "tag", tag, "error", rmErr)
-				summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove image tag %s: %v", tag, rmErr))
+				e.logger.Warn("failed to untag old image", "ref", ref, "error", rmErr)
+				summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove image ref %s: %v", ref, rmErr))
 				continue
 			}
 			if conflict {
@@ -325,7 +366,7 @@ func (e *Executor) cleanupOldArtifacts(ctx context.Context, rollbackName, oldIma
 				anyTagRemoved = true
 			}
 		}
-		if hasForeignTags {
+		if hasForeignTags || hasForeignDigests {
 			continue
 		}
 		idRemoved, idConflict, rmErr := e.docker.RemoveImage(ctx, imgID)
@@ -339,6 +380,15 @@ func (e *Executor) cleanupOldArtifacts(ctx context.Context, rollbackName, oldIma
 		}
 	}
 	return summary
+}
+
+// sourceURLForAllowedImage derives the canonical GitHub OCI source label for ghcr.io/<owner>/<repo> images.
+func sourceURLForAllowedImage(allowedImage string) string {
+	parts := strings.Split(strings.Trim(strings.TrimSpace(allowedImage), "/"), "/")
+	if len(parts) != 3 || !strings.EqualFold(parts[0], "ghcr.io") || parts[1] == "" || parts[2] == "" {
+		return ""
+	}
+	return strings.ToLower("https://github.com/" + parts[1] + "/" + parts[2])
 }
 
 type extraNetwork struct {

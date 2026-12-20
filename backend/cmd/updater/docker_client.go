@@ -192,9 +192,10 @@ type ContainerSummary struct {
 
 // ImageSummary captures the subset of GET /images/json fields needed for scoped image cleanup.
 type ImageSummary struct {
-	ID          string   `json:"Id"`
-	RepoTags    []string `json:"RepoTags"`
-	RepoDigests []string `json:"RepoDigests"`
+	ID          string            `json:"Id"`
+	RepoTags    []string          `json:"RepoTags"`
+	RepoDigests []string          `json:"RepoDigests"`
+	Labels      map[string]string `json:"Labels"`
 }
 
 // EndpointConfig preserves network aliases and optional IPAM settings on recreate.
