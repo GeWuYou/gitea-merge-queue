@@ -8,6 +8,7 @@ import (
 // NamingSlot identifies a configurable MergeRail text template slot.
 type NamingSlot string
 
+// Supported configurable MergeRail text template slots.
 const (
 	SlotCandidatePRTitle  NamingSlot = "candidate_pr_title"
 	SlotMergeCommitTitle  NamingSlot = "merge_commit_title"
@@ -19,6 +20,7 @@ const (
 // NamingSource identifies which configuration layer provided a resolved template.
 type NamingSource string
 
+// Configuration layers that can supply a resolved naming template.
 const (
 	NamingSourceDefault  NamingSource = "default"
 	NamingSourceGlobal   NamingSource = "global"
@@ -120,6 +122,7 @@ func (e NamingValidationErrors) Unwrap() error {
 	return ErrInvalidPolicy
 }
 
+// Built-in default template strings for each naming slot.
 const (
 	DefaultCandidatePRTitleTemplate  = "[MergeRail] {kind} {ref} · {members} → {base}"
 	DefaultMergeCommitTitleTemplate  = "Merge pull request '{title}' ({pr}) from {head} into {base}"

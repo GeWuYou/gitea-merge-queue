@@ -116,7 +116,19 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 	}
 	webAdmin := actorFromUserWithCap(adminUser, "jwt", "web-fam", "web", "", nil)
 
-	// 1. Dynamic client registration (RFC 7591).
+	verifier := "mcp-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
+	challenge := ComputePKCES256Challenge(verifier)
+	r := httptest.NewRequest(http.MethodGet, "https://mq.example.com/oauth/authorize", nil)
+
+	client, anonClient := testMCPOAuthRegisterClients(ctx, t, svc)
+	reqID := testMCPOAuthStartAuthorize(ctx, t, svc, client, challenge, r)
+	pair1 := testMCPOAuthApproveAndExchange(ctx, t, svc, webAdmin, client, anonClient, reqID, verifier)
+	testMCPOAuthAudienceAndRefresh(ctx, t, svc, pair1)
+	testMCPOAuthDenyAndAudits(ctx, t, st, svc, webAdmin, client, challenge, r)
+}
+
+func testMCPOAuthRegisterClients(ctx context.Context, t *testing.T, svc *Service) (domain.OAuthClient, domain.OAuthClient) {
+	t.Helper()
 	client, err := svc.RegisterOAuthClient(ctx, OAuthClientRegistrationRequest{
 		ClientName:   "Cursor MCP",
 		RedirectURIs: []string{"cursor://anysphere.cursor-mcp/oauth/callback?from=mcp"},
@@ -128,7 +140,6 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 		t.Fatalf("unexpected client_id format: %q", client.ClientID)
 	}
 
-	// Default client_name fallback and invalid redirect_uri rejection.
 	anonClient, err := svc.RegisterOAuthClient(ctx, OAuthClientRegistrationRequest{
 		RedirectURIs: []string{"http://127.0.0.1:41234/cb"},
 	})
@@ -140,12 +151,11 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 	}); !errors.Is(err, domain.ErrInvalidPolicy) {
 		t.Fatalf("expected ErrInvalidPolicy for javascript redirect_uri, got %v", err)
 	}
+	return client, anonClient
+}
 
-	// 2. StartMCPOAuthAuthorize rejects unknown client or unregistered redirect WITHOUT validatedRedirectURI!
-	verifier := "mcp-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
-	challenge := ComputePKCES256Challenge(verifier)
-	r := httptest.NewRequest(http.MethodGet, "https://mq.example.com/oauth/authorize", nil)
-
+func testMCPOAuthStartAuthorize(ctx context.Context, t *testing.T, svc *Service, client domain.OAuthClient, challenge string, r *http.Request) string {
+	t.Helper()
 	_, oauthErr, validRedir, err := svc.StartMCPOAuthAuthorize(ctx, MCPOAuthAuthorizeParams{
 		ClientID:            "mr_mcp_unknown",
 		RedirectURI:         "https://evil.example.com/cb",
@@ -168,7 +178,6 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 		t.Fatalf("unregistered redirect_uri must fail with empty validatedRedirectURI, got oauthErr=%v validRedir=%q err=%v", oauthErr, validRedir, err)
 	}
 
-	// Wrong resource on valid client+redirect returns OAuthError WITH validatedRedirectURI so caller redirects safely.
 	_, oauthErr, validRedir, err = svc.StartMCPOAuthAuthorize(ctx, MCPOAuthAuthorizeParams{
 		ClientID:            client.ClientID,
 		RedirectURI:         client.RedirectURIs[0],
@@ -181,7 +190,6 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 		t.Fatalf("wrong resource expected invalid_target with validated redirect, got oauthErr=%+v validRedir=%q err=%v", oauthErr, validRedir, err)
 	}
 
-	// Valid authorize request.
 	authPageURL, oauthErr, validRedir, err := svc.StartMCPOAuthAuthorize(ctx, MCPOAuthAuthorizeParams{
 		ClientID:            client.ClientID,
 		RedirectURI:         client.RedirectURIs[0],
@@ -201,8 +209,18 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 	if err != nil || pending.Mode() != "oauth_redirect" || pending.RequestedPreset != "operator" || pending.OAuthResource != "https://mq.example.com/mcp" {
 		t.Fatalf("unexpected pending request: %+v err=%v", pending, err)
 	}
+	return reqID
+}
 
-	// 3. Approve consent -> preserves existing redirect query params and adds code + state.
+func testMCPOAuthApproveAndExchange(
+	ctx context.Context,
+	t *testing.T,
+	svc *Service,
+	webAdmin Actor,
+	client, anonClient domain.OAuthClient,
+	reqID, verifier string,
+) TokenPair {
+	t.Helper()
 	approveRes, err := svc.ApproveCLIAuthRequest(ctx, reqID, webAdmin, RoleOperator, []string{"dashboard.read", "queues.read"}, 14)
 	if err != nil {
 		t.Fatalf("ApproveCLIAuthRequest: %v", err)
@@ -219,12 +237,9 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 	}
 	code := cbURL.Query().Get("code")
 
-	// Cross-flow guard: CLI ExchangeCLIAuthCode must reject mcp_oauth code.
 	if _, err := svc.ExchangeCLIAuthCode(ctx, code, verifier, "CLI", "127.0.0.1"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("ExchangeCLIAuthCode must reject mcp_oauth code, got %v", err)
 	}
-
-	// Wrong client_id or redirect_uri or verifier fails without consuming!
 	if _, oErr, _ := svc.ExchangeMCPOAuthCode(ctx, anonClient.ClientID, code, verifier, client.RedirectURIs[0], "", "MCP", "10.0.0.5"); oErr == nil || oErr.Code != "invalid_grant" {
 		t.Fatalf("wrong client_id expected invalid_grant, got %+v", oErr)
 	}
@@ -232,7 +247,6 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 		t.Fatalf("wrong verifier expected invalid_grant, got %+v", oErr)
 	}
 
-	// Valid code exchange succeeds.
 	pair1, oErr, err := svc.ExchangeMCPOAuthCode(ctx, client.ClientID, code, verifier, client.RedirectURIs[0], "https://mq.example.com/mcp", "Cursor/1.0", "10.0.0.5")
 	if err != nil || oErr != nil {
 		t.Fatalf("ExchangeMCPOAuthCode failed: oErr=%+v err=%v", oErr, err)
@@ -240,14 +254,14 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 	if pair1.Actor.SessionKind != "mcp" || pair1.Actor.Role != RoleOperator || len(pair1.Actor.Capabilities) != 2 {
 		t.Fatalf("unexpected MCP actor: %+v", pair1.Actor)
 	}
-
-	// One-time code cannot be exchanged twice.
 	if _, oErr, _ := svc.ExchangeMCPOAuthCode(ctx, client.ClientID, code, verifier, client.RedirectURIs[0], "", "Cursor/1.0", "10.0.0.5"); oErr == nil || oErr.Code != "invalid_grant" {
 		t.Fatalf("second code exchange expected invalid_grant, got %+v", oErr)
 	}
+	return pair1
+}
 
-	// 4. Audience isolation (RFC 8707):
-	// MCP Access JWT MUST be rejected by AuthenticateRequest (/api/v1/*).
+func testMCPOAuthAudienceAndRefresh(ctx context.Context, t *testing.T, svc *Service, pair1 TokenPair) {
+	t.Helper()
 	makeGinReq := func(tok string) *gin.Context {
 		rec := httptest.NewRecorder()
 		gc, _ := gin.CreateTestContext(rec)
@@ -258,8 +272,6 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 	if _, err := svc.AuthenticateRequest(makeGinReq(pair1.AccessToken)); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("AuthenticateRequest (/api/v1/*) must reject MCP-audience JWT, got %v", err)
 	}
-
-	// AuthenticateMCPRequest accepts matching audience (normalized) and rejects mismatched audience.
 	mcpActor, err := svc.AuthenticateMCPRequest(makeGinReq(pair1.AccessToken), "https://MQ.EXAMPLE.COM:443/mcp/")
 	if err != nil || mcpActor.SessionKind != "mcp" || mcpActor.Role != RoleOperator {
 		t.Fatalf("AuthenticateMCPRequest failed: actor=%+v err=%v", mcpActor, err)
@@ -268,7 +280,6 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 		t.Fatalf("AuthenticateMCPRequest must reject mismatched audience, got %v", err)
 	}
 
-	// Standard web JWT (empty aud) MUST be rejected on /mcp!
 	webPair, err := svc.LoginWithAdminToken(ctx, "admin-secret", "Browser", "127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
@@ -276,21 +287,16 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 	if _, err := svc.AuthenticateMCPRequest(makeGinReq(webPair.AccessToken), "https://mq.example.com/mcp"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("AuthenticateMCPRequest must reject non-MCP web JWT, got %v", err)
 	}
-
-	// MCP actor cannot approve or deny CLI/MCP consent requests!
 	if err := requireInteractiveConsentActor(*mcpActor); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("MCP actor must not be allowed to approve/deny consent requests, got %v", err)
 	}
 
-	// 5. Refresh isolation & replay reuse detection.
-	// Web refresh token rejected on RefreshMCPOAuthToken without consuming it.
 	if _, oErr, _ := svc.RefreshMCPOAuthToken(ctx, webPair.RefreshToken, "https://mq.example.com/mcp", "MCP", "10.0.0.5"); oErr == nil || oErr.Code != "invalid_grant" {
 		t.Fatalf("RefreshMCPOAuthToken must reject web refresh token, got %+v", oErr)
 	}
 	if _, err := svc.Refresh(ctx, webPair.RefreshToken, "Browser", "127.0.0.1"); err != nil {
 		t.Fatalf("web refresh token should remain intact after rejected MCP refresh: %v", err)
 	}
-	// MCP refresh token rejected on web Refresh and RefreshCLI without consuming it.
 	if _, err := svc.Refresh(ctx, pair1.RefreshToken, "Browser", "127.0.0.1"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("web Refresh must reject MCP refresh token, got %v", err)
 	}
@@ -298,20 +304,29 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 		t.Fatalf("RefreshCLI must reject MCP refresh token, got %v", err)
 	}
 
-	// Rotate MCP refresh token.
 	pair2, oErr, err := svc.RefreshMCPOAuthToken(ctx, pair1.RefreshToken, "https://mq.example.com/mcp", "Cursor/1.0", "10.0.0.5")
 	if err != nil || oErr != nil || pair2.RefreshToken == pair1.RefreshToken {
 		t.Fatalf("RefreshMCPOAuthToken failed: oErr=%+v err=%v", oErr, err)
 	}
-	// Replaying pair1.RefreshToken revokes entire session family -> pair2.AccessToken is immediately invalid!
 	if _, oErr, _ := svc.RefreshMCPOAuthToken(ctx, pair1.RefreshToken, "https://mq.example.com/mcp", "Attacker", "10.0.0.9"); oErr == nil || oErr.Code != "invalid_grant" {
 		t.Fatalf("replayed MCP refresh token expected invalid_grant, got %+v", oErr)
 	}
 	if _, err := svc.AuthenticateMCPRequest(makeGinReq(pair2.AccessToken), "https://mq.example.com/mcp"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("expected pair2 AccessToken immediately revoked after replay, got %v", err)
 	}
+}
 
-	// 6. Deny flow produces OAuth error callback_url with error=access_denied and state.
+func testMCPOAuthDenyAndAudits(
+	ctx context.Context,
+	t *testing.T,
+	st store.Store,
+	svc *Service,
+	webAdmin Actor,
+	client domain.OAuthClient,
+	challenge string,
+	r *http.Request,
+) {
+	t.Helper()
 	denyPageURL, _, _, err := svc.StartMCPOAuthAuthorize(ctx, MCPOAuthAuthorizeParams{
 		ClientID:            client.ClientID,
 		RedirectURI:         client.RedirectURIs[0],
@@ -336,7 +351,6 @@ func TestMCPOAuthFullFlowAudienceIsolationAndRefreshReuse(t *testing.T) {
 		t.Fatalf("unexpected deny callback URL: %s", denyRes.CallbackURL)
 	}
 
-	// Security audit trail includes MCP client registration, approval, denial, exchange, and replay revocation.
 	audits, _, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Limit: 50})
 	if err != nil {
 		t.Fatal(err)

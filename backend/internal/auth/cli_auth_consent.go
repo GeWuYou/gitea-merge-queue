@@ -1,0 +1,268 @@
+package auth
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/GeWuYou/mergerail/internal/domain"
+)
+
+func requireInteractiveConsentActor(actor Actor) error {
+	if actor.AuthMethod == "api_token" || actor.SessionKind == "cli" || actor.SessionKind == "mcp" {
+		return fmt.Errorf("%w: CLI authorization requests may only be approved or denied from an interactive browser session", domain.ErrForbidden)
+	}
+	return nil
+}
+
+// ApproveCLIAuthRequest approves a pending CLI authorization request with strict anti-privilege-escalation checks.
+func (s *Service) ApproveCLIAuthRequest(
+	ctx context.Context,
+	id string,
+	actor Actor,
+	role Role,
+	scopes []string,
+	expiresInDays int,
+) (CLIAuthApproveResult, error) {
+	cleanScopes, err := validateCLIApprovalGrant(actor, role, scopes)
+	if err != nil {
+		return CLIAuthApproveResult{}, err
+	}
+	expiresInDays = s.clampCLIRefreshDays(expiresInDays)
+
+	existing, err := s.loadPendingCLIAuthRequest(ctx, id)
+	if err != nil {
+		return CLIAuthApproveResult{}, err
+	}
+	userID, err := s.resolveApprovingUserID(ctx, actor)
+	if err != nil {
+		return CLIAuthApproveResult{}, err
+	}
+
+	now := s.now()
+	var authCode, authCodeHash string
+	authCodeExpiresAt := now.Add(CLIAuthCodeTTL)
+	if existing.Mode() == "loopback" || existing.Mode() == "oauth_redirect" {
+		authCode, err = randomTokenString(32)
+		if err != nil {
+			return CLIAuthApproveResult{}, err
+		}
+		authCodeHash = hashSecret(authCode)
+	}
+
+	updated, err := s.store.ApproveCLIAuthRequest(
+		ctx, existing.ID, userID, string(role), cleanScopes, expiresInDays,
+		authCodeHash, authCodeExpiresAt,
+	)
+	if err != nil {
+		return CLIAuthApproveResult{}, err
+	}
+
+	mode := updated.Mode()
+	callbackURL := buildApprovalCallbackURL(updated, mode, authCode)
+	s.auditCLIApproval(ctx, actor, updated, mode, role, cleanScopes, expiresInDays)
+
+	return CLIAuthApproveResult{
+		Mode:        mode,
+		CallbackURL: callbackURL,
+	}, nil
+}
+
+func validateCLIApprovalGrant(actor Actor, role Role, scopes []string) ([]string, error) {
+	if err := requireInteractiveConsentActor(actor); err != nil {
+		return nil, err
+	}
+	if !IsValidRole(string(role)) {
+		return nil, fmt.Errorf("%w: invalid role %q", domain.ErrInvalidPolicy, role)
+	}
+	// Anti-privilege-escalation: never approve above the approving actor's own role.
+	if roleRank(role) > roleRank(actor.Role) {
+		return nil, fmt.Errorf("%w: cannot approve CLI session above your own role", domain.ErrForbidden)
+	}
+
+	cleanScopes := make([]string, 0, len(scopes))
+	seen := make(map[string]bool, len(scopes))
+	for _, raw := range scopes {
+		sc := strings.TrimSpace(raw)
+		if sc == "" || seen[sc] {
+			continue
+		}
+		if !IsValidCapability(sc) {
+			return nil, fmt.Errorf("%w: unknown capability scope %q", domain.ErrInvalidPolicy, sc)
+		}
+		seen[sc] = true
+		cleanScopes = append(cleanScopes, sc)
+	}
+
+	// Verify the approving actor actually holds every effective capability being granted.
+	for _, capNeeded := range ResolveEffectiveCapabilities(role, cleanScopes) {
+		if err := Authorize(&actor, capNeeded); err != nil {
+			return nil, fmt.Errorf("%w: cannot grant capability %s that you do not hold", domain.ErrForbidden, capNeeded)
+		}
+	}
+	return cleanScopes, nil
+}
+
+func (s *Service) loadPendingCLIAuthRequest(ctx context.Context, id string) (*domain.CLIAuthRequest, error) {
+	existing, err := s.store.GetCLIAuthRequestByID(ctx, strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, fmt.Errorf("%w: cli auth request", domain.ErrNotFound)
+	}
+	if existing.Status != domain.CLIAuthStatusPending {
+		return nil, fmt.Errorf("%w: authorization request is already %s", domain.ErrVersionConflict, existing.Status)
+	}
+	if s.now().After(existing.ExpiresAt) {
+		return nil, fmt.Errorf("%w: authorization request expired", domain.ErrVersionConflict)
+	}
+	return existing, nil
+}
+
+func (s *Service) resolveApprovingUserID(ctx context.Context, actor Actor) (string, error) {
+	if actor.UserID != "" {
+		return actor.UserID, nil
+	}
+	u, err := s.store.EnsureBreakGlassUser(ctx)
+	if err != nil {
+		return "", err
+	}
+	return u.ID, nil
+}
+
+func buildApprovalCallbackURL(updated domain.CLIAuthRequest, mode, authCode string) string {
+	switch mode {
+	case "loopback":
+		q := url.Values{}
+		q.Set("code", authCode)
+		q.Set("state", updated.ID)
+		return updated.LoopbackURI + "?" + q.Encode()
+	case "oauth_redirect":
+		return appendOAuthCallbackParams(updated.LoopbackURI, map[string]string{
+			"code":  authCode,
+			"state": updated.OAuthState,
+		})
+	default:
+		return ""
+	}
+}
+
+func (s *Service) auditCLIApproval(
+	ctx context.Context,
+	actor Actor,
+	updated domain.CLIAuthRequest,
+	mode string,
+	role Role,
+	cleanScopes []string,
+	expiresInDays int,
+) {
+	scopeSummary := "all role capabilities"
+	if len(cleanScopes) > 0 {
+		scopeSummary = strings.Join(cleanScopes, ",")
+	}
+	actorType, actorID, actorName := ActorAuditIdentity(&actor)
+	if mode == "oauth_redirect" {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:   domain.AuditCategoryAuth,
+			Action:     domain.AuditActionMCPApproved,
+			Result:     domain.AuditResultSuccess,
+			ActorType:  actorType,
+			ActorID:    actorID,
+			ActorName:  actorName,
+			TargetType: "mcp_oauth",
+			TargetID:   shortID(updated.ID),
+			Summary:    fmt.Sprintf("Approved MCP OAuth session for %q (role=%s, ttl=%dd, scopes=%s)", updated.ClientName, role, expiresInDays, scopeSummary),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{
+				"client_name": updated.ClientName,
+				"client_id":   updated.OAuthClientID,
+				"mode":        mode,
+				"role":        string(role),
+				"ttl_days":    expiresInDays,
+				"scopes":      cleanScopes,
+			}),
+		})
+		return
+	}
+	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:   domain.AuditCategoryAuth,
+		Action:     domain.AuditActionCLIApproved,
+		Result:     domain.AuditResultSuccess,
+		ActorType:  actorType,
+		ActorID:    actorID,
+		ActorName:  actorName,
+		TargetType: "cli_auth",
+		TargetID:   shortID(updated.ID),
+		Summary:    fmt.Sprintf("Approved CLI session for %q (mode=%s, role=%s, ttl=%dd, scopes=%s)", updated.ClientName, mode, role, expiresInDays, scopeSummary),
+		MetadataJSON: MarshalAuditMetadata(map[string]any{
+			"client_name": updated.ClientName,
+			"mode":        mode,
+			"role":        string(role),
+			"ttl_days":    expiresInDays,
+			"scopes":      cleanScopes,
+		}),
+	})
+}
+
+// DenyCLIAuthRequest rejects a pending CLI authorization request.
+func (s *Service) DenyCLIAuthRequest(ctx context.Context, id string, actor Actor) error {
+	_, err := s.DenyCLIAuthRequestWithResult(ctx, id, actor)
+	return err
+}
+
+// DenyCLIAuthRequestWithResult rejects a pending CLI/MCP authorization request and returns any OAuth error callback URL.
+func (s *Service) DenyCLIAuthRequestWithResult(ctx context.Context, id string, actor Actor) (CLIAuthDenyResult, error) {
+	if err := requireInteractiveConsentActor(actor); err != nil {
+		return CLIAuthDenyResult{}, err
+	}
+	existing, err := s.store.GetCLIAuthRequestByID(ctx, strings.TrimSpace(id))
+	if err != nil {
+		return CLIAuthDenyResult{}, err
+	}
+	if existing == nil {
+		return CLIAuthDenyResult{}, fmt.Errorf("%w: cli auth request", domain.ErrNotFound)
+	}
+	if existing.Status == domain.CLIAuthStatusPending && s.now().After(existing.ExpiresAt) {
+		return CLIAuthDenyResult{}, fmt.Errorf("%w: authorization request expired", domain.ErrVersionConflict)
+	}
+	if err := s.store.DenyCLIAuthRequest(ctx, existing.ID); err != nil {
+		return CLIAuthDenyResult{}, err
+	}
+	actorType, actorID, actorName := ActorAuditIdentity(&actor)
+	if existing.Mode() == "oauth_redirect" {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionMCPDenied,
+			Result:       domain.AuditResultDenied,
+			ActorType:    actorType,
+			ActorID:      actorID,
+			ActorName:    actorName,
+			TargetType:   "mcp_oauth",
+			TargetID:     shortID(existing.ID),
+			Summary:      fmt.Sprintf("Denied MCP OAuth authorization request %s for %q", shortID(existing.ID), existing.ClientName),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"client_name": existing.ClientName, "client_id": existing.OAuthClientID}),
+		})
+	} else {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionCLIDenied,
+			Result:       domain.AuditResultDenied,
+			ActorType:    actorType,
+			ActorID:      actorID,
+			ActorName:    actorName,
+			TargetType:   "cli_auth",
+			TargetID:     shortID(existing.ID),
+			Summary:      fmt.Sprintf("Denied CLI authorization request %s for %q", shortID(existing.ID), existing.ClientName),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"client_name": existing.ClientName, "mode": existing.Mode()}),
+		})
+	}
+	var res CLIAuthDenyResult
+	if existing.Mode() == "oauth_redirect" && strings.TrimSpace(existing.LoopbackURI) != "" {
+		res.CallbackURL = appendOAuthCallbackParams(existing.LoopbackURI, map[string]string{
+			"error": "access_denied",
+			"state": existing.OAuthState,
+		})
+	}
+	return res, nil
+}

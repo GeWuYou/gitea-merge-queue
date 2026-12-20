@@ -2,6 +2,7 @@ package domain
 
 import "fmt"
 
+// Speculative train depth limits.
 const (
 	MinSpeculativeDepth = 1
 	MaxSpeculativeDepth = 4

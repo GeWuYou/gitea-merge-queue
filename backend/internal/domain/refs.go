@@ -11,6 +11,7 @@ import (
 // RegistryStatus describes the lifecycle status of a registered identifier or enum value.
 type RegistryStatus string
 
+// Lifecycle statuses for registered identifiers and enum values.
 const (
 	RegistryStatusActive   RegistryStatus = "active"
 	RegistryStatusReserved RegistryStatus = "reserved"
@@ -21,6 +22,7 @@ const (
 // Prefixes represent ID spaces (table/entity identity), never subtypes.
 type RefSpace string
 
+// Registered internal MergeRail reference prefixes.
 const (
 	RefSpaceCandidate  RefSpace = "B"
 	RefSpaceAttempt    RefSpace = "A"
@@ -34,6 +36,7 @@ const (
 // CandidateKind classifies the subtype of a candidate (B-<id>) independently of its prefix.
 type CandidateKind string
 
+// Registered candidate subtype enum values.
 const (
 	CandidateKindBatch    CandidateKind = "batch"
 	CandidateKindTrain    CandidateKind = "train"

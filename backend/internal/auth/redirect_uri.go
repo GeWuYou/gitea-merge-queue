@@ -69,49 +69,62 @@ func ValidateOAuthRedirectURI(raw string) (string, error) {
 		return "", fmt.Errorf("%w: redirect_uri must not contain userinfo or fragment", domain.ErrInvalidPolicy)
 	}
 
-	scheme := strings.ToLower(u.Scheme)
-	switch scheme {
+	switch strings.ToLower(u.Scheme) {
 	case "http":
-		if u.Opaque != "" {
-			return "", fmt.Errorf("%w: invalid http redirect_uri", domain.ErrInvalidPolicy)
-		}
-		host, portStr, splitErr := net.SplitHostPort(u.Host)
-		if splitErr != nil {
-			return "", fmt.Errorf("%w: loopback http redirect_uri must include an explicit port", domain.ErrInvalidPolicy)
-		}
-		hostLower := strings.ToLower(host)
-		if hostLower != "127.0.0.1" && hostLower != "localhost" && hostLower != "::1" {
-			return "", fmt.Errorf("%w: http redirect_uri is only allowed for loopback hosts (127.0.0.1, localhost, ::1)", domain.ErrInvalidPolicy)
-		}
-		port, pErr := strconv.Atoi(portStr)
-		if pErr != nil || strconv.Itoa(port) != portStr || port < 1 || port > 65535 {
-			return "", fmt.Errorf("%w: loopback redirect_uri port must be 1..65535", domain.ErrInvalidPolicy)
-		}
-		return raw, nil
-
+		return validateLoopbackHTTPRedirectURI(u, raw)
 	case "https":
-		if u.Opaque != "" {
-			return "", fmt.Errorf("%w: invalid https redirect_uri", domain.ErrInvalidPolicy)
-		}
-		hostname := u.Hostname()
-		if hostname == "" {
-			return "", fmt.Errorf("%w: https redirect_uri must include a non-empty host", domain.ErrInvalidPolicy)
-		}
-		if portStr := u.Port(); portStr != "" {
-			port, pErr := strconv.Atoi(portStr)
-			if pErr != nil || strconv.Itoa(port) != portStr || port < 1 || port > 65535 {
-				return "", fmt.Errorf("%w: https redirect_uri port must be 1..65535", domain.ErrInvalidPolicy)
-			}
-		}
-		return raw, nil
-
+		return validateHTTPSRedirectURI(u, raw)
 	case "cursor", "vscode", "vscode-insiders", "windsurf", "antigravity", "claude":
-		if u.Host == "" && strings.TrimLeft(u.Path, "/") == "" && strings.TrimSpace(u.Opaque) == "" {
-			return "", fmt.Errorf("%w: custom-scheme redirect_uri must include a host or path", domain.ErrInvalidPolicy)
-		}
-		return raw, nil
-
+		return validateCustomSchemeRedirectURI(u, raw)
 	default:
 		return "", fmt.Errorf("%w: unsupported redirect_uri scheme %q", domain.ErrInvalidPolicy, u.Scheme)
 	}
+}
+
+func validateLoopbackHTTPRedirectURI(u *url.URL, raw string) (string, error) {
+	if u.Opaque != "" {
+		return "", fmt.Errorf("%w: invalid http redirect_uri", domain.ErrInvalidPolicy)
+	}
+	host, portStr, splitErr := net.SplitHostPort(u.Host)
+	if splitErr != nil {
+		return "", fmt.Errorf("%w: loopback http redirect_uri must include an explicit port", domain.ErrInvalidPolicy)
+	}
+	hostLower := strings.ToLower(host)
+	if hostLower != "127.0.0.1" && hostLower != "localhost" && hostLower != "::1" {
+		return "", fmt.Errorf("%w: http redirect_uri is only allowed for loopback hosts (127.0.0.1, localhost, ::1)", domain.ErrInvalidPolicy)
+	}
+	if err := validateRedirectPort(portStr, "loopback"); err != nil {
+		return "", err
+	}
+	return raw, nil
+}
+
+func validateHTTPSRedirectURI(u *url.URL, raw string) (string, error) {
+	if u.Opaque != "" {
+		return "", fmt.Errorf("%w: invalid https redirect_uri", domain.ErrInvalidPolicy)
+	}
+	if u.Hostname() == "" {
+		return "", fmt.Errorf("%w: https redirect_uri must include a non-empty host", domain.ErrInvalidPolicy)
+	}
+	if portStr := u.Port(); portStr != "" {
+		if err := validateRedirectPort(portStr, "https"); err != nil {
+			return "", err
+		}
+	}
+	return raw, nil
+}
+
+func validateCustomSchemeRedirectURI(u *url.URL, raw string) (string, error) {
+	if u.Host == "" && strings.TrimLeft(u.Path, "/") == "" && strings.TrimSpace(u.Opaque) == "" {
+		return "", fmt.Errorf("%w: custom-scheme redirect_uri must include a host or path", domain.ErrInvalidPolicy)
+	}
+	return raw, nil
+}
+
+func validateRedirectPort(portStr, kind string) error {
+	port, err := strconv.Atoi(portStr)
+	if err != nil || strconv.Itoa(port) != portStr || port < 1 || port > 65535 {
+		return fmt.Errorf("%w: %s redirect_uri port must be 1..65535", domain.ErrInvalidPolicy, kind)
+	}
+	return nil
 }

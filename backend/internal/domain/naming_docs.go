@@ -72,9 +72,21 @@ func RenderNamingDocsMarkdown() string {
 	}
 
 	b.WriteString("\n## Built-In Presets\n\n")
-	sample := DefaultNamingSampleContext(CandidateKindBatch)
+	writeNamingPresetsMarkdown(&b, DefaultNamingSampleContext(CandidateKindBatch))
+
+	b.WriteString("## Configuration & AI-Native Controls\n\n")
+	b.WriteString("### Repository `.mergerail.toml`\n\n")
+	b.WriteString("```toml\n[naming]\ncandidate_pr_title = \"chore(merge-queue): verify {members} on {base} ({ref})\"\nmerge_commit_title = \"Merge pull request '{title}' ({pr}) from {head} into {base}\"\nmerge_commit_body = \"\" # Set empty string to disable MergeRail trailers\nsquash_commit_title = \"{title} ({pr})\"\nsquash_commit_body = \"{trailers}\"\n```\n\n")
+	b.WriteString("### MCP Tools, CLI & HTTP API\n\n")
+	b.WriteString("- **MCP**: `mq_get_naming`, `mq_preview_naming`, `mq_set_naming`\n")
+	b.WriteString("- **CLI**: `mergerail naming show [--repo owner/repo] [--json]`, `mergerail naming preview --slot <slot> --template <tpl> [--json]`, `mergerail naming set --scope global|repo [--repo owner/repo] [--dry-run] [--json]`\n")
+	b.WriteString("- **HTTP API**: `GET /api/v1/naming/catalog`, `POST /api/v1/naming/preview`, `PATCH /api/v1/naming`\n")
+	return b.String()
+}
+
+func writeNamingPresetsMarkdown(b *strings.Builder, sample NamingRenderContext) {
 	for _, preset := range NamingPresets() {
-		fmt.Fprintf(&b, "### `%s` — %s\n\n%s\n\n", preset.ID, preset.Name, preset.Description)
+		fmt.Fprintf(b, "### `%s` — %s\n\n%s\n\n", preset.ID, preset.Name, preset.Description)
 		b.WriteString("| Slot | Template | Rendered Example |\n")
 		b.WriteString("| --- | --- | --- |\n")
 		for _, slot := range AllNamingSlots() {
@@ -89,19 +101,10 @@ func RenderNamingDocsMarkdown() string {
 			if rendered == "" {
 				rendered = "(empty)"
 			}
-			fmt.Fprintf(&b, "| `%s` | `%s` | `%s` |\n", slot, escapeMarkdownTable(tpl), escapeMarkdownTable(rendered))
+			fmt.Fprintf(b, "| `%s` | `%s` | `%s` |\n", slot, escapeMarkdownTable(tpl), escapeMarkdownTable(rendered))
 		}
 		b.WriteString("\n")
 	}
-
-	b.WriteString("## Configuration & AI-Native Controls\n\n")
-	b.WriteString("### Repository `.mergerail.toml`\n\n")
-	b.WriteString("```toml\n[naming]\ncandidate_pr_title = \"chore(merge-queue): verify {members} on {base} ({ref})\"\nmerge_commit_title = \"Merge pull request '{title}' ({pr}) from {head} into {base}\"\nmerge_commit_body = \"\" # Set empty string to disable MergeRail trailers\nsquash_commit_title = \"{title} ({pr})\"\nsquash_commit_body = \"{trailers}\"\n```\n\n")
-	b.WriteString("### MCP Tools, CLI & HTTP API\n\n")
-	b.WriteString("- **MCP**: `mq_get_naming`, `mq_preview_naming`, `mq_set_naming`\n")
-	b.WriteString("- **CLI**: `mergerail naming show [--repo owner/repo] [--json]`, `mergerail naming preview --slot <slot> --template <tpl> [--json]`, `mergerail naming set --scope global|repo [--repo owner/repo] [--dry-run] [--json]`\n")
-	b.WriteString("- **HTTP API**: `GET /api/v1/naming/catalog`, `POST /api/v1/naming/preview`, `PATCH /api/v1/naming`\n")
-	return b.String()
 }
 
 func escapeMarkdownTable(s string) string {

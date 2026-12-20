@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+// Sentinel errors returned when an update cannot be verified or dispatched.
 var (
 	ErrExecutorDisabled   = errors.New("automatic update executor is not configured")
 	ErrManifestUnverified = errors.New("target release does not have a verified release manifest")
@@ -23,6 +24,7 @@ type BuildInfo struct {
 // OperationState mirrors OpenAPI UpdateOperationState.
 type OperationState string
 
+// Lifecycle states for an update operation persisted in status.json.
 const (
 	StateIdle       OperationState = "idle"
 	StateBackingUp  OperationState = "backing_up"
@@ -92,27 +94,27 @@ type ManifestImage struct {
 
 // Info aggregates current build metadata, upstream release discovery, and operation state.
 type Info struct {
-	CurrentVersion   string
-	GitCommit        string
-	BuildTime        string
+	CurrentVersion      string
+	GitCommit           string
+	BuildTime           string
 	Channel             string
 	CheckEnabled        bool
 	CleanupOldArtifacts bool
 	UpdateAvailable     bool
-	LatestVersion    string
-	LatestTag        string
-	PublishedAt      *time.Time
-	ReleaseURL       string
-	ReleaseNotes     string
-	ImageRef         string
-	ImageDigest      string
-	ManifestVerified bool
-	ExecutorMode     string
-	CanApply         bool
-	ActiveHeads      int
-	LastCheckedAt    *time.Time
-	CheckError       string
-	Operation        OperationStatus
+	LatestVersion       string
+	LatestTag           string
+	PublishedAt         *time.Time
+	ReleaseURL          string
+	ReleaseNotes        string
+	ImageRef            string
+	ImageDigest         string
+	ManifestVerified    bool
+	ExecutorMode        string
+	CanApply            bool
+	ActiveHeads         int
+	LastCheckedAt       *time.Time
+	CheckError          string
+	Operation           OperationStatus
 }
 
 // ApplyRequest captures caller parameters for triggering an update.
