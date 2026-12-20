@@ -26,7 +26,7 @@ func IsRequestHTTPS(r *http.Request) bool {
 
 // SetRefreshCookie writes the rotating HttpOnly Refresh Token cookie scoped to /api/v1/auth.
 func SetRefreshCookie(w http.ResponseWriter, r *http.Request, token string, maxAgeSec int) {
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure mirrors IsRequestHTTPS(r) so local HTTP dev works while HTTPS enforces Secure
 		Name:     RefreshCookieName,
 		Value:    token,
 		Path:     RefreshCookiePath,
@@ -40,7 +40,7 @@ func SetRefreshCookie(w http.ResponseWriter, r *http.Request, token string, maxA
 // ClearRefreshCookie expires the Refresh Token cookie (plus legacy mq_session cookie).
 func ClearRefreshCookie(w http.ResponseWriter, r *http.Request) {
 	secure := IsRequestHTTPS(r)
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure mirrors IsRequestHTTPS(r) for cookie expiration
 		Name:     RefreshCookieName,
 		Value:    "",
 		Path:     RefreshCookiePath,
@@ -50,7 +50,7 @@ func ClearRefreshCookie(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 	})
 	// Clean up legacy v0.4 mq_session cookie if present.
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure mirrors IsRequestHTTPS(r) for legacy cookie expiration
 		Name:     "mq_session",
 		Value:    "",
 		Path:     "/",

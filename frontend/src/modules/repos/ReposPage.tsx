@@ -31,7 +31,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { AppSelect, ConfirmDialog, EmptyState, PageHeader, Tooltip, TooltipProvider } from '@/components/ui/controls'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn, formatDateTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -125,10 +131,7 @@ export function ReposPage() {
 
   const poolFilterOptions = useMemo(() => {
     const names = Array.from(new Set(repos.map((r) => r.pool_name).filter((n): n is string => Boolean(n)))).sort()
-    return [
-      { value: '', label: t.repos.filterPoolAll },
-      ...names.map((name) => ({ value: name, label: name })),
-    ]
+    return [{ value: '', label: t.repos.filterPoolAll }, ...names.map((name) => ({ value: name, label: name }))]
   }, [repos, t.repos.filterPoolAll])
 
   const searchAndPoolMatched = useMemo(() => {
@@ -253,9 +256,7 @@ export function ReposPage() {
               <>
                 {r.enrollment_mode && (
                   <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
-                    {r.enrollment_mode === 'auto_ready'
-                      ? t.dashboard.enrollmentAutoReady
-                      : t.dashboard.enrollmentLabel}
+                    {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
                   </Badge>
                 )}
                 {r.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
@@ -300,9 +301,7 @@ export function ReposPage() {
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {t.repos.outdatedBlock}
                 </Badge>
-                <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>
-                  {t.repos.adminBlock}
-                </Badge>
+                <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>{t.repos.adminBlock}</Badge>
               </>
             ) : (
               <Badge variant="danger">
@@ -340,11 +339,7 @@ export function ReposPage() {
         cellClassName: 'whitespace-nowrap',
         render: (r) => (
           <div className="inline-flex items-center justify-end gap-1.5">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={(event) => openOnboarding(r.full_name, event.currentTarget)}
-            >
+            <Button size="sm" variant="outline" onClick={(event) => openOnboarding(r.full_name, event.currentTarget)}>
               <ClipboardCheck className="h-3.5 w-3.5" />
               {t.repos.onboarding.action}
             </Button>
@@ -356,26 +351,17 @@ export function ReposPage() {
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button
-                  size="iconSm"
-                  variant="ghost"
-                  aria-label={`${t.status.moreActions}: ${r.full_name}`}
-                >
+                <Button size="iconSm" variant="ghost" aria-label={`${t.status.moreActions}: ${r.full_name}`}>
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem
-                  onSelect={() => navigate(`/events?repo=${encodeURIComponent(r.full_name)}`)}
-                >
+                <DropdownMenuItem onSelect={() => navigate(`/events?repo=${encodeURIComponent(r.full_name)}`)}>
                   <ScrollText className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
                   <span>{t.repos.viewEvents}</span>
                 </DropdownMenuItem>
                 {canWriteRepos && (
-                  <DropdownMenuItem
-                    disabled={syncMut.isPending}
-                    onSelect={() => syncMut.mutate(r.full_name)}
-                  >
+                  <DropdownMenuItem disabled={syncMut.isPending} onSelect={() => syncMut.mutate(r.full_name)}>
                     <Tag className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
                     <span>{t.repos.syncLabels}</span>
                   </DropdownMenuItem>
@@ -404,14 +390,7 @@ export function ReposPage() {
         ),
       },
     ],
-    [
-      canLinkRepos,
-      canWriteRepos,
-      enableBatchMut,
-      navigate,
-      syncMut,
-      t,
-    ],
+    [canLinkRepos, canWriteRepos, enableBatchMut, navigate, syncMut, t],
   )
 
   const columnSettings = useTableColumnSettings('repos', columns)
@@ -448,9 +427,7 @@ export function ReposPage() {
       {dataUpdatedAt > 0 && (
         <p className="text-xs text-[var(--app-fg-muted)]">
           {t.repos.snapshotLoaded}{' '}
-          <time dateTime={new Date(dataUpdatedAt).toISOString()}>
-            {formatDateTime(dataUpdatedAt, locale)}
-          </time>
+          <time dateTime={new Date(dataUpdatedAt).toISOString()}>{formatDateTime(dataUpdatedAt, locale)}</time>
         </p>
       )}
       {isError && (
@@ -551,148 +528,148 @@ export function ReposPage() {
       >
         {isError && !data ? null : (
           <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
-          <AppDataTable
-            columns={columns}
-            columnSettings={columnSettings}
-            rows={filtered}
-            rowKey={(r) => r.full_name}
-            loading={isLoading}
-            empty={<EmptyState icon={FolderGit2} title={t.repos.empty} />}
-            mobileCardsTestId="repos-mobile-cards"
-            renderMobileCard={(r) => (
-              <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
-                <div className="space-y-1.5">
-                  <a
-                    href={r.html_url || '#'}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-mono text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 break-all"
-                  >
-                    <span>{r.full_name}</span>
-                    <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
-                  </a>
-                  <div className="flex items-center flex-wrap gap-1.5 text-xs text-[var(--app-fg-muted)]">
-                    <span className="font-mono">
-                      {r.default_branch} · {r.default_merge_style || 'merge'}
-                    </span>
-                    <Badge variant="neutral" className="font-mono text-[10px] px-1.5 py-0">
-                      {r.pool_name || '—'}
-                    </Badge>
-                    {!r.managed && <Badge variant="neutral">{t.repos.unmanaged}</Badge>}
-                    {r.managed && r.enrollment_mode && (
-                      <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
-                        {r.enrollment_mode === 'auto_ready'
-                          ? t.dashboard.enrollmentAutoReady
-                          : t.dashboard.enrollmentLabel}
+            <AppDataTable
+              columns={columns}
+              columnSettings={columnSettings}
+              rows={filtered}
+              rowKey={(r) => r.full_name}
+              loading={isLoading}
+              empty={<EmptyState icon={FolderGit2} title={t.repos.empty} />}
+              mobileCardsTestId="repos-mobile-cards"
+              renderMobileCard={(r) => (
+                <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
+                  <div className="space-y-1.5">
+                    <a
+                      href={r.html_url || '#'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 break-all"
+                    >
+                      <span>{r.full_name}</span>
+                      <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+                    </a>
+                    <div className="flex items-center flex-wrap gap-1.5 text-xs text-[var(--app-fg-muted)]">
+                      <span className="font-mono">
+                        {r.default_branch} · {r.default_merge_style || 'merge'}
+                      </span>
+                      <Badge variant="neutral" className="font-mono text-[10px] px-1.5 py-0">
+                        {r.pool_name || '—'}
                       </Badge>
-                    )}
-                    {r.managed && r.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
-                    {r.managed && r.paused && (
-                      <Badge variant="warning" dot>
-                        {t.status.paused}
-                      </Badge>
-                    )}
+                      {!r.managed && <Badge variant="neutral">{t.repos.unmanaged}</Badge>}
+                      {r.managed && r.enrollment_mode && (
+                        <Badge variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}>
+                          {r.enrollment_mode === 'auto_ready'
+                            ? t.dashboard.enrollmentAutoReady
+                            : t.dashboard.enrollmentLabel}
+                        </Badge>
+                      )}
+                      {r.managed && r.dry_run && <Badge variant="warning">{t.status.dryRun}</Badge>}
+                      {r.managed && r.paused && (
+                        <Badge variant="warning" dot>
+                          {t.status.paused}
+                        </Badge>
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {r.has_branch_protection ? (
-                    <>
-                      <Badge variant={r.status_check_enabled ? 'success' : 'warning'}>
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        {t.repos.statusCheck}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {r.has_branch_protection ? (
+                      <>
+                        <Badge variant={r.status_check_enabled ? 'success' : 'warning'}>
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          {t.repos.statusCheck}
+                        </Badge>
+                        <Badge variant={r.block_on_outdated_branch ? 'success' : 'warning'}>
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          {t.repos.outdatedBlock}
+                        </Badge>
+                        <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>
+                          {t.repos.adminBlock}
+                        </Badge>
+                      </>
+                    ) : (
+                      <Badge variant="danger">
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                        {t.repos.noProtection}
                       </Badge>
-                      <Badge variant={r.block_on_outdated_branch ? 'success' : 'warning'}>
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {t.repos.outdatedBlock}
-                      </Badge>
-                      <Badge variant={r.block_admin_merge_override ? 'success' : 'neutral'}>
-                        {t.repos.adminBlock}
-                      </Badge>
-                    </>
-                  ) : (
-                    <Badge variant="danger">
-                      <ShieldAlert className="h-3.5 w-3.5" />
-                      {t.repos.noProtection}
+                    )}
+                    <Badge variant={r.batch_compatible ? 'success' : 'neutral'}>
+                      <Layers className="h-3 w-3" />
+                      {r.batch_compatible ? t.repos.batchReady : t.repos.batchNotReady}
                     </Badge>
-                  )}
-                  <Badge variant={r.batch_compatible ? 'success' : 'neutral'}>
-                    <Layers className="h-3 w-3" />
-                    {r.batch_compatible ? t.repos.batchReady : t.repos.batchNotReady}
-                  </Badge>
-                </div>
+                  </div>
 
-                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--app-border)]/70">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="flex-1"
-                    onClick={(event) => openOnboarding(r.full_name, event.currentTarget)}
-                  >
-                    <ClipboardCheck className="h-3.5 w-3.5" />
-                    {t.repos.onboarding.action}
-                  </Button>
-                  <Button size="sm" variant="ghost" className="flex-1" asChild>
-                    <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
-                      <History className="h-3.5 w-3.5" />
-                      <span>{t.repos.viewHistory}</span>
-                    </Link>
-                  </Button>
-                  <Button size="sm" variant="ghost" className="flex-1" asChild>
-                    <Link to={`/events?repo=${encodeURIComponent(r.full_name)}`}>
-                      <ScrollText className="h-3.5 w-3.5" />
-                      <span>{t.repos.viewEvents}</span>
-                    </Link>
-                  </Button>
-                  {canWriteRepos && (
+                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--app-border)]/70">
                     <Button
                       size="sm"
                       variant="outline"
                       className="flex-1"
-                      onClick={() => syncMut.mutate(r.full_name)}
-                      disabled={syncMut.isPending}
+                      onClick={(event) => openOnboarding(r.full_name, event.currentTarget)}
                     >
-                      <Tag className="h-3.5 w-3.5" />
-                      <span>{t.repos.syncLabels}</span>
+                      <ClipboardCheck className="h-3.5 w-3.5" />
+                      {t.repos.onboarding.action}
                     </Button>
-                  )}
-                  {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="w-full"
-                      onClick={() => enableBatchMut.mutate(r.full_name)}
-                      disabled={enableBatchMut.isPending}
-                    >
-                      <Layers className="h-3.5 w-3.5" />
-                      <span>{t.repos.enableBatchPrereq}</span>
+                    <Button size="sm" variant="ghost" className="flex-1" asChild>
+                      <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
+                        <History className="h-3.5 w-3.5" />
+                        <span>{t.repos.viewHistory}</span>
+                      </Link>
                     </Button>
-                  )}
-                  {canLinkRepos && r.managed && (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      className="w-full"
-                      onClick={() => setUnlinkTarget(r.full_name)}
-                    >
-                      <Unlink className="h-3.5 w-3.5" />
-                      <span>{t.repos.unlinkRepo}</span>
+                    <Button size="sm" variant="ghost" className="flex-1" asChild>
+                      <Link to={`/events?repo=${encodeURIComponent(r.full_name)}`}>
+                        <ScrollText className="h-3.5 w-3.5" />
+                        <span>{t.repos.viewEvents}</span>
+                      </Link>
                     </Button>
-                  )}
-                </div>
-              </article>
-            )}
-            pagination={{
-              mode: 'client',
-              page,
-              pageSize,
-              onPageChange: setPage,
-              onPageSizeChange: (nextSize) => {
-                setPageSize(nextSize)
-                setPage(1)
-              },
-            }}
-          />
+                    {canWriteRepos && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="flex-1"
+                        onClick={() => syncMut.mutate(r.full_name)}
+                        disabled={syncMut.isPending}
+                      >
+                        <Tag className="h-3.5 w-3.5" />
+                        <span>{t.repos.syncLabels}</span>
+                      </Button>
+                    )}
+                    {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="w-full"
+                        onClick={() => enableBatchMut.mutate(r.full_name)}
+                        disabled={enableBatchMut.isPending}
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        <span>{t.repos.enableBatchPrereq}</span>
+                      </Button>
+                    )}
+                    {canLinkRepos && r.managed && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        className="w-full"
+                        onClick={() => setUnlinkTarget(r.full_name)}
+                      >
+                        <Unlink className="h-3.5 w-3.5" />
+                        <span>{t.repos.unlinkRepo}</span>
+                      </Button>
+                    )}
+                  </div>
+                </article>
+              )}
+              pagination={{
+                mode: 'client',
+                page,
+                pageSize,
+                onPageChange: setPage,
+                onPageSizeChange: (nextSize) => {
+                  setPageSize(nextSize)
+                  setPage(1)
+                },
+              }}
+            />
           </div>
         )}
       </AppListPanel>

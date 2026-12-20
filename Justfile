@@ -23,6 +23,50 @@ generate-api:
 check-api-generated: generate-api
     git diff --exit-code -- backend/internal/api/generated/api.gen.go backend/api/generated/openapi.yaml frontend/src/api/generated/schema.d.ts
 
+# Validate static OpenAPI contract structure and operation invariants.
+check-openapi:
+    cd backend && go run ./cmd/openapi-check -spec ../openapi/openapi.yaml
+
+# Check OpenAPI breaking changes against origin/main using pinned oasdiff.
+check-api-breaking base="origin/main:openapi/openapi.yaml":
+    python3 checks/openapi/check_breaking.py --base "{{base}}"
+
+# Enforce 500-line ceiling and monotonic ratchet on backend Go source files.
+check-backend-size:
+    python3 checks/backend/check_file_size_budget.py
+
+# Enforce forward-only immutable SQLite migrations and SQL sprintf injection guard.
+check-sql-migrations:
+    python3 checks/backend/check_sql_migrations.py
+
+# Scan Go backend packages for known reachable vulnerabilities via pinned govulncheck.
+check-security:
+    cd backend && go -C tools tool govulncheck -C .. ./...
+
+# Verify all local Markdown link targets across tracked *.md files exist on disk.
+check-doc-links:
+    python3 checks/docs/check_doc_links.py
+
+# Run real-backend Chromium Playwright smoke & WCAG 2.2 AA accessibility suite cleanly.
+check-e2e-smoke:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp_dir="$(mktemp -d)"
+    cleanup() {
+      git checkout -- backend/internal/webui/dist/index.html
+      find backend/internal/webui/dist -mindepth 1 ! -name 'index.html' ! -name '.gitkeep' -exec rm -rf {} +
+      rm -rf "$tmp_dir"
+    }
+    trap cleanup EXIT
+    (cd frontend && bun run build)
+    find backend/internal/webui/dist -mindepth 1 ! -name 'index.html' ! -name '.gitkeep' -exec rm -rf {} +
+    cp -r frontend/dist/. backend/internal/webui/dist/
+    (cd backend && CGO_ENABLED=0 go build -o "${tmp_dir}/mergeraild" ./cmd/mergeraild)
+    git checkout -- backend/internal/webui/dist/index.html
+    find backend/internal/webui/dist -mindepth 1 ! -name 'index.html' ! -name '.gitkeep' -exec rm -rf {} +
+    bun run e2e:typecheck
+    MERGERAIL_E2E_BIN="${tmp_dir}/mergeraild" bun run test:e2e
+
 # Run Go backend in development mode.
 dev-backend:
     cd backend && go run ./cmd/mergeraild

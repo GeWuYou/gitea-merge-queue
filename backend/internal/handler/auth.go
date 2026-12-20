@@ -118,7 +118,7 @@ func (s *Server) Login(ctx context.Context, request generated.LoginRequestObject
 	reqCtx := requestContext(ctx)
 	pair, err := s.authSvc.LoginWithAdminToken(reqCtx, request.Body.Token, ua, ip)
 	if err != nil {
-		return generated.Login401JSONResponse{
+		return generated.Login401JSONResponse{ //nolint:nilerr // oapi-codegen strict handler encodes auth failure as 401 response
 			Code:      "unauthorized",
 			Message:   "invalid admin token",
 			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),

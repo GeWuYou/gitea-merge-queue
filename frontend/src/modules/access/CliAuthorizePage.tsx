@@ -15,13 +15,7 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-react'
-import {
-  api,
-  ApiError,
-  type CLIAuthApproveResponse,
-  type CLIAuthDenyResponse,
-  type UserRole,
-} from '@/api/client'
+import { api, ApiError, type CLIAuthApproveResponse, type CLIAuthDenyResponse, type UserRole } from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -64,7 +58,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
   const reqId = (paramReqId ?? searchParams.get('req') ?? searchParams.get('request_id') ?? '').trim()
 
   const { authRequired, user: currentUser, can, isAdmin } = useAuthCapabilities()
-  const maxRole: UserRole = !authRequired || isAdmin ? 'admin' : currentUser?.role ?? 'viewer'
+  const maxRole: UserRole = !authRequired || isAdmin ? 'admin' : (currentUser?.role ?? 'viewer')
   const maxRank = ROLE_RANK[maxRole]
 
   const [preset, setPreset] = useState<CliConsentPreset>('analyst')
@@ -235,9 +229,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
   }
 
   if (reqQuery.isLoading) {
-    return (
-      <div className="max-w-xl mx-auto py-12 text-center text-sm text-[var(--app-fg-muted)]">{tc.loading}</div>
-    )
+    return <div className="max-w-xl mx-auto py-12 text-center text-sm text-[var(--app-fg-muted)]">{tc.loading}</div>
   }
 
   if (reqQuery.isError || !reqQuery.data) {

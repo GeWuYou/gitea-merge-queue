@@ -1,14 +1,4 @@
-import {
-  Activity,
-  Clock,
-  GitBranch,
-  GitMerge,
-  LayoutGrid,
-  ShieldAlert,
-  Sparkles,
-  Timer,
-  Zap,
-} from 'lucide-react'
+import { Activity, Clock, GitBranch, GitMerge, LayoutGrid, ShieldAlert, Sparkles, Timer, Zap } from 'lucide-react'
 import type { AnalyticsResponse, OverviewResponse } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { DomainCard } from '@/components/ui/card'
@@ -24,12 +14,7 @@ interface PlatformImpactCardProps {
   windowLabel: string
 }
 
-export function PlatformImpactCard({
-  analytics,
-  overview,
-  isLoading,
-  windowLabel,
-}: PlatformImpactCardProps) {
+export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel }: PlatformImpactCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const summary = analytics?.summary
@@ -136,9 +121,7 @@ export function PlatformImpactCard({
       title={t.dashboard.impactTitle}
       description={t.dashboard.impactDesc}
       icon={LayoutGrid}
-      actions={
-        <Badge variant="primary">{windowLabel}</Badge>
-      }
+      actions={<Badge variant="primary">{windowLabel}</Badge>}
     >
       {isLoading && !analytics ? (
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
@@ -148,7 +131,7 @@ export function PlatformImpactCard({
         </div>
       ) : (
         <>
-          <dl className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5 m-0">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
             {metrics.map((m) => {
               const Icon = m.icon
               return (
@@ -156,7 +139,7 @@ export function PlatformImpactCard({
                   key={m.key}
                   className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3 sm:px-4 sm:py-3.5 flex items-start justify-between gap-2 sm:gap-3 min-w-0 transition-colors hover:bg-[var(--app-surface-hover)]"
                 >
-                  <div className="min-w-0 flex-1">
+                  <dl className="min-w-0 flex-1 m-0">
                     <dt className="text-[11px] sm:text-xs font-medium text-[var(--app-fg-muted)] leading-snug line-clamp-2">
                       {m.label}
                     </dt>
@@ -168,13 +151,13 @@ export function PlatformImpactCard({
                     >
                       {m.value}
                     </dd>
-                    <div
-                      className="text-[11px] text-[var(--app-fg-faint)] mt-1.5 leading-snug line-clamp-2"
+                    <dd
+                      className="text-[11px] text-[var(--app-fg-faint)] mt-1.5 leading-snug line-clamp-2 m-0"
                       title={m.sub}
                     >
                       {m.sub}
-                    </div>
-                  </div>
+                    </dd>
+                  </dl>
                   <span
                     className={cn(
                       'inline-flex h-7 w-7 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg sm:rounded-xl border',
@@ -187,13 +170,11 @@ export function PlatformImpactCard({
                 </div>
               )
             })}
-          </dl>
+          </div>
 
           {(generatedTimeText || observingSinceText) && (
             <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--app-fg-faint)]">
-              <span>
-                {observingSinceText ? `${t.dashboard.observingSince} ${observingSinceText}` : ''}
-              </span>
+              <span>{observingSinceText ? `${t.dashboard.observingSince} ${observingSinceText}` : ''}</span>
               {generatedTimeText && (
                 <span className="tabular-nums">
                   {t.dashboard.generatedAt} {generatedTimeText}

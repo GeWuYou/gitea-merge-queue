@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { AppCollapsible } from '@/components/ui/collapsible'
 import { getMessages } from '@/locales'
@@ -30,6 +30,7 @@ export function AuditMetadataCell({ id, summary, metadataJson }: AuditMetadataCe
   const t = getMessages(locale)
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const panelId = `audit-meta-${id}-${useId()}`
   const formatted = parseNonEmptyMetadata(metadataJson)
 
   return (
@@ -42,8 +43,8 @@ export function AuditMetadataCell({ id, summary, metadataJson }: AuditMetadataCe
             type="button"
             onClick={() => setOpen((prev) => !prev)}
             aria-expanded={open}
-            aria-controls={`audit-meta-${id}`}
-            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--app-primary-text)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
+            aria-controls={panelId}
+            className="inline-flex items-center gap-1 min-h-6 text-xs font-medium text-[var(--app-primary-text)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
           >
             {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             <span>{open ? t.audit.hideMetadata : t.audit.showMetadata}</span>
@@ -51,7 +52,7 @@ export function AuditMetadataCell({ id, summary, metadataJson }: AuditMetadataCe
           <AppCollapsible
             open={open}
             triggerRef={triggerRef}
-            id={`audit-meta-${id}`}
+            id={panelId}
             testId={`audit-meta-collapsible-${id}`}
             innerClassName="pt-1.5"
           >

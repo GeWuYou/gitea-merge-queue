@@ -1,13 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Check, Copy, Lock, ShieldCheck } from 'lucide-react'
-import {
-  api,
-  type SecurityAuditCategory,
-  type SecurityAuditLog,
-  type SecurityAuditResult,
-} from '@/api/client'
+import { api, type SecurityAuditCategory, type SecurityAuditLog, type SecurityAuditResult } from '@/api/client'
 import {
   AppDataTable,
   AppListFilterToolbar,
@@ -32,6 +26,7 @@ import {
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useDeferredPending } from '@/lib/useDeferredPending'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
+import { useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -54,7 +49,10 @@ export function SecurityAuditPage() {
   const t = getMessages(locale)
   const { auth, isAdmin } = useAuthCapabilities()
   const authResolved = auth !== undefined
-  const [searchParams, setSearchParams] = useSearchParams()
+  const { searchParams, page, pageSize, updateParams, buildPagination } = useUrlPagination(
+    PAGE_SIZES,
+    DEFAULT_PAGE_SIZE,
+  )
   const [copiedReqId, setCopiedReqId] = useState<string | null>(null)
 
   const queryFilter = searchParams.get('q') ?? ''
@@ -67,27 +65,6 @@ export function SecurityAuditPage() {
   const resultFilter = (ALL_AUDIT_RESULTS as readonly string[]).includes(resultRaw)
     ? (resultRaw as SecurityAuditResult)
     : ''
-  const pageRaw = Number.parseInt(searchParams.get('page') ?? '1', 10)
-  const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1
-  const pageSizeRaw = Number.parseInt(searchParams.get('pageSize') ?? String(DEFAULT_PAGE_SIZE), 10)
-  const pageSize = (PAGE_SIZES as readonly number[]).includes(pageSizeRaw) ? pageSizeRaw : DEFAULT_PAGE_SIZE
-
-  const updateParams = useCallback(
-    (patch: Record<string, string | null>) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev)
-          for (const [k, v] of Object.entries(patch)) {
-            if (!v) next.delete(k)
-            else next.set(k, v)
-          }
-          return next
-        },
-        { replace: true },
-      )
-    },
-    [setSearchParams],
-  )
 
   const pollMs = useAdaptiveRefetchInterval(10_000)
   const { data, isLoading, isFetching, isPlaceholderData, isError, refetch } = useQuery({
@@ -418,19 +395,7 @@ export function SecurityAuditPage() {
                 </article>
               )
             }}
-            pagination={{
-              mode: 'server',
-              page,
-              pageSize,
-              total,
-              pageSizes: PAGE_SIZES,
-              onPageChange: (p) => updateParams({ page: p <= 1 ? null : String(p) }),
-              onPageSizeChange: (size) =>
-                updateParams({
-                  pageSize: size === DEFAULT_PAGE_SIZE ? null : String(size),
-                  page: null,
-                }),
-            }}
+            pagination={buildPagination(total)}
           />
         </div>
       </AppListPanel>

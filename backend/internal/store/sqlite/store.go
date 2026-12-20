@@ -495,19 +495,16 @@ func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) erro
 }
 
 func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.HistoryFilter) ([]domain.QueueItem, int, error) {
-	conds := []string{"state IN " + terminalStatesSQL}
-	var args []any
-	if strings.TrimSpace(filter.RepoFullName) != "" {
-		conds = append(conds, "lower(repo_full_name) = lower(?)")
-		args = append(args, strings.TrimSpace(filter.RepoFullName))
-	}
-	if strings.TrimSpace(filter.State) != "" {
-		conds = append(conds, "state = ?")
-		args = append(args, strings.TrimSpace(filter.State))
-	}
-	where := "WHERE " + strings.Join(conds, " AND ")
+	repoFullName := strings.TrimSpace(filter.RepoFullName)
+	state := strings.TrimSpace(filter.State)
 	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM queue_items `+where, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(1) FROM queue_items
+		WHERE state IN `+terminalStatesSQL+`
+		  AND (? = '' OR lower(repo_full_name) = lower(?))
+		  AND (? = '' OR state = ?)`,
+		repoFullName, repoFullName, state, state,
+	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	limit := filter.Limit
@@ -518,12 +515,16 @@ func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.History
 	if offset < 0 {
 		offset = 0
 	}
-	queryArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+queueItemSelectCols+`
-		FROM queue_items `+where+`
+		FROM queue_items
+		WHERE state IN `+terminalStatesSQL+`
+		  AND (? = '' OR lower(repo_full_name) = lower(?))
+		  AND (? = '' OR state = ?)
 		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) DESC, id DESC
-		LIMIT ? OFFSET ?`, queryArgs...)
+		LIMIT ? OFFSET ?`,
+		repoFullName, repoFullName, state, state, limit, offset,
+	)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -533,21 +534,20 @@ func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.History
 }
 
 func (s *Store) ListCompletedItemsSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueItem, error) {
-	conds := []string{"state IN " + terminalStatesSQL}
-	var args []any
+	sinceStr := ""
 	if since != nil {
-		conds = append(conds, "COALESCE(NULLIF(completed_at, ''), updated_at) >= ?")
-		args = append(args, formatTime(since.UTC()))
+		sinceStr = formatTime(since.UTC())
 	}
-	if strings.TrimSpace(repoFullName) != "" {
-		conds = append(conds, "lower(repo_full_name) = lower(?)")
-		args = append(args, strings.TrimSpace(repoFullName))
-	}
-	where := "WHERE " + strings.Join(conds, " AND ")
+	repo := strings.TrimSpace(repoFullName)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+queueItemSelectCols+`
-		FROM queue_items `+where+`
-		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) ASC, id ASC`, args...)
+		FROM queue_items
+		WHERE state IN `+terminalStatesSQL+`
+		  AND (? = '' OR COALESCE(NULLIF(completed_at, ''), updated_at) >= ?)
+		  AND (? = '' OR lower(repo_full_name) = lower(?))
+		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) ASC, id ASC`,
+		sinceStr, sinceStr, repo, repo,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -771,41 +771,41 @@ func (s *Store) LatestAcceptedWebhookDelivery(ctx context.Context, repoFullName 
 
 func (s *Store) GetWebhookStats(ctx context.Context, since time.Time) (domain.WebhookStats, error) {
 	var st domain.WebhookStats
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT outcome, COUNT(1)
-		FROM webhook_deliveries
-		WHERE created_at >= ?
-		GROUP BY outcome`, formatTime(since.UTC()))
-	if err != nil {
+	if err := func() error {
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT outcome, COUNT(1)
+			FROM webhook_deliveries
+			WHERE created_at >= ?
+			GROUP BY outcome`, formatTime(since.UTC()))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var outcome string
+			var cnt int
+			if err := rows.Scan(&outcome, &cnt); err != nil {
+				return err
+			}
+			st.Received += cnt
+			switch outcome {
+			case "accepted":
+				st.Accepted += cnt
+			case "ignored":
+				st.Ignored += cnt
+			case "invalid_signature":
+				st.InvalidSig += cnt
+			default:
+				st.Failed += cnt
+			}
+		}
+		return rows.Err()
+	}(); err != nil {
 		return st, err
 	}
-	for rows.Next() {
-		var outcome string
-		var cnt int
-		if err := rows.Scan(&outcome, &cnt); err != nil {
-			_ = rows.Close()
-			return st, err
-		}
-		st.Received += cnt
-		switch outcome {
-		case "accepted":
-			st.Accepted += cnt
-		case "ignored":
-			st.Ignored += cnt
-		case "invalid_signature":
-			st.InvalidSig += cnt
-		default:
-			st.Failed += cnt
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return st, err
-	}
-	_ = rows.Close()
 
 	var lastEvent, lastRepo, lastOutcome, lastAt string
-	err = s.db.QueryRowContext(ctx, `
+	err := s.db.QueryRowContext(ctx, `
 		SELECT event, repo_full_name, outcome, created_at
 		FROM webhook_deliveries
 		ORDER BY id DESC

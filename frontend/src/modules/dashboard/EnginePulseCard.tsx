@@ -1,13 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  ArrowUpCircle,
-  ExternalLink,
-  Pause,
-  Play,
-  Radio,
-  Server,
-} from 'lucide-react'
+import { ArrowUpCircle, ExternalLink, Pause, Play, Radio, Server } from 'lucide-react'
 import {
   api,
   type EngineRuntimeStats,
@@ -30,12 +23,7 @@ interface EnginePulseCardProps {
   updateInfo?: UpdateInfoResponse
 }
 
-export function EnginePulseCard({
-  overview,
-  webhook,
-  runtime,
-  updateInfo,
-}: EnginePulseCardProps) {
+export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: EnginePulseCardProps) {
   const { locale, showToast, setUpdateModalOpen } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
@@ -61,15 +49,10 @@ export function EnginePulseCard({
     },
   })
 
-  const webhookHealthy =
-    (webhook?.invalid_sig_24h ?? 0) === 0 && (webhook?.failed_24h ?? 0) === 0
+  const webhookHealthy = (webhook?.invalid_sig_24h ?? 0) === 0 && (webhook?.failed_24h ?? 0) === 0
 
   return (
-    <DomainCard
-      title={t.dashboard.engineHealth}
-      description={t.dashboard.engineHealthDesc}
-      icon={Server}
-    >
+    <DomainCard title={t.dashboard.engineHealth} description={t.dashboard.engineHealthDesc} icon={Server}>
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-[var(--app-border)]/70">
           <span className="text-xs text-[var(--app-fg-muted)]">{t.dashboard.forgeInstance}</span>
@@ -125,16 +108,7 @@ export function EnginePulseCard({
               <Radio className="h-3.5 w-3.5 text-[var(--app-primary-text)]" />
               {t.dashboard.webhookPulse}
             </span>
-            <Badge
-              variant={
-                !webhookHealthy
-                  ? 'danger'
-                  : (webhook?.received_24h ?? 0) > 0
-                    ? 'success'
-                    : 'neutral'
-              }
-              dot
-            >
+            <Badge variant={!webhookHealthy ? 'danger' : (webhook?.received_24h ?? 0) > 0 ? 'success' : 'neutral'} dot>
               {formatNumber(webhook?.received_24h ?? 0, locale)} / {formatNumber(webhook?.accepted_24h ?? 0, locale)}
             </Badge>
           </div>

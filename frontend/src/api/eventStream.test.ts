@@ -26,14 +26,16 @@ describe('connectEventStream', () => {
 
   it('attaches Bearer token and parses chunked SSE connected and invalidate frames', async () => {
     client.setAccessToken('jwt-test-token')
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      makeStreamResponse([
-        'event: conne',
-        'cted\ndata: {"topics":["overview","queues"]}\n\n',
-        'event: heartbeat\ndata: {"ts":"2026-12-20T00:00:00Z"}\n\n',
-        'event: invalidate\ndata: {"topics":["queues","events","audit","access","update","unknown"]}\n\n',
-      ]),
-    )
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        makeStreamResponse([
+          'event: conne',
+          'cted\ndata: {"topics":["overview","queues"]}\n\n',
+          'event: heartbeat\ndata: {"ts":"2026-12-20T00:00:00Z"}\n\n',
+          'event: invalidate\ndata: {"topics":["queues","events","audit","access","update","unknown"]}\n\n',
+        ]),
+      )
 
     const statuses: RealtimeConnectionStatus[] = []
     const connectedTopics: RealtimeTopic[][] = []

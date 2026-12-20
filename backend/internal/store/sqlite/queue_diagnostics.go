@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"time"
 
@@ -22,16 +23,18 @@ func (s *Store) GetQueueDiagnosticSnapshot(
 	defer func() { _ = tx.Rollback() }()
 
 	observedAt := time.Now().UTC()
-	rows, err := tx.QueryContext(ctx, `
-		SELECT `+queueItemSelectCols+` FROM queue_items
-		WHERE lower(repo_full_name) = lower(?) AND pr_number = ? AND (? = 0 OR id = ?)
-		ORDER BY (state IN `+openStatesSQL+`) DESC, id DESC LIMIT 1`,
-		repoFullName, prNumber, attemptID, attemptID)
-	if err != nil {
-		return nil, err
-	}
-	items, err := scanQueueItems(rows)
-	_ = rows.Close()
+	items, err := func() ([]domain.QueueItem, error) {
+		rows, qErr := tx.QueryContext(ctx, `
+			SELECT `+queueItemSelectCols+` FROM queue_items
+			WHERE lower(repo_full_name) = lower(?) AND pr_number = ? AND (? = 0 OR id = ?)
+			ORDER BY (state IN `+openStatesSQL+`) DESC, id DESC LIMIT 1`,
+			repoFullName, prNumber, attemptID, attemptID)
+		if qErr != nil {
+			return nil, qErr
+		}
+		defer func() { _ = rows.Close() }()
+		return scanQueueItems(rows)
+	}()
 	if err != nil || len(items) == 0 {
 		return nil, err
 	}
@@ -40,7 +43,7 @@ func (s *Store) GetQueueDiagnosticSnapshot(
 	if !item.State.IsTerminal() {
 		err = tx.QueryRowContext(ctx, `SELECT default_branch FROM known_repos WHERE lower(full_name) = lower(?)`, repoFullName).
 			Scan(&snapshot.DefaultBranch)
-		if err != nil && err != sql.ErrNoRows {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
 		snapshot.Batch, err = diagnosticBatch(ctx, tx, item)

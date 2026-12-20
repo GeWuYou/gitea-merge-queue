@@ -7,12 +7,7 @@ import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { EmptyState, Input, Label } from '@/components/ui/controls'
 import { formatRelativeTime } from '@/lib/utils'
-import {
-  createPasskeyCredential,
-  formatWebAuthnError,
-  isPasskeySupported,
-  suggestPasskeyName,
-} from '@/lib/webauthn'
+import { createPasskeyCredential, formatWebAuthnError, isPasskeySupported, suggestPasskeyName } from '@/lib/webauthn'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -34,11 +29,7 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
     mutationFn: async () => {
       const challenge = await api.beginPasskeyRegistration()
       const cred = await createPasskeyCredential(challenge.public_key)
-      return api.finishPasskeyRegistration(
-        challenge.challenge_id,
-        passkeyName.trim() || suggestPasskeyName(),
-        cred,
-      )
+      return api.finishPasskeyRegistration(challenge.challenge_id, passkeyName.trim() || suggestPasskeyName(), cred)
     },
     onSuccess: () => {
       setPasskeyName(suggestPasskeyName())

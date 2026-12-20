@@ -81,7 +81,7 @@ func (s *Server) FinishPasskeyLogin(ctx context.Context, request generated.Finis
 	}
 	rawCred, err := json.Marshal(request.Body.Credential)
 	if err != nil {
-		return generated.FinishPasskeyLogin401JSONResponse{
+		return generated.FinishPasskeyLogin401JSONResponse{ //nolint:nilerr // oapi-codegen strict handler encodes malformed payload as 401 response
 			Code:      "unauthorized",
 			Message:   "malformed passkey credential payload",
 			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),

@@ -68,7 +68,7 @@ func DefaultConfigPath() (string, error) {
 
 // LoadConfigFromPath reads mergerail configuration from path. Missing files return an empty Config without error.
 func LoadConfigFromPath(p string) (Config, error) {
-	raw, err := os.ReadFile(p)
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: reads local CLI config file path
 	if errors.Is(err, os.ErrNotExist) {
 		return Config{}, nil
 	}
@@ -102,7 +102,7 @@ func SaveConfigToPath(p string, cfg Config) error {
 	cfg.AccessToken = strings.TrimSpace(cfg.AccessToken)
 	cfg.RefreshToken = strings.TrimSpace(cfg.RefreshToken)
 	cfg.AuthMode = strings.TrimSpace(cfg.AuthMode)
-	raw, err := json.MarshalIndent(cfg, "", "  ")
+	raw, err := json.MarshalIndent(cfg, "", "  ") //nolint:gosec // G117: intentional persistence of CLI credentials into 0600 user config file
 	if err != nil {
 		return err
 	}

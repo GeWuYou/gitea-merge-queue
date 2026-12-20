@@ -33,7 +33,9 @@ function SetupCheck({ title, status }: { title: string; status: Status }) {
     <li className="min-w-0 space-y-1.5 py-3 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium">{title}</h3>
-        <Badge variant={status.variant} className="max-w-full whitespace-normal">{status.label}</Badge>
+        <Badge variant={status.variant} className="max-w-full whitespace-normal">
+          {status.label}
+        </Badge>
       </div>
       <div className="min-w-0 text-xs leading-relaxed text-[var(--app-fg-muted)] [overflow-wrap:anywhere]">
         {status.detail}
@@ -103,28 +105,34 @@ export function RepoOnboardingDialog({
   const contexts = protection && repo.status_check_enabled ? repo.status_check_contexts.filter(Boolean) : []
   const receivedWebhook = brief?.repo_webhook_evidence
   const webhook = receivedWebhook && matchesRepo(receivedWebhook.repo_full_name) ? receivedWebhook : undefined
-  const observation = canReadEvents && !observations.isError
-    ? observations.data?.events?.find((event) =>
-      matchesRepo(event.repo_full_name) &&
-      event.kind === rehearsalKind &&
-      event.pr_number > 0 &&
-      Boolean(event.head_sha),
-    )
-    : undefined
-  const currentObservation = Boolean(observation && repo?.dry_run && queue?.dry_run && queue.items.some((item) =>
-    item.state === 'QUEUED' &&
-    item.base_branch === repo.default_branch &&
-    item.pr_number === observation.pr_number &&
-    item.head_sha === observation.head_sha &&
-    Date.parse(item.enqueued_at) <= Date.parse(observation.created_at),
-  ))
+  const observation =
+    canReadEvents && !observations.isError
+      ? observations.data?.events?.find(
+          (event) =>
+            matchesRepo(event.repo_full_name) &&
+            event.kind === rehearsalKind &&
+            event.pr_number > 0 &&
+            Boolean(event.head_sha),
+        )
+      : undefined
+  const currentObservation = Boolean(
+    observation &&
+    repo?.dry_run &&
+    queue?.dry_run &&
+    queue.items.some(
+      (item) =>
+        item.state === 'QUEUED' &&
+        item.base_branch === repo.default_branch &&
+        item.pr_number === observation.pr_number &&
+        item.head_sha === observation.head_sha &&
+        Date.parse(item.enqueued_at) <= Date.parse(observation.created_at),
+    ),
+  )
 
   let rehearsal: Status = {
     label: t.pending,
     variant: 'neutral',
-    detail: repo
-      ? t.rehearsalAction.replace('{branch}', repo.default_branch)
-      : t.rehearsalUnconfirmed,
+    detail: repo ? t.rehearsalAction.replace('{branch}', repo.default_branch) : t.rehearsalUnconfirmed,
   }
   if ((auth && !canReadEvents) || isPermissionError(observations.error)) {
     rehearsal = { label: t.unavailable, variant: 'warning', detail: t.rehearsalDenied }
@@ -188,10 +196,12 @@ export function RepoOnboardingDialog({
         }}
       >
         <DialogHeader className="pr-0">
-          <DialogTitle><span ref={headingFocus} tabIndex={-1}>{t.title}</span></DialogTitle>
-          <DialogDescription className="[overflow-wrap:anywhere]">
-            {initialRepo || t.chooseRepo}
-          </DialogDescription>
+          <DialogTitle>
+            <span ref={headingFocus} tabIndex={-1}>
+              {t.title}
+            </span>
+          </DialogTitle>
+          <DialogDescription className="[overflow-wrap:anywhere]">{initialRepo || t.chooseRepo}</DialogDescription>
         </DialogHeader>
 
         {!initialRepo && (
@@ -214,10 +224,18 @@ export function RepoOnboardingDialog({
                 {t.checkRepository}
               </Button>
             </div>
-            {invalidRepo && <p id="onboarding-repository-error" className="text-xs text-[var(--app-danger)]" role="alert">{t.invalidRepo}</p>}
+            {invalidRepo && (
+              <p id="onboarding-repository-error" className="text-xs text-[var(--app-danger)]" role="alert">
+                {t.invalidRepo}
+              </p>
+            )}
           </form>
         )}
-        {fullName && diagnostics.isPending && <p className="mt-4 text-sm" role="status">{t.loading}</p>}
+        {fullName && diagnostics.isPending && (
+          <p className="mt-4 text-sm" role="status">
+            {t.loading}
+          </p>
+        )}
         {diagnostics.isError && (
           <p className="mt-4 text-sm text-[var(--app-warning)]" role="alert">
             {isPermissionError(diagnostics.error)
@@ -229,26 +247,62 @@ export function RepoOnboardingDialog({
         )}
         {brief && (
           <ul className="mt-4 divide-y divide-[var(--app-border)]" aria-label={fullName}>
-            <SetupCheck title={t.botTitle} status={repo
-              ? { label: t.confirmed, variant: 'success', detail: t.botReadable }
-              : { label: t.pending, variant: 'warning', detail: t.botUnconfirmed }} />
+            <SetupCheck
+              title={t.botTitle}
+              status={
+                repo
+                  ? { label: t.confirmed, variant: 'success', detail: t.botReadable }
+                  : { label: t.pending, variant: 'warning', detail: t.botUnconfirmed }
+              }
+            />
             {repo && (
               <>
-                <SetupCheck title={t.protectionTitle} status={protection
-                  ? { label: t.confirmed, variant: 'success', detail: t.protectionRead.replace('{branch}', repo.default_branch) }
-                  : { label: t.pending, variant: 'warning', detail: t.protectionMissing.replace('{branch}', repo.default_branch) }} />
-                <SetupCheck title={t.checksTitle} status={contexts.length > 0
-                  ? { label: t.confirmed, variant: 'success', detail: contexts.join(', ') }
-                  : {
-                      label: protection ? t.missing : t.pending,
-                      variant: 'warning',
-                      detail: protection ? t.checksMissing : t.checksUnconfirmed,
-                    }} />
+                <SetupCheck
+                  title={t.protectionTitle}
+                  status={
+                    protection
+                      ? {
+                          label: t.confirmed,
+                          variant: 'success',
+                          detail: t.protectionRead.replace('{branch}', repo.default_branch),
+                        }
+                      : {
+                          label: t.pending,
+                          variant: 'warning',
+                          detail: t.protectionMissing.replace('{branch}', repo.default_branch),
+                        }
+                  }
+                />
+                <SetupCheck
+                  title={t.checksTitle}
+                  status={
+                    contexts.length > 0
+                      ? { label: t.confirmed, variant: 'success', detail: contexts.join(', ') }
+                      : {
+                          label: protection ? t.missing : t.pending,
+                          variant: 'warning',
+                          detail: protection ? t.checksMissing : t.checksUnconfirmed,
+                        }
+                  }
+                />
               </>
             )}
-            <SetupCheck title={t.poolTitle} status={pool
-              ? { label: t.confirmed, variant: 'success', detail: t.poolLimit.replace('{pool}', pool.name).replace('{count}', String(pool.max_active)) }
-              : { label: repo ? t.missing : t.pending, variant: 'warning', detail: repo ? t.poolMissing : t.poolUnconfirmed }} />
+            <SetupCheck
+              title={t.poolTitle}
+              status={
+                pool
+                  ? {
+                      label: t.confirmed,
+                      variant: 'success',
+                      detail: t.poolLimit.replace('{pool}', pool.name).replace('{count}', String(pool.max_active)),
+                    }
+                  : {
+                      label: repo ? t.missing : t.pending,
+                      variant: 'warning',
+                      detail: repo ? t.poolMissing : t.poolUnconfirmed,
+                    }
+              }
+            />
             {repo && <SetupCheck title={t.modeTitle} status={queueMode(repo, brief.global_policy.enabled, t)} />}
             <SetupCheck
               title={t.webhookTitle}
@@ -265,10 +319,17 @@ export function RepoOnboardingDialog({
                         </div>
                         {webhook.stale && <p>{t.webhookStaleDetail}</p>}
                       </>
-                    ) : <p>{t.webhookUnverified}</p>}
+                    ) : (
+                      <p>{t.webhookUnverified}</p>
+                    )}
                     <p>{t.webhookManual}</p>
                     {repo?.html_url && (
-                      <a className="text-[var(--app-primary-text)] underline" href={repo.html_url} target="_blank" rel="noreferrer">
+                      <a
+                        className="text-[var(--app-primary-text)] underline"
+                        href={repo.html_url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
                         {t.webhookForgeLink}
                       </a>
                     )}
@@ -285,7 +346,9 @@ export function RepoOnboardingDialog({
           </p>
         )}
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>{t.close}</Button>
+          <Button variant="ghost" onClick={onClose}>
+            {t.close}
+          </Button>
           {fullName && (
             <Button variant="outline" onClick={refresh} disabled={diagnostics.isFetching || observations.isFetching}>
               <RefreshCw className="h-3.5 w-3.5" />

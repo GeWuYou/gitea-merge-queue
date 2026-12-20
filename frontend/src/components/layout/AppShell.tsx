@@ -41,15 +41,8 @@ interface AppShellProps {
 }
 
 export function AppShell({ authRequired, user }: AppShellProps) {
-  const {
-    locale,
-    sidebarCollapsed,
-    toggleSidebar,
-    setUpdateModalOpen,
-    setCommandOpen,
-    toast,
-    clearToast,
-  } = useUIStore()
+  const { locale, sidebarCollapsed, toggleSidebar, setUpdateModalOpen, setCommandOpen, toast, clearToast } =
+    useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()
@@ -106,9 +99,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           { to: '/repos', label: t.nav.repos, icon: FolderGit2, end: false, badge: 0 },
           { to: '/policies', label: t.nav.policies, icon: Sliders, end: false, badge: 0 },
           { to: '/events', label: t.nav.events, icon: ScrollText, end: false, badge: 0 },
-          ...(authRequired
-            ? [{ to: '/access', label: t.nav.access, icon: KeyRound, end: false, badge: 0 }]
-            : []),
+          ...(authRequired ? [{ to: '/access', label: t.nav.access, icon: KeyRound, end: false, badge: 0 }] : []),
           ...(isAdmin
             ? [
                 { to: '/audit', label: t.nav.audit, icon: ShieldCheck, end: false, badge: 0 },
@@ -153,9 +144,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
             )}
             {group.items.map((item) => {
               const Icon = item.icon
-              const isActive = item.end
-                ? location.pathname === item.to
-                : location.pathname.startsWith(item.to)
+              const isActive = item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
               return (
                 <Tooltip key={item.to} content={item.label} disabled={!collapsed}>
                   <NavLink
@@ -189,6 +178,41 @@ export function AppShell({ authRequired, user }: AppShellProps) {
       </nav>
     )
   }
+
+  const renderBotStatusCard = (avatarClass: string, spacingClass: string, footerRight?: React.ReactNode) => (
+    <div
+      className={cn('rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3', spacingClass)}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span
+          className={cn(
+            avatarClass,
+            'shrink-0 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center',
+          )}
+        >
+          {botInitial}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
+          <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">
+            {overview?.bot_login || '—'}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between pt-2 border-t border-[var(--app-border)]/70">
+        {overview?.global_dry_run ? (
+          <Badge variant="warning" dot>
+            {t.status.dryRun}
+          </Badge>
+        ) : (
+          <Badge variant="success" dot pulse>
+            {t.status.live}
+          </Badge>
+        )}
+        {footerRight}
+      </div>
+    </div>
+  )
 
   return (
     <TooltipProvider>
@@ -229,7 +253,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                 <div className="min-w-0 flex-1">
                   <Link
                     to="/"
-                    className="block text-sm font-semibold tracking-tight text-[var(--app-fg)] hover:text-[var(--app-primary-text)] truncate leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
+                    className="flex items-center min-h-6 text-sm font-semibold tracking-tight text-[var(--app-fg)] hover:text-[var(--app-primary-text)] truncate leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
                   >
                     {t.brand}
                   </Link>
@@ -237,11 +261,9 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                     type="button"
                     onClick={() => setUpdateModalOpen(true)}
                     aria-label={t.update.title}
-                    className="mt-0.5 inline-flex items-center gap-1.5 max-w-full rounded-md px-1 -ml-1 py-0.5 text-left hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                    className="inline-flex items-center gap-1.5 min-h-6 max-w-full rounded-md px-1 -ml-1 text-left hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                   >
-                    <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">
-                      {displayVersion}
-                    </span>
+                    <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">{displayVersion}</span>
                     {hasUpdate ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-[10px] font-semibold">
                         <ArrowUpCircle className="h-2.5 w-2.5" />
@@ -282,7 +304,9 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                     )}
                   </Button>
                 </Tooltip>
-                <Tooltip content={`${overview?.bot_login || 'bot'} · ${overview?.global_dry_run ? t.status.dryRun : t.status.live}`}>
+                <Tooltip
+                  content={`${overview?.bot_login || 'bot'} · ${overview?.global_dry_run ? t.status.dryRun : t.status.live}`}
+                >
                   <div className="mx-auto h-10 w-10 rounded-xl bg-[var(--app-surface-muted)] border border-[var(--app-border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--app-fg)] relative">
                     {botInitial}
                     <span
@@ -295,30 +319,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                 </Tooltip>
               </div>
             ) : (
-              <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3 space-y-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="h-8 w-8 shrink-0 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center">
-                    {botInitial}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
-                    <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">
-                      {overview?.bot_login || '—'}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-2 border-t border-[var(--app-border)]/70">
-                  {overview?.global_dry_run ? (
-                    <Badge variant="warning" dot>
-                      {t.status.dryRun}
-                    </Badge>
-                  ) : (
-                    <Badge variant="success" dot pulse>
-                      {t.status.live}
-                    </Badge>
-                  )}
-                </div>
-              </div>
+              renderBotStatusCard('h-8 w-8', 'space-y-2.5')
             )}
           </div>
         </aside>
@@ -348,7 +349,11 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                   aria-label={sidebarCollapsed ? t.nav.expand : t.nav.collapse}
                   onClick={toggleSidebar}
                 >
-                  {sidebarCollapsed ? <PanelLeftOpen className="h-4.5 w-4.5" /> : <PanelLeftClose className="h-4.5 w-4.5" />}
+                  {sidebarCollapsed ? (
+                    <PanelLeftOpen className="h-4.5 w-4.5" />
+                  ) : (
+                    <PanelLeftClose className="h-4.5 w-4.5" />
+                  )}
                 </Button>
               </Tooltip>
 
@@ -440,40 +445,20 @@ export function AppShell({ authRequired, user }: AppShellProps) {
             </DialogHeader>
             {renderNavItems(false, () => setMobileMenuOpen(false))}
             <div className="pt-3 mt-auto border-t border-[var(--app-border)] shrink-0">
-              <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-3 space-y-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="h-7 w-7 shrink-0 rounded-lg bg-[var(--app-primary-soft)] border border-[var(--app-primary-border)] text-[var(--app-primary-text)] font-mono text-xs font-bold flex items-center justify-center">
-                    {botInitial}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] text-[var(--app-fg-faint)] leading-none">{t.status.bot}</div>
-                    <div className="text-xs font-mono font-semibold text-[var(--app-fg)] truncate mt-1">
-                      {overview?.bot_login || '—'}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-2 border-t border-[var(--app-border)]/70">
-                  {overview?.global_dry_run ? (
-                    <Badge variant="warning" dot>
-                      {t.status.dryRun}
-                    </Badge>
-                  ) : (
-                    <Badge variant="success" dot pulse>
-                      {t.status.live}
-                    </Badge>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false)
-                      setUpdateModalOpen(true)
-                    }}
-                    className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
-                  >
-                    {displayVersion}
-                  </button>
-                </div>
-              </div>
+              {renderBotStatusCard(
+                'h-7 w-7',
+                'space-y-2',
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    setUpdateModalOpen(true)
+                  }}
+                  className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
+                >
+                  {displayVersion}
+                </button>,
+              )}
             </div>
           </DialogContent>
         </Dialog>

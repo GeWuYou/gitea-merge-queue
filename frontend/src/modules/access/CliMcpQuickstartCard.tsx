@@ -3,6 +3,7 @@ import { Check, ChevronDown, Copy, ExternalLink, Laptop, Terminal } from 'lucide
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AppCollapsible } from '@/components/ui/collapsible'
+import { useCopyWithFeedback } from '@/lib/useCopyWithFeedback'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -42,7 +43,14 @@ function CopySnippetRow({ text, copied, ariaLabel, alignStart = false, onCopy }:
       <pre className="m-0 min-w-0 flex-1 overflow-x-auto font-mono text-xs text-[var(--app-fg)] leading-5 select-all">
         {text}
       </pre>
-      <Button type="button" size="iconSm" variant="ghost" className="h-7 w-7 shrink-0" aria-label={ariaLabel} onClick={onCopy}>
+      <Button
+        type="button"
+        size="iconSm"
+        variant="ghost"
+        className="h-7 w-7 shrink-0"
+        aria-label={ariaLabel}
+        onClick={onCopy}
+      >
         {copied ? <Check className="h-3.5 w-3.5 text-[var(--app-success)]" /> : <Copy className="h-3.5 w-3.5" />}
       </Button>
     </div>
@@ -55,7 +63,7 @@ interface CliMcpQuickstartCardProps {
 }
 
 export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstartCardProps) {
-  const { locale, showToast } = useUIStore()
+  const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
 
   const [collapsed, setCollapsed] = useState<boolean>(readInitialQuickstartCollapsed)
@@ -65,7 +73,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
   const [installOS, setInstallOS] = useState<InstallOS>(() => detectDefaultInstallOS())
   const [authEnv, setAuthEnv] = useState<AuthEnv>('browser')
   const [localClient, setLocalClient] = useState<ClientSnippetTab>('claude')
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const { copiedKey, handleCopy } = useCopyWithFeedback(t.status.copied, t.status.clipboardUnavailable)
 
   const mcpUrl = `${origin}/mcp`
   const remoteSnippets = buildRemoteMcpSnippets(mcpUrl)
@@ -79,20 +87,6 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
       writeQuickstartCollapsed(next)
       return next
     })
-  }
-
-  async function handleCopy(key: string, text: string) {
-    if (!text) return
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopiedKey(key)
-      showToast('success', t.status.copied)
-      window.setTimeout(() => {
-        setCopiedKey((cur) => (cur === key ? null : cur))
-      }, 2000)
-    } catch {
-      showToast('error', t.status.clipboardUnavailable)
-    }
   }
 
   const pillClass = (active: boolean) =>
@@ -335,9 +329,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                   </span>
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[var(--app-fg)]">
-                        {t.access.quickstartStepLogin}
-                      </span>
+                      <span className="text-xs font-semibold text-[var(--app-fg)]">{t.access.quickstartStepLogin}</span>
                       <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70">
                         <button
                           type="button"
@@ -431,7 +423,9 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                       <CopySnippetRow
                         text={localSnippets[localClient]}
                         copied={copiedKey === `local-${localClient}`}
-                        ariaLabel={localClient === 'json' ? t.access.quickstartCopyJson : t.access.quickstartCopyCommand}
+                        ariaLabel={
+                          localClient === 'json' ? t.access.quickstartCopyJson : t.access.quickstartCopyCommand
+                        }
                         alignStart
                         onCopy={() => void handleCopy(`local-${localClient}`, localSnippets[localClient])}
                       />

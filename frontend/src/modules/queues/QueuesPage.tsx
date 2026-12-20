@@ -21,11 +21,23 @@ import { api, type RepoQueueView } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
-import { ConfirmDialog, EmptyState, Input, PageHeader, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls'
+import {
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  PageHeader,
+  Skeleton,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/controls'
+import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { QueueHistoryTable } from './QueueHistoryTable'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
 import { cn, formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -100,9 +112,7 @@ export function QueuesPage() {
     const q = query.trim().toLowerCase()
     if (!q) return queues
     return queues.filter(
-      (item) =>
-        item.repo_full_name.toLowerCase().includes(q) ||
-        (item.pool_name || '').toLowerCase().includes(q),
+      (item) => item.repo_full_name.toLowerCase().includes(q) || (item.pool_name || '').toLowerCase().includes(q),
     )
   }, [queues, query])
 
@@ -129,25 +139,11 @@ export function QueuesPage() {
     void qc.invalidateQueries({ queryKey: ['analytics'] })
   }
 
-  const reconcileAllMut = useMutation({
-    mutationFn: api.reconcileAll,
-    onSuccess: () => {
-      showToast('success', t.dashboard.reconcileAllDone)
-      refreshAll()
-    },
-    onError: (e: Error) => showToast('error', e.message),
-  })
-
-  const reconcileMut = useMutation({
-    mutationFn: (full: string) => {
-      const [o, r] = splitRepo(full)
-      return api.reconcileRepo(o, r)
-    },
-    onSuccess: () => {
-      showToast('success', t.dashboard.reconcile)
-      refreshAll()
-    },
-    onError: (e: Error) => showToast('error', e.message),
+  const { reconcileAllMut, reconcileMut, ejectMut } = useQueueControlMutations({
+    reconcileAllDoneLabel: t.dashboard.reconcileAllDone,
+    reconcileRepoDoneLabel: t.dashboard.reconcile,
+    onRefresh: refreshAll,
+    onEjected: () => setEjectTarget(null),
   })
 
   const pauseToggleMut = useMutation({
@@ -165,18 +161,6 @@ export function QueuesPage() {
       return api.promoteItem(o, r, pr)
     },
     onSuccess: refreshAll,
-    onError: (e: Error) => showToast('error', e.message),
-  })
-
-  const ejectMut = useMutation({
-    mutationFn: ({ full, pr }: { full: string; pr: number }) => {
-      const [o, r] = splitRepo(full)
-      return api.ejectItem(o, r, pr)
-    },
-    onSuccess: () => {
-      setEjectTarget(null)
-      refreshAll()
-    },
     onError: (e: Error) => showToast('error', e.message),
   })
 
@@ -294,11 +278,7 @@ export function QueuesPage() {
             </div>
           </div>
 
-          <DomainCard
-            title={t.dashboard.repoQueues}
-            description={t.dashboard.repoQueuesDesc}
-            icon={GitPullRequest}
-          >
+          <DomainCard title={t.dashboard.repoQueues} description={t.dashboard.repoQueuesDesc} icon={GitPullRequest}>
             {loadingQueues ? (
               <div className="space-y-3">
                 <Skeleton className="h-28 w-full" />
@@ -529,7 +509,9 @@ export function QueuesPage() {
                                     <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                                   </a>
                                 )}
-                                <span className="whitespace-nowrap">{formatRelativeTime(q.active_head.updated_at, locale)}</span>
+                                <span className="whitespace-nowrap">
+                                  {formatRelativeTime(q.active_head.updated_at, locale)}
+                                </span>
                               </div>
                             </div>
                           </div>
@@ -540,9 +522,7 @@ export function QueuesPage() {
                                 <CheckCircle2 className="h-4 w-4" />
                               </span>
                               <div className="min-w-0">
-                                <div className="text-sm font-medium text-[var(--app-fg)]">
-                                  {t.dashboard.noActive}
-                                </div>
+                                <div className="text-sm font-medium text-[var(--app-fg)]">{t.dashboard.noActive}</div>
                                 <div className="text-xs text-[var(--app-fg-muted)]">
                                   {q.enrollment_mode === 'auto_ready'
                                     ? t.dashboard.idleHintAutoReady
@@ -562,8 +542,7 @@ export function QueuesPage() {
                             <div className="divide-y divide-[var(--app-border)] rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] overflow-hidden">
                               {q.items.map((item, idx) => {
                                 const position = idx + (q.active_head ? 1 : 0)
-                                const etaSec =
-                                  avgLeadSec && position > 0 ? Math.round(avgLeadSec * position) : null
+                                const etaSec = avgLeadSec && position > 0 ? Math.round(avgLeadSec * position) : null
                                 return (
                                   <div
                                     key={item.id}
@@ -584,8 +563,7 @@ export function QueuesPage() {
                                       {item.priority_label && <Badge variant="info">{item.priority_label}</Badge>}
                                       {(item.depends_on?.length ?? 0) > 0 && (
                                         <Badge variant="warning">
-                                          {t.dashboard.dependsOn}:{' '}
-                                          {item.depends_on!.map((d) => `#${d}`).join(', ')}
+                                          {t.dashboard.dependsOn}: {item.depends_on!.map((d) => `#${d}`).join(', ')}
                                         </Badge>
                                       )}
                                       {etaSec && (
@@ -644,31 +622,22 @@ export function QueuesPage() {
         </TabsContent>
       </Tabs>
 
-      <ConfirmDialog
-        open={Boolean(ejectTarget)}
-        onOpenChange={(open) => !open && setEjectTarget(null)}
+      <EjectConfirmDialog
+        target={ejectTarget}
         title={t.dashboard.ejectConfirmTitle}
-        description={
-          ejectTarget
-            ? `${ejectTarget.full}#${ejectTarget.pr} — ${t.dashboard.ejectConfirmDesc}`
-            : t.dashboard.ejectConfirmDesc
-        }
+        description={t.dashboard.ejectConfirmDesc}
         confirmLabel={t.dashboard.eject}
         cancelLabel={t.status.cancel}
-        danger
         loading={ejectMut.isPending}
-        onConfirm={() => {
-          if (ejectTarget) ejectMut.mutate(ejectTarget)
-        }}
+        onClose={() => setEjectTarget(null)}
+        onConfirm={(target) => ejectMut.mutate(target)}
       />
       <ConfirmDialog
         open={Boolean(abortBatchTarget)}
         onOpenChange={(open) => !open && setAbortBatchTarget(null)}
         title={t.queues.batchAbortConfirmTitle}
         description={
-          abortBatchTarget
-            ? `${abortBatchTarget} — ${t.queues.batchAbortConfirmDesc}`
-            : t.queues.batchAbortConfirmDesc
+          abortBatchTarget ? `${abortBatchTarget} — ${t.queues.batchAbortConfirmDesc}` : t.queues.batchAbortConfirmDesc
         }
         confirmLabel={t.queues.batchAbort}
         cancelLabel={t.status.cancel}

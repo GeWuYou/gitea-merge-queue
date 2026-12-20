@@ -82,7 +82,8 @@ export const en = {
   },
   access: {
     title: 'Access Control & Tokens',
-    subtitle: 'Manage console roles (Viewer / Operator / Admin), active dual-token sessions, and revocable service API tokens.',
+    subtitle:
+      'Manage console roles (Viewer / Operator / Admin), active dual-token sessions, and revocable service API tokens.',
     tabUsers: 'Users & Roles',
     tabSessions: 'Active Sessions',
     tabPasskeys: 'Passkeys',
@@ -153,7 +154,8 @@ export const en = {
     tokenScopesCount: '{count} scopes',
     tokenScopesPopoverTitle: 'Granted Capabilities',
     tokenRevokeConfirmTitle: 'Revoke Service API Token?',
-    tokenRevokeConfirmDesc: 'Revoking "{name}" ({prefix}…) immediately invalidates any scraper, CI job, or script using it and cannot be undone.',
+    tokenRevokeConfirmDesc:
+      'Revoking "{name}" ({prefix}…) immediately invalidates any scraper, CI job, or script using it and cannot be undone.',
     tokenPresetsLabel: 'Scenario Presets',
     tokenPresetMetrics: 'Prometheus /metrics',
     tokenPresetCiReadOnly: 'Headless CI Read-Only',
@@ -207,7 +209,8 @@ export const en = {
     emptyUsers: 'No users match your filters.',
     registerPasskey: 'Add Passkey',
     passkeyRegistering: 'Complete verification in your authenticator...',
-    passkeyDesc: 'Bind a FIDO2 / WebAuthn passkey (Touch ID, Windows Hello, 1Password, Bitwarden, etc.) for one-click passwordless sign-in.',
+    passkeyDesc:
+      'Bind a FIDO2 / WebAuthn passkey (Touch ID, Windows Hello, 1Password, Bitwarden, etc.) for one-click passwordless sign-in.',
     passkeyUnsupported: 'Passkeys are unavailable in this browser or require an HTTPS / localhost context.',
     passkeyName: 'Passkey Label',
     passkeyNamePlaceholder: 'e.g. MacBook Touch ID / 1Password',
@@ -244,7 +247,8 @@ export const en = {
       oauthRedirectLabel: 'Redirect URI',
       oauthSubtitle: 'Review the client and requested capabilities before issuing a revocable OAuth 2.1 MCP session.',
       oauthDoneTitle: 'Authorized — returning to MCP client...',
-      oauthDoneDesc: 'Passing the one-time authorization code back to the registered client. Use the link below if your browser does not redirect automatically.',
+      oauthDoneDesc:
+        'Passing the one-time authorization code back to the registered client. Use the link below if your browser does not redirect automatically.',
       oauthDeniedRedirectDesc: 'Authorization denied — returning to your MCP client.',
       oauthFallbackLink: 'Return to MCP Client',
       expiresAtLabel: 'Request Expires',
@@ -266,20 +270,25 @@ export const en = {
       denyBtn: 'Deny',
       denyingBtn: 'Denying...',
       statusApprovedTitle: 'Authorization already approved',
-      statusApprovedDesc: 'The client has been authorized. You can inspect or revoke active sessions under Access Control.',
+      statusApprovedDesc:
+        'The client has been authorized. You can inspect or revoke active sessions under Access Control.',
       statusConsumedTitle: 'Authorization completed',
       statusConsumedDesc: 'This one-time authorization request has already been exchanged for a CLI session.',
       statusDeniedTitle: 'Authorization request denied',
       statusDeniedDesc: 'No tokens were issued to the requesting client.',
       statusExpiredTitle: 'Authorization request expired',
-      statusExpiredDesc: 'Requests expire after 5 minutes. Run mergerail auth login in your terminal to start a new flow.',
+      statusExpiredDesc:
+        'Requests expire after 5 minutes. Run mergerail auth login in your terminal to start a new flow.',
       loopbackDoneTitle: 'Authorized — redirecting back to local CLI...',
-      loopbackDoneDesc: 'Passing the one-time authorization code to your local loopback listener. If your browser does not redirect automatically, use the manual link below.',
+      loopbackDoneDesc:
+        'Passing the one-time authorization code to your local loopback listener. If your browser does not redirect automatically, use the manual link below.',
       loopbackFallbackLink: 'Complete local callback',
       loopbackUnsafeTitle: 'Blocked unsafe callback URL',
-      loopbackUnsafeDesc: 'The returned callback URL failed loopback HTTP validation and automatic redirection was blocked. Retry login from your terminal.',
+      loopbackUnsafeDesc:
+        'The returned callback URL failed loopback HTTP validation and automatic redirection was blocked. Retry login from your terminal.',
       deviceDoneTitle: 'Authorization completed',
-      deviceDoneDesc: 'Your CLI / MCP client will receive its rotating session within a few seconds. You may return to your terminal and close this tab.',
+      deviceDoneDesc:
+        'Your CLI / MCP client will receive its rotating session within a few seconds. You may return to your terminal and close this tab.',
       deniedToast: 'CLI authorization request denied',
       approvedToast: 'CLI authorization request approved',
       capDescriptions: {
@@ -319,14 +328,16 @@ export const en = {
     viewOnGitHub: 'View on GitHub',
     applyButton: 'Update to',
     busyWarningTitle: 'Active head PRs in progress',
-    busyWarningDesc: 'Queue items are currently active. State recovers from SQLite after restart, but waiting for idle is recommended.',
+    busyWarningDesc:
+      'Queue items are currently active. State recovers from SQLite after restart, but waiting for idle is recommended.',
     forceCheckbox: 'I understand the impact — restart and update now',
     cleanupCheckbox: 'Clean up old rollback containers and unused images after healthy upgrade',
     cleanupResult: 'Cleaned up {containers} old container(s) and {images} old image(s).',
     cleanupResultNone: 'No stale containers or old images needed cleanup.',
     cleanupRetained: 'Retained previous rollback container and image per cleanup setting.',
     manualTitle: 'Manual Upgrade Command',
-    manualDesc: 'The optional updater sidecar (--profile self-update) is not enabled. Run this on your host to upgrade:',
+    manualDesc:
+      'The optional updater sidecar (--profile self-update) is not enabled. Run this on your host to upgrade:',
     progressTitle: 'Applying Self-Update',
     reconnecting: 'Container is restarting gracefully — waiting for the new version...',
     succeeded: 'Successfully updated and verified new version health!',
@@ -352,7 +363,8 @@ export const en = {
   },
   dashboard: {
     title: 'Dashboard',
-    description: 'Track automation impact, throughput trends, repository contribution, ejection root causes, and live webhook health.',
+    description:
+      'Track automation impact, throughput trends, repository contribution, ejection root causes, and live webhook health.',
     timeWindow: 'Time window',
     window24h: '24 Hours',
     window7d: 'Last 7d',
@@ -362,7 +374,8 @@ export const en = {
     reconcileAll: 'Reconcile All',
     reconcileAllDone: 'Scheduled reconciliation for all managed repos',
     impactTitle: 'Merge Queue Impact & Core Metrics',
-    impactDesc: 'Quantifies automatic merges, hands-free branch updates, guarded ejections, and saved redundant main CI runs.',
+    impactDesc:
+      'Quantifies automatic merges, hands-free branch updates, guarded ejections, and saved redundant main CI runs.',
     generatedAt: 'Updated at',
     observingSince: 'Observing since',
     kpiAutoMerged: 'Auto-Merged PRs',
@@ -408,7 +421,8 @@ export const en = {
     ejectionEmptyDesc: 'Every queued PR passed verification cleanly or no ejections occurred yet.',
     ejectionTotalLabel: 'Ejected',
     bannerPaused: 'Global merge queue engine is paused. No new PRs are advancing.',
-    bannerDryRun: 'Dry-Run mode is enabled. Decisions are logged without writing merges or branch updates to your forge.',
+    bannerDryRun:
+      'Dry-Run mode is enabled. Decisions are logged without writing merges or branch updates to your forge.',
     bannerUnprotected: '{count} managed repositories lack default branch protection rules.',
     bannerWebhookSig: '{count} webhook signature failures detected in the last 24h. Check your forge webhook secret.',
     bannerGoRepos: 'Inspect Repos',
@@ -423,9 +437,11 @@ export const en = {
     globalPauseBtn: 'Pause Engine',
     globalResumeBtn: 'Resume Engine',
     globalPauseConfirmTitle: 'Pause global merge queue engine?',
-    globalPauseConfirmDesc: 'All repository queues will stop advancing while preserving queued PRs. You can resume anytime.',
+    globalPauseConfirmDesc:
+      'All repository queues will stop advancing while preserving queued PRs. You can resume anytime.',
     globalResumeConfirmTitle: 'Resume global merge queue engine?',
-    globalResumeConfirmDesc: 'The engine will immediately reconcile all managed repositories and continue advancing queues.',
+    globalResumeConfirmDesc:
+      'The engine will immediately reconcile all managed repositories and continue advancing queues.',
     globalPausedToast: 'Global merge queue engine paused',
     globalResumedToast: 'Global merge queue engine resumed',
     activeHeads: 'Active Heads',
@@ -476,9 +492,11 @@ export const en = {
     realtimeConnected: 'Live SSE',
     realtimeReconnecting: 'Reconnecting',
     realtimePolling: 'Polling',
-    realtimeTooltipConnected: 'Connected to SSE invalidation stream for instant updates; fallback polling relaxed to 60s.',
+    realtimeTooltipConnected:
+      'Connected to SSE invalidation stream for instant updates; fallback polling relaxed to 60s.',
     realtimeTooltipPolling: 'Synchronizing via periodic polling; switches back to instant SSE push when connected.',
-    realtimeTooltipReconnect: 'SSE stream is not connected; currently using fallback polling. Click to reconnect and refresh active views.',
+    realtimeTooltipReconnect:
+      'SSE stream is not connected; currently using fallback polling. Click to reconnect and refresh active views.',
     realtimeReconnectAria: 'Click to reconnect realtime stream',
     tabLive: 'Live & Queued',
     tabHistory: 'Completed History',
@@ -511,7 +529,8 @@ export const en = {
     historyEmpty: 'No completed queue items match your filters.',
     retry: 'Retry',
     retryConfirmTitle: 'Re-enqueue this pull request?',
-    retryConfirmDesc: 'The bot will clear the failed label (and re-add the queue label in label mode) then reconcile immediately.',
+    retryConfirmDesc:
+      'The bot will clear the failed label (and re-add the queue label in label mode) then reconcile immediately.',
     retrySuccess: 'Pull request scheduled for re-enrollment',
     pageInfo: 'Page {page} of {totalPages} · {total} items',
     batchBadge: 'Batching',
@@ -520,7 +539,8 @@ export const en = {
     batchMembers: 'Members',
     batchAbort: 'Abort & Split',
     batchAbortConfirmTitle: 'Abort this active batch?',
-    batchAbortConfirmDesc: 'Closes the ephemeral batch PR, deletes the temp branch, and returns members to serial verification.',
+    batchAbortConfirmDesc:
+      'Closes the ephemeral batch PR, deletes the temp branch, and returns members to serial verification.',
     batchAborted: 'Batch aborted and returned to serial queue',
     historyColCommitAuthor: 'Commit / Author',
   },
@@ -591,10 +611,12 @@ export const en = {
     cancelMainCI: 'Cancel superseded main CI',
     cancelMainCIHint: 'Automatically cancels intermediate main workflow runs while draining consecutive PRs.',
     cancelQueuedPRCI: 'Cancel preempted queued PR CI',
-    cancelQueuedPRCIHint: 'Cancels in-flight pull_request runs for waiting PRs while an active head or batch holds the branch, protecting single-host runners.',
+    cancelQueuedPRCIHint:
+      'Cancels in-flight pull_request runs for waiting PRs while an active head or batch holds the branch, protecting single-host runners.',
     sectionBatch: 'Speculative Batching Mode',
     batchEnabled: 'Enable Batching Mode',
-    batchEnabledHint: 'Combines multiple queued PRs into one ephemeral Batch PR for 1 CI run; lands via fast-forward-only and auto-falls back on failure.',
+    batchEnabledHint:
+      'Combines multiple queued PRs into one ephemeral Batch PR for 1 CI run; lands via fast-forward-only and auto-falls back on failure.',
     batchMaxSize: 'Max Batch Size (2–10)',
     batchMinWaitSec: 'Batch Wait Window (sec, 0–300)',
     batchFallbackStrategy: 'Failure Fallback Strategy',
@@ -626,7 +648,8 @@ export const en = {
     advancedExpand: 'Expand',
     advancedCollapse: 'Collapse',
     prStatusCommentEnabled: 'Live PR Status Comments',
-    prStatusCommentEnabledHint: 'Maintain one auto-updated queue status comment on tracked PRs (hot-reloads without restart; falls back to MERGERAIL_PR_STATUS_REPOS).',
+    prStatusCommentEnabledHint:
+      'Maintain one auto-updated queue status comment on tracked PRs (hot-reloads without restart; falls back to MERGERAIL_PR_STATUS_REPOS).',
     labelQueue: 'Queue Enrollment Label',
     labelFailed: 'Ejected / Failed Label',
     labelPaused: 'Paused / Hold Label (optional)',
@@ -656,7 +679,8 @@ export const en = {
     snapshotRefreshFailed: 'Sync failed. Showing the last loaded repository snapshot.',
     snapshotLoadFailed: 'Could not read repositories. Select Sync from Forge to retry.',
     syncForge: 'Sync from Forge',
-    syncForgeTooltip: 'Queries fresh repository metadata, default branches, and branch protection rules directly from your Git forge.',
+    syncForgeTooltip:
+      'Queries fresh repository metadata, default branches, and branch protection rules directly from your Git forge.',
     summaryTotal: 'Discovered',
     summaryManaged: 'Managed',
     summaryHealthy: 'Protection Healthy',
@@ -694,11 +718,13 @@ export const en = {
     batchPrereqEnabled: 'Enabled Fast-Forward & Manual Merge prerequisites',
     linkRepo: 'Link Repository',
     linkDialogTitle: 'Link Forge Repository',
-    linkDialogDesc: 'Discover repositories from your connected forge, optionally grant bot collaborator access, and onboard into MergeRail.',
+    linkDialogDesc:
+      'Discover repositories from your connected forge, optionally grant bot collaborator access, and onboard into MergeRail.',
     linkSearchPlaceholder: 'Search repositories...',
     linkManualLabel: 'Or enter repository manually (owner/repo)',
     linkManualPlaceholder: 'owner/repo',
-    linkOauthNotice: 'Sign in via Forge OAuth2 to discover private repositories not yet shared with the bot and auto-grant collaborator access.',
+    linkOauthNotice:
+      'Sign in via Forge OAuth2 to discover private repositories not yet shared with the bot and auto-grant collaborator access.',
     linkBotAccessible: 'Bot Accessible',
     linkNeedsBotGrant: 'Needs Bot Access',
     linkAlreadyManaged: 'Linked',
@@ -717,7 +743,8 @@ export const en = {
     linkSuccess: 'Repository linked to merge queue',
     unlinkRepo: 'Unlink',
     unlinkConfirmTitle: 'Unlink repository from merge queue?',
-    unlinkConfirmDesc: 'Removes this repository from active management (updates allowlist/denylist) while keeping historical queue records.',
+    unlinkConfirmDesc:
+      'Removes this repository from active management (updates allowlist/denylist) while keeping historical queue records.',
     unlinkSuccess: 'Repository unlinked from merge queue',
     onboarding: {
       action: 'Setup check',
@@ -739,10 +766,12 @@ export const en = {
       missing: 'Needs setup',
       botTitle: 'Bot repository access',
       botReadable: 'MergeRail read this repository using its bot credentials.',
-      botUnconfirmed: 'MergeRail could not confirm access. Check the repository name and grant the bot collaborator access in Forge.',
+      botUnconfirmed:
+        'MergeRail could not confirm access. Check the repository name and grant the bot collaborator access in Forge.',
       protectionTitle: 'Default branch protection',
       protectionRead: 'MergeRail read a rule for {branch}.',
-      protectionMissing: 'A rule for {branch} could not be confirmed. Check the branch rule and whether the bot can read branch protection.',
+      protectionMissing:
+        'A rule for {branch} could not be confirmed. Check the branch rule and whether the bot can read branch protection.',
       checksTitle: 'Required status checks',
       checksMissing: 'Configure named required status checks in the default branch rule.',
       checksUnconfirmed: 'Verify the branch rule before checking its required contexts.',
@@ -765,25 +794,30 @@ export const en = {
       webhookUnverified: 'No accepted delivery record was found for this repository.',
       webhookForgeLink: 'Open repository in Forge',
       webhookStaleDetail: 'This receipt is older than 24 hours.',
-      webhookManual: 'To verify the current hook, update the test PR and check that its delivery to MergeRail returned 2xx in the Forge repository or system webhook delivery log.',
+      webhookManual:
+        'To verify the current hook, update the test PR and check that its delivery to MergeRail returned 2xx in the Forge repository or system webhook delivery log.',
       rehearsalTitle: 'PR rehearsal',
-      rehearsalAction: 'Open a non-draft PR that is up to date with {branch}, enroll it, run its CI, and refresh here. In label mode, apply the configured queue label.',
+      rehearsalAction:
+        'Open a non-draft PR that is up to date with {branch}, enroll it, run its CI, and refresh here. In label mode, apply the configured queue label.',
       rehearsalUnconfirmed: 'Check the bot’s repository access before using a test PR.',
       rehearsalObserved: 'Checks observed',
       rehearsalHistorical: 'Past observation',
-      rehearsalHistoricalDetail: 'The recorded attempt or commit no longer matches the live queue. Rehearse again before switching to live.',
+      rehearsalHistoricalDetail:
+        'The recorded attempt or commit no longer matches the live queue. Rehearse again before switching to live.',
       rehearsalScope: 'This records the original PR checks. Live merge verification still runs.',
       rehearsalDenied: 'Your account cannot read rehearsal audit evidence.',
       rehearsalReadFailed: 'Could not read rehearsal evidence. Try refreshing.',
       evidenceLink: 'View audit evidence',
       policyAction: 'Open policies',
-      policyNext: 'After confirming this repository’s webhook delivery and rehearsal, edit its entry under Repository Overrides and explicitly save dry_run=false.',
+      policyNext:
+        'After confirming this repository’s webhook delivery and rehearsal, edit its entry under Repository Overrides and explicitly save dry_run=false.',
       policyDenied: 'A user with permission to edit policies must switch this repository to live.',
     },
   },
   events: {
     title: 'Queue State Transitions',
-    subtitle: 'Immutable log of PR enrollments, branch updates, CI verdicts, merges, speculative batches, and ejections.',
+    subtitle:
+      'Immutable log of PR enrollments, branch updates, CI verdicts, merges, speculative batches, and ejections.',
     filterRepo: 'Filter by repo (substring or owner/repo)...',
     filterKind: 'All event kinds',
     filterPrPlaceholder: 'PR #',
@@ -845,9 +879,11 @@ export const en = {
   },
   audit: {
     title: 'Security & Operations Audit',
-    subtitle: 'Admin-only append-only audit trail covering authentication, access control, policies, repository links, and system operations.',
+    subtitle:
+      'Admin-only append-only audit trail covering authentication, access control, policies, repository links, and system operations.',
     accessDeniedTitle: 'Administrator access required',
-    accessDeniedDesc: 'Inspecting security and administrative audit logs requires the users.manage capability. Contact a platform administrator for access.',
+    accessDeniedDesc:
+      'Inspecting security and administrative audit logs requires the users.manage capability. Contact a platform administrator for access.',
     searchPlaceholder: 'Search actor, target, summary, IP, or Request ID...',
     filterCategory: 'All categories',
     filterAction: 'All actions',
@@ -925,10 +961,12 @@ export const en = {
   },
   settings: {
     title: 'System Settings',
-    subtitle: 'Manage dynamic runtime controls, security defaults, maintenance retention, and outbound webhook notifications.',
+    subtitle:
+      'Manage dynamic runtime controls, security defaults, maintenance retention, and outbound webhook notifications.',
     navLabel: 'Settings sections',
     accessDeniedTitle: 'Administrator access required',
-    accessDeniedDesc: 'System settings require the users.manage capability. Contact a platform administrator to inspect or modify instance settings.',
+    accessDeniedDesc:
+      'System settings require the users.manage capability. Contact a platform administrator to inspect or modify instance settings.',
     loading: 'Loading system settings...',
     versionBadge: 'v{version}',
     unsavedBadge: 'Unsaved changes',
@@ -937,7 +975,8 @@ export const en = {
     reset: 'Reset',
     savedToast: 'System settings saved and applied live',
     conflictTitle: 'Settings were updated concurrently',
-    conflictDesc: 'Another administrator modified these settings while you were editing. Reload the latest version before saving again.',
+    conflictDesc:
+      'Another administrator modified these settings while you were editing. Reload the latest version before saving again.',
     remoteUpdateTitle: 'Remote configuration changed',
     remoteUpdateDesc: 'Your unsaved edits were preserved. Reload the latest version to sync remote changes.',
     reloadLatest: 'Reload latest',
@@ -1011,7 +1050,8 @@ export const en = {
       updateCheckEnabled: 'Enable Automatic Release Check',
       updateCheckHint: 'Periodically checks upstream GitHub Releases for newer MergeRail versions.',
       cleanupOldArtifacts: 'Clean Up Old Containers & Images After Update',
-      cleanupOldArtifactsHint: 'Automatically removes MergeRail rollback containers and unused previous images after healthy upgrade without touching other host containers. Disable to retain snapshots for manual rollback.',
+      cleanupOldArtifactsHint:
+        'Automatically removes MergeRail rollback containers and unused previous images after healthy upgrade without touching other host containers. Disable to retain snapshots for manual rollback.',
       updateChannel: 'Release Update Channel',
       channelStable: 'Stable releases only',
       channelPrerelease: 'Include prereleases / beta',

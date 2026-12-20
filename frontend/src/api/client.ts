@@ -87,10 +87,7 @@ export class ApiError extends Error {
   }
 }
 
-export type AuthChangeEvent =
-  | { type: 'refreshed'; data: LoginResponse }
-  | { type: 'expired' }
-  | { type: 'logout' }
+export type AuthChangeEvent = { type: 'refreshed'; data: LoginResponse } | { type: 'expired' } | { type: 'logout' }
 
 const NO_AUTO_REFRESH_PATHS = new Set([
   '/api/v1/auth/login',
@@ -115,9 +112,7 @@ let lastRemoteRefresh: { data: LoginResponse; receivedAt: number } | null = null
 
 const authListeners = new Set<(event: AuthChangeEvent) => void>()
 
-type BroadcastAuthMessage =
-  | { type: 'refreshed'; data: LoginResponse; expiresAt: number }
-  | { type: 'logout' }
+type BroadcastAuthMessage = { type: 'refreshed'; data: LoginResponse; expiresAt: number } | { type: 'logout' }
 
 let authChannel: BroadcastChannel | null = null
 
@@ -415,8 +410,7 @@ export const api = {
   listAuthSessions: () => request<AuthSessionListResponse>('/api/v1/auth/sessions'),
   revokeAuthSession: (familyId: string) =>
     request<ActionResult>(`/api/v1/auth/sessions/${encodeURIComponent(familyId)}`, { method: 'DELETE' }),
-  getCLIAuthRequest: (id: string) =>
-    request<CLIAuthRequestView>(`/api/v1/auth/cli/requests/${encodeURIComponent(id)}`),
+  getCLIAuthRequest: (id: string) => request<CLIAuthRequestView>(`/api/v1/auth/cli/requests/${encodeURIComponent(id)}`),
   approveCLIAuthRequest: (id: string, body: CLIAuthApproveRequest) =>
     request<CLIAuthApproveResponse>(`/api/v1/auth/cli/requests/${encodeURIComponent(id)}/approve`, {
       method: 'POST',
@@ -457,16 +451,14 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ name }),
     }),
-  deletePasskey: (id: number) =>
-    request<ActionResult>(`/api/v1/auth/passkeys/${id}`, { method: 'DELETE' }),
+  deletePasskey: (id: number) => request<ActionResult>(`/api/v1/auth/passkeys/${id}`, { method: 'DELETE' }),
   listAPITokens: () => request<APITokenListResponse>('/api/v1/auth/tokens'),
   createAPIToken: (body: CreateAPITokenRequest) =>
     request<CreateAPITokenResponse>('/api/v1/auth/tokens', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  revokeAPIToken: (id: number) =>
-    request<ActionResult>(`/api/v1/auth/tokens/${id}`, { method: 'DELETE' }),
+  revokeAPIToken: (id: number) => request<ActionResult>(`/api/v1/auth/tokens/${id}`, { method: 'DELETE' }),
   listUsers: () => request<UserListResponse>('/api/v1/users'),
   updateUser: (id: number, body: UpdateUserRequest) =>
     request<UserProfile>(`/api/v1/users/${id}`, {
@@ -510,20 +502,19 @@ export const api = {
       method: 'POST',
     }),
   ejectItem: (owner: string, repo: string, pr: number, reason?: string) =>
-    request<ActionResult>(
-      `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/eject`,
-      { method: 'POST', body: JSON.stringify({ reason }) },
-    ),
+    request<ActionResult>(`/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/eject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
   promoteItem: (owner: string, repo: string, pr: number) =>
     request<ActionResult>(
       `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/promote`,
       { method: 'POST' },
     ),
   retryItem: (owner: string, repo: string, pr: number) =>
-    request<ActionResult>(
-      `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/retry`,
-      { method: 'POST' },
-    ),
+    request<ActionResult>(`/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/retry`, {
+      method: 'POST',
+    }),
 
   getGlobalPolicy: () => request<GlobalPolicy>('/api/v1/policies/global'),
   updateGlobalPolicy: (policy: GlobalPolicy) =>
@@ -543,15 +534,14 @@ export const api = {
     }),
   listRepoOverrides: () => request<RepoOverrideListResponse>('/api/v1/policies/repos'),
   upsertRepoOverride: (owner: string, repo: string, ov: RepoOverride) =>
-    request<RepoOverride>(
-      `/api/v1/policies/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
-      { method: 'PUT', body: JSON.stringify(ov) },
-    ),
+    request<RepoOverride>(`/api/v1/policies/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
+      method: 'PUT',
+      body: JSON.stringify(ov),
+    }),
   deleteRepoOverride: (owner: string, repo: string) =>
-    request<ActionResult>(
-      `/api/v1/policies/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
-      { method: 'DELETE' },
-    ),
+    request<ActionResult>(`/api/v1/policies/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
+      method: 'DELETE',
+    }),
 
   listRepos: () => request<RepoDiagnosticsListResponse>('/api/v1/repos'),
   listAvailableRepos: (q?: string) => {
@@ -561,28 +551,33 @@ export const api = {
     return request<AvailableReposResponse>(`/api/v1/repos/available${suffix}`)
   },
   linkRepo: (owner: string, repo: string, body: LinkRepoRequest = {}) =>
-    request<LinkRepoResponse>(
-      `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/link`,
-      { method: 'POST', body: JSON.stringify(body) },
-    ),
+    request<LinkRepoResponse>(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/link`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   unlinkRepo: (owner: string, repo: string) =>
-    request<ActionResult>(
-      `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/link`,
-      { method: 'DELETE' },
-    ),
+    request<ActionResult>(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/link`, {
+      method: 'DELETE',
+    }),
   syncRepoLabels: (owner: string, repo: string) =>
-    request<SyncLabelsResponse>(
-      `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/sync-labels`,
-      { method: 'POST' },
-    ),
+    request<SyncLabelsResponse>(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/sync-labels`, {
+      method: 'POST',
+    }),
   enableRepoBatchPrerequisites: (owner: string, repo: string) =>
     request<ActionResult>(
       `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/enable-batch-prerequisites`,
       { method: 'POST' },
     ),
 
-  listEvents: (params?: { repo?: string; pr?: number; kind?: string; since?: string; until?: string; limit?: number; offset?: number }) =>
-    request<AuditEventListResponse>(`/api/v1/events${buildQuery(params)}`),
+  listEvents: (params?: {
+    repo?: string
+    pr?: number
+    kind?: string
+    since?: string
+    until?: string
+    limit?: number
+    offset?: number
+  }) => request<AuditEventListResponse>(`/api/v1/events${buildQuery(params)}`),
   getSecurityAuditLogs: (params?: {
     category?: SecurityAuditCategory
     action?: string

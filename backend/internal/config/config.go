@@ -192,7 +192,7 @@ func LoadBootstrapPolicy(path string) (*BootstrapPolicy, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: reads operator-configured bootstrap policy YAML file
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil

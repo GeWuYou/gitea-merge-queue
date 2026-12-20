@@ -126,10 +126,7 @@ export function AuthGate({
           <LocaleMenu />
         </div>
 
-        <div
-          ref={cardRef}
-          className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl app-auth-glass-card"
-        >
+        <div ref={cardRef} className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl app-auth-glass-card">
           <div className="h-[2px] w-full app-auth-accent-bar" aria-hidden="true" />
           <div
             className="px-6 pt-6 pb-5 border-b border-[var(--app-border)]/80"
@@ -138,9 +135,7 @@ export function AuthGate({
             <div className="flex items-center gap-3.5">
               <BrandMark className="h-11 w-11 shrink-0 rounded-xl shadow-xs" />
               <div className="min-w-0">
-                <h1 className="text-lg font-semibold tracking-tight text-[var(--app-fg)] leading-tight">
-                  {t.brand}
-                </h1>
+                <h1 className="text-lg font-semibold tracking-tight text-[var(--app-fg)] leading-tight">{t.brand}</h1>
                 <p className="text-xs text-[var(--app-fg-muted)] mt-0.5">{t.auth.title}</p>
               </div>
             </div>

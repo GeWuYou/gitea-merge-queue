@@ -340,7 +340,7 @@ func (b *ExecBuilder) runGit(ctx context.Context, dir string, withAuth bool, arg
 		"-c", "gc.auto=0",
 	}, args...)
 
-	cmd := exec.CommandContext(runCtx, b.gitBin, fullArgs...)
+	cmd := exec.CommandContext(runCtx, b.gitBin, fullArgs...) //nolint:gosec // G204: invokes configured git binary with explicit argv (no shell)
 	cmd.Dir = dir
 	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	if withAuth && b.token != "" {

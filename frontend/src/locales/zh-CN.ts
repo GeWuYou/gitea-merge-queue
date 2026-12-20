@@ -153,7 +153,8 @@ export const zhCN = {
     tokenScopesCount: '{count} 项能力',
     tokenScopesPopoverTitle: '已授予能力范围',
     tokenRevokeConfirmTitle: '确认吊销服务 API Token？',
-    tokenRevokeConfirmDesc: '吊销「{name}」（{prefix}…）后，依赖该令牌的采集器、CI 流水线或脚本将立即鉴权失败且无法恢复。',
+    tokenRevokeConfirmDesc:
+      '吊销「{name}」（{prefix}…）后，依赖该令牌的采集器、CI 流水线或脚本将立即鉴权失败且无法恢复。',
     tokenPresetsLabel: '场景快捷预设',
     tokenPresetMetrics: 'Prometheus /metrics',
     tokenPresetCiReadOnly: '无头 CI 只读',
@@ -207,7 +208,8 @@ export const zhCN = {
     emptyUsers: '未找到匹配的用户。',
     registerPasskey: '添加通行密钥',
     passkeyRegistering: '请在系统弹窗中完成验证...',
-    passkeyDesc: '绑定支持 FIDO2 / WebAuthn 的通行密钥（Touch ID、Windows Hello、1Password、Bitwarden 等），下次在登录页一键直达工作台。',
+    passkeyDesc:
+      '绑定支持 FIDO2 / WebAuthn 的通行密钥（Touch ID、Windows Hello、1Password、Bitwarden 等），下次在登录页一键直达工作台。',
     passkeyUnsupported: '当前浏览器不支持通行密钥，或未使用 HTTPS / localhost 访问。',
     passkeyName: '设备 / 密钥备注名',
     passkeyNamePlaceholder: '例如 MacBook Touch ID / 1Password',
@@ -591,10 +593,12 @@ export const zhCN = {
     cancelMainCI: '自动取消中间态 main 冗余 CI',
     cancelMainCIHint: '连续排空队列时自动取消已被新提交覆盖的旧 main 构建，节省 Runner 算力。',
     cancelQueuedPRCI: '自动取消排队 PR 抢跑 CI',
-    cancelQueuedPRCIHint: '当同分支已有活跃队首或批次时，自动取消后面排队中 PR 的 pull_request 构建，消除单机 Runner 内耗。',
+    cancelQueuedPRCIHint:
+      '当同分支已有活跃队首或批次时，自动取消后面排队中 PR 的 pull_request 构建，消除单机 Runner 内耗。',
     sectionBatch: '批量打包模式（Batching）',
     batchEnabled: '启用批量打包模式',
-    batchEnabledHint: '将多个排队 PR 打包进临时 Batch PR 仅跑 1 次 CI；全绿后 fast-forward 落地，失败自动回退定位坏 PR。',
+    batchEnabledHint:
+      '将多个排队 PR 打包进临时 Batch PR 仅跑 1 次 CI；全绿后 fast-forward 落地，失败自动回退定位坏 PR。',
     batchMaxSize: '最大批次 PR 数（2–10）',
     batchMinWaitSec: '组批等待窗口（秒，0–300）',
     batchFallbackStrategy: '失败回退定位策略',
@@ -626,7 +630,8 @@ export const zhCN = {
     advancedExpand: '展开配置',
     advancedCollapse: '收起配置',
     prStatusCommentEnabled: '实时 PR 状态评论',
-    prStatusCommentEnabledHint: '在受管 PR 上维护一条自动更新的队列状态评论（热更新生效，仍兼容 MERGERAIL_PR_STATUS_REPOS 环境变量）。',
+    prStatusCommentEnabledHint:
+      '在受管 PR 上维护一条自动更新的队列状态评论（热更新生效，仍兼容 MERGERAIL_PR_STATUS_REPOS 环境变量）。',
     labelQueue: '入队标签名',
     labelFailed: '踢出/失败标签名',
     labelPaused: '暂停标签名（可选）',
@@ -698,7 +703,8 @@ export const zhCN = {
     linkSearchPlaceholder: '搜索仓库名称或简介...',
     linkManualLabel: '或手动输入仓库全名（owner/repo）',
     linkManualPlaceholder: 'owner/repo',
-    linkOauthNotice: '使用 Forge OAuth2 登录后可自动发现私有仓库并一键授予机器人协作者权限；当前也可手动输入 owner/repo。',
+    linkOauthNotice:
+      '使用 Forge OAuth2 登录后可自动发现私有仓库并一键授予机器人协作者权限；当前也可手动输入 owner/repo。',
     linkBotAccessible: '机器人可访问',
     linkNeedsBotGrant: '需授权机器人',
     linkAlreadyManaged: '已关联',
@@ -765,9 +771,11 @@ export const zhCN = {
       webhookUnverified: '暂未查到该仓库已接收的投递记录。',
       webhookForgeLink: '在 Forge 打开仓库',
       webhookStaleDetail: '此接收记录已经超过 24 小时。',
-      webhookManual: '要确认当前钩子，请更新测试 PR，再在 Forge 的仓库或系统 Webhook 投递记录中核对该 PR 的投递目标和 2xx 响应。',
+      webhookManual:
+        '要确认当前钩子，请更新测试 PR，再在 Forge 的仓库或系统 Webhook 投递记录中核对该 PR 的投递目标和 2xx 响应。',
       rehearsalTitle: 'PR 演练',
-      rehearsalAction: '创建一个已与 {branch} 同步的非草稿 PR，入队后运行 CI，再回来刷新。标签模式下，请加上策略规定的入队标签。',
+      rehearsalAction:
+        '创建一个已与 {branch} 同步的非草稿 PR，入队后运行 CI，再回来刷新。标签模式下，请加上策略规定的入队标签。',
       rehearsalUnconfirmed: '请先确认机器人可以访问该仓库，再使用测试 PR 演练。',
       rehearsalObserved: '已观察到检查通过',
       rehearsalHistorical: '历史观察',
@@ -777,7 +785,8 @@ export const zhCN = {
       rehearsalReadFailed: '无法读取演练证据，请刷新重试。',
       evidenceLink: '查看审计证据',
       policyAction: '打开策略',
-      policyNext: '确认该仓库的 Webhook 投递和演练记录后，在「仓库覆写」中编辑该仓库，明确将 dry_run 设为 false 并保存。',
+      policyNext:
+        '确认该仓库的 Webhook 投递和演练记录后，在「仓库覆写」中编辑该仓库，明确将 dry_run 设为 false 并保存。',
       policyDenied: '需由有策略编辑权限的用户将该仓库切换到正式模式。',
     },
   },
@@ -1011,7 +1020,8 @@ export const zhCN = {
       updateCheckEnabled: '启用自动版本更新检查',
       updateCheckHint: '定期检查上游 GitHub Releases 以发现新的 MergeRail 版本。',
       cleanupOldArtifacts: '更新完成后自动清理旧容器与旧镜像',
-      cleanupOldArtifactsHint: '健康探活验收通过后自动移除 MergeRail 旧回滚容器与未被引用的历史版本镜像，不影响宿主机其他服务；关闭后将保留旧容器与镜像以便手工离线回滚。',
+      cleanupOldArtifactsHint:
+        '健康探活验收通过后自动移除 MergeRail 旧回滚容器与未被引用的历史版本镜像，不影响宿主机其他服务；关闭后将保留旧容器与镜像以便手工离线回滚。',
       updateChannel: '版本更新通道',
       channelStable: '仅稳定版 (Stable)',
       channelPrerelease: '包含预发布版 (Prerelease)',

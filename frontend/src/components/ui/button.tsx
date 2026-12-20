@@ -8,18 +8,15 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default:
-          'bg-[var(--app-primary)] text-[var(--app-on-primary)] hover:bg-[var(--app-primary-hover)] shadow-xs',
+        default: 'bg-[var(--app-primary)] text-[var(--app-on-primary)] hover:bg-[var(--app-primary-hover)] shadow-xs',
         secondary:
           'bg-[var(--app-surface-muted)] text-[var(--app-fg)] border border-[var(--app-border)] hover:bg-[var(--app-surface-hover)] hover:border-[var(--app-border-strong)]',
         outline:
           'border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-fg)] hover:bg-[var(--app-surface-hover)] hover:border-[var(--app-border-strong)] shadow-2xs',
-        ghost:
-          'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
+        ghost: 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
         danger:
           'bg-[var(--app-danger-soft)] text-[var(--app-danger)] border border-[var(--app-danger-border)] hover:brightness-95 dark:hover:brightness-110',
-        dangerSolid:
-          'bg-[var(--app-danger)] text-[var(--app-on-danger)] hover:opacity-90 shadow-xs',
+        dangerSolid: 'bg-[var(--app-danger)] text-[var(--app-on-danger)] hover:opacity-90 shadow-xs',
       },
       size: {
         default: 'h-9 px-3.5 text-sm',
@@ -37,8 +34,7 @@ const buttonVariants = cva(
 )
 
 export interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean
 }
 

@@ -125,10 +125,7 @@ export function AppDataTable<T>({
       ) : (
         <>
           <div
-            className={cn(
-              mobileVisibilityClass,
-              mobileGridClassName ?? 'p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3',
-            )}
+            className={cn(mobileVisibilityClass, mobileGridClassName ?? 'p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3')}
             data-testid={mobileCardsTestId}
           >
             {displayedRows.map((row) => (
@@ -136,7 +133,13 @@ export function AppDataTable<T>({
             ))}
           </div>
 
-          <div className={cn(desktopVisibilityClass, 'overflow-x-auto')}>
+          <div
+            tabIndex={0}
+            className={cn(
+              desktopVisibilityClass,
+              'overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
+            )}
+          >
             <table className={cn('w-full text-left text-sm', tableClassName)}>
               <thead className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-xs text-[var(--app-fg-muted)]">
                 <tr>
@@ -145,11 +148,7 @@ export function AppDataTable<T>({
                       key={col.key}
                       className={cn(
                         'py-3 font-semibold whitespace-nowrap',
-                        idx === 0
-                          ? 'pl-5 pr-4'
-                          : idx === activeColumns.length - 1
-                            ? 'pl-4 pr-5'
-                            : 'px-4',
+                        idx === 0 ? 'pl-5 pr-4' : idx === activeColumns.length - 1 ? 'pl-4 pr-5' : 'px-4',
                         alignClass(col.align),
                         col.headerClassName,
                       )}
@@ -169,9 +168,7 @@ export function AppDataTable<T>({
                       className={cn(
                         'transition-colors',
                         onRowClick && 'cursor-pointer',
-                        selected
-                          ? 'bg-[var(--app-primary-soft)]/70'
-                          : 'hover:bg-[var(--app-surface-hover)]',
+                        selected ? 'bg-[var(--app-primary-soft)]/70' : 'hover:bg-[var(--app-surface-hover)]',
                       )}
                     >
                       {activeColumns.map((col, idx) => (
@@ -179,11 +176,7 @@ export function AppDataTable<T>({
                           key={col.key}
                           className={cn(
                             'py-3.5',
-                            idx === 0
-                              ? 'pl-5 pr-4'
-                              : idx === activeColumns.length - 1
-                                ? 'pl-4 pr-5'
-                                : 'px-4',
+                            idx === 0 ? 'pl-5 pr-4' : idx === activeColumns.length - 1 ? 'pl-4 pr-5' : 'px-4',
                             alignClass(col.align),
                             col.cellClassName,
                           )}

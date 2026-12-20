@@ -1,62 +1,52 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronDown, Cpu, FolderCog, Layers, Pencil, Plus, RefreshCw, Save, Sliders, Trash2, Wrench } from 'lucide-react'
+import {
+  AlertTriangle,
+  ChevronDown,
+  Cpu,
+  FolderCog,
+  Layers,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Save,
+  Sliders,
+  Trash2,
+  Wrench,
+} from 'lucide-react'
 import { api, type GlobalPolicy, type RepoOverride, type RunnerPool } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { AppCollapsible } from '@/components/ui/collapsible'
-import { AppSelect, ConfirmDialog, EmptyState, Input, Label, PageHeader, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls'
+import {
+  AppSelect,
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  Label,
+  PageHeader,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-
-function csvToList(v: string): string[] {
-  return v
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-}
-
-function formatPriorityWeights(weights?: Record<string, number>): string {
-  if (!weights) return ''
-  return Object.entries(weights)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${k}=${v}`)
-    .join('\n')
-}
-
-function parsePriorityWeights(raw: string): { ok: true; value: Record<string, number> } | { ok: false } {
-  const out: Record<string, number> = {}
-  const lines = raw
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-  for (const line of lines) {
-    const eq = line.indexOf('=')
-    if (eq <= 0) return { ok: false }
-    const key = line.slice(0, eq).trim()
-    const numStr = line.slice(eq + 1).trim()
-    if (!key || !/^-?\d+$/.test(numStr)) return { ok: false }
-    out[key] = Number(numStr)
-  }
-  return { ok: true, value: out }
-}
-
-type PoliciesTab = 'global' | 'pools' | 'repos'
-
-function parsePoliciesTab(raw: string | null): PoliciesTab {
-  if (raw === 'pools' || raw === 'repos') return raw
-  return 'global'
-}
-
-function triBoolToSelect(val: boolean | null | undefined): 'inherit' | 'true' | 'false' {
-  if (val === true) return 'true'
-  if (val === false) return 'false'
-  return 'inherit'
-}
+import {
+  buildRepoOverridePayload,
+  csvToList,
+  formatMergeMethodLabel,
+  formatPriorityWeights,
+  normalizeGlobalBaseline,
+  parsePoliciesTab,
+  parsePriorityWeights,
+  triBoolToSelect,
+} from './policyHelpers'
 
 export function PoliciesPage() {
   const { locale, showToast } = useUIStore()
@@ -128,39 +118,32 @@ export function PoliciesPage() {
     setPriorityWeightsText(formatPriorityWeights(next.priority_weights))
   }, [])
 
-  const isGlobalDirty = useMemo(() => {
-    if (!form || !syncedGlobal) return false
-    const parsedWeights = parsePriorityWeights(priorityWeightsText)
-    if (!parsedWeights.ok) return true
-    const currentSnapshot = {
-      ...form,
+  const buildGlobalSnapshot = useCallback(
+    (base: NonNullable<typeof form>, priorityWeights: Record<string, number>) => ({
+      ...base,
       repo_allowlist: csvToList(allowText),
       repo_denylist: csvToList(denyText),
       superseded_main_workflows: csvToList(wfText),
       hold_labels: csvToList(holdLabelsText),
       explicit_required_checks: csvToList(explicitChecksText),
-      priority_weights: parsedWeights.value,
+      priority_weights: priorityWeights,
       labels: {
-        queue: form.labels.queue.trim(),
-        failed: form.labels.failed.trim(),
-        paused: form.labels.paused?.trim() || undefined,
+        queue: base.labels.queue.trim(),
+        failed: base.labels.failed.trim(),
+        paused: base.labels.paused?.trim() || undefined,
       },
-    }
-    const baselineSnapshot = {
-      ...syncedGlobal,
-      hold_labels: syncedGlobal.hold_labels ?? [],
-      explicit_required_checks: syncedGlobal.explicit_required_checks ?? [],
-      priority_weights: Object.fromEntries(
-        Object.entries(syncedGlobal.priority_weights ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-      ),
-      labels: {
-        queue: syncedGlobal.labels.queue.trim(),
-        failed: syncedGlobal.labels.failed.trim(),
-        paused: syncedGlobal.labels.paused?.trim() || undefined,
-      },
-    }
+    }),
+    [allowText, denyText, wfText, holdLabelsText, explicitChecksText],
+  )
+
+  const isGlobalDirty = useMemo(() => {
+    if (!form || !syncedGlobal) return false
+    const parsedWeights = parsePriorityWeights(priorityWeightsText)
+    if (!parsedWeights.ok) return true
+    const currentSnapshot = buildGlobalSnapshot(form, parsedWeights.value)
+    const baselineSnapshot = normalizeGlobalBaseline(syncedGlobal)
     return JSON.stringify(currentSnapshot) !== JSON.stringify(baselineSnapshot)
-  }, [form, syncedGlobal, allowText, denyText, wfText, holdLabelsText, explicitChecksText, priorityWeightsText])
+  }, [form, syncedGlobal, buildGlobalSnapshot, priorityWeightsText])
 
   useEffect(() => {
     if (!globalData || globalData === syncedGlobal) return
@@ -252,20 +235,7 @@ export function PoliciesPage() {
       showToast('error', t.policies.priorityWeightsInvalid)
       return
     }
-    saveGlobalMut.mutate({
-      ...form,
-      repo_allowlist: csvToList(allowText),
-      repo_denylist: csvToList(denyText),
-      superseded_main_workflows: csvToList(wfText),
-      hold_labels: csvToList(holdLabelsText),
-      explicit_required_checks: csvToList(explicitChecksText),
-      priority_weights: parsedWeights.value,
-      labels: {
-        queue: form.labels.queue.trim(),
-        failed: form.labels.failed.trim(),
-        paused: form.labels.paused?.trim() || undefined,
-      },
-    })
+    saveGlobalMut.mutate(buildGlobalSnapshot(form, parsedWeights.value))
   }
 
   function handleSavePool(e: React.FormEvent) {
@@ -292,24 +262,22 @@ export function PoliciesPage() {
     const existing = (overridesData?.overrides ?? []).find(
       (item) => item.repo_full_name.toLowerCase() === fullName.toLowerCase(),
     )
-    const parsedCiTimeout = ovCiTimeoutMin.trim() === '' ? null : Number(ovCiTimeoutMin)
-    const parsedBatchMax = ovBatchMaxSize.trim() === '' ? null : Number(ovBatchMaxSize)
-    const ov: RepoOverride = {
-      ...(existing ?? {}),
-      repo_full_name: fullName,
+    const ov = buildRepoOverridePayload({
+      fullName,
+      existing,
       paused: ovPaused,
-      enrollment_mode: ovEnrollmentMode || undefined,
-      merge_method: ovMergeMethod || undefined,
-      update_style: ovUpdateStyle || undefined,
-      delete_branch_after_merge: ovDeleteBranch || undefined,
-      ci_timeout_min: parsedCiTimeout !== null && Number.isFinite(parsedCiTimeout) ? parsedCiTimeout : null,
-      batch_max_size: parsedBatchMax !== null && Number.isFinite(parsedBatchMax) ? parsedBatchMax : null,
-      dry_run: ovDryRun === 'inherit' ? null : ovDryRun === 'true',
-      cancel_superseded_main_ci: ovCancelMain === 'inherit' ? null : ovCancelMain === 'true',
-      cancel_queued_pr_ci: ovCancelQueued === 'inherit' ? null : ovCancelQueued === 'true',
-      batch_enabled: ovBatchEnabled === 'inherit' ? null : ovBatchEnabled === 'true',
-      pr_status_comment_enabled: ovPRStatusComment === 'inherit' ? null : ovPRStatusComment === 'true',
-    }
+      enrollmentMode: ovEnrollmentMode,
+      mergeMethod: ovMergeMethod,
+      updateStyle: ovUpdateStyle,
+      deleteBranch: ovDeleteBranch,
+      ciTimeoutMin: ovCiTimeoutMin,
+      batchMaxSize: ovBatchMaxSize,
+      dryRun: ovDryRun,
+      cancelMain: ovCancelMain,
+      cancelQueued: ovCancelQueued,
+      batchEnabled: ovBatchEnabled,
+      prStatusComment: ovPRStatusComment,
+    })
     saveOverrideMut.mutate({ owner, repo, ov })
   }
 
@@ -329,24 +297,7 @@ export function PoliciesPage() {
     setOvPaused(Boolean(ov.paused))
   }
 
-  function formatMergeMethodLabel(method: string): string {
-    switch (method) {
-      case 'auto':
-        return t.policies.mergeMethodAuto
-      case 'merge':
-        return t.policies.mergeMethodMerge
-      case 'squash':
-        return t.policies.mergeMethodSquash
-      case 'rebase':
-        return t.policies.mergeMethodRebase
-      case 'rebase-merge':
-        return t.policies.mergeMethodRebaseMerge
-      case 'fast-forward-only':
-        return t.policies.mergeMethodFastForward
-      default:
-        return method
-    }
-  }
+  const renderMergeMethodLabel = (method: string) => formatMergeMethodLabel(method, t.policies)
 
   return (
     <div className="min-w-0 space-y-6">
@@ -417,7 +368,9 @@ export function PoliciesPage() {
                   <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.cancelMainCI}</div>
-                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.cancelMainCIHint}</p>
+                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
+                        {t.policies.cancelMainCIHint}
+                      </p>
                     </div>
                     <Switch
                       checked={form.cancel_superseded_main_ci}
@@ -428,7 +381,9 @@ export function PoliciesPage() {
                   <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.cancelQueuedPRCI}</div>
-                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.cancelQueuedPRCIHint}</p>
+                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
+                        {t.policies.cancelQueuedPRCIHint}
+                      </p>
                     </div>
                     <Switch
                       checked={Boolean(form.cancel_queued_pr_ci)}
@@ -444,7 +399,9 @@ export function PoliciesPage() {
                   <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.batchEnabled}</div>
-                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.batchEnabledHint}</p>
+                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
+                        {t.policies.batchEnabledHint}
+                      </p>
                     </div>
                     <Switch
                       checked={Boolean(form.batch_enabled)}
@@ -591,9 +548,7 @@ export function PoliciesPage() {
                       <Label>{t.policies.onActivePush}</Label>
                       <AppSelect
                         value={form.on_active_push}
-                        onValueChange={(v) =>
-                          setForm({ ...form, on_active_push: v as GlobalPolicy['on_active_push'] })
-                        }
+                        onValueChange={(v) => setForm({ ...form, on_active_push: v as GlobalPolicy['on_active_push'] })}
                         options={[
                           { value: 'reverify', label: t.policies.onActivePushReverify },
                           { value: 'requeue_tail', label: t.policies.onActivePushRequeueTail },
@@ -689,97 +644,107 @@ export function PoliciesPage() {
                     aria-expanded={advancedOpen}
                     onClick={() => setAdvancedOpen((v) => !v)}
                   >
-                    <ChevronDown className={cn('h-3.5 w-3.5 transition-transform duration-[var(--app-motion-ui)] ease-[var(--app-motion-easing)]', advancedOpen && 'rotate-180')} />
+                    <ChevronDown
+                      className={cn(
+                        'h-3.5 w-3.5 transition-transform duration-[var(--app-motion-ui)] ease-[var(--app-motion-easing)]',
+                        advancedOpen && 'rotate-180',
+                      )}
+                    />
                     <span>{advancedOpen ? t.policies.advancedCollapse : t.policies.advancedExpand}</span>
                   </Button>
                 }
               >
-                <AppCollapsible open={advancedOpen} triggerRef={advancedTriggerRef} testId="advanced-policy-fields" innerClassName="space-y-4">
-                    <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
-                      <div className="min-w-0 space-y-1">
-                        <div className="text-sm font-medium text-[var(--app-fg)]">
-                          {t.policies.prStatusCommentEnabled}
-                        </div>
-                        <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
-                          {t.policies.prStatusCommentEnabledHint}
-                        </p>
+                <AppCollapsible
+                  open={advancedOpen}
+                  triggerRef={advancedTriggerRef}
+                  testId="advanced-policy-fields"
+                  innerClassName="space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-sm font-medium text-[var(--app-fg)]">
+                        {t.policies.prStatusCommentEnabled}
                       </div>
-                      <Switch
-                        checked={Boolean(form.pr_status_comment_enabled)}
+                      <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
+                        {t.policies.prStatusCommentEnabledHint}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={Boolean(form.pr_status_comment_enabled)}
+                      disabled={!canWritePolicies}
+                      aria-label={t.policies.prStatusCommentEnabled}
+                      onCheckedChange={(v) => setForm({ ...form, pr_status_comment_enabled: v })}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="policy-label-queue">{t.policies.labelQueue}</Label>
+                      <Input
+                        id="policy-label-queue"
                         disabled={!canWritePolicies}
-                        aria-label={t.policies.prStatusCommentEnabled}
-                        onCheckedChange={(v) => setForm({ ...form, pr_status_comment_enabled: v })}
+                        value={form.labels.queue}
+                        onChange={(e) => setForm({ ...form, labels: { ...form.labels, queue: e.target.value } })}
                       />
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="policy-label-queue">{t.policies.labelQueue}</Label>
-                        <Input
-                          id="policy-label-queue"
-                          disabled={!canWritePolicies}
-                          value={form.labels.queue}
-                          onChange={(e) => setForm({ ...form, labels: { ...form.labels, queue: e.target.value } })}
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="policy-label-failed">{t.policies.labelFailed}</Label>
-                        <Input
-                          id="policy-label-failed"
-                          disabled={!canWritePolicies}
-                          value={form.labels.failed}
-                          onChange={(e) => setForm({ ...form, labels: { ...form.labels, failed: e.target.value } })}
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="policy-label-paused">{t.policies.labelPaused}</Label>
-                        <Input
-                          id="policy-label-paused"
-                          disabled={!canWritePolicies}
-                          value={form.labels.paused ?? ''}
-                          onChange={(e) => setForm({ ...form, labels: { ...form.labels, paused: e.target.value } })}
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="policy-max-push-retries">{t.policies.maxActivePushRetries}</Label>
-                        <Input
-                          id="policy-max-push-retries"
-                          type="number"
-                          min={0}
-                          max={20}
-                          disabled={!canWritePolicies}
-                          value={form.max_active_push_retries}
-                          onChange={(e) => setForm({ ...form, max_active_push_retries: Number(e.target.value) })}
-                        />
-                      </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="policy-label-failed">{t.policies.labelFailed}</Label>
+                      <Input
+                        id="policy-label-failed"
+                        disabled={!canWritePolicies}
+                        value={form.labels.failed}
+                        onChange={(e) => setForm({ ...form, labels: { ...form.labels, failed: e.target.value } })}
+                      />
                     </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="policy-explicit-checks">{t.policies.explicitRequiredChecks}</Label>
-                        <Input
-                          id="policy-explicit-checks"
-                          disabled={!canWritePolicies}
-                          value={explicitChecksText}
-                          onChange={(e) => setExplicitChecksText(e.target.value)}
-                          placeholder="ci / test, ci / lint"
-                        />
-                        <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.explicitRequiredChecksHint}</p>
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="policy-priority-weights">{t.policies.priorityWeights}</Label>
-                        <textarea
-                          id="policy-priority-weights"
-                          rows={4}
-                          disabled={!canWritePolicies}
-                          value={priorityWeightsText}
-                          onChange={(e) => setPriorityWeightsText(e.target.value)}
-                          placeholder={'priority/urgent=0\npriority/high=10\npriority/low=80'}
-                          className="flex w-full rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-2 font-mono text-xs text-[var(--app-fg)] placeholder:text-[var(--app-fg-faint)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50"
-                        />
-                        <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.priorityWeightsHint}</p>
-                      </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="policy-label-paused">{t.policies.labelPaused}</Label>
+                      <Input
+                        id="policy-label-paused"
+                        disabled={!canWritePolicies}
+                        value={form.labels.paused ?? ''}
+                        onChange={(e) => setForm({ ...form, labels: { ...form.labels, paused: e.target.value } })}
+                      />
                     </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="policy-max-push-retries">{t.policies.maxActivePushRetries}</Label>
+                      <Input
+                        id="policy-max-push-retries"
+                        type="number"
+                        min={0}
+                        max={20}
+                        disabled={!canWritePolicies}
+                        value={form.max_active_push_retries}
+                        onChange={(e) => setForm({ ...form, max_active_push_retries: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="policy-explicit-checks">{t.policies.explicitRequiredChecks}</Label>
+                      <Input
+                        id="policy-explicit-checks"
+                        disabled={!canWritePolicies}
+                        value={explicitChecksText}
+                        onChange={(e) => setExplicitChecksText(e.target.value)}
+                        placeholder="ci / test, ci / lint"
+                      />
+                      <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.explicitRequiredChecksHint}</p>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="policy-priority-weights">{t.policies.priorityWeights}</Label>
+                      <textarea
+                        id="policy-priority-weights"
+                        rows={4}
+                        disabled={!canWritePolicies}
+                        value={priorityWeightsText}
+                        onChange={(e) => setPriorityWeightsText(e.target.value)}
+                        placeholder={'priority/urgent=0\npriority/high=10\npriority/low=80'}
+                        className="flex w-full rounded-lg border border-[var(--app-border-control)] bg-[var(--app-surface)] px-3 py-2 font-mono text-xs text-[var(--app-fg)] placeholder:text-[var(--app-fg-faint)] shadow-2xs transition-colors focus-visible:outline-none focus-visible:border-[var(--app-primary)] focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] disabled:opacity-50"
+                      />
+                      <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.priorityWeightsHint}</p>
+                    </div>
+                  </div>
                 </AppCollapsible>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-5 border-t border-[var(--app-border)]">
@@ -811,7 +776,12 @@ export function PoliciesPage() {
               <form onSubmit={handleSavePool} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end min-w-0">
                 <div className="space-y-1.5 min-w-0 md:col-span-3">
                   <Label>{t.policies.poolName}</Label>
-                  <Input value={poolName} onChange={(e) => setPoolName(e.target.value)} placeholder="shared-ci" required />
+                  <Input
+                    value={poolName}
+                    onChange={(e) => setPoolName(e.target.value)}
+                    placeholder="shared-ci"
+                    required
+                  />
                 </div>
                 <div className="space-y-1.5 min-w-0 md:col-span-2">
                   <Label>{t.policies.maxActive}</Label>
@@ -898,10 +868,18 @@ export function PoliciesPage() {
 
         <TabsContent value="repos" className="space-y-5">
           <DomainCard title={t.policies.reposTab} icon={FolderCog}>
-            <form onSubmit={handleSaveOverride} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end min-w-0">
+            <form
+              onSubmit={handleSaveOverride}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end min-w-0"
+            >
               <div className="space-y-1.5 min-w-0 sm:col-span-2">
                 <Label>{t.policies.repoName}</Label>
-                <Input value={ovRepo} onChange={(e) => setOvRepo(e.target.value)} placeholder="acme/core-engine" required />
+                <Input
+                  value={ovRepo}
+                  onChange={(e) => setOvRepo(e.target.value)}
+                  placeholder="acme/core-engine"
+                  required
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>{t.policies.enrollmentMode}</Label>
@@ -943,42 +921,41 @@ export function PoliciesPage() {
                   ]}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>{t.policies.overrideCancelMainLabel}</Label>
-                <AppSelect
-                  value={ovCancelMain}
-                  onValueChange={(v) => setOvCancelMain(v as 'inherit' | 'true' | 'false')}
-                  options={[
-                    { value: 'inherit', label: t.policies.inheritGlobal },
-                    { value: 'true', label: t.policies.optionTrue },
-                    { value: 'false', label: t.policies.optionFalse },
-                  ]}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.policies.overrideCancelQueuedLabel}</Label>
-                <AppSelect
-                  value={ovCancelQueued}
-                  onValueChange={(v) => setOvCancelQueued(v as 'inherit' | 'true' | 'false')}
-                  options={[
-                    { value: 'inherit', label: t.policies.inheritGlobal },
-                    { value: 'true', label: t.policies.optionTrue },
-                    { value: 'false', label: t.policies.optionFalse },
-                  ]}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.policies.overrideBatchLabel}</Label>
-                <AppSelect
-                  value={ovBatchEnabled}
-                  onValueChange={(v) => setOvBatchEnabled(v as 'inherit' | 'true' | 'false')}
-                  options={[
-                    { value: 'inherit', label: t.policies.inheritGlobal },
-                    { value: 'true', label: t.policies.optionTrue },
-                    { value: 'false', label: t.policies.optionFalse },
-                  ]}
-                />
-              </div>
+              {(
+                [
+                  {
+                    key: 'cancel-main',
+                    label: t.policies.overrideCancelMainLabel,
+                    value: ovCancelMain,
+                    onChange: setOvCancelMain,
+                  },
+                  {
+                    key: 'cancel-queued',
+                    label: t.policies.overrideCancelQueuedLabel,
+                    value: ovCancelQueued,
+                    onChange: setOvCancelQueued,
+                  },
+                  {
+                    key: 'batch-enabled',
+                    label: t.policies.overrideBatchLabel,
+                    value: ovBatchEnabled,
+                    onChange: setOvBatchEnabled,
+                  },
+                ] as const
+              ).map((field) => (
+                <div key={field.key} className="space-y-1.5">
+                  <Label>{field.label}</Label>
+                  <AppSelect
+                    value={field.value}
+                    onValueChange={(v) => field.onChange(v as 'inherit' | 'true' | 'false')}
+                    options={[
+                      { value: 'inherit', label: t.policies.inheritGlobal },
+                      { value: 'true', label: t.policies.optionTrue },
+                      { value: 'false', label: t.policies.optionFalse },
+                    ]}
+                  />
+                </div>
+              ))}
               <div className="space-y-1.5">
                 <Label>{t.policies.overrideUpdateStyle}</Label>
                 <AppSelect
@@ -1073,10 +1050,19 @@ export function PoliciesPage() {
                       <span className="font-mono text-sm font-semibold text-[var(--app-fg)] break-all">
                         {ov.repo_full_name}
                       </span>
-                      {ov.paused && <Badge variant="warning" dot>{t.status.paused}</Badge>}
+                      {ov.paused && (
+                        <Badge variant="warning" dot>
+                          {t.status.paused}
+                        </Badge>
+                      )}
                       {ov.enrollment_mode && (
                         <Badge variant="info">
-                          {t.policies.badgeMode.replace('{value}', ov.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel)}
+                          {t.policies.badgeMode.replace(
+                            '{value}',
+                            ov.enrollment_mode === 'auto_ready'
+                              ? t.dashboard.enrollmentAutoReady
+                              : t.dashboard.enrollmentLabel,
+                          )}
                         </Badge>
                       )}
                       {ov.dry_run !== null && ov.dry_run !== undefined && (
@@ -1084,46 +1070,69 @@ export function PoliciesPage() {
                           {t.policies.badgeDryRun.replace('{value}', ov.dry_run ? t.status.dryRun : t.status.live)}
                         </Badge>
                       )}
-                      {ov.merge_method && <Badge variant="neutral">{t.policies.badgeMerge.replace('{value}', formatMergeMethodLabel(ov.merge_method))}</Badge>}
+                      {ov.merge_method && (
+                        <Badge variant="neutral">
+                          {t.policies.badgeMerge.replace('{value}', renderMergeMethodLabel(ov.merge_method))}
+                        </Badge>
+                      )}
                       {ov.batch_enabled !== null && ov.batch_enabled !== undefined && (
                         <Badge variant={ov.batch_enabled ? 'primary' : 'neutral'}>
-                          {t.policies.badgeBatch.replace('{value}', ov.batch_enabled ? t.policies.optionTrue : t.policies.optionFalse)}
+                          {t.policies.badgeBatch.replace(
+                            '{value}',
+                            ov.batch_enabled ? t.policies.optionTrue : t.policies.optionFalse,
+                          )}
                         </Badge>
                       )}
                       {ov.cancel_queued_pr_ci !== null && ov.cancel_queued_pr_ci !== undefined && (
                         <Badge variant="info">
-                          {t.policies.badgeCancelQueued.replace('{value}', ov.cancel_queued_pr_ci ? t.policies.optionTrue : t.policies.optionFalse)}
+                          {t.policies.badgeCancelQueued.replace(
+                            '{value}',
+                            ov.cancel_queued_pr_ci ? t.policies.optionTrue : t.policies.optionFalse,
+                          )}
                         </Badge>
                       )}
                       {ov.ci_timeout_min !== null && ov.ci_timeout_min !== undefined && (
-                        <Badge variant="neutral">{t.policies.badgeCiTimeout.replace('{value}', String(ov.ci_timeout_min))}</Badge>
+                        <Badge variant="neutral">
+                          {t.policies.badgeCiTimeout.replace('{value}', String(ov.ci_timeout_min))}
+                        </Badge>
                       )}
                       {ov.update_style && (
                         <Badge variant="neutral">
-                          {t.policies.badgeUpdateStyle.replace('{value}', ov.update_style === 'rebase' ? t.policies.updateStyleRebase : t.policies.updateStyleMerge)}
+                          {t.policies.badgeUpdateStyle.replace(
+                            '{value}',
+                            ov.update_style === 'rebase' ? t.policies.updateStyleRebase : t.policies.updateStyleMerge,
+                          )}
                         </Badge>
                       )}
                       {ov.delete_branch_after_merge && (
                         <Badge variant="neutral">
-                          {t.policies.badgeDeleteBranch.replace('{value}', ov.delete_branch_after_merge === 'true' ? t.policies.deleteBranchTrue : ov.delete_branch_after_merge === 'false' ? t.policies.deleteBranchFalse : t.policies.deleteBranchRepoDefault)}
+                          {t.policies.badgeDeleteBranch.replace(
+                            '{value}',
+                            ov.delete_branch_after_merge === 'true'
+                              ? t.policies.deleteBranchTrue
+                              : ov.delete_branch_after_merge === 'false'
+                                ? t.policies.deleteBranchFalse
+                                : t.policies.deleteBranchRepoDefault,
+                          )}
                         </Badge>
                       )}
                       {ov.batch_max_size !== null && ov.batch_max_size !== undefined && (
-                        <Badge variant="neutral">{t.policies.badgeBatchMaxSize.replace('{value}', String(ov.batch_max_size))}</Badge>
+                        <Badge variant="neutral">
+                          {t.policies.badgeBatchMaxSize.replace('{value}', String(ov.batch_max_size))}
+                        </Badge>
                       )}
                       {ov.pr_status_comment_enabled !== null && ov.pr_status_comment_enabled !== undefined && (
                         <Badge variant={ov.pr_status_comment_enabled ? 'info' : 'neutral'}>
-                          {t.policies.badgePRStatusComment.replace('{value}', ov.pr_status_comment_enabled ? t.policies.optionTrue : t.policies.optionFalse)}
+                          {t.policies.badgePRStatusComment.replace(
+                            '{value}',
+                            ov.pr_status_comment_enabled ? t.policies.optionTrue : t.policies.optionFalse,
+                          )}
                         </Badge>
                       )}
                     </div>
                     {canWritePolicies && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => populateOverrideEditor(ov)}
-                        >
+                        <Button size="sm" variant="outline" onClick={() => populateOverrideEditor(ov)}>
                           <Pencil className="h-3.5 w-3.5" />
                           <span>{t.policies.edit}</span>
                         </Button>

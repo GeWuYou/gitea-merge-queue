@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -997,7 +998,7 @@ func TestScenario12_TelemetryTimingEjectCategoriesAndManualRetry(t *testing.T) {
 	}
 
 	// Retry merged PR #20 -> ErrPRNotOpen.
-	if err := eng.ManualRetry(ctx, "gewuyou", "CoreGrid", 20); err != domain.ErrPRNotOpen {
+	if err := eng.ManualRetry(ctx, "gewuyou", "CoreGrid", 20); !errors.Is(err, domain.ErrPRNotOpen) {
 		t.Fatalf("expected ErrPRNotOpen retrying merged PR, got %v", err)
 	}
 	// Retry ejected open PR #21 -> clears failed label, re-adds queue label!

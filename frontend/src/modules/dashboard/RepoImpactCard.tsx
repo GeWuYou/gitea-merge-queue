@@ -1,12 +1,7 @@
 import { useMemo } from 'react'
 import { FolderGit2, X } from 'lucide-react'
 import type { RepoAnalytics } from '@/api/client'
-import {
-  AppDataTable,
-  AppTableColumnSettings,
-  useTableColumnSettings,
-  type DataTableColumn,
-} from '@/components/data'
+import { AppDataTable, AppTableColumnSettings, useTableColumnSettings, type DataTableColumn } from '@/components/data'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
@@ -22,12 +17,7 @@ interface RepoImpactCardProps {
   isLoading: boolean
 }
 
-export function RepoImpactCard({
-  repos,
-  selectedRepo,
-  onSelectRepo,
-  isLoading,
-}: RepoImpactCardProps) {
+export function RepoImpactCard({ repos, selectedRepo, onSelectRepo, isLoading }: RepoImpactCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
 
@@ -52,9 +42,7 @@ export function RepoImpactCard({
                 variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
                 className="text-[10px] px-1.5 py-0"
               >
-                {r.enrollment_mode === 'auto_ready'
-                  ? t.dashboard.enrollmentAutoReady
-                  : t.dashboard.enrollmentLabel}
+                {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
               </Badge>
               {r.paused && (
                 <Badge variant="warning" className="text-[10px] px-1.5 py-0">
@@ -85,11 +73,7 @@ export function RepoImpactCard({
         align: 'right',
         cellClassName: 'tabular-nums whitespace-nowrap',
         render: (r) => (
-          <span
-            className={cn(
-              r.ejected > 0 ? 'text-[var(--app-danger)] font-medium' : 'text-[var(--app-fg-muted)]',
-            )}
-          >
+          <span className={cn(r.ejected > 0 ? 'text-[var(--app-danger)] font-medium' : 'text-[var(--app-fg-muted)]')}>
             {formatNumber(r.ejected, locale)}
           </span>
         ),
@@ -201,9 +185,7 @@ export function RepoImpactCard({
                     variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
                     className="text-[10px] px-1.5 py-0"
                   >
-                    {r.enrollment_mode === 'auto_ready'
-                      ? t.dashboard.enrollmentAutoReady
-                      : t.dashboard.enrollmentLabel}
+                    {r.enrollment_mode === 'auto_ready' ? t.dashboard.enrollmentAutoReady : t.dashboard.enrollmentLabel}
                   </Badge>
                   {r.paused && (
                     <Badge variant="warning" className="text-[10px] px-1.5 py-0">
@@ -247,9 +229,7 @@ export function RepoImpactCard({
 
               <div className="flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <span className="text-[11px] text-[var(--app-fg-faint)] shrink-0">
-                    {t.dashboard.repoColPassRate}
-                  </span>
+                  <span className="text-[11px] text-[var(--app-fg-faint)] shrink-0">{t.dashboard.repoColPassRate}</span>
                   {passPct === null ? (
                     <span className="text-[var(--app-fg-faint)]">—</span>
                   ) : (

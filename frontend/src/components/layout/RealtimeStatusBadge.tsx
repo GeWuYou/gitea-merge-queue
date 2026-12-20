@@ -50,12 +50,7 @@ export function RealtimeStatusBadge() {
     <TooltipProvider>
       <Tooltip content={tooltip} side="bottom">
         {isConnected ? (
-          <span
-            data-testid="realtime-status-badge"
-            data-status={status}
-            aria-label={label}
-            className={pillClass}
-          >
+          <span data-testid="realtime-status-badge" data-status={status} aria-label={label} className={pillClass}>
             {content}
           </span>
         ) : (

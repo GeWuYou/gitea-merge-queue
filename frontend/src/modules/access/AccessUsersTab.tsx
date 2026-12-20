@@ -61,10 +61,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
       if (statusFilter === 'enabled' && u.disabled) return false
       if (statusFilter === 'disabled' && !u.disabled) return false
       if (!q) return true
-      return (
-        u.username.toLowerCase().includes(q) ||
-        (u.display_name || '').toLowerCase().includes(q)
-      )
+      return u.username.toLowerCase().includes(q) || (u.display_name || '').toLowerCase().includes(q)
     })
   }, [roleFilter, search, statusFilter, users])
 
@@ -148,9 +145,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
           <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer">
             <Switch
               checked={!u.disabled}
-              onCheckedChange={(enabled) =>
-                updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })
-              }
+              onCheckedChange={(enabled) => updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })}
             />
             <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
           </label>
@@ -264,9 +259,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
                   <Switch
                     checked={!u.disabled}
                     aria-label={`${t.access.colStatus}: ${u.username}`}
-                    onCheckedChange={(enabled) =>
-                      updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })
-                    }
+                    onCheckedChange={(enabled) => updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })}
                   />
                 </div>
               </article>

@@ -23,8 +23,7 @@ export function StateStepper({ state }: { state: QueueState }) {
                 'inline-flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-medium border transition-colors whitespace-nowrap',
                 current &&
                   'border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]',
-                done &&
-                  'border-[var(--app-success-border)] bg-[var(--app-success-soft)] text-[var(--app-success)]',
+                done && 'border-[var(--app-success-border)] bg-[var(--app-success-soft)] text-[var(--app-success)]',
                 !current &&
                   !done &&
                   'border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-[var(--app-fg-faint)]',

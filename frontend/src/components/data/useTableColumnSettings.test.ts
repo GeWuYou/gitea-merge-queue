@@ -52,13 +52,7 @@ describe('useTableColumnSettings', () => {
       result.current.setVisible('approvals', true)
       result.current.move('note', -1)
     })
-    expect(result.current.visibleColumns.map((c) => c.key)).toEqual([
-      'name',
-      'pool',
-      'note',
-      'approvals',
-      'actions',
-    ])
+    expect(result.current.visibleColumns.map((c) => c.key)).toEqual(['name', 'pool', 'note', 'approvals', 'actions'])
     expect(result.current.changed).toBe(true)
 
     unmount()
@@ -78,12 +72,7 @@ describe('useTableColumnSettings', () => {
     act(() => {
       reloaded.result.current.reset()
     })
-    expect(reloaded.result.current.visibleColumns.map((c) => c.key)).toEqual([
-      'name',
-      'pool',
-      'note',
-      'actions',
-    ])
+    expect(reloaded.result.current.visibleColumns.map((c) => c.key)).toEqual(['name', 'pool', 'note', 'actions'])
     expect(reloaded.result.current.changed).toBe(false)
     reloaded.unmount()
   })

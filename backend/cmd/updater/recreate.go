@@ -139,7 +139,7 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 			_ = e.docker.RenameContainer(rbCtx, rollbackName, e.targetContainer)
 		}
 		if startErr := e.docker.StartContainer(rbCtx, e.targetContainer); startErr != nil {
-			return e.failStatus(status, reason+" (rollback start also failed)", fmt.Errorf("%w; rollback: %v", cause, startErr))
+			return e.failStatus(status, reason+" (rollback start also failed)", fmt.Errorf("%w; rollback: %w", cause, startErr))
 		}
 		status.State = updater.StateRolledBack
 		status.Progress = 100
@@ -528,7 +528,7 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 		st.UpdatedAt = time.Now().UTC()
 	}
 	parentDir := filepath.Dir(e.stateDir)
-	if err := os.MkdirAll(e.stateDir, 0o755); err != nil {
+	if err := os.MkdirAll(e.stateDir, 0o750); err != nil {
 		e.logger.Warn("create update state dir failed", "error", err)
 		return
 	}
@@ -539,7 +539,7 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 	}
 	tmpPath := filepath.Join(e.stateDir, "status.json.tmp")
 	finalPath := filepath.Join(e.stateDir, "status.json")
-	if err := os.WriteFile(tmpPath, raw, 0o644); err != nil {
+	if err := os.WriteFile(tmpPath, raw, 0o600); err != nil {
 		e.logger.Warn("write temp status failed", "error", err)
 		return
 	}

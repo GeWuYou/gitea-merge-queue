@@ -59,7 +59,9 @@ describe('ReposPage table restructure, filter chips & shared pagination', () => 
 
     // Wait for table header with 6 dedicated columns
     const table = await screen.findByRole('table')
-    const headers = within(table).getAllByRole('columnheader').map((th) => th.textContent)
+    const headers = within(table)
+      .getAllByRole('columnheader')
+      .map((th) => th.textContent)
     expect(headers).toEqual([
       'Repository',
       'Enrollment & Status',

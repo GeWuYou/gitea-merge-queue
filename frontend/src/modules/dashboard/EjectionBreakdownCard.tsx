@@ -18,11 +18,7 @@ interface EjectionBreakdownCardProps {
   isLoading: boolean
 }
 
-export function EjectionBreakdownCard({
-  reasons,
-  selectedRepo,
-  isLoading,
-}: EjectionBreakdownCardProps) {
+export function EjectionBreakdownCard({ reasons, selectedRepo, isLoading }: EjectionBreakdownCardProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const navigate = useNavigate()
@@ -106,11 +102,7 @@ export function EjectionBreakdownCard({
   }
 
   return (
-    <DomainCard
-      title={t.dashboard.ejectionTitle}
-      description={t.dashboard.ejectionDesc}
-      icon={ShieldAlert}
-    >
+    <DomainCard title={t.dashboard.ejectionTitle} description={t.dashboard.ejectionDesc} icon={ShieldAlert}>
       {isLoading && reasons.length === 0 ? (
         <Skeleton className="h-[220px] w-full rounded-xl" />
       ) : enriched.length === 0 ? (
@@ -119,9 +111,7 @@ export function EjectionBreakdownCard({
             <CheckCircle2 className="h-4.5 w-4.5" />
           </span>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-[var(--app-fg)]">
-              {t.dashboard.ejectionEmptyTitle}
-            </div>
+            <div className="text-sm font-semibold text-[var(--app-fg)]">{t.dashboard.ejectionEmptyTitle}</div>
             <div className="text-xs text-[var(--app-fg-muted)] mt-0.5 leading-relaxed">
               {t.dashboard.ejectionEmptyDesc}
             </div>
@@ -129,12 +119,7 @@ export function EjectionBreakdownCard({
         </div>
       ) : (
         <div className="space-y-4">
-          <EChart
-            option={option}
-            height={176}
-            ariaLabel={t.dashboard.ejectionTitle}
-            onPointClick={drillToEvents}
-          />
+          <EChart option={option} height={176} ariaLabel={t.dashboard.ejectionTitle} onPointClick={drillToEvents} />
           <ul className="space-y-2 m-0 p-0 list-none">
             {enriched.map((item) => (
               <li key={item.category}>
@@ -145,10 +130,7 @@ export function EjectionBreakdownCard({
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="flex items-center gap-2 min-w-0 font-medium text-[var(--app-fg)]">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: item.color }}
-                      />
+                      <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
                       <span className="truncate">{item.label}</span>
                     </span>
                     <span className="tabular-nums text-[var(--app-fg-muted)] shrink-0">

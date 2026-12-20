@@ -27,13 +27,7 @@ function getInitials(displayName?: string | null, username?: string | null): str
   return `${chars[0]}${chars[1]}`.toUpperCase()
 }
 
-export function UserAvatar({
-  avatarUrl,
-  displayName,
-  username,
-  size = 'md',
-  className,
-}: UserAvatarProps) {
+export function UserAvatar({ avatarUrl, displayName, username, size = 'md', className }: UserAvatarProps) {
   const [imgError, setImgError] = useState(false)
 
   useEffect(() => {

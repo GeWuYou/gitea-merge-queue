@@ -8,9 +8,14 @@
     "generate:api": "openapi-typescript openapi/openapi.yaml -o frontend/src/api/generated/schema.d.ts",
     "dev:web": "bun --cwd frontend run dev",
     "build:web": "bun --cwd frontend run build",
-    "typecheck:web": "bun --cwd frontend run typecheck"
+    "typecheck:web": "bun --cwd frontend run typecheck",
+    "e2e:typecheck": "./frontend/node_modules/.bin/tsc -p tests/e2e/tsconfig.json --noEmit",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
     "openapi-typescript": "^7.6.1"
   }
 }

@@ -14,7 +14,10 @@ export interface AppCheckboxProps {
 }
 
 export const AppCheckbox = React.forwardRef<HTMLButtonElement, AppCheckboxProps>(
-  ({ id, checked, onCheckedChange, disabled = false, ariaLabel, ariaLabelledBy, className, 'data-testid': testId }, ref) => {
+  (
+    { id, checked, onCheckedChange, disabled = false, ariaLabel, ariaLabelledBy, className, 'data-testid': testId },
+    ref,
+  ) => {
     return (
       <button
         ref={ref}

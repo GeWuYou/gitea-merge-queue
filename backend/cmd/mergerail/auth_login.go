@@ -117,7 +117,8 @@ func runAuthLogin(ctx context.Context, opts globalOpts, args []string, stdout, s
 		mode := generated.Device
 		startReq.Mode = &mode
 	} else {
-		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		var lc net.ListenConfig
+		ln, err = lc.Listen(ctx, "tcp", "127.0.0.1:0")
 		if err != nil {
 			return fmt.Errorf("bind loopback callback listener: %w (hint: use --device for headless/SSH environments)", err)
 		}
@@ -518,21 +519,22 @@ func openBrowser(targetURL string) error {
 		return err
 	}
 	var cmd *exec.Cmd
+	ctx := context.Background()
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("open", safeURL)
+		cmd = exec.CommandContext(ctx, "open", safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", safeURL)
+		cmd = exec.CommandContext(ctx, "rundll32", "url.dll,FileProtocolHandler", safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
 	default:
 		if isWSL() {
 			if path, err := exec.LookPath("wslview"); err == nil {
-				cmd = exec.Command(path, safeURL)
+				cmd = exec.CommandContext(ctx, path, safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
 			} else if path, err := exec.LookPath("cmd.exe"); err == nil {
-				cmd = exec.Command(path, "/c", "start", "", safeURL)
+				cmd = exec.CommandContext(ctx, path, "/c", "start", "", safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
 			}
 		}
 		if cmd == nil {
-			cmd = exec.Command("xdg-open", safeURL)
+			cmd = exec.CommandContext(ctx, "xdg-open", safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
 		}
 	}
 	return cmd.Start()

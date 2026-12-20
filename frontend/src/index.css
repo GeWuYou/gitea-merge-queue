@@ -1,5 +1,5 @@
-@import "tailwindcss";
-@import "./styles/tokens.css";
+@import 'tailwindcss';
+@import './styles/tokens.css';
 
 * {
   border-color: var(--app-border);
@@ -32,7 +32,11 @@ body {
   background-color: var(--app-bg);
   background-image:
     radial-gradient(ellipse 68% 42% at 12% 0%, color-mix(in srgb, var(--app-primary) 7%, transparent), transparent 65%),
-    radial-gradient(ellipse 52% 38% at 92% 4%, color-mix(in srgb, var(--app-accent-secondary) 6%, transparent), transparent 60%);
+    radial-gradient(
+      ellipse 52% 38% at 92% 4%,
+      color-mix(in srgb, var(--app-accent-secondary) 6%, transparent),
+      transparent 60%
+    );
 }
 
 /* Frosted sticky header */
@@ -57,7 +61,11 @@ body {
 .app-auth-fallback-halo {
   background-image:
     radial-gradient(circle 340px at 50% 50%, color-mix(in srgb, var(--app-primary) 16%, transparent), transparent 72%),
-    radial-gradient(circle 480px at 52% 48%, color-mix(in srgb, var(--app-accent-secondary) 11%, transparent), transparent 76%);
+    radial-gradient(
+      circle 480px at 52% 48%,
+      color-mix(in srgb, var(--app-accent-secondary) 11%, transparent),
+      transparent 76%
+    );
 }
 
 /* Elevated surface card */
@@ -351,15 +359,27 @@ body {
   animation-name: app-popover-in-top;
 }
 
-.app-popover-motion:is([data-state='open'], [data-state='delayed-open'], [data-state='instant-open'])[data-side='bottom'] {
+.app-popover-motion:is(
+    [data-state='open'],
+    [data-state='delayed-open'],
+    [data-state='instant-open']
+  )[data-side='bottom'] {
   animation-name: app-popover-in-bottom;
 }
 
-.app-popover-motion:is([data-state='open'], [data-state='delayed-open'], [data-state='instant-open'])[data-side='left'] {
+.app-popover-motion:is(
+    [data-state='open'],
+    [data-state='delayed-open'],
+    [data-state='instant-open']
+  )[data-side='left'] {
   animation-name: app-popover-in-left;
 }
 
-.app-popover-motion:is([data-state='open'], [data-state='delayed-open'], [data-state='instant-open'])[data-side='right'] {
+.app-popover-motion:is(
+    [data-state='open'],
+    [data-state='delayed-open'],
+    [data-state='instant-open']
+  )[data-side='right'] {
   animation-name: app-popover-in-right;
 }
 

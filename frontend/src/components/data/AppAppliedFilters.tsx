@@ -22,14 +22,8 @@ export function AppAppliedFilters({ filters, onResetAll }: AppAppliedFiltersProp
   if (filters.length === 0) return null
 
   return (
-    <div
-      className="flex flex-wrap items-center gap-1.5 pt-1"
-      role="region"
-      aria-label={t.appliedFiltersLabel}
-    >
-      <span className="text-[11px] font-medium text-[var(--app-fg-faint)] mr-0.5">
-        {t.appliedFiltersLabel}:
-      </span>
+    <div className="flex flex-wrap items-center gap-1.5 pt-1" role="region" aria-label={t.appliedFiltersLabel}>
+      <span className="text-[11px] font-medium text-[var(--app-fg-faint)] mr-0.5">{t.appliedFiltersLabel}:</span>
       {filters.map((item) => (
         <span
           key={item.key}
@@ -48,13 +42,7 @@ export function AppAppliedFilters({ filters, onResetAll }: AppAppliedFiltersProp
         </span>
       ))}
       {onResetAll && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-6 px-2 text-[11px]"
-          onClick={onResetAll}
-        >
+        <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={onResetAll}>
           <X className="h-3 w-3" />
           <span>{t.resetFilters}</span>
         </Button>

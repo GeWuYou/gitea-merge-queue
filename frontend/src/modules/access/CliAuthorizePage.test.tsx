@@ -331,7 +331,9 @@ describe('CliAuthorizePage', () => {
     expect(await screen.findByText('Cursor MCP Client')).toBeInTheDocument()
     expect(screen.queryByTestId('cli-auth-user-code')).not.toBeInTheDocument()
     expect(
-      screen.getByText(/Review the client and requested capabilities before issuing a revocable OAuth 2.1 MCP session/i),
+      screen.getByText(
+        /Review the client and requested capabilities before issuing a revocable OAuth 2.1 MCP session/i,
+      ),
     ).toBeInTheDocument()
     expect(screen.getByText('MCP OAuth 2.1 (PKCE)')).toBeInTheDocument()
     expect(screen.getByText('https://mergerail.example.com/mcp')).toBeInTheDocument()

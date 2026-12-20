@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, History, RotateCcw } from 'lucide-react'
 import { api, type QueueHistoryItem } from '@/api/client'
@@ -119,6 +119,35 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
     return chips
   }, [repoFilter, stateFilter, stateOptions, t.events.repo, t.queues.historyColResult])
 
+  const renderOutcomeBadges = useCallback(
+    (item: QueueHistoryItem) => {
+      const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
+      return (
+        <div className="flex items-center flex-wrap gap-1.5">
+          {item.state === 'MERGED' ? (
+            <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
+              {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
+            </Badge>
+          ) : item.state === 'EJECTED' ? (
+            <>
+              <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
+              {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
+            </>
+          ) : (
+            <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
+          )}
+        </div>
+      )
+    },
+    [
+      locale,
+      t.queues.historyMergedExt,
+      t.queues.historyMergedQueue,
+      t.queues.historyStateEjected,
+      t.queues.historyStateRemoved,
+    ],
+  )
+
   const columns = useMemo<DataTableColumn<QueueHistoryItem>[]>(
     () => [
       {
@@ -151,32 +180,14 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         key: 'result',
         label: t.queues.historyColResult,
         cellClassName: 'max-w-[260px]',
-        render: (item) => {
-          const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
-          return (
-            <>
-              <div className="flex items-center flex-wrap gap-1.5">
-                {item.state === 'MERGED' ? (
-                  <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
-                    {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
-                  </Badge>
-                ) : item.state === 'EJECTED' ? (
-                  <>
-                    <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
-                    {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
-                  </>
-                ) : (
-                  <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
-                )}
-              </div>
-              {item.last_error && (
-                <p className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words">
-                  {item.last_error}
-                </p>
-              )}
-            </>
-          )
-        },
+        render: (item) => (
+          <>
+            {renderOutcomeBadges(item)}
+            {item.last_error && (
+              <p className="text-xs text-[var(--app-fg-muted)] mt-1 line-clamp-2 break-words">{item.last_error}</p>
+            )}
+          </>
+        ),
       },
       {
         key: 'commit_author',
@@ -238,12 +249,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
               </Button>
             )}
             {canOperate && item.state === 'EJECTED' && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setRetryTarget(item)}
-                disabled={retryMut.isPending}
-              >
+              <Button variant="outline" size="sm" onClick={() => setRetryTarget(item)} disabled={retryMut.isPending}>
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>{t.queues.retry}</span>
               </Button>
@@ -252,7 +258,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
         ),
       },
     ],
-    [canOperate, locale, retryMut.isPending, t.dashboard.viewCI, t.queues],
+    [canOperate, locale, renderOutcomeBadges, retryMut.isPending, t.dashboard.viewCI, t.queues],
   )
 
   const columnSettings = useTableColumnSettings('queue-history', columns)
@@ -291,18 +297,16 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
     >
       <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
         <AppDataTable
-        columns={columns}
-        columnSettings={columnSettings}
-        rows={items}
-        rowKey={(item) => item.id}
-        loading={isLoading}
-        error={isError ? t.dataTable.errorTitle : undefined}
-        onRetry={() => void refetch()}
-        empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
-        mobileCardsTestId="queue-history-mobile-cards"
-        renderMobileCard={(item) => {
-          const catMeta = item.state === 'EJECTED' ? getEjectCategoryMeta(item.eject_category, locale) : null
-          return (
+          columns={columns}
+          columnSettings={columnSettings}
+          rows={items}
+          rowKey={(item) => item.id}
+          loading={isLoading}
+          error={isError ? t.dataTable.errorTitle : undefined}
+          onRetry={() => void refetch()}
+          empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
+          mobileCardsTestId="queue-history-mobile-cards"
+          renderMobileCard={(item) => (
             <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
               <div className="space-y-1">
                 <div className="flex items-start gap-2 min-w-0">
@@ -325,20 +329,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                 </div>
               </div>
 
-              <div className="flex items-center flex-wrap gap-1.5">
-                {item.state === 'MERGED' ? (
-                  <Badge variant={item.merged_by_queue ? 'success' : 'neutral'}>
-                    {item.merged_by_queue ? t.queues.historyMergedQueue : t.queues.historyMergedExt}
-                  </Badge>
-                ) : item.state === 'EJECTED' ? (
-                  <>
-                    <Badge variant="danger">{t.queues.historyStateEjected}</Badge>
-                    {catMeta && <Badge variant="warning">{catMeta.label}</Badge>}
-                  </>
-                ) : (
-                  <Badge variant="neutral">{t.queues.historyStateRemoved}</Badge>
-                )}
-              </div>
+              {renderOutcomeBadges(item)}
 
               {item.last_error && (
                 <p className="text-xs text-[var(--app-fg-muted)] line-clamp-2 break-words leading-relaxed">
@@ -355,9 +346,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                 </div>
                 <div>
                   <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColUpdates}</div>
-                  <div className="font-semibold tabular-nums text-[var(--app-fg)]">
-                    {item.branch_update_count}
-                  </div>
+                  <div className="font-semibold tabular-nums text-[var(--app-fg)]">{item.branch_update_count}</div>
                 </div>
                 <div>
                   <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColCompleted}</div>
@@ -391,20 +380,19 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                 )}
               </div>
             </article>
-          )
-        }}
-        pagination={{
-          mode: 'server',
-          page,
-          pageSize,
-          total,
-          onPageChange: setPage,
-          onPageSizeChange: (nextSize) => {
-            setPageSize(nextSize)
-            setPage(1)
-          },
-        }}
-      />
+          )}
+          pagination={{
+            mode: 'server',
+            page,
+            pageSize,
+            total,
+            onPageChange: setPage,
+            onPageSizeChange: (nextSize) => {
+              setPageSize(nextSize)
+              setPage(1)
+            },
+          }}
+        />
       </div>
 
       <ConfirmDialog

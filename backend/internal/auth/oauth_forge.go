@@ -84,7 +84,7 @@ func (s *Service) StartForgeOAuth(c *gin.Context) {
 	encoded := base64.RawURLEncoding.EncodeToString(rawJSON)
 	sig := base64.RawURLEncoding.EncodeToString(computeHS256(s.jwtSecret, "oauth_state:"+encoded))
 
-	http.SetCookie(c.Writer, &http.Cookie{
+	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // G124: Secure mirrors IsRequestHTTPS so local HTTP OAuth works while HTTPS enforces Secure
 		Name:     OAuthStateCookieName,
 		Value:    encoded + "." + sig,
 		Path:     RefreshCookiePath,
@@ -112,7 +112,7 @@ func (s *Service) StartForgeOAuth(c *gin.Context) {
 // sets the rotating HttpOnly Refresh Cookie, and redirects to /.
 func (s *Service) HandleForgeCallback(c *gin.Context) {
 	clearStateCookie := func() {
-		http.SetCookie(c.Writer, &http.Cookie{
+		http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // G124: Secure mirrors IsRequestHTTPS for state cookie cleanup
 			Name:     OAuthStateCookieName,
 			Value:    "",
 			Path:     RefreshCookiePath,
@@ -389,7 +389,7 @@ func (s *Service) GetUserForgeAccessToken(ctx context.Context, userID int64) (st
 	}
 	accessToken, err := s.decryptOAuthSecret(accessEnc)
 	if err != nil || accessToken == "" {
-		return "", false, nil
+		return "", false, nil //nolint:nilerr // treat undecryptable/rotated secret as unavailable token so caller falls back cleanly
 	}
 	now := s.now()
 	if expiresAt != nil && !expiresAt.IsZero() && now.Add(2*time.Minute).After(*expiresAt) {

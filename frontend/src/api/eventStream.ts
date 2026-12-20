@@ -1,23 +1,9 @@
 import { getAccessToken, refreshSessionOnce, subscribeAuthChange } from './client'
 
 export type RealtimeTopic =
-  | 'overview'
-  | 'queues'
-  | 'events'
-  | 'audit'
-  | 'analytics'
-  | 'repos'
-  | 'policies'
-  | 'settings'
-  | 'access'
-  | 'update'
+  'overview' | 'queues' | 'events' | 'audit' | 'analytics' | 'repos' | 'policies' | 'settings' | 'access' | 'update'
 
-export type RealtimeConnectionStatus =
-  | 'idle'
-  | 'connecting'
-  | 'connected'
-  | 'reconnecting'
-  | 'unavailable'
+export type RealtimeConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'unavailable'
 
 interface ConnectEventStreamOptions {
   onStatus: (status: RealtimeConnectionStatus) => void

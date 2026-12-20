@@ -68,7 +68,7 @@ The connector uses the shared issue-comment endpoints for [Gitea](https://docs.g
 
 ## Container Runtime
 
-The runtime image uses `alpine:3.21` with `git`, `ca-certificates`, and `tzdata` running as **exact `nonroot` UID/GID `65532:65532`** (preserving full `/data` volume ownership compatibility with prior distroless images) and recommended `mem_limit: 512m` for local git batch merges.
+The runtime image uses `alpine:3.25` with `git`, `ca-certificates`, and `tzdata` running as **exact `nonroot` UID/GID `65532:65532`** (preserving full `/data` volume ownership compatibility with prior distroless images) and recommended `mem_limit: 512m` for local git batch merges.
 
 ## Dual-Engine Reconciliation
 
@@ -91,4 +91,4 @@ To eliminate aggressive 5-second polling latency without duplicating full DTO pa
 - **Coalesced Broker + Store Observer (`internal/realtime`)**: `realtime.ObserveStore` wraps `store.Store` at process startup so every successful queue, batch, audit event, webhook delivery, repository, policy, or system settings write automatically publishes the affected topic(s) (`overview`, `queues`, `events`, `analytics`, `repos`, `policies`, `settings`). Each subscriber coalesces bursts over a 120ms window into a single sorted `invalidate` frame without blocking writers (up to 64 concurrent subscribers).
 - **Long-Lived Connection Hygiene**: `handler.Server.HandleStream` clears `http.Server.WriteTimeout` per SSE response via `http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{})`, emits `X-Accel-Buffering: no`, sends an immediate `connected` frame plus 25-second `heartbeat` frames, and `main.go` closes the broker *before* `http.Server.Shutdown` so active streams terminate immediately during graceful restarts.
 
-See [docs/observability-and-ui.md](docs/observability-and-ui.md) for the Prometheus metric catalog, ECharts dashboard design, and mobile/tablet responsive contract, and [docs/security-and-auth.md](docs/security-and-auth.md) for Dual-Token Auth, Gitea OAuth2, R1 RBAC, and reverse-proxy hardening.
+See [docs/observability-and-ui.md](./observability-and-ui.md) for the Prometheus metric catalog, ECharts dashboard design, and mobile/tablet responsive contract, and [docs/security-and-auth.md](./security-and-auth.md) for Dual-Token Auth, Gitea OAuth2, R1 RBAC, and reverse-proxy hardening.

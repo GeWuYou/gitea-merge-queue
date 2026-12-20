@@ -1,0 +1,14 @@
+{
+  "threshold": 0,
+  "minLines": 10,
+  "minTokens": 80,
+  "reporters": ["console"],
+  "ignore": [
+    "src/api/generated/**",
+    "src/locales/**",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "dist/**",
+    "node_modules/**"
+  ]
+}

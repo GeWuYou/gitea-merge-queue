@@ -49,9 +49,7 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: /Sign in with Gitea/i }))
-    expect(redirectSpy).toHaveBeenCalledWith(
-      '/api/v1/auth/oauth/forge/start?return_to=%2Fauth%2Fcli%3Freq%3Dreq-777',
-    )
+    expect(redirectSpy).toHaveBeenCalledWith('/api/v1/auth/oauth/forge/start?return_to=%2Fauth%2Fcli%3Freq%3Dreq-777')
   })
 
   it('omits return_to when signing in via Forge OAuth from root path', () => {
@@ -73,14 +71,7 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
   })
 
   it('renders AppearanceMenu and gracefully falls back when WebGL is unavailable in happy-dom', async () => {
-    render(
-      <AuthGate
-        oauthForgeEnabled
-        forgeType="gitea"
-        adminTokenEnabled
-        onAuthenticated={vi.fn()}
-      />,
-    )
+    render(<AuthGate oauthForgeEnabled forgeType="gitea" adminTokenEnabled onAuthenticated={vi.fn()} />)
 
     expect(screen.getByRole('button', { name: /Appearance & Theme/i })).toBeInTheDocument()
     await waitFor(() => {
@@ -89,14 +80,7 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
   })
 
   it('toggles collapsible break-glass admin token form with aria-expanded and inert synchronization', () => {
-    render(
-      <AuthGate
-        oauthForgeEnabled
-        forgeType="gitea"
-        adminTokenEnabled
-        onAuthenticated={vi.fn()}
-      />,
-    )
+    render(<AuthGate oauthForgeEnabled forgeType="gitea" adminTokenEnabled onAuthenticated={vi.fn()} />)
 
     const toggleBtn = screen.getByRole('button', { name: /Emergency MERGERAIL_ADMIN_TOKEN login/i })
     const collapsible = screen.getByTestId('auth-token-collapsible')

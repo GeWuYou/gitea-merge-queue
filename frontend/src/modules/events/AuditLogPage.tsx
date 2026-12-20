@@ -1,5 +1,4 @@
-import { useCallback, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useMemo } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ScrollText } from 'lucide-react'
 import { api, type AuditEvent } from '@/api/client'
@@ -16,6 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { AppSelect, EmptyState, Input, PageHeader } from '@/components/ui/controls'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
+import { useUrlPagination } from '@/lib/useUrlPagination'
 import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -26,34 +26,16 @@ const DEFAULT_PAGE_SIZE = 50
 export function AuditLogPage() {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
-  const [searchParams, setSearchParams] = useSearchParams()
+  const { searchParams, page, pageSize, updateParams, buildPagination } = useUrlPagination(
+    PAGE_SIZES,
+    DEFAULT_PAGE_SIZE,
+  )
 
   const repoFilter = searchParams.get('repo') ?? ''
   const kindFilter = searchParams.get('kind') ?? ''
   const prParam = searchParams.get('pr') ?? ''
   const prNum = Number.parseInt(prParam, 10)
   const validPR = Number.isFinite(prNum) && prNum > 0 ? prNum : undefined
-  const pageRaw = Number.parseInt(searchParams.get('page') ?? '1', 10)
-  const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1
-  const pageSizeRaw = Number.parseInt(searchParams.get('pageSize') ?? String(DEFAULT_PAGE_SIZE), 10)
-  const pageSize = (PAGE_SIZES as readonly number[]).includes(pageSizeRaw) ? pageSizeRaw : DEFAULT_PAGE_SIZE
-
-  const updateParams = useCallback(
-    (patch: Record<string, string | null>) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev)
-          for (const [k, v] of Object.entries(patch)) {
-            if (!v) next.delete(k)
-            else next.set(k, v)
-          }
-          return next
-        },
-        { replace: true },
-      )
-    },
-    [setSearchParams],
-  )
 
   const eventsPollMs = useAdaptiveRefetchInterval(8000)
   const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
@@ -193,9 +175,7 @@ export function AuditLogPage() {
                   type="text"
                   inputMode="numeric"
                   value={prParam}
-                  onChange={(e) =>
-                    updateParams({ pr: e.target.value.replace(/[^0-9]/g, '') || null, page: null })
-                  }
+                  onChange={(e) => updateParams({ pr: e.target.value.replace(/[^0-9]/g, '') || null, page: null })}
                   placeholder={t.events.filterPrPlaceholder}
                   aria-label={t.events.filterPrLabel}
                   className="w-full sm:w-28 font-mono text-xs tabular-nums"
@@ -210,72 +190,58 @@ export function AuditLogPage() {
       >
         <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
           <AppDataTable
-          columns={columns}
-          columnSettings={columnSettings}
-          rows={events}
-          rowKey={(ev) => ev.id}
-          loading={isLoading}
-          error={isError ? t.dataTable.errorTitle : undefined}
-          onRetry={() => void refetch()}
-          empty={<EmptyState icon={ScrollText} title={t.events.empty} />}
-          mobileCardsTestId="audit-events-mobile-cards"
-          renderMobileCard={(ev) => {
-            const meta = getEventMeta(ev.kind, locale)
-            return (
-              <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center flex-wrap gap-1.5">
-                    <Badge variant={meta.tone}>{meta.label}</Badge>
-                    {ev.actor && (
-                      <Badge variant="neutral" className="font-mono text-[10px]">
-                        @{ev.actor}
-                      </Badge>
-                    )}
-                  </div>
-                  <time
-                    dateTime={ev.created_at}
-                    className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0"
-                    title={formatDateTime(ev.created_at, locale)}
-                  >
-                    {formatRelativeTime(ev.created_at, locale)}
-                  </time>
-                </div>
-                <div className="space-y-1 font-mono text-xs">
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <span className="font-semibold text-[var(--app-fg)] break-all">
-                      {ev.repo_full_name}
-                      {ev.pr_number > 0 ? `#${ev.pr_number}` : ''}
-                    </span>
-                    {ev.head_sha && (
-                      <span className="text-[11px] text-[var(--app-fg-faint)] shrink-0">
-                        {shortSha(ev.head_sha)}
-                      </span>
-                    )}
-                  </div>
-                  {(ev.from_state || ev.to_state) && (
-                    <div className="text-[11px] text-[var(--app-fg-muted)]">
-                      {ev.from_state || '·'} → {ev.to_state || '·'}
+            columns={columns}
+            columnSettings={columnSettings}
+            rows={events}
+            rowKey={(ev) => ev.id}
+            loading={isLoading}
+            error={isError ? t.dataTable.errorTitle : undefined}
+            onRetry={() => void refetch()}
+            empty={<EmptyState icon={ScrollText} title={t.events.empty} />}
+            mobileCardsTestId="audit-events-mobile-cards"
+            renderMobileCard={(ev) => {
+              const meta = getEventMeta(ev.kind, locale)
+              return (
+                <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center flex-wrap gap-1.5">
+                      <Badge variant={meta.tone}>{meta.label}</Badge>
+                      {ev.actor && (
+                        <Badge variant="neutral" className="font-mono text-[10px]">
+                          @{ev.actor}
+                        </Badge>
+                      )}
                     </div>
-                  )}
-                </div>
-                <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">{ev.message}</p>
-              </article>
-            )
-          }}
-          pagination={{
-            mode: 'server',
-            page,
-            pageSize,
-            total,
-            pageSizes: PAGE_SIZES,
-            onPageChange: (p) => updateParams({ page: p <= 1 ? null : String(p) }),
-            onPageSizeChange: (size) =>
-              updateParams({
-                pageSize: size === DEFAULT_PAGE_SIZE ? null : String(size),
-                page: null,
-              }),
-          }}
-        />
+                    <time
+                      dateTime={ev.created_at}
+                      className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0"
+                      title={formatDateTime(ev.created_at, locale)}
+                    >
+                      {formatRelativeTime(ev.created_at, locale)}
+                    </time>
+                  </div>
+                  <div className="space-y-1 font-mono text-xs">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="font-semibold text-[var(--app-fg)] break-all">
+                        {ev.repo_full_name}
+                        {ev.pr_number > 0 ? `#${ev.pr_number}` : ''}
+                      </span>
+                      {ev.head_sha && (
+                        <span className="text-[11px] text-[var(--app-fg-faint)] shrink-0">{shortSha(ev.head_sha)}</span>
+                      )}
+                    </div>
+                    {(ev.from_state || ev.to_state) && (
+                      <div className="text-[11px] text-[var(--app-fg-muted)]">
+                        {ev.from_state || '·'} → {ev.to_state || '·'}
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">{ev.message}</p>
+                </article>
+              )
+            }}
+            pagination={buildPagination(total)}
+          />
         </div>
       </AppListPanel>
     </div>

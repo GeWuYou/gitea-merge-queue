@@ -64,7 +64,9 @@ export function buildLocalCliInstallCmd(installOS: InstallOS): string {
 }
 
 export function buildLocalCliLoginCmd(origin: string, authEnv: AuthEnv): string {
-  return authEnv === 'device' ? `mergerail auth login --url "${origin}" --device` : `mergerail auth login --url "${origin}"`
+  return authEnv === 'device'
+    ? `mergerail auth login --url "${origin}" --device`
+    : `mergerail auth login --url "${origin}"`
 }
 
 export const LOCAL_MCP_SNIPPETS: Record<ClientSnippetTab, string> = {
