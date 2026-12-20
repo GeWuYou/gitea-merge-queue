@@ -6,6 +6,7 @@ package domain
 // every QueueEvent* constant deterministically.
 type QueueEventKind string
 
+// Supported merge-queue state transition event kinds.
 const (
 	QueueEventEnqueued                       QueueEventKind = "enqueued"
 	QueueEventPromotedToHead                 QueueEventKind = "promoted_to_head"
@@ -58,6 +59,7 @@ const (
 // SecurityAuditCategory groups admin-only security & operations audit records.
 type SecurityAuditCategory string
 
+// Supported security audit categories.
 const (
 	AuditCategoryAuth   SecurityAuditCategory = "auth"
 	AuditCategoryAccess SecurityAuditCategory = "access"
@@ -69,6 +71,7 @@ const (
 // SecurityAuditResult captures the outcome of an audited security/admin operation.
 type SecurityAuditResult string
 
+// Supported security audit outcomes.
 const (
 	AuditResultSuccess SecurityAuditResult = "success"
 	AuditResultDenied  SecurityAuditResult = "denied"
@@ -78,6 +81,7 @@ const (
 // SecurityAuditActorType identifies the principal category that initiated an audited operation.
 type SecurityAuditActorType string
 
+// Supported security audit actor types.
 const (
 	AuditActorUser     SecurityAuditActorType = "user"
 	AuditActorAPIToken SecurityAuditActorType = "api_token"
@@ -92,6 +96,7 @@ const (
 // every AuditAction* constant deterministically.
 type SecurityAuditAction string
 
+// Supported security and administrative audit actions.
 const (
 	AuditActionOAuthLogin                SecurityAuditAction = "auth.oauth_login"
 	AuditActionAdminTokenLogin           SecurityAuditAction = "auth.admin_token_login"

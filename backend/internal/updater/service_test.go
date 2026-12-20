@@ -28,8 +28,8 @@ func (s *stubBackupStore) Backup(_ context.Context, destPath string) error {
 	return os.WriteFile(destPath, []byte("sqlite-backup"), 0o600)
 }
 
-func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
-	digest := "sha256:" + strings.Repeat("a", 64)
+func newTestReleaseFixtureServer(t *testing.T, digest string) *httptest.Server {
+	t.Helper()
 	manifest := ReleaseManifest{
 		SchemaVersion: 1,
 		Version:       "0.2.0",
@@ -78,6 +78,43 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
+	return ghSrv
+}
+
+func assertCleanupPolicyPropagation(t *testing.T, svc *Service, receivedPayload *ApplyPayload) {
+	t.Helper()
+	ctx := context.Background()
+	if err := svc.WriteStatus(OperationStatus{State: StateIdle}); err != nil {
+		t.Fatalf("reset status: %v", err)
+	}
+
+	svc.ApplyRuntimeConfig(true, "stable", false)
+	if svc.GetInfo(ctx, 0).CleanupOldArtifacts {
+		t.Fatal("expected CleanupOldArtifacts=false after ApplyRuntimeConfig")
+	}
+	if _, err := svc.Apply(ctx, ApplyRequest{TargetVersion: "0.2.0"}, 0); err != nil {
+		t.Fatalf("apply with runtime cleanup=false: %v", err)
+	}
+	if receivedPayload.CleanupOldArtifacts == nil || *receivedPayload.CleanupOldArtifacts {
+		t.Fatalf("expected payload cleanup_old_artifacts=false from runtime config, got %+v", receivedPayload.CleanupOldArtifacts)
+	}
+
+	if err := svc.WriteStatus(OperationStatus{State: StateIdle}); err != nil {
+		t.Fatalf("reset status: %v", err)
+	}
+
+	overrideTrue := true
+	if _, err := svc.Apply(ctx, ApplyRequest{TargetVersion: "0.2.0", CleanupOldArtifacts: &overrideTrue}, 0); err != nil {
+		t.Fatalf("apply with per-request cleanup override=true: %v", err)
+	}
+	if receivedPayload.CleanupOldArtifacts == nil || !*receivedPayload.CleanupOldArtifacts {
+		t.Fatalf("expected per-request override cleanup_old_artifacts=true, got %+v", receivedPayload.CleanupOldArtifacts)
+	}
+}
+
+func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	ghSrv := newTestReleaseFixtureServer(t, digest)
 	defer ghSrv.Close()
 
 	var receivedSig string
@@ -145,36 +182,7 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 		t.Fatalf("expected default cleanup_old_artifacts=true in payload, got %+v", receivedPayload.CleanupOldArtifacts)
 	}
 
-	// Reset persisted status so subsequent applies are not blocked by in-progress guard.
-	if err := svc.WriteStatus(OperationStatus{State: StateIdle}); err != nil {
-		t.Fatalf("reset status: %v", err)
-	}
-
-	// Runtime config toggle disables cleanup in Info and default ApplyPayload.
-	svc.ApplyRuntimeConfig(true, "stable", false)
-	info = svc.GetInfo(ctx, 0)
-	if info.CleanupOldArtifacts {
-		t.Fatal("expected CleanupOldArtifacts=false after ApplyRuntimeConfig")
-	}
-	if _, err := svc.Apply(ctx, ApplyRequest{TargetVersion: "0.2.0"}, 0); err != nil {
-		t.Fatalf("apply with runtime cleanup=false: %v", err)
-	}
-	if receivedPayload.CleanupOldArtifacts == nil || *receivedPayload.CleanupOldArtifacts {
-		t.Fatalf("expected payload cleanup_old_artifacts=false from runtime config, got %+v", receivedPayload.CleanupOldArtifacts)
-	}
-
-	if err := svc.WriteStatus(OperationStatus{State: StateIdle}); err != nil {
-		t.Fatalf("reset status: %v", err)
-	}
-
-	// Per-apply override takes precedence over runtime config.
-	overrideTrue := true
-	if _, err := svc.Apply(ctx, ApplyRequest{TargetVersion: "0.2.0", CleanupOldArtifacts: &overrideTrue}, 0); err != nil {
-		t.Fatalf("apply with per-request cleanup override=true: %v", err)
-	}
-	if receivedPayload.CleanupOldArtifacts == nil || !*receivedPayload.CleanupOldArtifacts {
-		t.Fatalf("expected per-request override cleanup_old_artifacts=true, got %+v", receivedPayload.CleanupOldArtifacts)
-	}
+	assertCleanupPolicyPropagation(t, svc, &receivedPayload)
 }
 
 func TestUpdaterTamperedManifestRejected(t *testing.T) {

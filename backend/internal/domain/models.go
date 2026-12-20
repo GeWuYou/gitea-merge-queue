@@ -8,6 +8,7 @@ import (
 // QueueState represents a PR's lifecycle stage inside the merge queue.
 type QueueState string
 
+// Queue lifecycle states for a pull request in the merge queue.
 const (
 	StateQueued       QueueState = "QUEUED"
 	StateWaitingDep   QueueState = "WAITING_DEP"
@@ -49,6 +50,7 @@ func (s QueueState) IsTerminal() bool {
 // BatchState represents the lifecycle stage of a speculative merge batch.
 type BatchState string
 
+// Lifecycle states for a speculative merge batch.
 const (
 	BatchBuilding  BatchState = "BUILDING"
 	BatchWaitingCI BatchState = "WAITING_CI"
@@ -101,6 +103,7 @@ type QueueBatch struct {
 // EjectCategory classifies why a PR was ejected from the merge queue.
 type EjectCategory string
 
+// Structured categories describing why a PR was ejected from the queue.
 const (
 	EjectCIFailed      EjectCategory = "ci_failed"
 	EjectConflict      EjectCategory = "conflict"
@@ -338,6 +341,7 @@ type AuthSessionFamilyStatus struct {
 // CLIAuthRequestStatus represents the lifecycle state of a CLI/MCP browser authorization request.
 type CLIAuthRequestStatus string
 
+// Lifecycle states for a CLI/MCP browser authorization request.
 const (
 	CLIAuthStatusPending  CLIAuthRequestStatus = "pending"
 	CLIAuthStatusApproved CLIAuthRequestStatus = "approved"

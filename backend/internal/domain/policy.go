@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// DefaultPriorityWeight is assigned to PRs without an explicit priority label.
 const DefaultPriorityWeight = 50
 
 // LabelConfig configures the labels used by the merge queue.
@@ -18,38 +19,38 @@ type LabelConfig struct {
 
 // GlobalPolicy holds instance-wide default runtime policy (hot-reloadable with CAS version).
 type GlobalPolicy struct {
-	Version                int            `json:"version" yaml:"-"`
-	Enabled                bool           `json:"enabled" yaml:"enabled"`
-	DryRun                 bool           `json:"dry_run" yaml:"dry_run"`
-	EnrollmentMode         string         `json:"enrollment_mode" yaml:"enrollment_mode"`
-	MergeMethod            string         `json:"merge_method" yaml:"merge_method"`
-	UpdateStyle            string         `json:"update_style" yaml:"update_style"`
-	DeleteBranchAfterMerge string         `json:"delete_branch_after_merge" yaml:"delete_branch_after_merge"`
-	RequiredChecksMode     string         `json:"required_checks_mode" yaml:"required_checks_mode"`
-	ExplicitRequiredChecks []string       `json:"explicit_required_checks" yaml:"explicit_required_checks"`
-	OnActivePush           string         `json:"on_active_push" yaml:"on_active_push"`
-	MaxActivePushRetries   int            `json:"max_active_push_retries" yaml:"max_active_push_retries"`
-	CIAppearTimeoutSec     int            `json:"ci_appear_timeout_sec" yaml:"ci_appear_timeout_sec"`
-	CITimeoutMin           int            `json:"ci_timeout_min" yaml:"ci_timeout_min"`
-	ReconcileActiveSec     int            `json:"reconcile_active_sec" yaml:"reconcile_active_sec"`
-	ReconcileIdleSec       int            `json:"reconcile_idle_sec" yaml:"reconcile_idle_sec"`
-	CancelSupersededMainCI bool           `json:"cancel_superseded_main_ci" yaml:"cancel_superseded_main_ci"`
-	CancelQueuedPRCI       bool           `json:"cancel_queued_pr_ci" yaml:"cancel_queued_pr_ci"`
-	PRStatusCommentEnabled bool           `json:"pr_status_comment_enabled" yaml:"pr_status_comment_enabled"`
-	SupersededMainWorkflow []string       `json:"superseded_main_workflows" yaml:"superseded_main_workflows"`
-	BatchEnabled           bool           `json:"batch_enabled" yaml:"batch_enabled"`
-	BatchMaxSize           int            `json:"batch_max_size" yaml:"batch_max_size"`
-	BatchMinWaitSec        int            `json:"batch_min_wait_sec" yaml:"batch_min_wait_sec"`
-	BatchFallbackStrategy  string         `json:"batch_fallback_strategy" yaml:"batch_fallback_strategy"`
+	Version                int             `json:"version" yaml:"-"`
+	Enabled                bool            `json:"enabled" yaml:"enabled"`
+	DryRun                 bool            `json:"dry_run" yaml:"dry_run"`
+	EnrollmentMode         string          `json:"enrollment_mode" yaml:"enrollment_mode"`
+	MergeMethod            string          `json:"merge_method" yaml:"merge_method"`
+	UpdateStyle            string          `json:"update_style" yaml:"update_style"`
+	DeleteBranchAfterMerge string          `json:"delete_branch_after_merge" yaml:"delete_branch_after_merge"`
+	RequiredChecksMode     string          `json:"required_checks_mode" yaml:"required_checks_mode"`
+	ExplicitRequiredChecks []string        `json:"explicit_required_checks" yaml:"explicit_required_checks"`
+	OnActivePush           string          `json:"on_active_push" yaml:"on_active_push"`
+	MaxActivePushRetries   int             `json:"max_active_push_retries" yaml:"max_active_push_retries"`
+	CIAppearTimeoutSec     int             `json:"ci_appear_timeout_sec" yaml:"ci_appear_timeout_sec"`
+	CITimeoutMin           int             `json:"ci_timeout_min" yaml:"ci_timeout_min"`
+	ReconcileActiveSec     int             `json:"reconcile_active_sec" yaml:"reconcile_active_sec"`
+	ReconcileIdleSec       int             `json:"reconcile_idle_sec" yaml:"reconcile_idle_sec"`
+	CancelSupersededMainCI bool            `json:"cancel_superseded_main_ci" yaml:"cancel_superseded_main_ci"`
+	CancelQueuedPRCI       bool            `json:"cancel_queued_pr_ci" yaml:"cancel_queued_pr_ci"`
+	PRStatusCommentEnabled bool            `json:"pr_status_comment_enabled" yaml:"pr_status_comment_enabled"`
+	SupersededMainWorkflow []string        `json:"superseded_main_workflows" yaml:"superseded_main_workflows"`
+	BatchEnabled           bool            `json:"batch_enabled" yaml:"batch_enabled"`
+	BatchMaxSize           int             `json:"batch_max_size" yaml:"batch_max_size"`
+	BatchMinWaitSec        int             `json:"batch_min_wait_sec" yaml:"batch_min_wait_sec"`
+	BatchFallbackStrategy  string          `json:"batch_fallback_strategy" yaml:"batch_fallback_strategy"`
 	BatchCommitStyle       string          `json:"batch_commit_style" yaml:"batch_commit_style"`
 	SpeculativeDepth       int             `json:"speculative_depth" yaml:"speculative_depth"`
 	Naming                 NamingTemplates `json:"naming,omitempty" yaml:"naming,omitempty"`
 	Labels                 LabelConfig     `json:"labels" yaml:"labels"`
-	HoldLabels             []string       `json:"hold_labels" yaml:"hold_labels"`
-	PriorityWeights        map[string]int `json:"priority_weights" yaml:"priority_weights"`
-	RepoAllowlist          []string       `json:"repo_allowlist" yaml:"repo_allowlist"`
-	RepoDenylist           []string       `json:"repo_denylist" yaml:"repo_denylist"`
-	UpdatedAt              time.Time      `json:"updated_at,omitempty" yaml:"-"`
+	HoldLabels             []string        `json:"hold_labels" yaml:"hold_labels"`
+	PriorityWeights        map[string]int  `json:"priority_weights" yaml:"priority_weights"`
+	RepoAllowlist          []string        `json:"repo_allowlist" yaml:"repo_allowlist"`
+	RepoDenylist           []string        `json:"repo_denylist" yaml:"repo_denylist"`
+	UpdatedAt              time.Time       `json:"updated_at,omitempty" yaml:"-"`
 }
 
 // RunnerPool groups repositories sharing CI runner capacity under a dynamic max_active quota.
@@ -63,25 +64,25 @@ type RunnerPool struct {
 
 // RepoOverride stores per-repository overrides (nil/empty fields inherit from lower layers).
 type RepoOverride struct {
-	RepoFullName           string    `json:"repo_full_name" yaml:"repo_full_name" toml:"-"`
-	Paused                 bool      `json:"paused" yaml:"paused" toml:"paused"`
-	DryRun                 *bool     `json:"dry_run,omitempty" yaml:"dry_run,omitempty" toml:"dry_run"`
-	EnrollmentMode         string    `json:"enrollment_mode,omitempty" yaml:"enrollment_mode,omitempty" toml:"enrollment_mode"`
-	MergeMethod            string    `json:"merge_method,omitempty" yaml:"merge_method,omitempty" toml:"merge_method"`
-	UpdateStyle            string    `json:"update_style,omitempty" yaml:"update_style,omitempty" toml:"update_style"`
-	DeleteBranchAfterMerge string    `json:"delete_branch_after_merge,omitempty" yaml:"delete_branch_after_merge,omitempty" toml:"delete_branch_after_merge"`
-	RequiredChecksMode     string    `json:"required_checks_mode,omitempty" yaml:"required_checks_mode,omitempty" toml:"required_checks_mode"`
-	ExplicitRequiredChecks []string  `json:"explicit_required_checks,omitempty" yaml:"explicit_required_checks,omitempty" toml:"explicit_required_checks"`
-	OnActivePush           string    `json:"on_active_push,omitempty" yaml:"on_active_push,omitempty" toml:"on_active_push"`
-	CITimeoutMin           *int      `json:"ci_timeout_min,omitempty" yaml:"ci_timeout_min,omitempty" toml:"ci_timeout_min"`
-	CancelSupersededMainCI *bool     `json:"cancel_superseded_main_ci,omitempty" yaml:"cancel_superseded_main_ci,omitempty" toml:"cancel_superseded_main_ci"`
-	CancelQueuedPRCI       *bool     `json:"cancel_queued_pr_ci,omitempty" yaml:"cancel_queued_pr_ci,omitempty" toml:"cancel_queued_pr_ci"`
-	PRStatusCommentEnabled *bool     `json:"pr_status_comment_enabled,omitempty" yaml:"pr_status_comment_enabled,omitempty" toml:"pr_status_comment_enabled"`
-	SupersededMainWorkflow []string  `json:"superseded_main_workflows,omitempty" yaml:"superseded_main_workflows,omitempty" toml:"superseded_main_workflows"`
-	BatchEnabled           *bool     `json:"batch_enabled,omitempty" yaml:"batch_enabled,omitempty" toml:"batch_enabled"`
-	BatchMaxSize           *int      `json:"batch_max_size,omitempty" yaml:"batch_max_size,omitempty" toml:"batch_max_size"`
-	BatchMinWaitSec        *int      `json:"batch_min_wait_sec,omitempty" yaml:"batch_min_wait_sec,omitempty" toml:"batch_min_wait_sec"`
-	BatchFallbackStrategy  string    `json:"batch_fallback_strategy,omitempty" yaml:"batch_fallback_strategy,omitempty" toml:"batch_fallback_strategy"`
+	RepoFullName           string          `json:"repo_full_name" yaml:"repo_full_name" toml:"-"`
+	Paused                 bool            `json:"paused" yaml:"paused" toml:"paused"`
+	DryRun                 *bool           `json:"dry_run,omitempty" yaml:"dry_run,omitempty" toml:"dry_run"`
+	EnrollmentMode         string          `json:"enrollment_mode,omitempty" yaml:"enrollment_mode,omitempty" toml:"enrollment_mode"`
+	MergeMethod            string          `json:"merge_method,omitempty" yaml:"merge_method,omitempty" toml:"merge_method"`
+	UpdateStyle            string          `json:"update_style,omitempty" yaml:"update_style,omitempty" toml:"update_style"`
+	DeleteBranchAfterMerge string          `json:"delete_branch_after_merge,omitempty" yaml:"delete_branch_after_merge,omitempty" toml:"delete_branch_after_merge"`
+	RequiredChecksMode     string          `json:"required_checks_mode,omitempty" yaml:"required_checks_mode,omitempty" toml:"required_checks_mode"`
+	ExplicitRequiredChecks []string        `json:"explicit_required_checks,omitempty" yaml:"explicit_required_checks,omitempty" toml:"explicit_required_checks"`
+	OnActivePush           string          `json:"on_active_push,omitempty" yaml:"on_active_push,omitempty" toml:"on_active_push"`
+	CITimeoutMin           *int            `json:"ci_timeout_min,omitempty" yaml:"ci_timeout_min,omitempty" toml:"ci_timeout_min"`
+	CancelSupersededMainCI *bool           `json:"cancel_superseded_main_ci,omitempty" yaml:"cancel_superseded_main_ci,omitempty" toml:"cancel_superseded_main_ci"`
+	CancelQueuedPRCI       *bool           `json:"cancel_queued_pr_ci,omitempty" yaml:"cancel_queued_pr_ci,omitempty" toml:"cancel_queued_pr_ci"`
+	PRStatusCommentEnabled *bool           `json:"pr_status_comment_enabled,omitempty" yaml:"pr_status_comment_enabled,omitempty" toml:"pr_status_comment_enabled"`
+	SupersededMainWorkflow []string        `json:"superseded_main_workflows,omitempty" yaml:"superseded_main_workflows,omitempty" toml:"superseded_main_workflows"`
+	BatchEnabled           *bool           `json:"batch_enabled,omitempty" yaml:"batch_enabled,omitempty" toml:"batch_enabled"`
+	BatchMaxSize           *int            `json:"batch_max_size,omitempty" yaml:"batch_max_size,omitempty" toml:"batch_max_size"`
+	BatchMinWaitSec        *int            `json:"batch_min_wait_sec,omitempty" yaml:"batch_min_wait_sec,omitempty" toml:"batch_min_wait_sec"`
+	BatchFallbackStrategy  string          `json:"batch_fallback_strategy,omitempty" yaml:"batch_fallback_strategy,omitempty" toml:"batch_fallback_strategy"`
 	BatchCommitStyle       string          `json:"batch_commit_style,omitempty" yaml:"batch_commit_style,omitempty" toml:"batch_commit_style"`
 	SpeculativeDepth       *int            `json:"speculative_depth,omitempty" yaml:"speculative_depth,omitempty" toml:"speculative_depth"`
 	Naming                 NamingTemplates `json:"naming,omitempty" yaml:"naming,omitempty" toml:"naming"`
@@ -142,44 +143,19 @@ func DefaultGlobalPolicy() GlobalPolicy {
 
 // Validate validates a GlobalPolicy against strict domain invariants.
 func (p GlobalPolicy) Validate() error {
-	if err := validateEnrollmentMode(p.EnrollmentMode, false); err != nil {
+	if err := validatePolicyModes(
+		p.EnrollmentMode,
+		p.MergeMethod,
+		p.UpdateStyle,
+		p.DeleteBranchAfterMerge,
+		p.RequiredChecksMode,
+		p.OnActivePush,
+		false,
+	); err != nil {
 		return err
 	}
-	if err := validateMergeMethod(p.MergeMethod, false); err != nil {
+	if err := validateGlobalPolicyBounds(p); err != nil {
 		return err
-	}
-	if err := validateUpdateStyle(p.UpdateStyle, false); err != nil {
-		return err
-	}
-	if err := validateDeleteBranch(p.DeleteBranchAfterMerge, false); err != nil {
-		return err
-	}
-	if err := validateRequiredChecksMode(p.RequiredChecksMode, false); err != nil {
-		return err
-	}
-	if err := validateOnActivePush(p.OnActivePush, false); err != nil {
-		return err
-	}
-	if p.MaxActivePushRetries < 0 || p.MaxActivePushRetries > 20 {
-		return fmt.Errorf("%w: max_active_push_retries must be in 0..20", ErrInvalidPolicy)
-	}
-	if p.CIAppearTimeoutSec < 10 || p.CIAppearTimeoutSec > 1800 {
-		return fmt.Errorf("%w: ci_appear_timeout_sec must be in 10..1800", ErrInvalidPolicy)
-	}
-	if p.CITimeoutMin < 1 || p.CITimeoutMin > 360 {
-		return fmt.Errorf("%w: ci_timeout_min must be in 1..360", ErrInvalidPolicy)
-	}
-	if p.ReconcileActiveSec < 3 || p.ReconcileActiveSec > 300 {
-		return fmt.Errorf("%w: reconcile_active_sec must be in 3..300", ErrInvalidPolicy)
-	}
-	if p.ReconcileIdleSec < 15 || p.ReconcileIdleSec > 3600 {
-		return fmt.Errorf("%w: reconcile_idle_sec must be in 15..3600", ErrInvalidPolicy)
-	}
-	if p.BatchMaxSize != 0 && (p.BatchMaxSize < 2 || p.BatchMaxSize > 10) {
-		return fmt.Errorf("%w: batch_max_size must be in 2..10", ErrInvalidPolicy)
-	}
-	if p.BatchMinWaitSec < 0 || p.BatchMinWaitSec > 300 {
-		return fmt.Errorf("%w: batch_min_wait_sec must be in 0..300", ErrInvalidPolicy)
 	}
 	if err := validateBatchFallbackStrategy(p.BatchFallbackStrategy, true); err != nil {
 		return err
@@ -190,13 +166,7 @@ func (p GlobalPolicy) Validate() error {
 	if err := validateSpeculativeDepth(p.SpeculativeDepth); err != nil {
 		return err
 	}
-	if err := ValidateNamingTemplates(p.Naming); err != nil {
-		return err
-	}
-	if strings.TrimSpace(p.Labels.Queue) == "" || strings.TrimSpace(p.Labels.Failed) == "" {
-		return fmt.Errorf("%w: labels.queue and labels.failed are required", ErrInvalidPolicy)
-	}
-	return nil
+	return ValidateNamingTemplates(p.Naming)
 }
 
 // Validate validates a RunnerPool.
@@ -212,32 +182,19 @@ func (p RunnerPool) Validate() error {
 
 // Validate validates a RepoOverride.
 func (o RepoOverride) Validate() error {
-	if err := validateEnrollmentMode(o.EnrollmentMode, true); err != nil {
+	if err := validatePolicyModes(
+		o.EnrollmentMode,
+		o.MergeMethod,
+		o.UpdateStyle,
+		o.DeleteBranchAfterMerge,
+		o.RequiredChecksMode,
+		o.OnActivePush,
+		true,
+	); err != nil {
 		return err
 	}
-	if err := validateMergeMethod(o.MergeMethod, true); err != nil {
+	if err := validateRepoOverrideBounds(o); err != nil {
 		return err
-	}
-	if err := validateUpdateStyle(o.UpdateStyle, true); err != nil {
-		return err
-	}
-	if err := validateDeleteBranch(o.DeleteBranchAfterMerge, true); err != nil {
-		return err
-	}
-	if err := validateRequiredChecksMode(o.RequiredChecksMode, true); err != nil {
-		return err
-	}
-	if err := validateOnActivePush(o.OnActivePush, true); err != nil {
-		return err
-	}
-	if o.CITimeoutMin != nil && (*o.CITimeoutMin < 1 || *o.CITimeoutMin > 360) {
-		return fmt.Errorf("%w: ci_timeout_min must be in 1..360", ErrInvalidPolicy)
-	}
-	if o.BatchMaxSize != nil && (*o.BatchMaxSize < 2 || *o.BatchMaxSize > 10) {
-		return fmt.Errorf("%w: batch_max_size must be in 2..10", ErrInvalidPolicy)
-	}
-	if o.BatchMinWaitSec != nil && (*o.BatchMinWaitSec < 0 || *o.BatchMinWaitSec > 300) {
-		return fmt.Errorf("%w: batch_min_wait_sec must be in 0..300", ErrInvalidPolicy)
 	}
 	if err := validateBatchFallbackStrategy(o.BatchFallbackStrategy, true); err != nil {
 		return err
@@ -245,15 +202,7 @@ func (o RepoOverride) Validate() error {
 	if err := validateBatchCommitStyle(o.BatchCommitStyle, true); err != nil {
 		return err
 	}
-	if o.SpeculativeDepth != nil {
-		if err := validateSpeculativeDepthPtr(*o.SpeculativeDepth); err != nil {
-			return err
-		}
-	}
-	if err := ValidateNamingTemplates(o.Naming); err != nil {
-		return err
-	}
-	return nil
+	return ValidateNamingTemplates(o.Naming)
 }
 
 // ApplyOverride layers a RepoOverride onto an EffectivePolicy.
@@ -261,70 +210,56 @@ func (e EffectivePolicy) ApplyOverride(o *RepoOverride) EffectivePolicy {
 	if o == nil {
 		return e
 	}
+	e.applyCoreOverride(o)
+	e.applyBatchAndNamingOverride(o)
+	return e
+}
+
+func (e *EffectivePolicy) applyCoreOverride(o *RepoOverride) {
 	if o.Paused {
 		e.Paused = true
 	}
-	if o.DryRun != nil {
-		e.DryRun = *o.DryRun
-	}
-	if o.EnrollmentMode != "" {
-		e.EnrollmentMode = o.EnrollmentMode
-	}
-	if o.MergeMethod != "" {
-		e.MergeMethod = o.MergeMethod
-	}
-	if o.UpdateStyle != "" {
-		e.UpdateStyle = o.UpdateStyle
-	}
-	if o.DeleteBranchAfterMerge != "" {
-		e.DeleteBranchAfterMerge = o.DeleteBranchAfterMerge
-	}
-	if o.RequiredChecksMode != "" {
-		e.RequiredChecksMode = o.RequiredChecksMode
-	}
+	overridePtr(&e.DryRun, o.DryRun)
+	overrideString(&e.EnrollmentMode, o.EnrollmentMode)
+	overrideString(&e.MergeMethod, o.MergeMethod)
+	overrideString(&e.UpdateStyle, o.UpdateStyle)
+	overrideString(&e.DeleteBranchAfterMerge, o.DeleteBranchAfterMerge)
+	overrideString(&e.RequiredChecksMode, o.RequiredChecksMode)
 	if len(o.ExplicitRequiredChecks) > 0 {
 		e.ExplicitRequiredChecks = append([]string(nil), o.ExplicitRequiredChecks...)
 	}
-	if o.OnActivePush != "" {
-		e.OnActivePush = o.OnActivePush
-	}
-	if o.CITimeoutMin != nil {
-		e.CITimeoutMin = *o.CITimeoutMin
-	}
-	if o.CancelSupersededMainCI != nil {
-		e.CancelSupersededMainCI = *o.CancelSupersededMainCI
-	}
-	if o.CancelQueuedPRCI != nil {
-		e.CancelQueuedPRCI = *o.CancelQueuedPRCI
-	}
-	if o.PRStatusCommentEnabled != nil {
-		e.PRStatusCommentEnabled = *o.PRStatusCommentEnabled
-	}
+	overrideString(&e.OnActivePush, o.OnActivePush)
+	overridePtr(&e.CITimeoutMin, o.CITimeoutMin)
+	overridePtr(&e.CancelSupersededMainCI, o.CancelSupersededMainCI)
+	overridePtr(&e.CancelQueuedPRCI, o.CancelQueuedPRCI)
+	overridePtr(&e.PRStatusCommentEnabled, o.PRStatusCommentEnabled)
 	if len(o.SupersededMainWorkflow) > 0 {
 		e.SupersededMainWorkflow = append([]string(nil), o.SupersededMainWorkflow...)
 	}
-	if o.BatchEnabled != nil {
-		e.BatchEnabled = *o.BatchEnabled
-	}
-	if o.BatchMaxSize != nil {
-		e.BatchMaxSize = *o.BatchMaxSize
-	}
-	if o.BatchMinWaitSec != nil {
-		e.BatchMinWaitSec = *o.BatchMinWaitSec
-	}
-	if o.BatchFallbackStrategy != "" {
-		e.BatchFallbackStrategy = o.BatchFallbackStrategy
-	}
-	if o.BatchCommitStyle != "" {
-		e.BatchCommitStyle = o.BatchCommitStyle
-	}
-	if o.SpeculativeDepth != nil {
-		e.SpeculativeDepth = *o.SpeculativeDepth
-	}
+}
+
+func (e *EffectivePolicy) applyBatchAndNamingOverride(o *RepoOverride) {
+	overridePtr(&e.BatchEnabled, o.BatchEnabled)
+	overridePtr(&e.BatchMaxSize, o.BatchMaxSize)
+	overridePtr(&e.BatchMinWaitSec, o.BatchMinWaitSec)
+	overrideString(&e.BatchFallbackStrategy, o.BatchFallbackStrategy)
+	overrideString(&e.BatchCommitStyle, o.BatchCommitStyle)
+	overridePtr(&e.SpeculativeDepth, o.SpeculativeDepth)
 	if !o.Naming.IsZero() {
 		e.Naming = e.Naming.Overlay(o.Naming)
 	}
-	return e
+}
+
+func overrideString(dst *string, val string) {
+	if val != "" {
+		*dst = val
+	}
+}
+
+func overridePtr[T any](dst *T, val *T) {
+	if val != nil {
+		*dst = *val
+	}
 }
 
 // MatchRepoPattern checks if repoFullName ("owner/repo") matches a glob pattern (case-insensitive).
@@ -403,76 +338,4 @@ func (p GlobalPolicy) HasHoldLabel(prLabels []string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func validateEnrollmentMode(v string, allowEmpty bool) error {
-	if allowEmpty && v == "" {
-		return nil
-	}
-	switch v {
-	case "label", "auto_ready":
-		return nil
-	default:
-		return fmt.Errorf("%w: invalid enrollment_mode %q", ErrInvalidPolicy, v)
-	}
-}
-
-func validateMergeMethod(v string, allowEmpty bool) error {
-	if allowEmpty && v == "" {
-		return nil
-	}
-	switch v {
-	case "auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only":
-		return nil
-	default:
-		return fmt.Errorf("%w: invalid merge_method %q", ErrInvalidPolicy, v)
-	}
-}
-
-func validateUpdateStyle(v string, allowEmpty bool) error {
-	if allowEmpty && v == "" {
-		return nil
-	}
-	switch v {
-	case "merge", "rebase":
-		return nil
-	default:
-		return fmt.Errorf("%w: invalid update_style %q", ErrInvalidPolicy, v)
-	}
-}
-
-func validateDeleteBranch(v string, allowEmpty bool) error {
-	if allowEmpty && v == "" {
-		return nil
-	}
-	switch v {
-	case "repo_default", "true", "false":
-		return nil
-	default:
-		return fmt.Errorf("%w: invalid delete_branch_after_merge %q", ErrInvalidPolicy, v)
-	}
-}
-
-func validateRequiredChecksMode(v string, allowEmpty bool) error {
-	if allowEmpty && v == "" {
-		return nil
-	}
-	switch v {
-	case "branch_protection", "explicit", "any_success":
-		return nil
-	default:
-		return fmt.Errorf("%w: invalid required_checks_mode %q", ErrInvalidPolicy, v)
-	}
-}
-
-func validateOnActivePush(v string, allowEmpty bool) error {
-	if allowEmpty && v == "" {
-		return nil
-	}
-	switch v {
-	case "reverify", "requeue_tail", "eject":
-		return nil
-	default:
-		return fmt.Errorf("%w: invalid on_active_push %q", ErrInvalidPolicy, v)
-	}
 }

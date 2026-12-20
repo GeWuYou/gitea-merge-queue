@@ -69,90 +69,8 @@ func ValidateNamingSlot(slot NamingSlot, tpl string) []NamingError {
 		})
 	}
 
-	seen := make(map[string]bool)
-	for i := 0; i < len(tpl); {
-		switch tpl[i] {
-		case '}':
-			errs = append(errs, NamingError{
-				Code:             "naming.malformed_placeholder",
-				Slot:             string(slot),
-				Variable:         "}",
-				Offset:           i,
-				Message:          "unmatched closing brace '}'",
-				Hint:             "Use {variable} placeholders from the allowed variable list.",
-				AllowedVariables: spec.AllowedVariables,
-			})
-			i++
-		case '{':
-			end := strings.IndexByte(tpl[i+1:], '}')
-			if end < 0 {
-				errs = append(errs, NamingError{
-					Code:             "naming.malformed_placeholder",
-					Slot:             string(slot),
-					Variable:         tpl[i:],
-					Offset:           i,
-					Message:          "unclosed placeholder '{'",
-					Hint:             "Close placeholder with '}' using an allowed variable.",
-					AllowedVariables: spec.AllowedVariables,
-				})
-				i = len(tpl)
-				continue
-			}
-			inner := tpl[i+1 : i+1+end]
-			token := tpl[i : i+2+end]
-			if strings.ContainsAny(inner, "{ \t\r\n") || inner == "" {
-				errs = append(errs, NamingError{
-					Code:             "naming.malformed_placeholder",
-					Slot:             string(slot),
-					Variable:         token,
-					Offset:           i,
-					Message:          fmt.Sprintf("malformed placeholder %q", token),
-					Hint:             "Placeholders must be bare lowercase variable names like {ref} or {members}.",
-					AllowedVariables: spec.AllowedVariables,
-				})
-				i = i + 2 + end
-				continue
-			}
-			if (inner == "ref" || inner == "count") && i > 0 && tpl[i-1] == '#' {
-				errs = append(errs, NamingError{
-					Code:             "naming.hash_before_internal_ref",
-					Slot:             string(slot),
-					Variable:         "#" + token,
-					Offset:           i - 1,
-					Message:          fmt.Sprintf("forbidden '#' immediately before %s (would trigger false Forge issue references)", token),
-					Hint:             fmt.Sprintf("Use %s without a leading '#'. Only real PR/issue numbers may use '#'.", token),
-					AllowedVariables: spec.AllowedVariables,
-				})
-			}
-			if !isKnownVariable(inner) {
-				hint := suggestVariableHint(inner, spec.AllowedVariables)
-				errs = append(errs, NamingError{
-					Code:             "naming.unknown_variable",
-					Slot:             string(slot),
-					Variable:         token,
-					Offset:           i,
-					Message:          fmt.Sprintf("unknown variable %s", token),
-					Hint:             hint,
-					AllowedVariables: spec.AllowedVariables,
-				})
-			} else if !slices.Contains(spec.AllowedVariables, inner) {
-				errs = append(errs, NamingError{
-					Code:             "naming.variable_not_allowed_in_slot",
-					Slot:             string(slot),
-					Variable:         token,
-					Offset:           i,
-					Message:          fmt.Sprintf("variable %s is not allowed in slot %s", token, slot),
-					Hint:             fmt.Sprintf("Allowed in %s: %s", slot, formatAllowedVars(spec.AllowedVariables)),
-					AllowedVariables: spec.AllowedVariables,
-				})
-			} else {
-				seen[inner] = true
-			}
-			i = i + 2 + end
-		default:
-			i++
-		}
-	}
+	seen, placeholderErrs := scanNamingPlaceholders(slot, spec, tpl)
+	errs = append(errs, placeholderErrs...)
 
 	for _, req := range spec.RequiredVariables {
 		if !seen[req] {
@@ -169,6 +87,98 @@ func ValidateNamingSlot(slot NamingSlot, tpl string) []NamingError {
 	}
 
 	return errs
+}
+
+func scanNamingPlaceholders(slot NamingSlot, spec NamingSlotSpec, tpl string) (map[string]bool, []NamingError) {
+	seen := make(map[string]bool)
+	var errs []NamingError
+	for i := 0; i < len(tpl); {
+		switch tpl[i] {
+		case '}':
+			errs = append(errs, NamingError{
+				Code:             "naming.malformed_placeholder",
+				Slot:             string(slot),
+				Variable:         "}",
+				Offset:           i,
+				Message:          "unmatched closing brace '}'",
+				Hint:             "Use {variable} placeholders from the allowed variable list.",
+				AllowedVariables: spec.AllowedVariables,
+			})
+			i++
+		case '{':
+			next, pErrs := validatePlaceholderAt(slot, spec, tpl, i, seen)
+			errs = append(errs, pErrs...)
+			i = next
+		default:
+			i++
+		}
+	}
+	return seen, errs
+}
+
+func validatePlaceholderAt(slot NamingSlot, spec NamingSlotSpec, tpl string, i int, seen map[string]bool) (int, []NamingError) {
+	end := strings.IndexByte(tpl[i+1:], '}')
+	if end < 0 {
+		return len(tpl), []NamingError{{
+			Code:             "naming.malformed_placeholder",
+			Slot:             string(slot),
+			Variable:         tpl[i:],
+			Offset:           i,
+			Message:          "unclosed placeholder '{'",
+			Hint:             "Close placeholder with '}' using an allowed variable.",
+			AllowedVariables: spec.AllowedVariables,
+		}}
+	}
+	inner := tpl[i+1 : i+1+end]
+	token := tpl[i : i+2+end]
+	next := i + 2 + end
+	if strings.ContainsAny(inner, "{ \t\r\n") || inner == "" {
+		return next, []NamingError{{
+			Code:             "naming.malformed_placeholder",
+			Slot:             string(slot),
+			Variable:         token,
+			Offset:           i,
+			Message:          fmt.Sprintf("malformed placeholder %q", token),
+			Hint:             "Placeholders must be bare lowercase variable names like {ref} or {members}.",
+			AllowedVariables: spec.AllowedVariables,
+		}}
+	}
+	var errs []NamingError
+	if (inner == "ref" || inner == "count") && i > 0 && tpl[i-1] == '#' {
+		errs = append(errs, NamingError{
+			Code:             "naming.hash_before_internal_ref",
+			Slot:             string(slot),
+			Variable:         "#" + token,
+			Offset:           i - 1,
+			Message:          fmt.Sprintf("forbidden '#' immediately before %s (would trigger false Forge issue references)", token),
+			Hint:             fmt.Sprintf("Use %s without a leading '#'. Only real PR/issue numbers may use '#'.", token),
+			AllowedVariables: spec.AllowedVariables,
+		})
+	}
+	if !isKnownVariable(inner) {
+		errs = append(errs, NamingError{
+			Code:             "naming.unknown_variable",
+			Slot:             string(slot),
+			Variable:         token,
+			Offset:           i,
+			Message:          fmt.Sprintf("unknown variable %s", token),
+			Hint:             suggestVariableHint(inner, spec.AllowedVariables),
+			AllowedVariables: spec.AllowedVariables,
+		})
+	} else if !slices.Contains(spec.AllowedVariables, inner) {
+		errs = append(errs, NamingError{
+			Code:             "naming.variable_not_allowed_in_slot",
+			Slot:             string(slot),
+			Variable:         token,
+			Offset:           i,
+			Message:          fmt.Sprintf("variable %s is not allowed in slot %s", token, slot),
+			Hint:             fmt.Sprintf("Allowed in %s: %s", slot, formatAllowedVars(spec.AllowedVariables)),
+			AllowedVariables: spec.AllowedVariables,
+		})
+	} else {
+		seen[inner] = true
+	}
+	return next, errs
 }
 
 func isKnownVariable(key string) bool {

@@ -12,6 +12,7 @@ import (
 
 var _ forge.StatusComments = (*Client)(nil)
 
+// ListIssueComments returns all comments on pull request or issue number.
 func (c *Client) ListIssueComments(ctx context.Context, owner, repo string, number int) ([]forge.IssueComment, error) {
 	// The PR issue-comment endpoint returns the full list and does not page it.
 	path := fmt.Sprintf("/repos/%s/%s/issues/%d/comments", url.PathEscape(owner), url.PathEscape(repo), number)
@@ -37,6 +38,7 @@ func (c *Client) ListIssueComments(ctx context.Context, owner, repo string, numb
 	return result, nil
 }
 
+// CreateStatusComment creates a status comment and distinguishes definitive rejections from unconfirmed outcomes.
 func (c *Client) CreateStatusComment(ctx context.Context, owner, repo string, number int, body string) error {
 	path := fmt.Sprintf("/repos/%s/%s/issues/%d/comments", url.PathEscape(owner), url.PathEscape(repo), number)
 	status, _, err := c.doRaw(ctx, http.MethodPost, path, map[string]any{"body": body}, nil)
@@ -56,6 +58,7 @@ func (c *Client) CreateStatusComment(ctx context.Context, owner, repo string, nu
 	}
 }
 
+// EditIssueComment replaces the body of an existing issue or pull request comment.
 func (c *Client) EditIssueComment(ctx context.Context, owner, repo string, id int64, body string) error {
 	path := fmt.Sprintf("/repos/%s/%s/issues/comments/%d", url.PathEscape(owner), url.PathEscape(repo), id)
 	return c.doJSON(ctx, http.MethodPatch, path, map[string]any{"body": body}, nil)

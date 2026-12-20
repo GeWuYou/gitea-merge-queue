@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// Supported self-hosted forge provider identifiers.
 const (
 	TypeGitea   = "gitea"
 	TypeForgejo = "forgejo"

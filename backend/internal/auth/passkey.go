@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -135,40 +134,66 @@ func (u webauthnUser) WebAuthnCredentials() []webauthn.Credential {
 }
 
 func (s *Service) resolveWebAuthnRP(r *http.Request) (string, []string, error) {
-	rpID := strings.TrimSpace(s.opts.WebAuthnRPID)
-	if rpID == "" && s.opts.PublicURL != "" {
-		if u, err := url.Parse(s.opts.PublicURL); err == nil && u.Hostname() != "" {
-			rpID = strings.ToLower(u.Hostname())
-		}
-	}
-	if rpID == "" {
-		for _, raw := range s.opts.WebAuthnRPOrigins {
-			if u, err := url.Parse(strings.TrimSpace(raw)); err == nil && u.Hostname() != "" {
-				rpID = strings.ToLower(u.Hostname())
-				break
-			}
-		}
-	}
-	if rpID == "" {
-		for _, raw := range s.opts.TrustedOrigins {
-			if u, err := url.Parse(strings.TrimSpace(raw)); err == nil && u.Hostname() != "" {
-				rpID = strings.ToLower(u.Hostname())
-				break
-			}
-		}
-	}
-	if rpID == "" && r != nil && strings.TrimSpace(r.Host) != "" {
-		host := strings.TrimSpace(r.Host)
-		if h, _, err := net.SplitHostPort(host); err == nil && h != "" {
-			rpID = strings.ToLower(h)
-		} else {
-			rpID = strings.ToLower(strings.Trim(host, "[]"))
-		}
-	}
+	rpID := s.resolveWebAuthnRPID(r)
 	if rpID == "" {
 		return "", nil, fmt.Errorf("%w: unable to determine WebAuthn RP ID (configure MERGERAIL_PUBLIC_URL or MERGERAIL_WEBAUTHN_RP_ID)", domain.ErrInvalidPolicy)
 	}
+	origins := s.collectWebAuthnOrigins(r, rpID)
+	return rpID, origins, nil
+}
 
+func (s *Service) resolveWebAuthnRPID(r *http.Request) string {
+	if rpID := strings.TrimSpace(s.opts.WebAuthnRPID); rpID != "" {
+		return rpID
+	}
+	if host := hostnameFromURL(s.opts.PublicURL); host != "" {
+		return host
+	}
+	if host := firstHostnameFromURLs(s.opts.WebAuthnRPOrigins); host != "" {
+		return host
+	}
+	if host := firstHostnameFromURLs(s.opts.TrustedOrigins); host != "" {
+		return host
+	}
+	return hostnameFromRequest(r)
+}
+
+func hostnameFromURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+func firstHostnameFromURLs(urls []string) string {
+	for _, raw := range urls {
+		if host := hostnameFromURL(raw); host != "" {
+			return host
+		}
+	}
+	return ""
+}
+
+func hostnameFromRequest(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	host := strings.TrimSpace(r.Host)
+	if host == "" {
+		return ""
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil && h != "" {
+		return strings.ToLower(h)
+	}
+	return strings.ToLower(strings.Trim(host, "[]"))
+}
+
+func (s *Service) collectWebAuthnOrigins(r *http.Request, rpID string) []string {
 	seen := make(map[string]bool)
 	origins := make([]string, 0, 4)
 	addOrigin := func(raw string) {
@@ -200,7 +225,7 @@ func (s *Service) resolveWebAuthnRP(r *http.Request) (string, []string, error) {
 	if len(origins) == 0 {
 		addOrigin("https://" + rpID)
 	}
-	return rpID, origins, nil
+	return origins
 }
 
 func (s *Service) newWebAuthn(rpID string, rpOrigins []string) (*webauthn.WebAuthn, error) {
@@ -215,25 +240,10 @@ func (s *Service) newWebAuthn(rpID string, rpOrigins []string) (*webauthn.WebAut
 	})
 }
 
-// BeginPasskeyRegistration creates a WebAuthn discoverable credential registration ceremony for the interactive caller.
-func (s *Service) BeginPasskeyRegistration(ctx context.Context, actor Actor, r *http.Request) (string, any, error) {
-	if !s.PasskeyEnabled() {
-		return "", nil, fmt.Errorf("%w: passkey authentication is disabled", domain.ErrForbidden)
-	}
-	if actor.AuthMethod == "api_token" {
-		return "", nil, fmt.Errorf("%w: API tokens cannot register passkeys", domain.ErrForbidden)
-	}
-	if strings.TrimSpace(actor.UserID) == "" {
-		return "", nil, domain.ErrUnauthorized
-	}
-	user, err := s.store.GetUserByID(ctx, actor.UserID)
-	if err != nil || user == nil || user.Disabled {
-		return "", nil, domain.ErrUnauthorized
-	}
-
-	existing, err := s.store.ListPasskeys(ctx, user.ID)
+func (s *Service) loadUserWebAuthnCredentials(ctx context.Context, userID string) ([]webauthn.Credential, []protocol.CredentialDescriptor, error) {
+	existing, err := s.store.ListPasskeys(ctx, userID)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
 	creds := make([]webauthn.Credential, 0, len(existing))
 	exclusions := make([]protocol.CredentialDescriptor, 0, len(existing))
@@ -249,327 +259,7 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, actor Actor, r *
 			Transport:    wc.Transport,
 		})
 	}
-
-	rpID, rpOrigins, err := s.resolveWebAuthnRP(r)
-	if err != nil {
-		return "", nil, err
-	}
-	wa, err := s.newWebAuthn(rpID, rpOrigins)
-	if err != nil {
-		return "", nil, err
-	}
-
-	wu := webauthnUser{user: *user, credentials: creds}
-	regOpts := []webauthn.RegistrationOption{
-		webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
-			ResidentKey:        protocol.ResidentKeyRequirementRequired,
-			RequireResidentKey: protocol.ResidentKeyRequired(),
-			UserVerification:   protocol.VerificationPreferred,
-		}),
-		webauthn.WithConveyancePreference(protocol.PreferNoAttestation),
-	}
-	if len(exclusions) > 0 {
-		regOpts = append(regOpts, webauthn.WithExclusions(exclusions))
-	}
-
-	creation, session, err := wa.BeginRegistration(wu, regOpts...)
-	if err != nil {
-		return "", nil, err
-	}
-	challengeID, err := randomTokenString(24)
-	if err != nil {
-		return "", nil, err
-	}
-	now := s.now()
-	s.passkeys.Put(challengeID, passkeyChallengeEntry{
-		kind:      passkeyKindRegister,
-		userID:    user.ID,
-		session:   session,
-		rpID:      rpID,
-		rpOrigins: rpOrigins,
-		expiresAt: now.Add(passkeyChallengeTTL),
-	}, now)
-
-	return challengeID, creation.Response, nil
-}
-
-// FinishPasskeyRegistration verifies the WebAuthn attestation response and stores the new passkey for the caller.
-func (s *Service) FinishPasskeyRegistration(
-	ctx context.Context,
-	actor Actor,
-	challengeID, name string,
-	rawCredJSON []byte,
-) (domain.PasskeyCredential, error) {
-	if !s.PasskeyEnabled() {
-		return domain.PasskeyCredential{}, fmt.Errorf("%w: passkey authentication is disabled", domain.ErrForbidden)
-	}
-	if actor.AuthMethod == "api_token" {
-		return domain.PasskeyCredential{}, fmt.Errorf("%w: API tokens cannot register passkeys", domain.ErrForbidden)
-	}
-	if strings.TrimSpace(actor.UserID) == "" {
-		return domain.PasskeyCredential{}, domain.ErrUnauthorized
-	}
-
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = defaultPasskeyLabelName
-	}
-	if len(name) > 80 {
-		return domain.PasskeyCredential{}, fmt.Errorf("%w: passkey name must be 1..80 chars", domain.ErrInvalidPolicy)
-	}
-
-	ent, ok := s.passkeys.Take(strings.TrimSpace(challengeID), passkeyKindRegister, s.now())
-	if !ok || ent.userID != actor.UserID {
-		return domain.PasskeyCredential{}, fmt.Errorf("%w: registration challenge expired or invalid", domain.ErrUnauthorized)
-	}
-
-	user, err := s.store.GetUserByID(ctx, actor.UserID)
-	if err != nil || user == nil || user.Disabled {
-		return domain.PasskeyCredential{}, domain.ErrUnauthorized
-	}
-	existing, err := s.store.ListPasskeys(ctx, user.ID)
-	if err != nil {
-		return domain.PasskeyCredential{}, err
-	}
-	creds := make([]webauthn.Credential, 0, len(existing))
-	for _, pk := range existing {
-		if wc, decOK := decodeWebAuthnCredential(pk); decOK {
-			creds = append(creds, wc)
-		}
-	}
-
-	parsed, err := protocol.ParseCredentialCreationResponseBytes(rawCredJSON)
-	if err != nil {
-		return domain.PasskeyCredential{}, fmt.Errorf("%w: invalid passkey registration payload", domain.ErrInvalidPolicy)
-	}
-	wa, err := s.newWebAuthn(ent.rpID, ent.rpOrigins)
-	if err != nil {
-		return domain.PasskeyCredential{}, err
-	}
-	wu := webauthnUser{user: *user, credentials: creds}
-	cred, err := wa.CreateCredential(wu, *ent.session, parsed)
-	if err != nil {
-		s.logWarn("passkey registration verification failed", "username", user.Username, "error", err.Error())
-		return domain.PasskeyCredential{}, fmt.Errorf("%w: passkey verification failed", domain.ErrInvalidPolicy)
-	}
-
-	credID := base64.RawURLEncoding.EncodeToString(cred.ID)
-	credJSONBytes, err := json.Marshal(cred)
-	if err != nil {
-		return domain.PasskeyCredential{}, err
-	}
-	transports := make([]string, 0, len(cred.Transport))
-	for _, tr := range cred.Transport {
-		if s := strings.TrimSpace(string(tr)); s != "" {
-			transports = append(transports, s)
-		}
-	}
-
-	created, err := s.store.CreatePasskey(ctx, domain.PasskeyCredential{
-		UserID:          user.ID,
-		Username:        user.Username,
-		Name:            name,
-		CredentialID:    credID,
-		PublicKey:       cred.PublicKey,
-		AttestationType: cred.AttestationType,
-		AAGUID:          hex.EncodeToString(cred.Authenticator.AAGUID),
-		SignCount:       cred.Authenticator.SignCount,
-		Transports:      transports,
-		BackupEligible:  cred.Flags.BackupEligible,
-		BackupState:     cred.Flags.BackupState,
-		CloneWarning:    cred.Authenticator.CloneWarning,
-		CredentialJSON:  string(credJSONBytes),
-		CreatedAt:       s.now(),
-	})
-	if err != nil {
-		return domain.PasskeyCredential{}, err
-	}
-
-	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionPasskeyRegistered,
-		Result:       domain.AuditResultSuccess,
-		ActorType:    domain.AuditActorUser,
-		ActorID:      user.ID,
-		ActorName:    user.Username,
-		TargetType:   "passkey",
-		TargetID:     created.ID,
-		Summary:      fmt.Sprintf("Registered passkey %q", created.Name),
-		MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": created.ID, "name": created.Name, "transports": created.Transports}),
-	})
-	return created, nil
-}
-
-// BeginPasskeyLogin creates a discoverable (usernameless) WebAuthn login challenge.
-func (s *Service) BeginPasskeyLogin(r *http.Request) (string, any, error) {
-	if !s.PasskeyEnabled() {
-		return "", nil, fmt.Errorf("%w: passkey authentication is disabled", domain.ErrForbidden)
-	}
-	rpID, rpOrigins, err := s.resolveWebAuthnRP(r)
-	if err != nil {
-		return "", nil, err
-	}
-	wa, err := s.newWebAuthn(rpID, rpOrigins)
-	if err != nil {
-		return "", nil, err
-	}
-	assertion, session, err := wa.BeginDiscoverableLogin(
-		webauthn.WithUserVerification(protocol.VerificationPreferred),
-	)
-	if err != nil {
-		return "", nil, err
-	}
-	challengeID, err := randomTokenString(24)
-	if err != nil {
-		return "", nil, err
-	}
-	now := s.now()
-	s.passkeys.Put(challengeID, passkeyChallengeEntry{
-		kind:      passkeyKindLogin,
-		session:   session,
-		rpID:      rpID,
-		rpOrigins: rpOrigins,
-		expiresAt: now.Add(passkeyChallengeTTL),
-	}, now)
-	return challengeID, assertion.Response, nil
-}
-
-// FinishPasskeyLogin verifies a discoverable WebAuthn assertion and issues a standard dual-token session.
-func (s *Service) FinishPasskeyLogin(
-	ctx context.Context,
-	challengeID string,
-	rawCredJSON []byte,
-	userAgent, ip string,
-) (TokenPair, error) {
-	if !s.PasskeyEnabled() {
-		return TokenPair{}, fmt.Errorf("%w: passkey authentication is disabled", domain.ErrForbidden)
-	}
-	ent, ok := s.passkeys.Take(strings.TrimSpace(challengeID), passkeyKindLogin, s.now())
-	if !ok {
-		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-			Category:     domain.AuditCategoryAuth,
-			Action:       domain.AuditActionLoginFailed,
-			Result:       domain.AuditResultFailed,
-			ActorType:    domain.AuditActorSystem,
-			TargetType:   "passkey",
-			TargetID:     "challenge",
-			IPAddress:    ip,
-			Summary:      "Rejected passkey sign-in: challenge expired or invalid",
-			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "passkey", "reason": "invalid_challenge"}),
-		})
-		return TokenPair{}, domain.ErrUnauthorized
-	}
-
-	parsed, err := protocol.ParseCredentialRequestResponseBytes(rawCredJSON)
-	if err != nil {
-		return TokenPair{}, domain.ErrUnauthorized
-	}
-	wa, err := s.newWebAuthn(ent.rpID, ent.rpOrigins)
-	if err != nil {
-		return TokenPair{}, err
-	}
-
-	var matchedUser *domain.User
-	var matchedPK *domain.PasskeyCredential
-	discoverableHandler := func(rawID, userHandle []byte) (webauthn.User, error) {
-		credID := base64.RawURLEncoding.EncodeToString(rawID)
-		pk, err := s.store.GetPasskeyByCredentialID(ctx, credID)
-		if err != nil || pk == nil {
-			return nil, domain.ErrUnauthorized
-		}
-		if len(userHandle) > 0 && subtle.ConstantTimeCompare(userHandle, passkeyUserHandle(pk.UserID)) != 1 {
-			return nil, domain.ErrUnauthorized
-		}
-		u, err := s.store.GetUserByID(ctx, pk.UserID)
-		if err != nil || u == nil || u.Disabled {
-			return nil, domain.ErrUnauthorized
-		}
-		allPKs, err := s.store.ListPasskeys(ctx, u.ID)
-		if err != nil {
-			return nil, err
-		}
-		creds := make([]webauthn.Credential, 0, len(allPKs))
-		for _, item := range allPKs {
-			if wc, decOK := decodeWebAuthnCredential(item); decOK {
-				creds = append(creds, wc)
-			}
-		}
-		matchedUser = u
-		matchedPK = pk
-		return webauthnUser{user: *u, credentials: creds}, nil
-	}
-
-	_, verifiedCred, err := wa.ValidatePasskeyLogin(discoverableHandler, *ent.session, parsed)
-	if err != nil || matchedUser == nil || matchedPK == nil {
-		if err != nil {
-			s.logWarn("passkey login verification failed", "error", err.Error())
-		}
-		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-			Category:     domain.AuditCategoryAuth,
-			Action:       domain.AuditActionLoginFailed,
-			Result:       domain.AuditResultFailed,
-			ActorType:    domain.AuditActorSystem,
-			TargetType:   "passkey",
-			IPAddress:    ip,
-			Summary:      "Passkey sign-in assertion verification failed",
-			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "passkey", "reason": "assertion_failed"}),
-		})
-		return TokenPair{}, domain.ErrUnauthorized
-	}
-
-	now := s.now()
-	if verifiedCred != nil {
-		credJSONBytes, mErr := json.Marshal(verifiedCred)
-		credJSON := matchedPK.CredentialJSON
-		if mErr == nil {
-			credJSON = string(credJSONBytes)
-		}
-		_ = s.store.UpdatePasskeyUsage(
-			ctx,
-			matchedPK.ID,
-			verifiedCred.Authenticator.SignCount,
-			verifiedCred.Flags.BackupEligible,
-			verifiedCred.Flags.BackupState,
-			verifiedCred.Authenticator.CloneWarning,
-			credJSON,
-			now,
-		)
-		if verifiedCred.Authenticator.CloneWarning {
-			s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-				Category:     domain.AuditCategoryAuth,
-				Action:       domain.AuditActionPasskeyCloneWarning,
-				Result:       domain.AuditResultSuccess,
-				ActorType:    domain.AuditActorSystem,
-				ActorID:      matchedUser.ID,
-				ActorName:    matchedUser.Username,
-				TargetType:   "passkey",
-				TargetID:     matchedPK.ID,
-				IPAddress:    ip,
-				Summary:      fmt.Sprintf("Passkey %q triggered authenticator clone warning during sign-in", matchedPK.Name),
-				MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": matchedPK.ID, "name": matchedPK.Name, "sign_count": verifiedCred.Authenticator.SignCount, "clone_warning": true}),
-			})
-		}
-	}
-	_ = s.store.TouchUserLastLogin(ctx, matchedUser.ID, now)
-
-	pair, err := s.issueDualTokenSession(ctx, *matchedUser, "passkey", userAgent, ip)
-	if err != nil {
-		return TokenPair{}, err
-	}
-	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryAuth,
-		Action:       domain.AuditActionPasskeyLogin,
-		Result:       domain.AuditResultSuccess,
-		ActorType:    domain.AuditActorUser,
-		ActorID:      matchedUser.ID,
-		ActorName:    matchedUser.Username,
-		TargetType:   "passkey",
-		TargetID:     matchedPK.ID,
-		IPAddress:    ip,
-		Summary:      fmt.Sprintf("Signed in via Passkey %q (%s)", matchedPK.Name, matchedUser.Role),
-		MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": matchedPK.ID, "name": matchedPK.Name, "role": matchedUser.Role}),
-	})
-	return pair, nil
+	return creds, exclusions, nil
 }
 
 func decodeWebAuthnCredential(pk domain.PasskeyCredential) (webauthn.Credential, bool) {

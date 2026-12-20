@@ -1,3 +1,4 @@
+// Package domain defines core MergeRail models, policies, naming templates, and domain errors.
 package domain
 
 import "time"

@@ -10,6 +10,7 @@ import (
 // UserRole represents one of MergeRail's built-in RBAC roles.
 type UserRole string
 
+// Built-in MergeRail RBAC roles.
 const (
 	UserRoleViewer   UserRole = "viewer"
 	UserRoleOperator UserRole = "operator"
@@ -58,20 +59,20 @@ type SystemSettingsRecord struct {
 // DefaultSystemSettings returns safe instance-wide defaults.
 func DefaultSystemSettings() SystemSettings {
 	return SystemSettings{
-		AccessTokenTTLMin:      15,
-		RefreshTokenTTLDays:    14,
-		CLIRefreshTokenTTLDays: 30,
-		DefaultOAuthRole:       UserRoleViewer,
-		WebAuthnEnabled:        true,
+		AccessTokenTTLMin:          15,
+		RefreshTokenTTLDays:        14,
+		CLIRefreshTokenTTLDays:     30,
+		DefaultOAuthRole:           UserRoleViewer,
+		WebAuthnEnabled:            true,
 		LogLevel:                   "info",
 		WebhookRetentionDays:       30,
 		AuditRetentionDays:         90,
 		SecurityAuditRetentionDays: 365,
-		UpdateCheckEnabled:        true,
-		UpdateChannel:             "stable",
-		UpdateCleanupOldArtifacts: true,
-		NotifyWebhookURL:          "",
-		NotifyWebhookSecret:    "",
+		UpdateCheckEnabled:         true,
+		UpdateChannel:              "stable",
+		UpdateCleanupOldArtifacts:  true,
+		NotifyWebhookURL:           "",
+		NotifyWebhookSecret:        "",
 		NotifyEvents: []string{
 			NotifyEventPREjected,
 			NotifyEventBatchFallback,
@@ -128,15 +129,36 @@ func (s SystemSettings) Normalized() SystemSettings {
 // Validate enforces strict bounds and invariants on SystemSettings.
 func (s SystemSettings) Validate() error {
 	norm := s.Normalized()
-	if norm.AccessTokenTTLMin < 5 || norm.AccessTokenTTLMin > 120 {
-		return fmt.Errorf("%w: access_token_ttl_min must be in 5..120", ErrInvalidPolicy)
+	if err := s.validateSettingsBounds(norm); err != nil {
+		return err
 	}
-	if norm.RefreshTokenTTLDays < 1 || norm.RefreshTokenTTLDays > 365 {
-		return fmt.Errorf("%w: refresh_token_ttl_days must be in 1..365", ErrInvalidPolicy)
+	if err := s.validateSettingsEnums(norm); err != nil {
+		return err
 	}
-	if norm.CLIRefreshTokenTTLDays < 1 || norm.CLIRefreshTokenTTLDays > 365 {
-		return fmt.Errorf("%w: cli_refresh_token_ttl_days must be in 1..365", ErrInvalidPolicy)
+	return validateNotifySettings(norm)
+}
+
+func (s SystemSettings) validateSettingsBounds(norm SystemSettings) error {
+	bounds := []struct {
+		name            string
+		val, minV, maxV int
+	}{
+		{"access_token_ttl_min", norm.AccessTokenTTLMin, 5, 120},
+		{"refresh_token_ttl_days", norm.RefreshTokenTTLDays, 1, 365},
+		{"cli_refresh_token_ttl_days", norm.CLIRefreshTokenTTLDays, 1, 365},
+		{"webhook_retention_days", norm.WebhookRetentionDays, 1, 365},
+		{"audit_retention_days", norm.AuditRetentionDays, 7, 3650},
+		{"security_audit_retention_days", norm.SecurityAuditRetentionDays, 7, 3650},
 	}
+	for _, b := range bounds {
+		if err := validateIntRange(b.name, b.val, b.minV, b.maxV); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s SystemSettings) validateSettingsEnums(norm SystemSettings) error {
 	switch norm.DefaultOAuthRole {
 	case UserRoleViewer, UserRoleOperator, UserRoleAdmin:
 	default:
@@ -147,20 +169,15 @@ func (s SystemSettings) Validate() error {
 	default:
 		return fmt.Errorf("%w: invalid log_level %q", ErrInvalidPolicy, s.LogLevel)
 	}
-	if norm.WebhookRetentionDays < 1 || norm.WebhookRetentionDays > 365 {
-		return fmt.Errorf("%w: webhook_retention_days must be in 1..365", ErrInvalidPolicy)
-	}
-	if norm.AuditRetentionDays < 7 || norm.AuditRetentionDays > 3650 {
-		return fmt.Errorf("%w: audit_retention_days must be in 7..3650", ErrInvalidPolicy)
-	}
-	if norm.SecurityAuditRetentionDays < 7 || norm.SecurityAuditRetentionDays > 3650 {
-		return fmt.Errorf("%w: security_audit_retention_days must be in 7..3650", ErrInvalidPolicy)
-	}
 	switch norm.UpdateChannel {
 	case "stable", "prerelease":
 	default:
 		return fmt.Errorf("%w: invalid update_channel %q", ErrInvalidPolicy, s.UpdateChannel)
 	}
+	return nil
+}
+
+func validateNotifySettings(norm SystemSettings) error {
 	if norm.NotifyWebhookURL != "" {
 		if strings.ContainsAny(norm.NotifyWebhookURL, " \t\r\n") {
 			return fmt.Errorf("%w: notify_webhook_url must not contain whitespace", ErrInvalidPolicy)

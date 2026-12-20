@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -110,24 +109,27 @@ func NormalizeResourceURI(raw string) string {
 		return ""
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
-	if host, port, splitErr := net.SplitHostPort(u.Host); splitErr == nil {
-		host = strings.ToLower(host)
-		if (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
-			if strings.Contains(host, ":") {
-				u.Host = "[" + host + "]"
-			} else {
-				u.Host = host
-			}
-		} else {
-			u.Host = net.JoinHostPort(host, port)
-		}
-	} else {
-		u.Host = strings.ToLower(u.Host)
-	}
+	u.Host = normalizeResourceHost(u.Scheme, u.Host)
 	if u.Path != "/" {
 		u.Path = strings.TrimRight(u.Path, "/")
 	}
 	return u.String()
+}
+
+func normalizeResourceHost(scheme, rawHost string) string {
+	host, port, err := net.SplitHostPort(rawHost)
+	if err != nil {
+		return strings.ToLower(rawHost)
+	}
+	host = strings.ToLower(host)
+	isDefaultPort := (scheme == "http" && port == "80") || (scheme == "https" && port == "443")
+	if !isDefaultPort {
+		return net.JoinHostPort(host, port)
+	}
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
 }
 
 // AllowOAuthRegisterRate checks per-IP sliding-window rate limit for RFC 7591 client registration.
@@ -298,222 +300,6 @@ func (s *Service) StartMCPOAuthAuthorize(
 	}
 	_ = s.store.TouchOAuthClient(ctx, client.ClientID, now)
 	return s.cliAuthorizeURL(r, created.ID), nil, validatedRedirectURI, nil
-}
-
-// ExchangeMCPOAuthCode exchanges a one-time OAuth 2.1 authorization code + PKCE verifier
-// for an audience-bound MCP Access JWT and rotating opaque Refresh Token.
-func (s *Service) ExchangeMCPOAuthCode(
-	ctx context.Context,
-	clientID, code, codeVerifier, redirectURI, resource, userAgent, ip string,
-) (TokenPair, *OAuthError, error) {
-	clientID = strings.TrimSpace(clientID)
-	code = strings.TrimSpace(code)
-	codeVerifier = strings.TrimSpace(codeVerifier)
-	redirectURI = strings.TrimSpace(redirectURI)
-	resource = strings.TrimSpace(resource)
-	if clientID == "" || code == "" || codeVerifier == "" || redirectURI == "" {
-		return TokenPair{}, &OAuthError{
-			Code:        "invalid_request",
-			Description: "client_id, code, code_verifier, and redirect_uri are required",
-		}, nil
-	}
-
-	req, err := s.store.GetCLIAuthRequestByAuthCodeHash(ctx, hashSecret(code))
-	if err != nil {
-		return TokenPair{}, nil, err
-	}
-	if req == nil || req.Mode() != "oauth_redirect" || req.Status != domain.CLIAuthStatusApproved {
-		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "invalid, expired, or already-used authorization code"}, nil
-	}
-	now := s.now()
-	if req.AuthCodeExpiresAt.IsZero() || now.After(req.AuthCodeExpiresAt) {
-		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "authorization code expired"}, nil
-	}
-	if req.OAuthClientID != clientID || req.LoopbackURI != redirectURI {
-		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "client_id or redirect_uri mismatch"}, nil
-	}
-	if resource != "" && NormalizeResourceURI(resource) != NormalizeResourceURI(req.OAuthResource) {
-		return TokenPair{}, &OAuthError{Code: "invalid_target", Description: "resource parameter does not match authorized resource"}, nil
-	}
-	if !VerifyPKCES256(codeVerifier, req.CodeChallenge) {
-		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "invalid PKCE code_verifier"}, nil
-	}
-
-	consumed, err := s.store.ConsumeCLIAuthRequest(ctx, req.ID)
-	if err != nil {
-		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "authorization code already consumed"}, nil
-	}
-
-	user, err := s.store.GetUserByID(ctx, consumed.ApprovedUserID)
-	if err != nil {
-		return TokenPair{}, nil, err
-	}
-	if user == nil || user.Disabled {
-		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "user account disabled or unavailable"}, nil
-	}
-
-	days := consumed.ApprovedExpiresDays
-	if days < MinCLIRefreshDays {
-		days = s.cliRefreshTokenDays()
-	} else if days > MaxCLIRefreshDays {
-		days = MaxCLIRefreshDays
-	}
-	refreshExp := now.Add(time.Duration(days) * 24 * time.Hour)
-	familyID, err := businessid.New()
-	if err != nil {
-		return TokenPair{}, nil, err
-	}
-	rawRefresh, err := randomTokenString(32)
-	if err != nil {
-		return TokenPair{}, nil, err
-	}
-
-	ua := truncateUA(userAgent)
-	if ua == "" {
-		ua = truncateUA(consumed.ClientName)
-	}
-	if ip == "" {
-		ip = consumed.RequestedIP
-	}
-
-	if _, err := s.store.CreateAuthSession(ctx, domain.AuthSession{
-		FamilyID:    familyID,
-		UserID:      user.ID,
-		TokenHash:   hashSecret(rawRefresh),
-		ExpiresAt:   refreshExp,
-		UserAgent:   ua,
-		IP:          ip,
-		CreatedAt:   now,
-		SessionKind: "mcp",
-		ClientName:  consumed.ClientName,
-		RoleCap:     consumed.ApprovedRole,
-		Scopes:      consumed.ApprovedScopes,
-	}); err != nil {
-		return TokenPair{}, nil, err
-	}
-
-	effRole := resolveEffectiveSessionRole(*user, consumed.ApprovedRole)
-	accessTTL := s.accessTokenTTL()
-	accessJWT, err := IssueAccessTokenWithAudience(
-		s.jwtSecret, user.ID, user.Username, string(effRole), familyID, consumed.OAuthResource, now, accessTTL,
-	)
-	if err != nil {
-		return TokenPair{}, nil, err
-	}
-
-	_ = s.store.TouchOAuthClient(ctx, consumed.OAuthClientID, now)
-	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:   domain.AuditCategoryAuth,
-		Action:     domain.AuditActionMCPExchanged,
-		Result:     domain.AuditResultSuccess,
-		ActorType:  domain.AuditActorMCP,
-		ActorID:    user.ID,
-		ActorName:  user.Username,
-		TargetType: "session",
-		TargetID:   shortID(familyID),
-		IPAddress:  ip,
-		Summary:    fmt.Sprintf("Issued MCP OAuth session %s for %q (role=%s, resource=%s, ip=%s)", shortID(familyID), consumed.ClientName, effRole, consumed.OAuthResource, ip),
-		MetadataJSON: MarshalAuditMetadata(map[string]any{
-			"client_name": consumed.ClientName,
-			"client_id":   consumed.OAuthClientID,
-			"role":        string(effRole),
-			"resource":    consumed.OAuthResource,
-		}),
-	})
-
-	return TokenPair{
-		AccessToken:      accessJWT,
-		ExpiresInSec:     int(accessTTL.Seconds()),
-		RefreshToken:     rawRefresh,
-		RefreshExpiresAt: refreshExp,
-		Actor:            actorFromUserWithCap(*user, "jwt", familyID, "mcp", consumed.ApprovedRole, consumed.ApprovedScopes),
-	}, nil, nil
-}
-
-// RefreshMCPOAuthToken rotates an MCP OAuth 2.1 refresh token atomically and issues a fresh audience-bound Access JWT.
-// Strictly rejects web and CLI refresh tokens without consuming them.
-func (s *Service) RefreshMCPOAuthToken(
-	ctx context.Context,
-	refreshToken, resource, userAgent, ip string,
-) (TokenPair, *OAuthError, error) {
-	refreshToken = strings.TrimSpace(refreshToken)
-	resource = strings.TrimSpace(resource)
-	if refreshToken == "" {
-		return TokenPair{}, &OAuthError{Code: "invalid_request", Description: "refresh_token is required"}, nil
-	}
-	if NormalizeResourceURI(resource) == "" {
-		return TokenPair{}, &OAuthError{Code: "invalid_target", Description: "valid resource URI is required"}, nil
-	}
-
-	oldHash := hashSecret(refreshToken)
-	// Strictly isolate MCP sessions BEFORE mutating/rotating the row.
-	existing, err := s.store.FindAuthSessionByTokenHash(ctx, oldHash)
-	if err != nil {
-		return TokenPair{}, nil, err
-	}
-	if existing == nil || existing.SessionKind != "mcp" {
-		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "invalid, expired, or revoked refresh_token"}, nil
-	}
-
-	newRaw, err := randomTokenString(32)
-	if err != nil {
-		return TokenPair{}, nil, err
-	}
-	newHash := hashSecret(newRaw)
-	now := s.now()
-	newExp := existing.ExpiresAt
-	if newExp.IsZero() {
-		newExp = now.Add(time.Duration(s.cliRefreshTokenDays()) * 24 * time.Hour)
-	}
-
-	rotated, reusedFamilyID, err := s.store.RotateAuthSession(ctx, oldHash, newHash, newExp, userAgent, ip)
-	if err != nil {
-		if errors.Is(err, domain.ErrTokenReused) {
-			s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
-				Category:     domain.AuditCategoryAuth,
-				Action:       domain.AuditActionTokenReplayRevoked,
-				Result:       domain.AuditResultDenied,
-				ActorType:    domain.AuditActorSystem,
-				TargetType:   "session",
-				TargetID:     shortID(reusedFamilyID),
-				IPAddress:    ip,
-				Summary:      fmt.Sprintf("Revoked MCP session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
-				MetadataJSON: MarshalAuditMetadata(map[string]any{"session_kind": "mcp", "family_prefix": shortID(reusedFamilyID)}),
-			})
-			return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "refresh token reuse detected; session family revoked"}, nil
-		}
-		if errors.Is(err, domain.ErrUnauthorized) {
-			return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "invalid, expired, or revoked refresh_token"}, nil
-		}
-		return TokenPair{}, nil, err
-	}
-	if rotated.SessionKind != "mcp" {
-		_ = s.store.RevokeAuthSessionFamily(ctx, rotated.FamilyID)
-		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "invalid session kind"}, nil
-	}
-
-	user, err := s.store.GetUserByID(ctx, rotated.UserID)
-	if err != nil || user == nil || user.Disabled {
-		_ = s.store.RevokeAuthSessionFamily(ctx, rotated.FamilyID)
-		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "user account disabled or unavailable"}, nil
-	}
-
-	effRole := resolveEffectiveSessionRole(*user, rotated.RoleCap)
-	accessTTL := s.accessTokenTTL()
-	accessJWT, err := IssueAccessTokenWithAudience(
-		s.jwtSecret, user.ID, user.Username, string(effRole), rotated.FamilyID, resource, now, accessTTL,
-	)
-	if err != nil {
-		return TokenPair{}, nil, err
-	}
-
-	return TokenPair{
-		AccessToken:      accessJWT,
-		ExpiresInSec:     int(accessTTL.Seconds()),
-		RefreshToken:     newRaw,
-		RefreshExpiresAt: rotated.ExpiresAt,
-		Actor:            actorFromUserWithCap(*user, "jwt", rotated.FamilyID, "mcp", rotated.RoleCap, rotated.Scopes),
-	}, nil, nil
 }
 
 // AppendOAuthErrorParams appends OAuth error query parameters to a validated redirect_uri, preserving existing query parameters.
