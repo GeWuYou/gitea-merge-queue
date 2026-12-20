@@ -7,6 +7,7 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/handler"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
@@ -34,19 +35,26 @@ func New(
 	engine := gin.New()
 	engine.ContextWithFallback = true
 	engine.Use(
-		requestid.Middleware(),
+		requestid.MiddlewareWithErrorHandler(func(c *gin.Context, err error) {
+			diagnostics.Log(c.Request.Context(), "request_id_generate", err)
+			errorWriter.WriteError(c, http.StatusInternalServerError, "internal_error", "internal server error")
+		}),
 		errorWriter.RequestLog(),
 		errorWriter.Recovery(),
 	)
 
 	// Raw-body Gitea webhook receiver (outside OpenAPI JSON binding so HMAC sees exact bytes).
 	if webhookHandler != nil {
-		engine.POST("/webhook", webhookHandler.Handle)
+		engine.POST("/webhook", func(c *gin.Context) {
+			httpresponse.SetOperation(c, "HandleWebhook")
+			webhookHandler.Handle(c)
+		})
 	}
 
 	// Optional Prometheus / OpenMetrics text endpoint (requires metrics.read capability when auth is enabled).
 	if opts.MetricsEnabled && opts.MetricsHandler != nil {
 		engine.GET("/metrics", func(c *gin.Context) {
+			httpresponse.SetOperation(c, "GetMetrics")
 			actor, err := apiServer.AuthenticateGin(c)
 			if err != nil {
 				c.Header("WWW-Authenticate", "Bearer")
@@ -76,39 +84,57 @@ func New(
 	engine.Use(adminAuthMiddleware(apiServer, errorWriter))
 
 	// Authenticated Server-Sent Events invalidation stream (outside oapi-codegen JSON wrappers).
-	engine.GET("/api/v1/stream", apiServer.HandleStream(errorWriter))
+	streamHandler := apiServer.HandleStream(errorWriter)
+	engine.GET("/api/v1/stream", func(c *gin.Context) {
+		httpresponse.SetOperation(c, "StreamEvents")
+		streamHandler(c)
+	})
 
 	strict := generated.NewStrictHandlerWithOptions(
 		apiServer,
-		nil,
+		[]generated.StrictMiddlewareFunc{operationDiagnosticMiddleware},
 		generated.StrictGinServerOptions{
 			RequestErrorHandlerFunc: func(c *gin.Context, err error) {
-				errorWriter.WriteError(c, http.StatusBadRequest, "bad_request", err.Error())
+				httpresponse.RecordRejection(c, "bad_request", err)
+				errorWriter.WriteError(c, http.StatusBadRequest, "bad_request", "invalid request parameters or body")
 			},
 			HandlerErrorFunc: func(c *gin.Context, err error) {
 				switch {
 				case errors.Is(err, domain.ErrInvalidPolicy):
-					errorWriter.WriteError(c, http.StatusBadRequest, "invalid_policy", err.Error())
+					httpresponse.RecordRejection(c, "invalid_policy", err)
+					errorWriter.WriteError(c, http.StatusBadRequest, "invalid_policy", "invalid policy or request configuration")
 				case errors.Is(err, domain.ErrNotFound):
-					errorWriter.WriteError(c, http.StatusNotFound, "not_found", err.Error())
+					httpresponse.RecordRejection(c, "not_found", err)
+					errorWriter.WriteError(c, http.StatusNotFound, "not_found", "requested resource was not found")
 				case errors.Is(err, domain.ErrVersionConflict):
-					errorWriter.WriteError(c, http.StatusConflict, "version_conflict", err.Error())
+					httpresponse.RecordRejection(c, "version_conflict", err)
+					errorWriter.WriteError(c, http.StatusConflict, "version_conflict", "resource was modified concurrently; refresh and retry")
 				case errors.Is(err, domain.ErrAlreadyQueued):
-					errorWriter.WriteError(c, http.StatusConflict, "already_queued", err.Error())
+					httpresponse.RecordRejection(c, "already_queued", err)
+					errorWriter.WriteError(c, http.StatusConflict, "already_queued", "pull request is already in the merge queue")
 				case errors.Is(err, domain.ErrPRNotOpen):
-					errorWriter.WriteError(c, http.StatusConflict, "pr_not_open", err.Error())
+					httpresponse.RecordRejection(c, "pr_not_open", err)
+					errorWriter.WriteError(c, http.StatusConflict, "pr_not_open", "pull request is not open")
 				case errors.Is(err, domain.ErrUnauthorized):
+					httpresponse.RecordRejection(c, "unauthorized", err)
 					c.Header("WWW-Authenticate", "Bearer")
-					errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", err.Error())
+					errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
 				case errors.Is(err, domain.ErrForbidden):
-					errorWriter.WriteError(c, http.StatusForbidden, "forbidden", err.Error())
+					httpresponse.RecordRejection(c, "forbidden", err)
+					errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "insufficient permissions for this operation")
 				case errors.Is(err, domain.ErrLastAdmin):
-					errorWriter.WriteError(c, http.StatusConflict, "last_admin", err.Error())
+					httpresponse.RecordRejection(c, "last_admin", err)
+					errorWriter.WriteError(c, http.StatusConflict, "last_admin", "cannot disable or demote the last active administrator")
 				default:
 					errorWriter.InternalError(c, err)
 				}
 			},
 			ResponseErrorHandlerFunc: func(c *gin.Context, err error) {
+				if c.Writer.Written() {
+					httpresponse.RecordResponseWriteFailure(c, err)
+					c.Abort()
+					return
+				}
 				errorWriter.InternalError(c, err)
 			},
 		},
@@ -131,6 +157,15 @@ func New(
 	})
 
 	return engine
+}
+
+func operationDiagnosticMiddleware(next generated.StrictHandlerFunc, operationID string) generated.StrictHandlerFunc {
+	return func(c *gin.Context, request any) (any, error) {
+		httpresponse.SetOperation(c, operationID)
+		response, err := next(c, request)
+		httpresponse.RecordResponseCode(c, response)
+		return response, err
+	}
 }
 
 func adminAuthMiddleware(apiServer *handler.Server, errorWriter *httpresponse.Writer) gin.HandlerFunc {

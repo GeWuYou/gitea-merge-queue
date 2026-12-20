@@ -1,10 +1,9 @@
 package httpresponse
 
 import (
-	"fmt"
+	"context"
 	"log/slog"
 	"net/http"
-	"runtime/debug"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/requestid"
@@ -33,7 +32,15 @@ func NewWriter(logger *slog.Logger) *Writer {
 
 // WriteError writes a sanitized error envelope without leaking internal details.
 func (w *Writer) WriteError(c *gin.Context, status int, code, message string) {
+	if record := requestRecord(c); record != nil && code != "" {
+		record.Lock()
+		record.code = code
+		record.Unlock()
+	}
 	reqID := requestid.FromContext(c)
+	if reqID != "" {
+		c.Header(requestid.HeaderName, reqID)
+	}
 	c.AbortWithStatusJSON(status, ErrorEnvelope{
 		Code:      code,
 		Message:   message,
@@ -41,66 +48,42 @@ func (w *Writer) WriteError(c *gin.Context, status int, code, message string) {
 	})
 }
 
-// InternalError logs the internal cause with request_id and responds with a safe 500 envelope.
+// InternalError records the internal cause on the request diagnostic and responds with a safe 500 envelope.
 func (w *Writer) InternalError(c *gin.Context, err error) {
-	reqID := requestid.FromContext(c)
-	w.logger.Error("http internal error",
-		"request_id", reqID,
-		"method", c.Request.Method,
-		"route", c.FullPath(),
-		"error", err,
-	)
-	w.WriteError(c, http.StatusInternalServerError, "internal_error", "internal server error")
+	RecordFailure(c, err)
+	if !c.Writer.Written() {
+		w.WriteError(c, http.StatusInternalServerError, "internal_error", "internal server error")
+		return
+	}
+	c.Abort()
 }
 
-// RequestLog emits a single structured JSON completion event per request.
+// RequestLog wraps each request and emits a single structured JSON completion event.
 func (w *Writer) RequestLog() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		start := time.Now()
+		started := time.Now()
+		record := &requestDiagnostic{operation: "unmatched"}
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), diagnosticKey{}, record))
+		c.Writer = &diagnosticResponseWriter{ResponseWriter: c.Writer, ctx: c.Request.Context()}
+		defer func() {
+			record.Lock()
+			defer record.Unlock()
+			writeRequestLog(w.logger, c, started, record)
+		}()
 		c.Next()
-		status := c.Writer.Status()
-		route := c.FullPath()
-		if route == "" {
-			route = c.Request.URL.Path
-		}
-		outcome := "ok"
-		if status >= 500 {
-			outcome = "server_error"
-		} else if status >= 400 {
-			outcome = "client_error"
-		}
-		level := slog.LevelInfo
-		if status >= 500 {
-			level = slog.LevelError
-		} else if status >= 400 {
-			level = slog.LevelWarn
-		}
-		w.logger.Log(c.Request.Context(), level, "http request",
-			"request_id", requestid.FromContext(c),
-			"method", c.Request.Method,
-			"route", route,
-			"status", status,
-			"duration_ms", time.Since(start).Milliseconds(),
-			"outcome", outcome,
-		)
 	}
 }
 
-// Recovery catches panics, logs structured diagnostics, and returns a safe 500 response.
+// Recovery catches panics, records sanitized causes and stack frames, and returns a safe 500 response.
 func (w *Writer) Recovery() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			if r := recover(); r != nil {
-				w.logger.Error("http panic recovered",
-					"request_id", requestid.FromContext(c),
-					"method", c.Request.Method,
-					"route", c.FullPath(),
-					"panic", fmt.Sprint(r),
-					"stack", string(debug.Stack()),
-				)
+				RecordPanic(c, r)
 				if !c.Writer.Written() {
 					w.WriteError(c, http.StatusInternalServerError, "internal_error", "internal server error")
 				}
+				c.Abort()
 			}
 		}()
 		c.Next()

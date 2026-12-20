@@ -1,4 +1,5 @@
 import type { GlobalPolicy, RepoOverride } from '@/api/client'
+import type { NamingTemplates } from '@/api/naming'
 import type { getMessages } from '@/locales'
 
 export type PoliciesTab = 'global' | 'pools' | 'repos'
@@ -87,6 +88,21 @@ export interface RepoOverrideDraftInput {
   cancelQueued: TriSelectValue
   batchEnabled: TriSelectValue
   prStatusComment: TriSelectValue
+  naming?: NamingTemplates
+}
+
+export function countNamingOverrides(naming?: NamingTemplates): number {
+  if (!naming) return 0
+  return Object.values(naming).filter((v) => v !== null && v !== undefined).length
+}
+
+export function normalizeNamingTemplates(naming?: NamingTemplates): NamingTemplates | undefined {
+  if (!naming) return undefined
+  const entries = Object.entries(naming)
+    .filter(([, v]) => v !== null && v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b))
+  if (entries.length === 0) return undefined
+  return Object.fromEntries(entries) as NamingTemplates
 }
 
 export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOverride {
@@ -109,12 +125,14 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     cancel_queued_pr_ci: selectToTriBool(input.cancelQueued),
     batch_enabled: selectToTriBool(input.batchEnabled),
     pr_status_comment_enabled: selectToTriBool(input.prStatusComment),
+    naming: normalizeNamingTemplates(input.naming),
   }
 }
 
 export function normalizeGlobalBaseline(syncedGlobal: GlobalPolicy) {
   return {
     ...syncedGlobal,
+    naming: normalizeNamingTemplates(syncedGlobal.naming),
     hold_labels: syncedGlobal.hold_labels ?? [],
     explicit_required_checks: syncedGlobal.explicit_required_checks ?? [],
     priority_weights: Object.fromEntries(

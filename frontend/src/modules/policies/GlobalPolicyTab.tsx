@@ -9,7 +9,14 @@ import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { BatchPolicySection } from './BatchPolicySection'
 import { GlobalPolicyAdvancedSection } from './GlobalPolicyAdvancedSection'
-import { csvToList, formatPriorityWeights, normalizeGlobalBaseline, parsePriorityWeights } from './policyHelpers'
+import { NamingPolicySection } from './NamingPolicySection'
+import {
+  csvToList,
+  formatPriorityWeights,
+  normalizeGlobalBaseline,
+  normalizeNamingTemplates,
+  parsePriorityWeights,
+} from './policyHelpers'
 
 export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolean }) {
   const { locale, showToast } = useUIStore()
@@ -41,6 +48,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
   const buildGlobalSnapshot = useCallback(
     (base: GlobalPolicy, priorityWeights: Record<string, number>) => ({
       ...base,
+      naming: normalizeNamingTemplates(base.naming),
       repo_allowlist: csvToList(allowText),
       repo_denylist: csvToList(denyText),
       superseded_main_workflows: csvToList(wfText),
@@ -84,6 +92,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       qc.setQueryData(['policy-global'], saved)
       showToast('success', t.policies.saved)
       void qc.invalidateQueries({ queryKey: ['overview'] })
+      void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -177,6 +186,8 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       </DomainCard>
 
       <BatchPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
+
+      <NamingPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 min-w-0">
         <DomainCard title={t.policies.sectionMerge}>

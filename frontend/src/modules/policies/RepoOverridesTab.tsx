@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FolderCog, Save } from 'lucide-react'
 import { api, type RepoOverride } from '@/api/client'
+import type { NamingTemplates } from '@/api/naming'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { AppSelect, ConfirmDialog, EmptyState, Input, Label, Switch } from '@/components/ui/controls'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { buildRepoOverridePayload, triBoolToSelect } from './policyHelpers'
+import { buildRepoOverridePayload, normalizeNamingTemplates, triBoolToSelect } from './policyHelpers'
+import { RepoOverrideNamingFields } from './RepoOverrideNamingFields'
 import { RepoOverrideRow } from './RepoOverrideRow'
 
 export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boolean }) {
@@ -31,6 +33,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   const [ovBatchEnabled, setOvBatchEnabled] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovPRStatusComment, setOvPRStatusComment] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovPaused, setOvPaused] = useState(false)
+  const [ovNaming, setOvNaming] = useState<NamingTemplates | undefined>(undefined)
   const [deleteOvTarget, setDeleteOvTarget] = useState<{ owner: string; repo: string } | null>(null)
 
   function resetOverrideEditor() {
@@ -48,6 +51,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     setOvBatchEnabled('inherit')
     setOvPRStatusComment('inherit')
     setOvPaused(false)
+    setOvNaming(undefined)
   }
 
   const saveOverrideMut = useMutation({
@@ -58,6 +62,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       resetOverrideEditor()
       void qc.invalidateQueries({ queryKey: ['policy-repos'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
+      void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -68,6 +73,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       setDeleteOvTarget(null)
       void qc.invalidateQueries({ queryKey: ['policy-repos'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
+      void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -101,6 +107,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       cancelQueued: ovCancelQueued,
       batchEnabled: ovBatchEnabled,
       prStatusComment: ovPRStatusComment,
+      naming: ovNaming,
     })
     saveOverrideMut.mutate({ owner, repo, ov })
   }
@@ -122,6 +129,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     setOvBatchEnabled(triBoolToSelect(ov.batch_enabled))
     setOvPRStatusComment(triBoolToSelect(ov.pr_status_comment_enabled))
     setOvPaused(Boolean(ov.paused))
+    setOvNaming(normalizeNamingTemplates(ov.naming))
   }
 
   return (
@@ -296,6 +304,13 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
               ]}
             />
           </div>
+          <RepoOverrideNamingFields
+            repo={ovRepo}
+            value={ovNaming}
+            canWrite={canWritePolicies}
+            t={t}
+            onChange={setOvNaming}
+          />
           <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-6 pt-1">
             <label className="inline-flex items-center gap-2.5 text-sm text-[var(--app-fg-muted)] cursor-pointer">
               <Switch

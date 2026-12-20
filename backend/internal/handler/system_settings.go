@@ -12,6 +12,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/gin-gonic/gin"
 )
 
@@ -59,9 +60,10 @@ func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.Upd
 			}, nil
 		}
 		if isErr(err, domain.ErrInvalidPolicy) {
+			httpresponse.RecordRejection(reqCtx, "invalid_settings", err)
 			return generated.UpdateSystemSettings400JSONResponse{
 				Code:      "invalid_settings",
-				Message:   err.Error(),
+				Message:   "invalid system settings configuration",
 				RequestID: reqID,
 			}, nil
 		}
@@ -110,7 +112,8 @@ func (s *Server) ProbeForgeConnection(ctx context.Context, _ generated.ProbeForg
 	user, err := s.engine.ProbeForge(reqCtx)
 	latencyMs := time.Since(start).Milliseconds()
 	if err != nil {
-		msg := err.Error()
+		httpresponse.RecordRejection(reqCtx, "forge_probe_failed", err)
+		msg := "forge connection probe failed"
 		return generated.ProbeForgeConnection200JSONResponse{ //nolint:nilerr // probe endpoint intentionally returns HTTP 200 with ok=false and diagnostic message
 			Ok:        false,
 			ForgeType: s.forgeType,
@@ -176,9 +179,10 @@ func (s *Server) SendTestNotification(ctx context.Context, _ generated.SendTestN
 	res, err := s.notifier.SendTest(reqCtx)
 	if err != nil {
 		if isErr(err, domain.ErrInvalidPolicy) {
+			httpresponse.RecordRejection(reqCtx, "webhook_not_configured", err)
 			return generated.SendTestNotification400JSONResponse{
 				Code:      "webhook_not_configured",
-				Message:   err.Error(),
+				Message:   "notification webhook URL is not configured",
 				RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
 			}, nil
 		}
@@ -188,7 +192,7 @@ func (s *Server) SendTestNotification(ctx context.Context, _ generated.SendTestN
 		Ok:         res.OK,
 		StatusCode: res.StatusCode,
 		LatencyMs:  res.LatencyMs,
-		Error:      strPtrOrNil(res.Error),
+		Error:      strPtrOrNil(diagnostics.SafeText(res.Error)),
 	}, nil
 }
 

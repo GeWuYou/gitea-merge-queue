@@ -125,6 +125,8 @@ func dispatchCommand(ctx context.Context, opts globalOpts, cmd string, subArgs [
 		return runRepos(ctx, opts, subArgs, stdout, stderr)
 	case "policy":
 		return runPolicy(ctx, opts, subArgs, stdout, stderr)
+	case "naming":
+		return runNaming(ctx, opts, subArgs, stdout, stderr)
 	case "pools":
 		return runPools(ctx, opts, subArgs, stdout, stderr)
 	case "events":
@@ -173,6 +175,9 @@ func runHelp(ctx context.Context, opts globalOpts, args []string, stdout, stderr
 		return nil
 	case "policy":
 		outln(stdout, "Usage: mergerail policy <get|set|repo> [args...]")
+		return nil
+	case "naming":
+		outln(stdout, "Usage: mergerail naming <show|preview|set> [flags]")
 		return nil
 	case "pools":
 		outln(stdout, "Usage: mergerail pools <list|upsert|delete> [args...]")
@@ -939,51 +944,6 @@ func parseRepoArg(arg string) (string, string, error) {
 	return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), nil
 }
 
-func parseOptionalBool(raw string, dst **bool) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	v, err := strconv.ParseBool(raw)
-	if err != nil {
-		return err
-	}
-	*dst = &v
-	return nil
-}
-
-func splitCSV(raw string) []string {
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if s := strings.TrimSpace(p); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func boolVal(p *bool) bool {
-	if p == nil {
-		return false
-	}
-	return *p
-}
-
-func intVal(p *int) int {
-	if p == nil {
-		return 0
-	}
-	return *p
-}
-
-func strVal(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
-}
-
 func outputAction(w io.Writer, asJSON bool, res generated.ActionResult) error {
 	if asJSON {
 		return writeJSON(w, res)
@@ -1021,6 +981,7 @@ Commands:
   queues     list | history | diagnose | reconcile-all | reconcile | pause | resume | abort-batch | retry | promote | eject
   repos      list | available | link | unlink | sync-labels | enable-batch-prereqs
   policy     get | set | repo (list | get | set | delete)
+  naming     show | preview | set (AI-native reference registry & templates)
   pools      list | upsert | delete
   events     list audit events
   tokens     list | create | revoke

@@ -8,6 +8,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 )
 
 func (s *Server) GetGlobalPolicy(ctx context.Context, _ generated.GetGlobalPolicyRequestObject) (generated.GetGlobalPolicyResponseObject, error) {
@@ -40,9 +41,10 @@ func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.Updat
 			}, nil
 		}
 		if isErr(err, domain.ErrInvalidPolicy) {
+			httpresponse.RecordRejection(ctx, "invalid_policy", err)
 			return generated.UpdateGlobalPolicy400JSONResponse{
 				Code:      "invalid_policy",
-				Message:   err.Error(),
+				Message:   "invalid global policy configuration",
 				RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
 			}, nil
 		}
@@ -225,6 +227,7 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 		BatchFallbackStrategy:   &fallback,
 		BatchCommitStyle:        &commitStyle,
 		SpeculativeDepth:        intPtr(p.EffectiveSpeculativeDepth()),
+		Naming:                  toNamingTemplatesDTO(p.Naming),
 		Labels: generated.LabelConfig{
 			Queue:  p.Labels.Queue,
 			Failed: p.Labels.Failed,
@@ -312,6 +315,7 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 		BatchFallbackStrategy:  batchFallback,
 		BatchCommitStyle:       batchStyle,
 		SpeculativeDepth:       speculativeDepth,
+		Naming:                 fromNamingTemplatesDTO(dto.Naming),
 		Labels: domain.LabelConfig{
 			Queue:  dto.Labels.Queue,
 			Failed: dto.Labels.Failed,
@@ -372,6 +376,7 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		BatchFallbackStrategy:   strPtrOrNil(ov.BatchFallbackStrategy),
 		BatchCommitStyle:        strPtrOrNil(ov.BatchCommitStyle),
 		SpeculativeDepth:        ov.SpeculativeDepth,
+		Naming:                  toNamingTemplatesDTO(ov.Naming),
 		UpdatedAt:               &upd,
 	}
 }
@@ -420,5 +425,6 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 	if dto.SupersededMainWorkflows != nil {
 		ov.SupersededMainWorkflow = append([]string(nil), (*dto.SupersededMainWorkflows)...)
 	}
+	ov.Naming = fromNamingTemplatesDTO(dto.Naming)
 	return ov
 }

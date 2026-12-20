@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { formatCandidateRef } from '@/lib/refs'
 import {
   ArrowRight,
   CheckCircle2,
@@ -140,7 +141,7 @@ export function LiveQueuePreviewCard({
                     <div className="flex items-center flex-wrap gap-1.5">
                       <Badge variant="primary">
                         <Layers className="h-3 w-3" />
-                        {t.queues.batchTitle.replace('{id}', String(batch.id))}
+                        {t.queues.batchTitle.replace('{ref}', formatCandidateRef(batch.id))}
                       </Badge>
                       {(list.length > 1 || (batch.train_position ?? 0) > 0) && (
                         <Badge variant="info">

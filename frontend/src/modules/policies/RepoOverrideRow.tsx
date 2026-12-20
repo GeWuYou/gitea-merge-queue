@@ -3,7 +3,7 @@ import type { RepoOverride } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { getMessages } from '@/locales'
-import { formatMergeMethodLabel } from './policyHelpers'
+import { countNamingOverrides, formatMergeMethodLabel } from './policyHelpers'
 
 export function RepoOverrideRow({
   override: ov,
@@ -101,6 +101,11 @@ export function RepoOverrideRow({
               '{value}',
               ov.pr_status_comment_enabled ? t.policies.optionTrue : t.policies.optionFalse,
             )}
+          </Badge>
+        )}
+        {countNamingOverrides(ov.naming) > 0 && (
+          <Badge variant="primary">
+            {t.policies.badgeNaming.replace('{count}', String(countNamingOverrides(ov.naming)))}
           </Badge>
         )}
       </div>

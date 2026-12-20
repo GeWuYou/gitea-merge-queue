@@ -9,6 +9,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/httpresponse"
 )
 
 func (s *Server) ListUsers(ctx context.Context, _ generated.ListUsersRequestObject) (generated.ListUsersResponseObject, error) {
@@ -39,9 +40,10 @@ func (s *Server) UpdateUser(ctx context.Context, request generated.UpdateUserReq
 	updated, err := s.store.UpdateUserRoleAndStatus(ctx, int64(request.ID), string(request.Body.Role), request.Body.Disabled)
 	if err != nil {
 		if isErr(err, domain.ErrLastAdmin) {
+			httpresponse.RecordRejection(ctx, "last_admin", err)
 			return generated.UpdateUser409JSONResponse{
 				Code:      "last_admin",
-				Message:   err.Error(),
+				Message:   "cannot disable or demote the last active administrator",
 				RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
 			}, nil
 		}

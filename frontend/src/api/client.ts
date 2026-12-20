@@ -62,6 +62,7 @@ export { ApiError } from './clientError'
 export {
   getAccessToken,
   refreshSessionOnce,
+  request,
   setAccessToken,
   subscribeAuthChange,
   type AuthChangeEvent,

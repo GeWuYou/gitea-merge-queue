@@ -13,6 +13,7 @@ import {
 import type { RepoQueueView } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { formatCandidateRef } from '@/lib/refs'
 import { formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
@@ -216,7 +217,7 @@ export function RepoQueueCard({
               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                 <Badge variant="primary">
                   <Layers className="h-3 w-3" />
-                  {t.queues.batchTitle.replace('{id}', String(batch.id))}
+                  {t.queues.batchTitle.replace('{ref}', formatCandidateRef(batch.id))}
                 </Badge>
                 {(list.length > 1 || (batch.train_position ?? 0) > 0) && (
                   <Badge variant="info">

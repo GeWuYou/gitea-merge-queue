@@ -233,6 +233,7 @@ mergerail mcp                                              # 启动面向 AI Age
 | [docs/architecture.md](docs/architecture.md) | 状态机不变量、防假绿校验、遥测指标与 SQLite WAL 表结构设计 |
 | [docs/observability-and-ui.md](docs/observability-and-ui.md) | Prometheus `/metrics` 指标清单、分析 API、ECharts 规范与全端响应式设计契约 |
 | [docs/dynamic-tuning.md](docs/dynamic-tuning.md) | Runner 算力池、三层热继承策略与 `.gitea/merge-queue.toml` 参考 |
+| [docs/naming.md](docs/naming.md) | 引用标识注册表（`B-`/`A-`）、候选类型枚举、`.mergerail.toml` `[naming]` 模板预设与 AI/MCP/CLI 控制入口 |
 | [docs/self-update.md](docs/self-update.md) | 签名清单校验、Sidecar 安全协议、备份与自动回滚机制 |
 | [docs/conflict-resolver-spec.md](docs/conflict-resolver-spec.md) | 面向 AI / Worktree 自动解冲突的 `ConflictResolver` 插件接口规范 |
 | [openapi/openapi.yaml](openapi/openapi.yaml) | 单一真相源 OpenAPI 3.0.3 契约（`oapi-codegen` + `openapi-typescript`） |
