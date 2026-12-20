@@ -13,19 +13,62 @@ import (
 
 type stubStore struct {
 	store.Store
-	err error
+	err         error
+	repoChanged bool
 }
 
 func (s *stubStore) UpsertQueueItem(_ context.Context, item domain.QueueItem) (domain.QueueItem, error) {
 	return item, s.err
 }
 func (s *stubStore) AppendEvent(_ context.Context, _ domain.AuditEvent) error { return s.err }
+func (s *stubStore) PruneAuditEvents(_ context.Context, _ time.Time) error    { return s.err }
+func (s *stubStore) PruneWebhookDeliveries(_ context.Context, _ time.Time) error {
+	return s.err
+}
 func (s *stubStore) UpsertKnownRepo(_ context.Context, _ domain.KnownRepo) error {
 	return s.err
+}
+func (s *stubStore) UpsertKnownRepoTrackingChange(_ context.Context, _ domain.KnownRepo) (bool, error) {
+	return s.repoChanged, s.err
 }
 func (s *stubStore) UpsertSystemSettings(_ context.Context, _ domain.SystemSettings, _ int) (domain.SystemSettingsRecord, error) {
 	return domain.SystemSettingsRecord{}, s.err
 }
+func (s *stubStore) UpsertUserByExternal(_ context.Context, u domain.User, _ string) (domain.User, error) {
+	return u, s.err
+}
+func (s *stubStore) UpdateUserRoleAndStatus(_ context.Context, id int64, role string, disabled bool) (domain.User, error) {
+	return domain.User{ID: id, Role: role, Disabled: disabled}, s.err
+}
+func (s *stubStore) CreateAuthSession(_ context.Context, sess domain.AuthSession) (domain.AuthSession, error) {
+	return sess, s.err
+}
+func (s *stubStore) RotateAuthSession(_ context.Context, _, _ string, _ time.Time, _, _ string) (domain.AuthSession, string, error) {
+	return domain.AuthSession{}, "", s.err
+}
+func (s *stubStore) RevokeAuthSessionFamily(_ context.Context, _ string) error { return s.err }
+func (s *stubStore) CreateAPIToken(_ context.Context, tok domain.APIToken) (domain.APIToken, error) {
+	return tok, s.err
+}
+func (s *stubStore) RevokeAPIToken(_ context.Context, _, _ int64, _ bool) error { return s.err }
+func (s *stubStore) CreatePasskey(_ context.Context, pk domain.PasskeyCredential) (domain.PasskeyCredential, error) {
+	return pk, s.err
+}
+func (s *stubStore) RenamePasskey(_ context.Context, _ int64, _ int64, _ bool, name string) (domain.PasskeyCredential, error) {
+	return domain.PasskeyCredential{Name: name}, s.err
+}
+func (s *stubStore) DeletePasskey(_ context.Context, _ int64, _ int64, _ bool) error { return s.err }
+func (s *stubStore) ApproveCLIAuthRequest(_ context.Context, id string, _ int64, _ string, _ []string, _ int, _ string, _ time.Time) (domain.CLIAuthRequest, error) {
+	return domain.CLIAuthRequest{ID: id}, s.err
+}
+func (s *stubStore) DenyCLIAuthRequest(_ context.Context, _ string) error { return s.err }
+func (s *stubStore) ConsumeCLIAuthRequest(_ context.Context, id string) (domain.CLIAuthRequest, error) {
+	return domain.CLIAuthRequest{ID: id}, s.err
+}
+func (s *stubStore) CreateOAuthClient(_ context.Context, c domain.OAuthClient) (domain.OAuthClient, error) {
+	return c, s.err
+}
+func (s *stubStore) TouchUserLastLogin(_ context.Context, _ int64, _ time.Time) error { return s.err }
 
 func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 	broker := NewBroker(WithCoalesceWindow(0))
@@ -78,5 +121,106 @@ func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 		}
 	case <-time.After(200 * time.Millisecond):
 		t.Fatal("timed out waiting for UpsertSystemSettings topics")
+	}
+
+	// UpsertKnownRepo with changed=false must emit zero events (prevents /repos SSE loop).
+	inner.repoChanged = false
+	if err := obs.UpsertKnownRepo(context.Background(), domain.KnownRepo{FullName: "acme/app"}); err != nil {
+		t.Fatalf("UpsertKnownRepo unchanged failed: %v", err)
+	}
+	select {
+	case got := <-sub.Events():
+		t.Fatalf("expected no publish when known_repo metadata unchanged, got %v", got)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	// UpsertKnownRepo with changed=true must emit TopicOverview + TopicRepos.
+	inner.repoChanged = true
+	if err := obs.UpsertKnownRepo(context.Background(), domain.KnownRepo{FullName: "acme/app", DefaultBranch: "trunk"}); err != nil {
+		t.Fatalf("UpsertKnownRepo changed failed: %v", err)
+	}
+	select {
+	case got := <-sub.Events():
+		want := []Topic{TopicOverview, TopicRepos}
+		if !slices.Equal(got, want) {
+			t.Fatalf("got topics %v, want %v", got, want)
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("timed out waiting for UpsertKnownRepo topics")
+	}
+
+	// Prune operations publish Events/Analytics and Analytics respectively.
+	if err := obs.PruneAuditEvents(context.Background(), time.Now().UTC()); err != nil {
+		t.Fatalf("PruneAuditEvents failed: %v", err)
+	}
+	select {
+	case got := <-sub.Events():
+		want := []Topic{TopicAnalytics, TopicEvents}
+		if !slices.Equal(got, want) {
+			t.Fatalf("PruneAuditEvents topics = %v, want %v", got, want)
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("timed out waiting for PruneAuditEvents topics")
+	}
+
+	if err := obs.PruneWebhookDeliveries(context.Background(), time.Now().UTC()); err != nil {
+		t.Fatalf("PruneWebhookDeliveries failed: %v", err)
+	}
+	select {
+	case got := <-sub.Events():
+		want := []Topic{TopicAnalytics}
+		if !slices.Equal(got, want) {
+			t.Fatalf("PruneWebhookDeliveries topics = %v, want %v", got, want)
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("timed out waiting for PruneWebhookDeliveries topics")
+	}
+
+	// Auth/access mutators publish TopicAccess; RotateAuthSession and TouchUserLastLogin do not.
+	accessOps := []struct {
+		name string
+		fn   func() error
+	}{
+		{"UpsertUserByExternal", func() error { _, e := obs.UpsertUserByExternal(context.Background(), domain.User{Username: "a"}, "viewer"); return e }},
+		{"UpdateUserRoleAndStatus", func() error { _, e := obs.UpdateUserRoleAndStatus(context.Background(), 1, "admin", false); return e }},
+		{"CreateAuthSession", func() error { _, e := obs.CreateAuthSession(context.Background(), domain.AuthSession{}); return e }},
+		{"RevokeAuthSessionFamily", func() error { return obs.RevokeAuthSessionFamily(context.Background(), "fam") }},
+		{"CreateAPIToken", func() error { _, e := obs.CreateAPIToken(context.Background(), domain.APIToken{}); return e }},
+		{"RevokeAPIToken", func() error { return obs.RevokeAPIToken(context.Background(), 1, 1, true) }},
+		{"CreatePasskey", func() error { _, e := obs.CreatePasskey(context.Background(), domain.PasskeyCredential{}); return e }},
+		{"RenamePasskey", func() error { _, e := obs.RenamePasskey(context.Background(), 1, 1, true, "k"); return e }},
+		{"DeletePasskey", func() error { return obs.DeletePasskey(context.Background(), 1, 1, true) }},
+		{"ApproveCLIAuthRequest", func() error {
+			_, e := obs.ApproveCLIAuthRequest(context.Background(), "id", 1, "viewer", nil, 7, "h", time.Now())
+			return e
+		}},
+		{"DenyCLIAuthRequest", func() error { return obs.DenyCLIAuthRequest(context.Background(), "id") }},
+		{"ConsumeCLIAuthRequest", func() error { _, e := obs.ConsumeCLIAuthRequest(context.Background(), "id"); return e }},
+		{"CreateOAuthClient", func() error { _, e := obs.CreateOAuthClient(context.Background(), domain.OAuthClient{}); return e }},
+	}
+	for _, op := range accessOps {
+		if err := op.fn(); err != nil {
+			t.Fatalf("%s failed: %v", op.name, err)
+		}
+		select {
+		case got := <-sub.Events():
+			if !slices.Equal(got, []Topic{TopicAccess}) {
+				t.Fatalf("%s topics = %v, want [access]", op.name, got)
+			}
+		case <-time.After(200 * time.Millisecond):
+			t.Fatalf("timed out waiting for TopicAccess on %s", op.name)
+		}
+	}
+
+	if _, _, err := obs.RotateAuthSession(context.Background(), "old", "new", time.Now(), "ua", "127.0.0.1"); err != nil {
+		t.Fatalf("RotateAuthSession failed: %v", err)
+	}
+	if err := obs.TouchUserLastLogin(context.Background(), 1, time.Now()); err != nil {
+		t.Fatalf("TouchUserLastLogin failed: %v", err)
+	}
+	select {
+	case got := <-sub.Events():
+		t.Fatalf("expected no publish on RotateAuthSession/TouchUserLastLogin, got %v", got)
+	case <-time.After(30 * time.Millisecond):
 	}
 }

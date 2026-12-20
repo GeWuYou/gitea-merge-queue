@@ -2,6 +2,8 @@ package realtime
 
 import (
 	"context"
+	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/store"
@@ -70,9 +72,32 @@ func (s *observedStore) AppendWebhookDelivery(ctx context.Context, d domain.Webh
 }
 
 func (s *observedStore) UpsertKnownRepo(ctx context.Context, repo domain.KnownRepo) error {
+	if tracker, ok := s.Store.(store.KnownRepoChangeTracker); ok {
+		changed, err := tracker.UpsertKnownRepoTrackingChange(ctx, repo)
+		if err == nil && changed {
+			s.broker.Publish(TopicRepos, TopicOverview)
+		}
+		return err
+	}
 	err := s.Store.UpsertKnownRepo(ctx, repo)
-	if err == nil {
+	if err == nil && strings.TrimSpace(repo.FullName) != "" {
 		s.broker.Publish(TopicRepos, TopicOverview)
+	}
+	return err
+}
+
+func (s *observedStore) PruneAuditEvents(ctx context.Context, before time.Time) error {
+	err := s.Store.PruneAuditEvents(ctx, before)
+	if err == nil {
+		s.broker.Publish(TopicEvents, TopicAnalytics)
+	}
+	return err
+}
+
+func (s *observedStore) PruneWebhookDeliveries(ctx context.Context, before time.Time) error {
+	err := s.Store.PruneWebhookDeliveries(ctx, before)
+	if err == nil {
+		s.broker.Publish(TopicAnalytics)
 	}
 	return err
 }
@@ -121,6 +146,110 @@ func (s *observedStore) UpsertSystemSettings(ctx context.Context, settings domai
 	out, err := s.Store.UpsertSystemSettings(ctx, settings, expectedVersion)
 	if err == nil {
 		s.broker.Publish(TopicSettings, TopicOverview)
+	}
+	return out, err
+}
+
+func (s *observedStore) UpsertUserByExternal(ctx context.Context, u domain.User, defaultRole string) (domain.User, error) {
+	out, err := s.Store.UpsertUserByExternal(ctx, u, defaultRole)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) UpdateUserRoleAndStatus(ctx context.Context, id int64, role string, disabled bool) (domain.User, error) {
+	out, err := s.Store.UpdateUserRoleAndStatus(ctx, id, role, disabled)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error) {
+	out, err := s.Store.CreateAuthSession(ctx, sess)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) RevokeAuthSessionFamily(ctx context.Context, familyID string) error {
+	err := s.Store.RevokeAuthSessionFamily(ctx, familyID)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return err
+}
+
+func (s *observedStore) CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain.APIToken, error) {
+	out, err := s.Store.CreateAPIToken(ctx, tok)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) RevokeAPIToken(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error {
+	err := s.Store.RevokeAPIToken(ctx, id, ownerUserID, allowAny)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return err
+}
+
+func (s *observedStore) CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) (domain.PasskeyCredential, error) {
+	out, err := s.Store.CreatePasskey(ctx, pk)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) RenamePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool, name string) (domain.PasskeyCredential, error) {
+	out, err := s.Store.RenamePasskey(ctx, id, ownerUserID, allowAny, name)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) DeletePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error {
+	err := s.Store.DeletePasskey(ctx, id, ownerUserID, allowAny)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return err
+}
+
+func (s *observedStore) ApproveCLIAuthRequest(ctx context.Context, id string, userID int64, role string, scopes []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time) (domain.CLIAuthRequest, error) {
+	out, err := s.Store.ApproveCLIAuthRequest(ctx, id, userID, role, scopes, expiresInDays, authCodeHash, authCodeExpiresAt)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) DenyCLIAuthRequest(ctx context.Context, id string) error {
+	err := s.Store.DenyCLIAuthRequest(ctx, id)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return err
+}
+
+func (s *observedStore) ConsumeCLIAuthRequest(ctx context.Context, id string) (domain.CLIAuthRequest, error) {
+	out, err := s.Store.ConsumeCLIAuthRequest(ctx, id)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) CreateOAuthClient(ctx context.Context, client domain.OAuthClient) (domain.OAuthClient, error) {
+	out, err := s.Store.CreateOAuthClient(ctx, client)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
 	}
 	return out, err
 }

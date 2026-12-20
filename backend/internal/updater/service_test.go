@@ -212,3 +212,83 @@ func TestUpdaterTamperedManifestRejected(t *testing.T) {
 		t.Fatalf("tampered manifest must not verify: %+v", info)
 	}
 }
+
+func TestUpdaterStatusChangeAndUpdateAvailableCallbacks(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("b", 64)
+	manifest := ReleaseManifest{
+		SchemaVersion: 1,
+		Version:       "0.2.0",
+		ReleaseTag:    "v0.2.0",
+		Channel:       "stable",
+	}
+	manifest.Images.Server = ManifestImage{
+		Image:     "ghcr.io/gewuyou/mergerail",
+		Tag:       "v0.2.0",
+		Digest:    digest,
+		Reference: "ghcr.io/gewuyou/mergerail@" + digest,
+	}
+	manifestBytes, _ := json.Marshal(manifest)
+	sum := sha256.Sum256(manifestBytes)
+	shaText := hex.EncodeToString(sum[:]) + "  release-manifest.json\n"
+
+	var ghSrv *httptest.Server
+	ghSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/GeWuYou/mergerail/releases":
+			_ = json.NewEncoder(w).Encode([]githubRelease{
+				{
+					TagName: "v0.2.0",
+					HTMLURL: "https://github.com/GeWuYou/mergerail/releases/tag/v0.2.0",
+					Assets: []githubAsset{
+						{Name: manifestAssetName, BrowserDownloadURL: ghSrv.URL + "/m"},
+						{Name: manifestShaAssetName, BrowserDownloadURL: ghSrv.URL + "/s"},
+					},
+				},
+			})
+		case "/m":
+			_, _ = w.Write(manifestBytes)
+		case "/s":
+			_, _ = w.Write([]byte(shaText))
+		}
+	}))
+	defer ghSrv.Close()
+
+	execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer execSrv.Close()
+
+	statusChanges := 0
+	updateAvailable := 0
+	svc := NewService(Options{
+		Build:         BuildInfo{Version: "v0.1.0"},
+		CheckEnabled:  true,
+		GitHubAPIBase: ghSrv.URL,
+		ExecutorURL:   execSrv.URL,
+		ExecutorMode:  "sidecar",
+		StateDir:      t.TempDir(),
+		CheckCooldown: time.Hour,
+	}).WithStatusChangeCallback(func() {
+		statusChanges++
+	}).WithUpdateAvailableCallback(func(_, _, _ string) {
+		updateAvailable++
+	})
+
+	ctx := context.Background()
+	svc.ForceCheck(ctx, 0)
+	if statusChanges != 1 || updateAvailable != 1 {
+		t.Fatalf("after first ForceCheck: statusChanges=%d updateAvailable=%d, want 1, 1", statusChanges, updateAvailable)
+	}
+	// Second ForceCheck within cooldown must not trigger status change.
+	svc.ForceCheck(ctx, 0)
+	if statusChanges != 1 {
+		t.Fatalf("cooldown ForceCheck should not fire statusChanges, got %d", statusChanges)
+	}
+
+	if _, err := svc.Apply(ctx, ApplyRequest{TargetVersion: "0.2.0"}, 0); err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	if statusChanges < 3 {
+		t.Fatalf("expected Apply to fire statusChanges for BackingUp + Pulling, got %d", statusChanges)
+	}
+}

@@ -154,3 +154,9 @@ type Store interface {
 	RenamePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool, name string) (domain.PasskeyCredential, error)
 	DeletePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error
 }
+
+// KnownRepoChangeTracker is optionally implemented by Store adapters to report whether
+// UpsertKnownRepo inserted a new repository or modified stored metadata (ignoring last_seen_at).
+type KnownRepoChangeTracker interface {
+	UpsertKnownRepoTrackingChange(ctx context.Context, repo domain.KnownRepo) (changed bool, err error)
+}

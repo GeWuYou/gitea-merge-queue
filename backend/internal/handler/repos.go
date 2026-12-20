@@ -10,6 +10,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/realtime"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 )
 
@@ -427,6 +428,9 @@ func (s *Server) SyncRepoLabels(ctx context.Context, request generated.SyncRepoL
 	if err != nil {
 		return nil, err
 	}
+	if s.realtime != nil {
+		s.realtime.Publish(realtime.TopicRepos)
+	}
 	return generated.SyncRepoLabels200JSONResponse{
 		Created:  created,
 		Existing: existing,
@@ -439,6 +443,9 @@ func (s *Server) EnableRepoBatchPrerequisites(ctx context.Context, request gener
 	}
 	if _, err := s.engine.EnableBatchPrerequisites(requestContext(ctx), request.Owner, request.Repo); err != nil {
 		return nil, err
+	}
+	if s.realtime != nil {
+		s.realtime.Publish(realtime.TopicRepos)
 	}
 	return generated.EnableRepoBatchPrerequisites200JSONResponse{
 		Ok:      true,
