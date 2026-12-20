@@ -15,13 +15,15 @@ import (
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
 
-func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
-	var putCount atomic.Int32
-	var gotAuth string
-	var gotRetryPath string
+type casPolicyMockState struct {
+	putCount     atomic.Int32
+	gotAuth      string
+	gotRetryPath string
+}
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
+func newCASPolicyTestServer(state *casPolicyMockState) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		state.gotAuth = r.Header.Get("Authorization")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/diagnostics/brief":
 			_ = json.NewEncoder(w).Encode(generated.DiagnosticBriefResponse{
@@ -32,15 +34,14 @@ func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
 				Window:    "7d",
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policies/global":
-			v := int(putCount.Load()) + 1
+			v := int(state.putCount.Load()) + 1
 			_ = json.NewEncoder(w).Encode(generated.GlobalPolicy{
 				Version:        v,
 				Enabled:        true,
 				EnrollmentMode: generated.EnrollmentMode("auto_ready"),
 			})
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/policies/global":
-			n := putCount.Add(1)
-			if n == 1 {
+			if state.putCount.Add(1) == 1 {
 				w.WriteHeader(http.StatusConflict)
 				_ = json.NewEncoder(w).Encode(generated.ErrorResponse{Code: "version_conflict", Message: "stale version"})
 				return
@@ -54,12 +55,17 @@ func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/repos/acme/app/link":
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "unlinked"})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/queues/acme/app/items/42/retry":
-			gotRetryPath = r.URL.Path
+			state.gotRetryPath = r.URL.Path
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "retried"})
 		default:
 			http.NotFound(w, r)
 		}
 	}))
+}
+
+func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
+	state := &casPolicyMockState{}
+	srv := newCASPolicyTestServer(state)
 	defer srv.Close()
 
 	cli := New(srv.URL, "mrk_test_token_123", srv.Client())
@@ -69,8 +75,8 @@ func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DiagnosticBrief: %v", err)
 	}
-	if brief.Version != "v0.7.0" || gotAuth != "Bearer mrk_test_token_123" {
-		t.Fatalf("unexpected brief=%+v auth=%q", brief, gotAuth)
+	if brief.Version != "v0.7.0" || state.gotAuth != "Bearer mrk_test_token_123" {
+		t.Fatalf("unexpected brief=%+v auth=%q", brief, state.gotAuth)
 	}
 
 	batchOn := true
@@ -79,8 +85,8 @@ func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PatchGlobalPolicy: %v", err)
 	}
-	if putCount.Load() != 2 || saved.BatchEnabled == nil || !*saved.BatchEnabled || saved.BatchMaxSize == nil || *saved.BatchMaxSize != 3 {
-		t.Fatalf("expected CAS retry success, putCount=%d saved=%+v", putCount.Load(), saved)
+	if state.putCount.Load() != 2 || saved.BatchEnabled == nil || !*saved.BatchEnabled || saved.BatchMaxSize == nil || *saved.BatchMaxSize != 3 {
+		t.Fatalf("expected CAS retry success, putCount=%d saved=%+v", state.putCount.Load(), saved)
 	}
 
 	linkRes, err := cli.LinkRepo(ctx, "acme", "app", generated.LinkRepoRequest{})
@@ -90,8 +96,8 @@ func TestClientRequestsAndCASPolicyPatch(t *testing.T) {
 	if _, err := cli.UnlinkRepo(ctx, "acme", "app"); err != nil {
 		t.Fatalf("UnlinkRepo: %v", err)
 	}
-	if _, err := cli.RetryPR(ctx, "acme", "app", 42); err != nil || gotRetryPath != "/api/v1/queues/acme/app/items/42/retry" {
-		t.Fatalf("RetryPR: path=%q err=%v", gotRetryPath, err)
+	if _, err := cli.RetryPR(ctx, "acme", "app", 42); err != nil || state.gotRetryPath != "/api/v1/queues/acme/app/items/42/retry" {
+		t.Fatalf("RetryPR: path=%q err=%v", state.gotRetryPath, err)
 	}
 }
 
@@ -181,60 +187,79 @@ func TestRepoOverrideAndPasskeyClientMethods(t *testing.T) {
 	}
 }
 
-func TestConcurrentClientRefreshFileLocking(t *testing.T) {
-	var mu sync.Mutex
-	activeAccess := "access-v1"
-	activeRefresh := "refresh-v1"
-	consumedRefreshes := map[string]bool{}
-	var refreshCalls atomic.Int32
-	var replayDetected atomic.Bool
+type concurrentRefreshMock struct {
+	mu                sync.Mutex
+	activeAccess      string
+	activeRefresh     string
+	consumedRefreshes map[string]bool
+	refreshCalls      atomic.Int32
+	replayDetected    atomic.Bool
+}
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newConcurrentRefreshTestServer(m *concurrentRefreshMock) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/cli/refresh":
-			var req generated.CLIRefreshRequest
-			_ = json.NewDecoder(r.Body).Decode(&req)
-			// Simulate realistic server latency so concurrent goroutines collide on the lock.
-			time.Sleep(25 * time.Millisecond)
-			mu.Lock()
-			defer mu.Unlock()
-			if consumedRefreshes[req.RefreshToken] || req.RefreshToken != activeRefresh {
-				replayDetected.Store(true)
-				w.WriteHeader(http.StatusUnauthorized)
-				_ = json.NewEncoder(w).Encode(generated.ErrorResponse{
-					Code:    "token_reused",
-					Message: "replay detected",
-				})
-				return
-			}
-			refreshCalls.Add(1)
-			consumedRefreshes[activeRefresh] = true
-			activeAccess = "access-v2"
-			activeRefresh = "refresh-v2"
-			_ = json.NewEncoder(w).Encode(generated.CLITokenResponse{
-				AccessToken:      activeAccess,
-				TokenType:        "Bearer",
-				ExpiresIn:        900,
-				RefreshToken:     activeRefresh,
-				RefreshExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour),
-				User:             generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
-				Role:             generated.UserRoleOperator,
-				Capabilities:     []string{"dashboard.read", "queues.read"},
-			})
+			m.handleRefresh(w, r)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/health":
-			mu.Lock()
-			want := "Bearer " + activeAccess
-			mu.Unlock()
-			if r.Header.Get("Authorization") != want {
-				w.WriteHeader(http.StatusUnauthorized)
-				_ = json.NewEncoder(w).Encode(generated.ErrorResponse{Code: "unauthorized", Message: "expired access token"})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(generated.HealthResponse{Status: "ok", Version: "test"})
+			m.handleHealth(w, r)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
+}
+
+func (m *concurrentRefreshMock) handleRefresh(w http.ResponseWriter, r *http.Request) {
+	var req generated.CLIRefreshRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	// Simulate realistic server latency so concurrent goroutines collide on the lock.
+	time.Sleep(25 * time.Millisecond)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.consumedRefreshes[req.RefreshToken] || req.RefreshToken != m.activeRefresh {
+		m.replayDetected.Store(true)
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(generated.ErrorResponse{
+			Code:    "token_reused",
+			Message: "replay detected",
+		})
+		return
+	}
+	m.refreshCalls.Add(1)
+	m.consumedRefreshes[m.activeRefresh] = true
+	m.activeAccess = "access-v2"
+	m.activeRefresh = "refresh-v2"
+	_ = json.NewEncoder(w).Encode(generated.CLITokenResponse{
+		AccessToken:      m.activeAccess,
+		TokenType:        "Bearer",
+		ExpiresIn:        900,
+		RefreshToken:     m.activeRefresh,
+		RefreshExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour),
+		User:             generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+		Role:             generated.UserRoleOperator,
+		Capabilities:     []string{"dashboard.read", "queues.read"},
+	})
+}
+
+func (m *concurrentRefreshMock) handleHealth(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	want := "Bearer " + m.activeAccess
+	m.mu.Unlock()
+	if r.Header.Get("Authorization") != want {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(generated.ErrorResponse{Code: "unauthorized", Message: "expired access token"})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(generated.HealthResponse{Status: "ok", Version: "test"})
+}
+
+func TestConcurrentClientRefreshFileLocking(t *testing.T) {
+	mock := &concurrentRefreshMock{
+		activeAccess:      "access-v1",
+		activeRefresh:     "refresh-v1",
+		consumedRefreshes: map[string]bool{},
+	}
+	srv := newConcurrentRefreshTestServer(mock)
 	defer srv.Close()
 
 	cfgPath := filepath.Join(t.TempDir(), "mergerail", "config.json")
@@ -270,10 +295,10 @@ func TestConcurrentClientRefreshFileLocking(t *testing.T) {
 	for err := range errs {
 		t.Fatalf("concurrent request failed: %v", err)
 	}
-	if replayDetected.Load() {
+	if mock.replayDetected.Load() {
 		t.Fatal("refresh token replay was triggered under concurrent file-locked refresh")
 	}
-	if got := refreshCalls.Load(); got != 1 {
+	if got := mock.refreshCalls.Load(); got != 1 {
 		t.Fatalf("expected exactly 1 refresh call across %d concurrent clients, got %d", workers, got)
 	}
 

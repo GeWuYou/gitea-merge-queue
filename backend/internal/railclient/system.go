@@ -112,12 +112,14 @@ func ApplySystemSettingsPatch(cur generated.SystemSettingsResponse, patch System
 	}
 }
 
+// GetSystemSettings retrieves the current runtime system settings and version.
 func (c *Client) GetSystemSettings(ctx context.Context) (generated.SystemSettingsResponse, error) {
 	var out generated.SystemSettingsResponse
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/system/settings", nil, &out)
 	return out, err
 }
 
+// UpdateSystemSettings persists updated runtime system settings with CAS version check.
 func (c *Client) UpdateSystemSettings(ctx context.Context, req generated.SystemSettingsUpdateRequest) (generated.SystemSettingsResponse, error) {
 	var out generated.SystemSettingsResponse
 	err := c.doJSON(ctx, http.MethodPut, "/api/v1/system/settings", req, &out)
@@ -145,42 +147,49 @@ func (c *Client) PatchSystemSettings(ctx context.Context, patch SystemSettingsPa
 	return generated.SystemSettingsResponse{}, fmt.Errorf("system settings update conflict after retries")
 }
 
+// ProbeForgeConnection tests connectivity to the configured Git forge.
 func (c *Client) ProbeForgeConnection(ctx context.Context) (generated.ForgeProbeResponse, error) {
 	var out generated.ForgeProbeResponse
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/system/settings/probe-forge", nil, &out)
 	return out, err
 }
 
+// CreateSystemBackup triggers an on-demand SQLite backup snapshot.
 func (c *Client) CreateSystemBackup(ctx context.Context) (generated.SystemBackupResponse, error) {
 	var out generated.SystemBackupResponse
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/system/settings/backup", nil, &out)
 	return out, err
 }
 
+// SendTestNotification dispatches a test webhook notification.
 func (c *Client) SendTestNotification(ctx context.Context) (generated.NotifyTestResponse, error) {
 	var out generated.NotifyTestResponse
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/system/settings/notify/test", nil, &out)
 	return out, err
 }
 
+// GetSystemUpdate retrieves cached server update availability information.
 func (c *Client) GetSystemUpdate(ctx context.Context) (generated.UpdateInfoResponse, error) {
 	var out generated.UpdateInfoResponse
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/system/update", nil, &out)
 	return out, err
 }
 
+// CheckSystemUpdate refreshes server update availability against upstream releases.
 func (c *Client) CheckSystemUpdate(ctx context.Context) (generated.UpdateInfoResponse, error) {
 	var out generated.UpdateInfoResponse
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/system/update/check", nil, &out)
 	return out, err
 }
 
+// ApplySystemUpdate initiates an asynchronous server self-update operation.
 func (c *Client) ApplySystemUpdate(ctx context.Context, req generated.ApplyUpdateRequest) (generated.UpdateOperationStatus, error) {
 	var out generated.UpdateOperationStatus
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/system/update/apply", req, &out)
 	return out, err
 }
 
+// GetSystemUpdateStatus returns the latest server self-update operation status.
 func (c *Client) GetSystemUpdateStatus(ctx context.Context) (generated.UpdateOperationStatus, error) {
 	var out generated.UpdateOperationStatus
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/system/update/status", nil, &out)

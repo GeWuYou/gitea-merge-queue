@@ -12,16 +12,17 @@ import (
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
 
-func TestClientAccessAuditAndEventsCursor(t *testing.T) {
-	const (
-		userID    = "0195b4e2-3d9a-7000-8000-000000000101"
-		sessionID = "0195b4e2-3d9a-7000-8000-000000000102"
-		passkeyID = "0195b4e2-3d9a-7000-8000-000000000103"
-		auditID   = "0195b4e2-3d9a-7000-8000-000000000104"
-		eventID   = "0195b4e2-3d9a-7000-8000-000000000105"
-	)
+const (
+	parityUserID    = "0195b4e2-3d9a-7000-8000-000000000101"
+	paritySessionID = "0195b4e2-3d9a-7000-8000-000000000102"
+	parityPasskeyID = "0195b4e2-3d9a-7000-8000-000000000103"
+	parityAuditID   = "0195b4e2-3d9a-7000-8000-000000000104"
+	parityEventID   = "0195b4e2-3d9a-7000-8000-000000000105"
+)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newAccessAuditTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/events":
 			if r.URL.Query().Get("cursor") != "cur_ev_1" || r.URL.Query().Get("repo") != "acme/app" {
@@ -29,7 +30,7 @@ func TestClientAccessAuditAndEventsCursor(t *testing.T) {
 			}
 			next := "cur_ev_2"
 			_ = json.NewEncoder(w).Encode(generated.AuditEventListResponse{
-				Events:     []generated.AuditEvent{{ID: eventID, RepoFullName: "acme/app", PrNumber: 7, Kind: "merged", Message: "ok", CreatedAt: time.Now().UTC()}},
+				Events:     []generated.AuditEvent{{ID: parityEventID, RepoFullName: "acme/app", PrNumber: 7, Kind: "merged", Message: "ok", CreatedAt: time.Now().UTC()}},
 				Total:      1,
 				NextCursor: &next,
 			})
@@ -39,32 +40,36 @@ func TestClientAccessAuditAndEventsCursor(t *testing.T) {
 				t.Errorf("unexpected audit query: %s", r.URL.RawQuery)
 			}
 			_ = json.NewEncoder(w).Encode(generated.SecurityAuditListResponse{
-				Items: []generated.SecurityAuditLog{{ID: auditID, Category: generated.SecurityAuditCategoryAccess, Action: "role_updated", Result: generated.SecurityAuditResultSuccess, Summary: "updated"}},
+				Items: []generated.SecurityAuditLog{{ID: parityAuditID, Category: generated.SecurityAuditCategoryAccess, Action: "role_updated", Result: generated.SecurityAuditResultSuccess, Summary: "updated"}},
 				Total: 1,
 				Limit: 20,
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/users":
 			_ = json.NewEncoder(w).Encode(generated.UserListResponse{
-				Users: []generated.UserProfile{{ID: userID, Username: "alice", Role: generated.UserRoleOperator}},
+				Users: []generated.UserProfile{{ID: parityUserID, Username: "alice", Role: generated.UserRoleOperator}},
 			})
-		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/users/"+userID:
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/users/"+parityUserID:
 			var req generated.UpdateUserRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
-			_ = json.NewEncoder(w).Encode(generated.UserProfile{ID: userID, Username: "alice", Role: req.Role, Disabled: req.Disabled})
+			_ = json.NewEncoder(w).Encode(generated.UserProfile{ID: parityUserID, Username: "alice", Role: req.Role, Disabled: req.Disabled})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/sessions":
 			_ = json.NewEncoder(w).Encode(generated.AuthSessionListResponse{
-				Sessions: []generated.AuthSessionView{{FamilyID: sessionID, UserID: userID, Username: "alice", IP: "127.0.0.1"}},
+				Sessions: []generated.AuthSessionView{{FamilyID: paritySessionID, UserID: parityUserID, Username: "alice", IP: "127.0.0.1"}},
 			})
-		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/auth/sessions/"+sessionID:
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/auth/sessions/"+paritySessionID:
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "session revoked"})
-		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/auth/passkeys/"+passkeyID:
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/auth/passkeys/"+parityPasskeyID:
 			var req generated.RenamePasskeyRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
-			_ = json.NewEncoder(w).Encode(generated.PasskeyView{ID: passkeyID, Name: req.Name, Username: "alice"})
+			_ = json.NewEncoder(w).Encode(generated.PasskeyView{ID: parityPasskeyID, Name: req.Name, Username: "alice"})
 		default:
 			http.NotFound(w, r)
 		}
 	}))
+}
+
+func TestClientAccessAuditAndEventsCursor(t *testing.T) {
+	srv := newAccessAuditTestServer(t)
 	defer srv.Close()
 
 	cli := New(srv.URL, "mrk_test", srv.Client())
@@ -82,38 +87,36 @@ func TestClientAccessAuditAndEventsCursor(t *testing.T) {
 		Cursor:   "cur_au_1",
 		Limit:    20,
 	})
-	if err != nil || len(auRes.Items) != 1 || auRes.Items[0].ID != auditID {
+	if err != nil || len(auRes.Items) != 1 || auRes.Items[0].ID != parityAuditID {
 		t.Fatalf("ListSecurityAuditLogs: res=%+v err=%v", auRes, err)
 	}
 
 	users, err := cli.ListUsers(ctx)
-	if err != nil || len(users.Users) != 1 || users.Users[0].ID != userID {
+	if err != nil || len(users.Users) != 1 || users.Users[0].ID != parityUserID {
 		t.Fatalf("ListUsers: res=%+v err=%v", users, err)
 	}
-	updUser, err := cli.UpdateUser(ctx, userID, generated.UpdateUserRequest{Role: generated.UserRoleAdmin, Disabled: true})
+	updUser, err := cli.UpdateUser(ctx, parityUserID, generated.UpdateUserRequest{Role: generated.UserRoleAdmin, Disabled: true})
 	if err != nil || updUser.Role != generated.UserRoleAdmin || !updUser.Disabled {
 		t.Fatalf("UpdateUser: res=%+v err=%v", updUser, err)
 	}
 
 	sessions, err := cli.ListAuthSessions(ctx)
-	if err != nil || len(sessions.Sessions) != 1 || sessions.Sessions[0].FamilyID != sessionID {
+	if err != nil || len(sessions.Sessions) != 1 || sessions.Sessions[0].FamilyID != paritySessionID {
 		t.Fatalf("ListAuthSessions: res=%+v err=%v", sessions, err)
 	}
-	revSess, err := cli.RevokeAuthSession(ctx, sessionID)
+	revSess, err := cli.RevokeAuthSession(ctx, paritySessionID)
 	if err != nil || !revSess.Ok {
 		t.Fatalf("RevokeAuthSession: res=%+v err=%v", revSess, err)
 	}
 
-	pk, err := cli.RenamePasskey(ctx, passkeyID, "Work YubiKey")
+	pk, err := cli.RenamePasskey(ctx, parityPasskeyID, "Work YubiKey")
 	if err != nil || pk.Name != "Work YubiKey" {
 		t.Fatalf("RenamePasskey: res=%+v err=%v", pk, err)
 	}
 }
 
-func TestClientSystemSettingsCASAndServerUpdate(t *testing.T) {
-	var putAttempts atomic.Int32
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newSystemSettingsTestServer(putAttempts *atomic.Int32) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/system/settings":
 			ver := 1
@@ -137,8 +140,7 @@ func TestClientSystemSettingsCASAndServerUpdate(t *testing.T) {
 				},
 			})
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/system/settings":
-			n := putAttempts.Add(1)
-			if n == 1 {
+			if putAttempts.Add(1) == 1 {
 				w.WriteHeader(http.StatusConflict)
 				_ = json.NewEncoder(w).Encode(generated.ErrorResponse{Code: "version_conflict", Message: "conflict"})
 				return
@@ -172,6 +174,11 @@ func TestClientSystemSettingsCASAndServerUpdate(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
+}
+
+func TestClientSystemSettingsCASAndServerUpdate(t *testing.T) {
+	var putAttempts atomic.Int32
+	srv := newSystemSettingsTestServer(&putAttempts)
 	defer srv.Close()
 
 	cli := New(srv.URL, "mrk_test", srv.Client())

@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"strings"
 
@@ -14,6 +13,12 @@ import (
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 )
 
+type availableRepoEntry struct {
+	repo          forge.Repository
+	botAccessible bool
+}
+
+// ListRepos returns diagnostics for all repositories accessible to the merge queue bot.
 func (s *Server) ListRepos(ctx context.Context, _ generated.ListReposRequestObject) (generated.ListReposResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapReposRead); err != nil {
 		return nil, err
@@ -30,6 +35,7 @@ func (s *Server) ListRepos(ctx context.Context, _ generated.ListReposRequestObje
 	return generated.ListRepos200JSONResponse{Repos: out}, nil
 }
 
+// ListAvailableRepos discovers forge repositories available to link across bot and user OAuth scopes.
 func (s *Server) ListAvailableRepos(ctx context.Context, request generated.ListAvailableReposRequestObject) (generated.ListAvailableReposResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapReposRead)
 	if err != nil {
@@ -37,53 +43,14 @@ func (s *Server) ListAvailableRepos(ctx context.Context, request generated.ListA
 	}
 	ctx = requestContext(ctx)
 
-	botLogin := ""
-	if u, ok := s.engine.BotUser(); ok {
-		botLogin = u.Login
-	} else if u, pErr := s.engine.ProbeForge(ctx); pErr == nil {
-		botLogin = u.Login
-	}
-
+	botLogin := s.resolveBotLogin(ctx)
 	botRepos, err := s.engine.ForgeClient().ListAccessibleRepos(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	type mergedEntry struct {
-		repo          forge.Repository
-		botAccessible bool
-	}
-	merged := make(map[string]mergedEntry, len(botRepos))
-	for _, r := range botRepos {
-		key := strings.ToLower(strings.TrimSpace(r.FullName))
-		if key == "" {
-			continue
-		}
-		merged[key] = mergedEntry{repo: r, botAccessible: true}
-	}
-
-	oauthAvailable := false
-	if s.authSvc != nil && actor.UserID != "" {
-		if userToken, ok, tErr := s.authSvc.GetUserForgeAccessToken(ctx, actor.UserID); tErr == nil && ok && userToken != "" {
-			if userRepos, uErr := s.engine.ForgeClient().ListUserReposWithToken(ctx, userToken); uErr == nil {
-				oauthAvailable = true
-				for _, r := range userRepos {
-					key := strings.ToLower(strings.TrimSpace(r.FullName))
-					if key == "" {
-						continue
-					}
-					if existing, exists := merged[key]; exists {
-						if existing.repo.Description == "" {
-							existing.repo.Description = r.Description
-						}
-						merged[key] = existing
-					} else {
-						merged[key] = mergedEntry{repo: r, botAccessible: false}
-					}
-				}
-			}
-		}
-	}
+	merged := indexBotAccessibleRepos(botRepos)
+	oauthAvailable := s.mergeUserOAuthRepos(ctx, actor, merged)
 
 	query := ""
 	if request.Params.Q != nil {
@@ -93,49 +60,10 @@ func (s *Server) ListAvailableRepos(ctx context.Context, request generated.ListA
 	gp := s.policy.Global()
 	out := make([]generated.AvailableRepo, 0, len(merged))
 	for _, entry := range merged {
-		r := entry.repo
-		if query != "" {
-			if !strings.Contains(strings.ToLower(r.FullName), query) &&
-				!strings.Contains(strings.ToLower(r.Description), query) {
-				continue
-			}
+		if !matchesAvailableRepoQuery(entry.repo, query) {
+			continue
 		}
-		owner, repoName := splitRepoPair(r.FullName)
-		defBranch := r.DefaultBranch
-		if defBranch == "" {
-			defBranch = "main"
-		}
-		managed := gp.IsRepoAllowed(r.FullName)
-		eff := s.policy.EffectiveLocal(owner, repoName, defBranch)
-		var enrollMode *generated.EnrollmentMode
-		if em := eff.EffectiveEnrollmentMode(); em != "" {
-			v := generated.EnrollmentMode(em)
-			enrollMode = &v
-		}
-		var hasBP *bool
-		var batchCompat *bool
-		if entry.botAccessible && managed && owner != "" && repoName != "" {
-			if diag, dErr := s.engine.InspectRepoDiagnostic(ctx, owner, repoName); dErr == nil {
-				hasBP = boolPtr(diag.HasBranchProtection)
-				batchCompat = boolPtr(diag.BatchCompatible)
-			}
-		}
-		out = append(out, generated.AvailableRepo{
-			FullName:            r.FullName,
-			DefaultBranch:       defBranch,
-			DefaultMergeStyle:   strPtrOrNil(r.DefaultMergeStyle),
-			Description:         strPtrOrNil(r.Description),
-			Private:             r.Private,
-			Archived:            r.Archived,
-			Mirror:              r.Mirror,
-			HTMLURL:             strPtrOrNil(s.rewritePublicURL(r.HTMLURL)),
-			BotAccessible:       entry.botAccessible,
-			Managed:             managed,
-			PoolName:            strPtrOrNil(eff.PoolName),
-			EnrollmentMode:      enrollMode,
-			HasBranchProtection: hasBP,
-			BatchCompatible:     batchCompat,
-		})
+		out = append(out, s.buildAvailableRepoDTO(ctx, gp, entry))
 	}
 
 	sort.Slice(out, func(i, j int) bool {
@@ -155,275 +83,106 @@ func (s *Server) ListAvailableRepos(ctx context.Context, request generated.ListA
 	}, nil
 }
 
-func (s *Server) LinkRepo(ctx context.Context, request generated.LinkRepoRequestObject) (generated.LinkRepoResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapReposWrite)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := s.authorize(ctx, auth.CapPoliciesWrite); err != nil {
-		return nil, err
-	}
-	ctx = requestContext(ctx)
-
-	owner := strings.TrimSpace(request.Owner)
-	repoName := strings.TrimSpace(request.Repo)
-	if owner == "" || repoName == "" || strings.ContainsAny(owner+repoName, " \t\r\n") {
-		return nil, fmt.Errorf("%w: invalid owner/repo", domain.ErrInvalidPolicy)
-	}
-	fullName := owner + "/" + repoName
-
-	grantBot := true
-	botPerm := "admin"
-	syncLabels := false
-	enableBatch := false
-	var poolName string
-	var enrollMode *string
-	var dryRun *bool
-
-	if request.Body != nil {
-		if request.Body.GrantBotCollaborator != nil {
-			grantBot = *request.Body.GrantBotCollaborator
-		}
-		if request.Body.BotPermission != nil && strings.TrimSpace(string(*request.Body.BotPermission)) != "" {
-			botPerm = strings.TrimSpace(string(*request.Body.BotPermission))
-			if botPerm != "write" && botPerm != "admin" {
-				return nil, fmt.Errorf("%w: bot_permission must be write or admin", domain.ErrInvalidPolicy)
-			}
-		}
-		if request.Body.SyncLabels != nil {
-			syncLabels = *request.Body.SyncLabels
-		}
-		if request.Body.EnableBatchPrerequisites != nil {
-			enableBatch = *request.Body.EnableBatchPrerequisites
-		}
-		if request.Body.PoolName != nil {
-			poolName = strings.TrimSpace(*request.Body.PoolName)
-		}
-		if request.Body.EnrollmentMode != nil {
-			v := strings.TrimSpace(string(*request.Body.EnrollmentMode))
-			if v != "" && v != "label" && v != "auto_ready" {
-				return nil, fmt.Errorf("%w: enrollment_mode must be empty, label, or auto_ready", domain.ErrInvalidPolicy)
-			}
-			enrollMode = &v
-		}
-		if request.Body.DryRun != nil {
-			dryRun = request.Body.DryRun
-		}
-	}
-
-	botLogin := ""
+func (s *Server) resolveBotLogin(ctx context.Context) string {
 	if u, ok := s.engine.BotUser(); ok {
-		botLogin = u.Login
-	} else if u, pErr := s.engine.ProbeForge(ctx); pErr == nil {
-		botLogin = u.Login
+		return u.Login
 	}
-
-	warnings := make([]string, 0)
-	botGranted := false
-	botCanAccess := false
-
-	if _, getErr := s.engine.ForgeClient().GetRepo(ctx, owner, repoName); getErr == nil {
-		botCanAccess = true
-	} else if grantBot && botLogin != "" {
-		if s.authSvc != nil && actor.UserID != "" {
-			if userToken, ok, _ := s.authSvc.GetUserForgeAccessToken(ctx, actor.UserID); ok && userToken != "" {
-				if addErr := s.engine.ForgeClient().AddCollaboratorWithToken(ctx, userToken, owner, repoName, botLogin, botPerm); addErr != nil {
-					warnings = append(warnings, fmt.Sprintf("Failed to grant %s collaborator access (%s) via OAuth: %v", botLogin, botPerm, addErr))
-				} else {
-					botGranted = true
-					if _, reErr := s.engine.ForgeClient().GetRepo(ctx, owner, repoName); reErr == nil {
-						botCanAccess = true
-					}
-				}
-			} else {
-				warnings = append(warnings, fmt.Sprintf("Bot %q cannot access %s yet and no Gitea OAuth2 repository token is cached for your account; add %q as a collaborator in Gitea or sign in again via Gitea OAuth2.", botLogin, fullName, botLogin))
-			}
-		} else {
-			warnings = append(warnings, fmt.Sprintf("Bot %q cannot access %s yet; add %q as a collaborator in Gitea.", botLogin, fullName, botLogin))
-		}
-	} else {
-		warnings = append(warnings, fmt.Sprintf("Bot %q cannot currently access %s: %v", botLogin, fullName, getErr))
+	if u, err := s.engine.ProbeForge(ctx); err == nil {
+		return u.Login
 	}
-
-	// Atomically update global allowlist / denylist with CAS retry.
-	if err := s.updateGlobalPolicyWithRetry(ctx, func(gp *domain.GlobalPolicy) bool {
-		changed := false
-		filteredDeny := make([]string, 0, len(gp.RepoDenylist))
-		for _, p := range gp.RepoDenylist {
-			if strings.EqualFold(strings.TrimSpace(p), fullName) {
-				changed = true
-				continue
-			}
-			filteredDeny = append(filteredDeny, p)
-		}
-		gp.RepoDenylist = filteredDeny
-		if !gp.IsRepoAllowed(fullName) {
-			gp.RepoAllowlist = append(gp.RepoAllowlist, fullName)
-			changed = true
-		}
-		return changed
-	}); err != nil {
-		return nil, err
-	}
-
-	// Optional runner pool attachment.
-	if poolName != "" {
-		pools := s.policy.Pools()
-		var targetPool *domain.RunnerPool
-		for i := range pools {
-			if strings.EqualFold(pools[i].Name, poolName) {
-				cp := pools[i]
-				targetPool = &cp
-				break
-			}
-		}
-		if targetPool == nil {
-			warnings = append(warnings, fmt.Sprintf("Runner pool %q does not exist; skipped pool attachment.", poolName))
-		} else if !poolMatchesRepo(targetPool.RepoPatterns, fullName) {
-			targetPool.RepoPatterns = append(targetPool.RepoPatterns, fullName)
-			if _, pErr := s.policy.UpsertPool(ctx, *targetPool); pErr != nil {
-				warnings = append(warnings, fmt.Sprintf("Failed to attach %s to pool %q: %v", fullName, poolName, pErr))
-			}
-		}
-	}
-
-	// Optional per-repo override (enrollment_mode / dry_run).
-	if enrollMode != nil || dryRun != nil {
-		ov := domain.RepoOverride{RepoFullName: fullName}
-		if existing, gErr := s.store.GetRepoOverride(ctx, fullName); gErr == nil && existing != nil {
-			ov = *existing
-		}
-		if enrollMode != nil {
-			ov.EnrollmentMode = *enrollMode
-		}
-		if dryRun != nil {
-			ov.DryRun = dryRun
-		}
-		if _, oErr := s.policy.UpsertRepoOverride(ctx, ov); oErr != nil {
-			warnings = append(warnings, fmt.Sprintf("Failed to save repository override: %v", oErr))
-		}
-	}
-
-	labelsCreated := make([]string, 0)
-	batchEnabled := false
-	var repoDTO *generated.RepoDiagnostic
-
-	if botCanAccess {
-		if syncLabels {
-			created, _, lErr := s.engine.SyncRepoLabels(ctx, owner, repoName)
-			if lErr != nil {
-				warnings = append(warnings, fmt.Sprintf("Label sync failed: %v", lErr))
-			} else if len(created) > 0 {
-				labelsCreated = created
-			}
-		}
-		if enableBatch {
-			if _, bErr := s.engine.EnableBatchPrerequisites(ctx, owner, repoName); bErr != nil {
-				warnings = append(warnings, fmt.Sprintf("Enable batch prerequisites failed: %v", bErr))
-			} else {
-				batchEnabled = true
-			}
-		}
-		if diag, dErr := s.engine.InspectRepoDiagnostic(ctx, owner, repoName); dErr == nil {
-			dto := s.toRepoDiagnosticDTO(diag)
-			repoDTO = &dto
-		}
-		s.engine.NotifyRepo(owner, repoName)
-	} else {
-		if syncLabels {
-			warnings = append(warnings, "Skipped label sync because bot cannot access repository yet.")
-		}
-		if enableBatch {
-			warnings = append(warnings, "Skipped batch prerequisites because bot cannot access repository yet.")
-		}
-	}
-
-	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryRepo,
-		Action:       domain.AuditActionRepoLinked,
-		TargetType:   "repo",
-		TargetID:     fullName,
-		Summary:      fmt.Sprintf("Linked repository %s to merge queue (bot_granted=%v, labels_created=%d, batch_prereqs=%v)", fullName, botGranted, len(labelsCreated), batchEnabled),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName, "bot_granted": botGranted, "labels_created": labelsCreated, "batch_prereqs": batchEnabled, "pool": poolName}),
-	})
-
-	return generated.LinkRepo200JSONResponse{
-		Ok:                        true,
-		RepoFullName:              fullName,
-		Managed:                   s.policy.Global().IsRepoAllowed(fullName),
-		BotCollaboratorGranted:    botGranted,
-		LabelsCreated:             labelsCreated,
-		BatchPrerequisitesEnabled: batchEnabled,
-		Warnings:                  warnings,
-		Repo:                      repoDTO,
-	}, nil
+	return ""
 }
 
-func (s *Server) UnlinkRepo(ctx context.Context, request generated.UnlinkRepoRequestObject) (generated.UnlinkRepoResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapReposWrite)
+func indexBotAccessibleRepos(botRepos []forge.Repository) map[string]availableRepoEntry {
+	merged := make(map[string]availableRepoEntry, len(botRepos))
+	for _, r := range botRepos {
+		key := strings.ToLower(strings.TrimSpace(r.FullName))
+		if key == "" {
+			continue
+		}
+		merged[key] = availableRepoEntry{repo: r, botAccessible: true}
+	}
+	return merged
+}
+
+func (s *Server) mergeUserOAuthRepos(ctx context.Context, actor *auth.Actor, merged map[string]availableRepoEntry) bool {
+	if s.authSvc == nil || actor.UserID == "" {
+		return false
+	}
+	userToken, ok, err := s.authSvc.GetUserForgeAccessToken(ctx, actor.UserID)
+	if err != nil || !ok || userToken == "" {
+		return false
+	}
+	userRepos, err := s.engine.ForgeClient().ListUserReposWithToken(ctx, userToken)
 	if err != nil {
-		return nil, err
+		return false
 	}
-	if _, err := s.authorize(ctx, auth.CapPoliciesWrite); err != nil {
-		return nil, err
-	}
-	ctx = requestContext(ctx)
-
-	owner := strings.TrimSpace(request.Owner)
-	repoName := strings.TrimSpace(request.Repo)
-	if owner == "" || repoName == "" {
-		return nil, fmt.Errorf("%w: invalid owner/repo", domain.ErrInvalidPolicy)
-	}
-	fullName := owner + "/" + repoName
-
-	if err := s.updateGlobalPolicyWithRetry(ctx, func(gp *domain.GlobalPolicy) bool {
-		changed := false
-		hadAllowlist := len(gp.RepoAllowlist) > 0
-		filteredAllow := make([]string, 0, len(gp.RepoAllowlist))
-		for _, p := range gp.RepoAllowlist {
-			if strings.EqualFold(strings.TrimSpace(p), fullName) {
-				continue
-			}
-			filteredAllow = append(filteredAllow, p)
+	for _, r := range userRepos {
+		key := strings.ToLower(strings.TrimSpace(r.FullName))
+		if key == "" {
+			continue
 		}
-		// Never empty a non-empty allowlist (empty allowlist means allow-all in IsRepoAllowed).
-		if hadAllowlist && len(filteredAllow) > 0 && len(filteredAllow) < len(gp.RepoAllowlist) {
-			gp.RepoAllowlist = filteredAllow
-			changed = true
+		existing, exists := merged[key]
+		if !exists {
+			merged[key] = availableRepoEntry{repo: r, botAccessible: false}
+			continue
 		}
-		if gp.IsRepoAllowed(fullName) {
-			alreadyDenied := false
-			for _, p := range gp.RepoDenylist {
-				if strings.EqualFold(strings.TrimSpace(p), fullName) {
-					alreadyDenied = true
-					break
-				}
-			}
-			if !alreadyDenied {
-				gp.RepoDenylist = append(gp.RepoDenylist, fullName)
-				changed = true
-			}
+		if existing.repo.Description == "" {
+			existing.repo.Description = r.Description
+			merged[key] = existing
 		}
-		return changed
-	}); err != nil {
-		return nil, err
 	}
-
-	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
-		Category:     domain.AuditCategoryRepo,
-		Action:       domain.AuditActionRepoUnlinked,
-		TargetType:   "repo",
-		TargetID:     fullName,
-		Summary:      fmt.Sprintf("Unlinked repository %s from merge queue", fullName),
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
-	})
-
-	return generated.UnlinkRepo200JSONResponse{
-		Ok:      true,
-		Message: fmt.Sprintf("repository %s unlinked from merge queue", fullName),
-	}, nil
+	return true
 }
 
+func matchesAvailableRepoQuery(r forge.Repository, query string) bool {
+	if query == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(r.FullName), query) ||
+		strings.Contains(strings.ToLower(r.Description), query)
+}
+
+func (s *Server) buildAvailableRepoDTO(ctx context.Context, gp domain.GlobalPolicy, entry availableRepoEntry) generated.AvailableRepo {
+	r := entry.repo
+	owner, repoName := splitRepoPair(r.FullName)
+	defBranch := r.DefaultBranch
+	if defBranch == "" {
+		defBranch = "main"
+	}
+	managed := gp.IsRepoAllowed(r.FullName)
+	eff := s.policy.EffectiveLocal(owner, repoName, defBranch)
+	var enrollMode *generated.EnrollmentMode
+	if em := eff.EffectiveEnrollmentMode(); em != "" {
+		v := generated.EnrollmentMode(em)
+		enrollMode = &v
+	}
+	var hasBP, batchCompat *bool
+	if entry.botAccessible && managed && owner != "" && repoName != "" {
+		if diag, err := s.engine.InspectRepoDiagnostic(ctx, owner, repoName); err == nil {
+			hasBP = boolPtr(diag.HasBranchProtection)
+			batchCompat = boolPtr(diag.BatchCompatible)
+		}
+	}
+	return generated.AvailableRepo{
+		FullName:            r.FullName,
+		DefaultBranch:       defBranch,
+		DefaultMergeStyle:   strPtrOrNil(r.DefaultMergeStyle),
+		Description:         strPtrOrNil(r.Description),
+		Private:             r.Private,
+		Archived:            r.Archived,
+		Mirror:              r.Mirror,
+		HTMLURL:             strPtrOrNil(s.rewritePublicURL(r.HTMLURL)),
+		BotAccessible:       entry.botAccessible,
+		Managed:             managed,
+		PoolName:            strPtrOrNil(eff.PoolName),
+		EnrollmentMode:      enrollMode,
+		HasBranchProtection: hasBP,
+		BatchCompatible:     batchCompat,
+	}
+}
+
+// SyncRepoLabels creates any missing standard MergeRail labels in a repository.
 func (s *Server) SyncRepoLabels(ctx context.Context, request generated.SyncRepoLabelsRequestObject) (generated.SyncRepoLabelsResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapReposWrite); err != nil {
 		return nil, err
@@ -441,6 +200,7 @@ func (s *Server) SyncRepoLabels(ctx context.Context, request generated.SyncRepoL
 	}, nil
 }
 
+// EnableRepoBatchPrerequisites enables fast-forward-only and manual merge settings required for batching.
 func (s *Server) EnableRepoBatchPrerequisites(ctx context.Context, request generated.EnableRepoBatchPrerequisitesRequestObject) (generated.EnableRepoBatchPrerequisitesResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapReposWrite); err != nil {
 		return nil, err

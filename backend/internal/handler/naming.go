@@ -12,6 +12,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
+// GetNamingCatalog returns effective naming templates, variable specs, presets, and reference registries.
 func (s *Server) GetNamingCatalog(ctx context.Context, request generated.GetNamingCatalogRequestObject) (generated.GetNamingCatalogResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
 		return nil, err
@@ -29,6 +30,7 @@ func (s *Server) GetNamingCatalog(ctx context.Context, request generated.GetNami
 	return generated.GetNamingCatalog200JSONResponse(buildNamingCatalogResponse(resolved, fullName)), nil
 }
 
+// PreviewNaming validates and renders a naming template against a live or built-in sample context.
 func (s *Server) PreviewNaming(ctx context.Context, request generated.PreviewNamingRequestObject) (generated.PreviewNamingResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapPoliciesRead); err != nil {
 		return nil, err
@@ -67,6 +69,7 @@ func (s *Server) PreviewNaming(ctx context.Context, request generated.PreviewNam
 	}, nil
 }
 
+// UpdateNaming validates, previews, or persists global or per-repository naming templates.
 func (s *Server) UpdateNaming(ctx context.Context, request generated.UpdateNamingRequestObject) (generated.UpdateNamingResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
 	if err != nil {

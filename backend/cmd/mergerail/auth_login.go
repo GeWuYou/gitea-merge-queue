@@ -2,20 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
@@ -23,49 +16,17 @@ import (
 	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
-var browserOpener = openBrowser
+type authLoginFlags struct {
+	baseURL    string
+	token      string
+	deviceMode bool
+	clientName string
+	preset     string
+	noBrowser  bool
+	asJSON     bool
+}
 
-const cliCallbackSuccessHTML = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>MergeRail CLI Authorized</title>
-<style>
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0f172a; color: #e2e8f0; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }
-  .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 32px; max-width: 440px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.35); }
-  h1 { margin: 0 0 12px; font-size: 20px; color: #f8fafc; }
-  p { margin: 0; font-size: 14px; line-height: 1.6; color: #94a3b8; }
-</style>
-</head>
-<body>
-  <div class="card">
-    <h1>MergeRail CLI Authorized</h1>
-    <p>Authentication succeeded. You may close this browser tab and return to your terminal.</p>
-  </div>
-</body>
-</html>`
-
-const cliCallbackErrorHTML = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>MergeRail CLI Authorization Failed</title>
-<style>
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0f172a; color: #e2e8f0; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }
-  .card { background: #1e293b; border: 1px solid #7f1d1d; border-radius: 12px; padding: 32px; max-width: 440px; text-align: center; }
-  h1 { margin: 0 0 12px; font-size: 20px; color: #fca5a5; }
-  p { margin: 0; font-size: 14px; line-height: 1.6; color: #cbd5e1; }
-</style>
-</head>
-<body>
-  <div class="card">
-    <h1>Authorization Failed</h1>
-    <p>The callback request could not be verified. Please return to your terminal and retry <code>mergerail auth login</code>.</p>
-  </div>
-</body>
-</html>`
-
-func runAuthLogin(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+func parseAuthLoginFlags(opts globalOpts, args []string, stderr io.Writer) (authLoginFlags, error) {
 	fs := flag.NewFlagSet("auth login", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	u := fs.String("url", opts.URL, "MergeRail server URL")
@@ -76,19 +37,36 @@ func runAuthLogin(ctx context.Context, opts globalOpts, args []string, stdout, s
 	noBrowser := fs.Bool("no-browser", false, "Print authorize URL without attempting to open a browser")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return authLoginFlags{}, err
 	}
-
 	savedCfg, _ := railclient.LoadConfig()
 	baseURL := strings.TrimRight(firstNonEmptyCLI(*u, os.Getenv("MERGERAIL_URL"), savedCfg.URL), "/")
 	if baseURL == "" {
-		return fmt.Errorf("--url is required (or set MERGERAIL_URL)")
+		return authLoginFlags{}, fmt.Errorf("--url is required (or set MERGERAIL_URL)")
 	}
+	name := strings.TrimSpace(*clientName)
+	if name == "" {
+		name = defaultCLIClientName()
+	}
+	return authLoginFlags{
+		baseURL:    baseURL,
+		token:      strings.TrimSpace(*tok),
+		deviceMode: *deviceMode,
+		clientName: name,
+		preset:     strings.TrimSpace(*preset),
+		noBrowser:  *noBrowser,
+		asJSON:     *asJSON,
+	}, nil
+}
 
+func runAuthLogin(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	f, err := parseAuthLoginFlags(opts, args, stderr)
+	if err != nil {
+		return err
+	}
 	// Preserve static token login flow when --token is explicitly supplied.
-	staticToken := strings.TrimSpace(*tok)
-	if staticToken != "" {
-		return runStaticTokenLogin(ctx, baseURL, staticToken, *asJSON, stdout)
+	if f.token != "" {
+		return runStaticTokenLogin(ctx, f.baseURL, f.token, f.asJSON, stdout)
 	}
 
 	verifier, challenge, err := generatePKCEPair()
@@ -96,106 +74,139 @@ func runAuthLogin(ctx context.Context, opts globalOpts, args []string, stdout, s
 		return fmt.Errorf("generate PKCE verifier: %w", err)
 	}
 
-	name := strings.TrimSpace(*clientName)
-	if name == "" {
-		name = defaultCLIClientName()
+	cli := railclient.New(f.baseURL, "", nil)
+	startReq, ln, err := buildCLIAuthStartRequest(ctx, f, challenge)
+	if err != nil {
+		return err
 	}
-
-	cli := railclient.New(baseURL, "", nil)
-	s256 := generated.S256
-	startReq := generated.CLIAuthStartRequest{
-		ClientName:          name,
-		CodeChallenge:       challenge,
-		CodeChallengeMethod: &s256,
-	}
-	if p := strings.TrimSpace(*preset); p != "" {
-		startReq.RequestedPreset = &p
-	}
-
-	var ln net.Listener
-	if *deviceMode {
-		mode := generated.Device
-		startReq.Mode = &mode
-	} else {
-		var lc net.ListenConfig
-		ln, err = lc.Listen(ctx, "tcp", "127.0.0.1:0")
-		if err != nil {
-			return fmt.Errorf("bind loopback callback listener: %w (hint: use --device for headless/SSH environments)", err)
-		}
+	if ln != nil {
 		defer func() { _ = ln.Close() }()
-		port := ln.Addr().(*net.TCPAddr).Port
-		cbURI := fmt.Sprintf("http://127.0.0.1:%d/callback", port)
-		mode := generated.Loopback
-		startReq.Mode = &mode
-		startReq.LoopbackURI = &cbURI
 	}
 
 	startResp, err := cli.CLIAuthStart(ctx, startReq)
 	if err != nil {
-		return fmt.Errorf("start CLI authorization against %s: %w", baseURL, err)
+		return fmt.Errorf("start CLI authorization against %s: %w", f.baseURL, err)
 	}
 
 	promptOut := stdout
-	if *asJSON {
+	if f.asJSON {
 		promptOut = stderr
 	}
 
 	var tokenResp generated.CLITokenResponse
-	if *deviceMode {
-		printLoginPrompt(promptOut, startResp, *noBrowser, true)
-		if !*noBrowser {
-			if safeURL, urlErr := validateBrowserURL(startResp.AuthorizeURL); urlErr == nil {
-				_ = browserOpener(safeURL)
-			}
-		}
-		tokenResp, err = pollForCLIToken(ctx, cli, startResp, verifier)
-		if err != nil {
-			return err
-		}
+	if f.deviceMode {
+		tokenResp, err = completeDeviceLogin(ctx, cli, startResp, verifier, f.noBrowser, promptOut)
 	} else {
-		codeCh := make(chan string, 1)
-		errCh := make(chan error, 1)
-		cbServer := startLoopbackCallbackServer(ln, startResp.RequestID, codeCh, errCh)
-		defer func() {
-			shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			_ = cbServer.Shutdown(shutCtx)
-		}()
-
-		printLoginPrompt(promptOut, startResp, *noBrowser, false)
-		if !*noBrowser {
-			if safeURL, urlErr := validateBrowserURL(startResp.AuthorizeURL); urlErr == nil {
-				_ = browserOpener(safeURL)
-			}
-		}
-
-		deadline := time.Duration(startResp.ExpiresIn) * time.Second
-		if deadline <= 0 {
-			deadline = 5 * time.Minute
-		}
-		timer := time.NewTimer(deadline)
-		defer timer.Stop()
-
-		var authCode string
-		select {
-		case authCode = <-codeCh:
-		case cbErr := <-errCh:
-			return cbErr
-		case <-timer.C:
-			return fmt.Errorf("CLI authorization timed out after %ds; please retry `mergerail auth login`", startResp.ExpiresIn)
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-
-		tokenResp, err = cli.CLIAuthExchange(ctx, generated.CLIAuthExchangeRequest{
-			Code:         authCode,
-			CodeVerifier: verifier,
-		})
-		if err != nil {
-			return fmt.Errorf("exchange authorization code: %w", err)
-		}
+		tokenResp, err = completeLoopbackLogin(ctx, cli, ln, startResp, verifier, f.noBrowser, promptOut)
+	}
+	if err != nil {
+		return err
 	}
 
+	return saveAndPrintOAuthLogin(f.baseURL, tokenResp, f.asJSON, stdout)
+}
+
+func buildCLIAuthStartRequest(ctx context.Context, f authLoginFlags, challenge string) (generated.CLIAuthStartRequest, net.Listener, error) {
+	s256 := generated.S256
+	req := generated.CLIAuthStartRequest{
+		ClientName:          f.clientName,
+		CodeChallenge:       challenge,
+		CodeChallengeMethod: &s256,
+	}
+	if f.preset != "" {
+		p := f.preset
+		req.RequestedPreset = &p
+	}
+	if f.deviceMode {
+		mode := generated.Device
+		req.Mode = &mode
+		return req, nil, nil
+	}
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		return req, nil, fmt.Errorf("bind loopback callback listener: %w (hint: use --device for headless/SSH environments)", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	cbURI := fmt.Sprintf("http://127.0.0.1:%d/callback", port)
+	mode := generated.Loopback
+	req.Mode = &mode
+	req.LoopbackURI = &cbURI
+	return req, ln, nil
+}
+
+func maybeOpenAuthBrowser(authorizeURL string, noBrowser bool) {
+	if noBrowser {
+		return
+	}
+	if safeURL, err := validateBrowserURL(authorizeURL); err == nil {
+		_ = browserOpener(safeURL)
+	}
+}
+
+func completeDeviceLogin(
+	ctx context.Context,
+	cli *railclient.Client,
+	startResp generated.CLIAuthStartResponse,
+	verifier string,
+	noBrowser bool,
+	promptOut io.Writer,
+) (generated.CLITokenResponse, error) {
+	printLoginPrompt(promptOut, startResp, noBrowser, true)
+	maybeOpenAuthBrowser(startResp.AuthorizeURL, noBrowser)
+	return pollForCLIToken(ctx, cli, startResp, verifier)
+}
+
+func completeLoopbackLogin(
+	ctx context.Context,
+	cli *railclient.Client,
+	ln net.Listener,
+	startResp generated.CLIAuthStartResponse,
+	verifier string,
+	noBrowser bool,
+	promptOut io.Writer,
+) (generated.CLITokenResponse, error) {
+	codeCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	cbServer := startLoopbackCallbackServer(ln, startResp.RequestID, codeCh, errCh)
+	defer func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = cbServer.Shutdown(shutCtx)
+	}()
+
+	printLoginPrompt(promptOut, startResp, noBrowser, false)
+	maybeOpenAuthBrowser(startResp.AuthorizeURL, noBrowser)
+
+	deadline := time.Duration(startResp.ExpiresIn) * time.Second
+	if deadline <= 0 {
+		deadline = 5 * time.Minute
+	}
+	timer := time.NewTimer(deadline)
+	defer timer.Stop()
+
+	var authCode string
+	select {
+	case authCode = <-codeCh:
+	case cbErr := <-errCh:
+		return generated.CLITokenResponse{}, cbErr
+	case <-timer.C:
+		return generated.CLITokenResponse{}, fmt.Errorf("CLI authorization timed out after %ds; please retry `mergerail auth login`", startResp.ExpiresIn)
+	case <-ctx.Done():
+		return generated.CLITokenResponse{}, ctx.Err()
+	}
+
+	tokenResp, err := cli.CLIAuthExchange(ctx, generated.CLIAuthExchangeRequest{
+		Code:         authCode,
+		CodeVerifier: verifier,
+	})
+	if err != nil {
+		return generated.CLITokenResponse{}, fmt.Errorf("exchange authorization code: %w", err)
+	}
+	return tokenResp, nil
+}
+
+func saveAndPrintOAuthLogin(baseURL string, tokenResp generated.CLITokenResponse, asJSON bool, stdout io.Writer) error {
 	expiresAt := time.Now().UTC().Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
 	cfg := railclient.Config{
 		URL:             baseURL,
@@ -210,8 +221,7 @@ func runAuthLogin(ctx context.Context, opts globalOpts, args []string, stdout, s
 	if err := railclient.SaveConfig(cfg); err != nil {
 		return err
 	}
-
-	if *asJSON {
+	if asJSON {
 		return writeJSON(stdout, map[string]any{
 			"url":                baseURL,
 			"auth_mode":          cfg.AuthMode,
@@ -222,7 +232,7 @@ func runAuthLogin(ctx context.Context, opts globalOpts, args []string, stdout, s
 			"refresh_expires_at": tokenResp.RefreshExpiresAt,
 		})
 	}
-	_, err = fmt.Fprintf(stdout, "Authorized %s via browser OAuth2 (user=%s, role=%s, scopes=%d, session_expires=%s)\n",
+	_, err := fmt.Fprintf(stdout, "Authorized %s via browser OAuth2 (user=%s, role=%s, scopes=%d, session_expires=%s)\n",
 		baseURL, tokenResp.User.Username, tokenResp.Role, len(tokenResp.Capabilities),
 		tokenResp.RefreshExpiresAt.UTC().Format(time.RFC3339))
 	return err
@@ -343,50 +353,6 @@ func printLoginPrompt(w io.Writer, start generated.CLIAuthStartResponse, noBrows
 	outln(w, "Waiting for approval...")
 }
 
-func startLoopbackCallbackServer(ln net.Listener, expectedState string, codeCh chan<- string, errCh chan<- error) *http.Server {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-		if errParam := strings.TrimSpace(r.URL.Query().Get("error")); errParam != "" {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, cliCallbackErrorHTML)
-			select {
-			case errCh <- fmt.Errorf("authorization failed: %s", errParam):
-			default:
-			}
-			return
-		}
-		gotState := strings.TrimSpace(r.URL.Query().Get("state"))
-		code := strings.TrimSpace(r.URL.Query().Get("code"))
-		if code == "" || subtle.ConstantTimeCompare([]byte(gotState), []byte(expectedState)) != 1 {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, cliCallbackErrorHTML)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, cliCallbackSuccessHTML)
-		select {
-		case codeCh <- code:
-		default:
-		}
-	})
-	srv := &http.Server{
-		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	go func() {
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			select {
-			case errCh <- fmt.Errorf("loopback callback server error: %w", err):
-			default:
-			}
-		}
-	}()
-	return srv
-}
-
 func pollForCLIToken(
 	ctx context.Context,
 	cli *railclient.Client,
@@ -407,12 +373,8 @@ func pollForCLIToken(
 		if time.Now().After(deadline) {
 			return generated.CLITokenResponse{}, fmt.Errorf("CLI authorization timed out; please retry `mergerail auth login`")
 		}
-		timer := time.NewTimer(interval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return generated.CLITokenResponse{}, ctx.Err()
-		case <-timer.C:
+		if err := sleepWithContext(ctx, interval); err != nil {
+			return generated.CLITokenResponse{}, err
 		}
 
 		res, err := cli.CLIAuthPoll(ctx, generated.CLIAuthPollRequest{
@@ -427,126 +389,53 @@ func pollForCLIToken(
 			}
 			return generated.CLITokenResponse{}, fmt.Errorf("poll CLI authorization: %w", err)
 		}
-		switch res.Status {
-		case generated.CLIAuthPollResponseStatusApproved:
-			if res.Token == nil {
-				return generated.CLITokenResponse{}, fmt.Errorf("server approved authorization but omitted token payload")
-			}
-			return *res.Token, nil
-		case generated.CLIAuthPollResponseStatusAuthorizationPending:
-			if res.PollIntervalSec != nil && *res.PollIntervalSec > 0 {
-				interval = time.Duration(*res.PollIntervalSec) * time.Second
-			}
-		case generated.CLIAuthPollResponseStatusSlowDown:
-			if res.PollIntervalSec != nil && *res.PollIntervalSec > 0 {
-				interval = time.Duration(*res.PollIntervalSec) * time.Second
-			} else {
-				interval += 2 * time.Second
-			}
-		case generated.CLIAuthPollResponseStatusAccessDenied:
-			return generated.CLITokenResponse{}, fmt.Errorf("CLI authorization denied by user")
-		case generated.CLIAuthPollResponseStatusExpiredToken:
-			return generated.CLITokenResponse{}, fmt.Errorf("CLI authorization request expired; please retry `mergerail auth login`")
-		default:
-			return generated.CLITokenResponse{}, fmt.Errorf("unexpected CLI poll status %q", res.Status)
+		tok, done, nextInterval, err := evaluateCLIPollResponse(res, interval)
+		if err != nil {
+			return generated.CLITokenResponse{}, err
 		}
-	}
-}
-
-func generatePKCEPair() (verifier, challenge string, err error) {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return "", "", err
-	}
-	verifier = base64.RawURLEncoding.EncodeToString(raw)
-	sum := sha256.Sum256([]byte(verifier))
-	challenge = base64.RawURLEncoding.EncodeToString(sum[:])
-	return verifier, challenge, nil
-}
-
-func defaultCLIClientName() string {
-	host, err := os.Hostname()
-	host = strings.TrimSpace(host)
-	if err != nil || host == "" {
-		return "mergerail CLI"
-	}
-	name := fmt.Sprintf("mergerail CLI (%s)", host)
-	if len(name) > 80 {
-		return name[:80]
-	}
-	return name
-}
-
-func firstNonEmptyCLI(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
+		if done {
+			return tok, nil
 		}
+		interval = nextInterval
 	}
-	return ""
 }
 
-func validateBrowserURL(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", fmt.Errorf("empty browser URL")
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
-	for i := 0; i < len(trimmed); i++ {
-		if trimmed[i] < 0x20 || trimmed[i] == 0x7f {
-			return "", fmt.Errorf("browser URL contains control character")
+}
+
+func evaluateCLIPollResponse(
+	res generated.CLIAuthPollResponse,
+	curInterval time.Duration,
+) (generated.CLITokenResponse, bool, time.Duration, error) {
+	switch res.Status {
+	case generated.CLIAuthPollResponseStatusApproved:
+		if res.Token == nil {
+			return generated.CLITokenResponse{}, false, curInterval, fmt.Errorf("server approved authorization but omitted token payload")
 		}
-	}
-	if strings.ContainsAny(trimmed, " \t\"'<>|^;`") {
-		return "", fmt.Errorf("browser URL contains disallowed character")
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil {
-		return "", fmt.Errorf("malformed browser URL: %w", err)
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return "", fmt.Errorf("unsupported browser URL scheme %q", u.Scheme)
-	}
-	if u.Opaque != "" || u.Host == "" || u.Hostname() == "" {
-		return "", fmt.Errorf("browser URL missing host")
-	}
-	return u.String(), nil
-}
-
-func openBrowser(targetURL string) error {
-	safeURL, err := validateBrowserURL(targetURL)
-	if err != nil {
-		return err
-	}
-	var cmd *exec.Cmd
-	ctx := context.Background()
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.CommandContext(ctx, "open", safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
-	case "windows":
-		cmd = exec.CommandContext(ctx, "rundll32", "url.dll,FileProtocolHandler", safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
+		return *res.Token, true, curInterval, nil
+	case generated.CLIAuthPollResponseStatusAuthorizationPending:
+		if res.PollIntervalSec != nil && *res.PollIntervalSec > 0 {
+			return generated.CLITokenResponse{}, false, time.Duration(*res.PollIntervalSec) * time.Second, nil
+		}
+		return generated.CLITokenResponse{}, false, curInterval, nil
+	case generated.CLIAuthPollResponseStatusSlowDown:
+		if res.PollIntervalSec != nil && *res.PollIntervalSec > 0 {
+			return generated.CLITokenResponse{}, false, time.Duration(*res.PollIntervalSec) * time.Second, nil
+		}
+		return generated.CLITokenResponse{}, false, curInterval + 2*time.Second, nil
+	case generated.CLIAuthPollResponseStatusAccessDenied:
+		return generated.CLITokenResponse{}, false, curInterval, fmt.Errorf("CLI authorization denied by user")
+	case generated.CLIAuthPollResponseStatusExpiredToken:
+		return generated.CLITokenResponse{}, false, curInterval, fmt.Errorf("CLI authorization request expired; please retry `mergerail auth login`")
 	default:
-		if isWSL() {
-			if path, err := exec.LookPath("wslview"); err == nil {
-				cmd = exec.CommandContext(ctx, path, safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
-			} else if path, err := exec.LookPath("cmd.exe"); err == nil {
-				cmd = exec.CommandContext(ctx, path, "/c", "start", "", safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
-			}
-		}
-		if cmd == nil {
-			cmd = exec.CommandContext(ctx, "xdg-open", safeURL) //nolint:gosec // G204: safeURL validated by validateBrowserURL
-		}
+		return generated.CLITokenResponse{}, false, curInterval, fmt.Errorf("unexpected CLI poll status %q", res.Status)
 	}
-	return cmd.Start()
-}
-
-func isWSL() bool {
-	if os.Getenv("WSL_DISTRO_NAME") != "" || os.Getenv("WSL_INTEROP") != "" {
-		return true
-	}
-	raw, err := os.ReadFile("/proc/version")
-	if err != nil {
-		return false
-	}
-	return strings.Contains(strings.ToLower(string(raw)), "microsoft")
 }

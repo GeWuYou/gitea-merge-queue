@@ -124,56 +124,77 @@ func (s *Server) callSetNaming(ctx context.Context, rawArgs json.RawMessage) (an
 		Repo:   a.Repo,
 		DryRun: a.DryRun,
 	}
+	resets := collectUniqueNamingSlots(a.ResetSlots)
+	tpls, resets, err := parseNamingTemplatesMap(a.Templates, resets)
+	if err != nil {
+		return nil, err
+	}
+	req.Templates = tpls
+	if len(resets) > 0 {
+		req.ResetSlots = &resets
+	}
+	return s.client.UpdateNaming(ctx, req)
+}
+
+func collectUniqueNamingSlots(rawSlots []string) []generated.NamingSlot {
 	var resets []generated.NamingSlot
-	for _, r := range a.ResetSlots {
+	for _, r := range rawSlots {
 		slot := generated.NamingSlot(strings.TrimSpace(r))
 		if slot != "" && !slices.Contains(resets, slot) {
 			resets = append(resets, slot)
 		}
 	}
-	if len(a.Templates) > 0 {
-		tpls := &generated.NamingTemplates{}
-		hasValue := false
-		for key, raw := range a.Templates {
-			trimmed := bytes.TrimSpace(raw)
-			slot := generated.NamingSlot(strings.TrimSpace(key))
-			if bytes.Equal(trimmed, []byte("null")) {
-				if !slices.Contains(resets, slot) {
-					resets = append(resets, slot)
-				}
-				continue
-			}
-			var val string
-			if err := json.Unmarshal(trimmed, &val); err != nil {
-				return nil, fmt.Errorf("templates.%s: expected string or null: %w", key, err)
-			}
-			v := val
-			switch slot {
-			case generated.CandidatePrTitle:
-				tpls.CandidatePrTitle = &v
-				hasValue = true
-			case generated.MergeCommitTitle:
-				tpls.MergeCommitTitle = &v
-				hasValue = true
-			case generated.MergeCommitBody:
-				tpls.MergeCommitBody = &v
-				hasValue = true
-			case generated.SquashCommitTitle:
-				tpls.SquashCommitTitle = &v
-				hasValue = true
-			case generated.SquashCommitBody:
-				tpls.SquashCommitBody = &v
-				hasValue = true
-			default:
-				return nil, fmt.Errorf("unknown naming slot %q", key)
-			}
-		}
-		if hasValue {
-			req.Templates = tpls
-		}
+	return resets
+}
+
+func parseNamingTemplatesMap(
+	rawTemplates map[string]json.RawMessage,
+	resets []generated.NamingSlot,
+) (*generated.NamingTemplates, []generated.NamingSlot, error) {
+	if len(rawTemplates) == 0 {
+		return nil, resets, nil
 	}
-	if len(resets) > 0 {
-		req.ResetSlots = &resets
+	tpls := &generated.NamingTemplates{}
+	hasValue := false
+	for key, raw := range rawTemplates {
+		trimmed := bytes.TrimSpace(raw)
+		slot := generated.NamingSlot(strings.TrimSpace(key))
+		if bytes.Equal(trimmed, []byte("null")) {
+			if !slices.Contains(resets, slot) {
+				resets = append(resets, slot)
+			}
+			continue
+		}
+		var val string
+		if err := json.Unmarshal(trimmed, &val); err != nil {
+			return nil, nil, fmt.Errorf("templates.%s: expected string or null: %w", key, err)
+		}
+		if err := assignNamingTemplateSlot(tpls, slot, key, val); err != nil {
+			return nil, nil, err
+		}
+		hasValue = true
 	}
-	return s.client.UpdateNaming(ctx, req)
+	if !hasValue {
+		return nil, resets, nil
+	}
+	return tpls, resets, nil
+}
+
+func assignNamingTemplateSlot(tpls *generated.NamingTemplates, slot generated.NamingSlot, rawKey, val string) error {
+	v := val
+	switch slot {
+	case generated.CandidatePrTitle:
+		tpls.CandidatePrTitle = &v
+	case generated.MergeCommitTitle:
+		tpls.MergeCommitTitle = &v
+	case generated.MergeCommitBody:
+		tpls.MergeCommitBody = &v
+	case generated.SquashCommitTitle:
+		tpls.SquashCommitTitle = &v
+	case generated.SquashCommitBody:
+		tpls.SquashCommitBody = &v
+	default:
+		return fmt.Errorf("unknown naming slot %q", rawKey)
+	}
+	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
+// ListQueues returns all active repository merge queues.
 func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestObject) (generated.ListQueuesResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
 		return nil, err
@@ -64,6 +65,7 @@ func (s *Server) computeLiveQueues(ctx context.Context, repoFilter string) ([]ge
 	return queues, nil
 }
 
+// GetRepoQueue returns the active merge queue view for a single repository.
 func (s *Server) GetRepoQueue(ctx context.Context, request generated.GetRepoQueueRequestObject) (generated.GetRepoQueueResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
 		return nil, err
@@ -76,6 +78,7 @@ func (s *Server) GetRepoQueue(ctx context.Context, request generated.GetRepoQueu
 	return generated.GetRepoQueue200JSONResponse(s.buildRepoQueueView(ctx, fullName, items)), nil
 }
 
+// ReconcileRepo triggers an immediate reconciliation pass for a repository queue.
 func (s *Server) ReconcileRepo(ctx context.Context, request generated.ReconcileRepoRequestObject) (generated.ReconcileRepoResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
@@ -84,6 +87,7 @@ func (s *Server) ReconcileRepo(ctx context.Context, request generated.ReconcileR
 	return generated.ReconcileRepo202JSONResponse{Ok: true, Message: "reconciliation scheduled"}, nil
 }
 
+// PauseRepo pauses merge queue execution for a repository.
 func (s *Server) PauseRepo(ctx context.Context, request generated.PauseRepoRequestObject) (generated.PauseRepoResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapQueuesOperate)
 	if err != nil {
@@ -104,6 +108,7 @@ func (s *Server) PauseRepo(ctx context.Context, request generated.PauseRepoReque
 	return generated.PauseRepo200JSONResponse{Ok: true, Message: "repository paused"}, nil
 }
 
+// ResumeRepo resumes merge queue execution for a repository.
 func (s *Server) ResumeRepo(ctx context.Context, request generated.ResumeRepoRequestObject) (generated.ResumeRepoResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapQueuesOperate)
 	if err != nil {
@@ -125,6 +130,7 @@ func (s *Server) ResumeRepo(ctx context.Context, request generated.ResumeRepoReq
 	return generated.ResumeRepo200JSONResponse{Ok: true, Message: "repository resumed"}, nil
 }
 
+// EjectQueueItem removes a pull request from a repository queue with an optional reason.
 func (s *Server) EjectQueueItem(ctx context.Context, request generated.EjectQueueItemRequestObject) (generated.EjectQueueItemResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
@@ -139,6 +145,7 @@ func (s *Server) EjectQueueItem(ctx context.Context, request generated.EjectQueu
 	return generated.EjectQueueItem200JSONResponse{Ok: true, Message: "pull request ejected"}, nil
 }
 
+// PromoteQueueItem moves a queued pull request to the front of its repository queue.
 func (s *Server) PromoteQueueItem(ctx context.Context, request generated.PromoteQueueItemRequestObject) (generated.PromoteQueueItemResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
@@ -149,6 +156,7 @@ func (s *Server) PromoteQueueItem(ctx context.Context, request generated.Promote
 	return generated.PromoteQueueItem200JSONResponse{Ok: true, Message: "pull request promoted"}, nil
 }
 
+// AbortRepoBatch aborts an active speculative batch for a repository.
 func (s *Server) AbortRepoBatch(ctx context.Context, request generated.AbortRepoBatchRequestObject) (generated.AbortRepoBatchResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
@@ -159,6 +167,7 @@ func (s *Server) AbortRepoBatch(ctx context.Context, request generated.AbortRepo
 	return generated.AbortRepoBatch200JSONResponse{Ok: true, Message: "active batch aborted; members moved to serial queue"}, nil
 }
 
+// ListQueueHistory lists historical terminal merge queue attempts.
 func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQueueHistoryRequestObject) (generated.ListQueueHistoryResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
 		return nil, err
@@ -229,6 +238,7 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 	}, nil
 }
 
+// ReconcileAllRepos triggers an immediate reconciliation pass across all managed repositories.
 func (s *Server) ReconcileAllRepos(ctx context.Context, _ generated.ReconcileAllReposRequestObject) (generated.ReconcileAllReposResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
@@ -240,6 +250,7 @@ func (s *Server) ReconcileAllRepos(ctx context.Context, _ generated.ReconcileAll
 	}, nil
 }
 
+// RetryQueueItem retries or re-enqueues a pull request in a repository queue.
 func (s *Server) RetryQueueItem(ctx context.Context, request generated.RetryQueueItemRequestObject) (generated.RetryQueueItemResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err

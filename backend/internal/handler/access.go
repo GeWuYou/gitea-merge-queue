@@ -11,6 +11,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 )
 
+// ListUsers lists all console user accounts for administrators.
 func (s *Server) ListUsers(ctx context.Context, _ generated.ListUsersRequestObject) (generated.ListUsersResponseObject, error) {
 	ctx = requestContext(ctx)
 	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
@@ -27,6 +28,7 @@ func (s *Server) ListUsers(ctx context.Context, _ generated.ListUsersRequestObje
 	return generated.ListUsers200JSONResponse{Users: out}, nil
 }
 
+// UpdateUser updates a user's RBAC role and disabled state.
 func (s *Server) UpdateUser(ctx context.Context, request generated.UpdateUserRequestObject) (generated.UpdateUserResponseObject, error) {
 	ctx = requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapUsersManage)
@@ -55,6 +57,7 @@ func (s *Server) UpdateUser(ctx context.Context, request generated.UpdateUserReq
 	return generated.UpdateUser200JSONResponse(s.toUserProfileDTO(updated)), nil
 }
 
+// ListAuthSessions lists active authentication session families visible to the caller.
 func (s *Server) ListAuthSessions(ctx context.Context, _ generated.ListAuthSessionsRequestObject) (generated.ListAuthSessionsResponseObject, error) {
 	ctx = requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapDashboardRead)
@@ -106,6 +109,7 @@ func (s *Server) ListAuthSessions(ctx context.Context, _ generated.ListAuthSessi
 	return generated.ListAuthSessions200JSONResponse{Sessions: out}, nil
 }
 
+// RevokeAuthSession revokes a refresh-token session family by ID.
 func (s *Server) RevokeAuthSession(ctx context.Context, request generated.RevokeAuthSessionRequestObject) (generated.RevokeAuthSessionResponseObject, error) {
 	ctx = requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapDashboardRead)
@@ -148,6 +152,7 @@ func (s *Server) RevokeAuthSession(ctx context.Context, request generated.Revoke
 	return generated.RevokeAuthSession200JSONResponse{Ok: true, Message: "session family revoked"}, nil
 }
 
+// ListAPITokens lists service API tokens visible to the caller.
 func (s *Server) ListAPITokens(ctx context.Context, _ generated.ListAPITokensRequestObject) (generated.ListAPITokensResponseObject, error) {
 	ctx = requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapDashboardRead)
@@ -169,6 +174,7 @@ func (s *Server) ListAPITokens(ctx context.Context, _ generated.ListAPITokensReq
 	return generated.ListAPITokens200JSONResponse{Tokens: out}, nil
 }
 
+// CreateAPIToken issues a new revocable service API token.
 func (s *Server) CreateAPIToken(ctx context.Context, request generated.CreateAPITokenRequestObject) (generated.CreateAPITokenResponseObject, error) {
 	ctx = requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapDashboardRead)
@@ -204,6 +210,7 @@ func (s *Server) CreateAPIToken(ctx context.Context, request generated.CreateAPI
 	}, nil
 }
 
+// RevokeAPIToken revokes a service API token by ID.
 func (s *Server) RevokeAPIToken(ctx context.Context, request generated.RevokeAPITokenRequestObject) (generated.RevokeAPITokenResponseObject, error) {
 	ctx = requestContext(ctx)
 	actor, err := s.authorize(ctx, auth.CapDashboardRead)

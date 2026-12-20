@@ -1,3 +1,4 @@
+// Package railclient provides a typed HTTP client and CLI session store for the MergeRail REST API.
 package railclient
 
 import (
@@ -9,221 +10,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
-
-const (
-	AuthModeStaticToken = "static_token"
-	AuthModeOAuthCLI    = "oauth_cli"
-
-	proactiveRefreshSkew = 60 * time.Second
-)
-
-// Config holds persisted mergerail CLI connection settings.
-type Config struct {
-	URL             string    `json:"url"`
-	AuthMode        string    `json:"auth_mode,omitempty"` // "oauth_cli" | "static_token"
-	Token           string    `json:"token,omitempty"`
-	AccessToken     string    `json:"access_token,omitempty"`
-	AccessExpiresAt time.Time `json:"access_expires_at,omitempty"`
-	RefreshToken    string    `json:"refresh_token,omitempty"`
-	Username        string    `json:"username,omitempty"`
-	Role            string    `json:"role,omitempty"`
-	Scopes          []string  `json:"scopes,omitempty"`
-}
-
-// EffectiveAuthMode infers the auth mode while remaining backward-compatible with legacy static-token configs.
-func (cfg Config) EffectiveAuthMode() string {
-	switch strings.ToLower(strings.TrimSpace(cfg.AuthMode)) {
-	case AuthModeOAuthCLI:
-		return AuthModeOAuthCLI
-	case AuthModeStaticToken:
-		return AuthModeStaticToken
-	default:
-		if strings.TrimSpace(cfg.Token) == "" && (strings.TrimSpace(cfg.RefreshToken) != "" || strings.TrimSpace(cfg.AccessToken) != "") {
-			return AuthModeOAuthCLI
-		}
-		return AuthModeStaticToken
-	}
-}
-
-// DefaultConfigPath returns ~/.config/mergerail/config.json (or XDG_CONFIG_HOME/mergerail/config.json).
-func DefaultConfigPath() (string, error) {
-	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-		return filepath.Join(xdg, "mergerail", "config.json"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".config", "mergerail", "config.json"), nil
-}
-
-// LoadConfigFromPath reads mergerail configuration from path. Missing files return an empty Config without error.
-func LoadConfigFromPath(p string) (Config, error) {
-	raw, err := os.ReadFile(p) //nolint:gosec // G304: reads local CLI config file path
-	if errors.Is(err, os.ErrNotExist) {
-		return Config{}, nil
-	}
-	if err != nil {
-		return Config{}, err
-	}
-	var cfg Config
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return Config{}, fmt.Errorf("parse %s: %w", p, err)
-	}
-	return cfg, nil
-}
-
-// LoadConfig reads persisted mergerail configuration. Missing files return an empty Config without error.
-func LoadConfig() (Config, error) {
-	p, err := DefaultConfigPath()
-	if err != nil {
-		return Config{}, err
-	}
-	return LoadConfigFromPath(p)
-}
-
-// SaveConfigToPath atomically writes mergerail configuration to path with strict 0600 permissions.
-func SaveConfigToPath(p string, cfg Config) error {
-	dir := filepath.Dir(p)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	cfg.URL = strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
-	cfg.Token = strings.TrimSpace(cfg.Token)
-	cfg.AccessToken = strings.TrimSpace(cfg.AccessToken)
-	cfg.RefreshToken = strings.TrimSpace(cfg.RefreshToken)
-	cfg.AuthMode = strings.TrimSpace(cfg.AuthMode)
-	raw, err := json.MarshalIndent(cfg, "", "  ") //nolint:gosec // G117: intentional persistence of CLI credentials into 0600 user config file
-	if err != nil {
-		return err
-	}
-	raw = append(raw, '\n')
-
-	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		cleanup()
-		return err
-	}
-	if _, err := tmp.Write(raw); err != nil {
-		cleanup()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, p); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	return nil
-}
-
-// SaveConfig writes mergerail configuration atomically with strict 0600 permissions.
-func SaveConfig(cfg Config) error {
-	p, err := DefaultConfigPath()
-	if err != nil {
-		return err
-	}
-	return withConfigLock(p, func() error {
-		return SaveConfigToPath(p, cfg)
-	})
-}
-
-// DeleteConfigAtPath removes the persisted mergerail configuration file at path.
-func DeleteConfigAtPath(p string) error {
-	err := os.Remove(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
-}
-
-// DeleteConfig removes the persisted mergerail configuration file.
-func DeleteConfig() error {
-	p, err := DefaultConfigPath()
-	if err != nil {
-		return err
-	}
-	return withConfigLock(p, func() error {
-		return DeleteConfigAtPath(p)
-	})
-}
-
-// ResolveConnection resolves baseURL and token in priority order: explicit args > env > config file.
-func ResolveConnection(flagURL, flagToken string) (string, string, error) {
-	cfg, _ := LoadConfig()
-	baseURL := firstNonEmpty(flagURL, os.Getenv("MERGERAIL_URL"), cfg.URL)
-	cfgTok := cfg.Token
-	if cfgTok == "" && cfg.EffectiveAuthMode() == AuthModeOAuthCLI {
-		cfgTok = cfg.AccessToken
-	}
-	token := firstNonEmpty(flagToken, os.Getenv("MERGERAIL_TOKEN"), cfgTok)
-	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	token = strings.TrimSpace(token)
-	if baseURL == "" {
-		return "", "", fmt.Errorf("MergeRail server URL is not configured (set --url, MERGERAIL_URL, or run `mergerail auth login`)")
-	}
-	return baseURL, token, nil
-}
-
-// ResolveClient resolves a ready-to-use Client in priority order: explicit args > env > config file.
-// When backed by an oauth_cli config, the returned client transparently auto-refreshes tokens under a file lock.
-func ResolveClient(flagURL, flagToken string) (*Client, error) {
-	cfgPath, pathErr := DefaultConfigPath()
-	var cfg Config
-	if pathErr == nil {
-		cfg, _ = LoadConfigFromPath(cfgPath)
-	}
-	baseURL := strings.TrimRight(firstNonEmpty(flagURL, os.Getenv("MERGERAIL_URL"), cfg.URL), "/")
-	if baseURL == "" {
-		return nil, fmt.Errorf("MergeRail server URL is not configured (set --url, MERGERAIL_URL, or run `mergerail auth login`)")
-	}
-	// Explicit --token or MERGERAIL_TOKEN always uses static token mode without mutating config.json.
-	if explicitTok := firstNonEmpty(flagToken, os.Getenv("MERGERAIL_TOKEN")); explicitTok != "" {
-		return New(baseURL, explicitTok, nil), nil
-	}
-	if cfg.EffectiveAuthMode() == AuthModeOAuthCLI {
-		// Only reuse saved OAuth CLI session if targeting the same server URL.
-		if cfg.URL == "" || strings.EqualFold(strings.TrimRight(strings.TrimSpace(cfg.URL), "/"), baseURL) {
-			cfg.URL = baseURL
-			cfg.AuthMode = AuthModeOAuthCLI
-			return NewWithConfig(cfg, cfgPath, nil), nil
-		}
-		return New(baseURL, "", nil), nil
-	}
-	return New(baseURL, cfg.Token, nil), nil
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
 
 // APIError represents an HTTP error returned by the MergeRail REST API.
 type APIError struct {
@@ -304,282 +96,6 @@ func (c *Client) AuthMode() string {
 	return c.authMode
 }
 
-func (c *Client) Health(ctx context.Context) (generated.HealthResponse, error) {
-	var out generated.HealthResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/health", nil, &out)
-	return out, err
-}
-
-func (c *Client) AuthStatus(ctx context.Context) (generated.AuthStatusResponse, error) {
-	var out generated.AuthStatusResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/auth/me", nil, &out)
-	return out, err
-}
-
-func (c *Client) Logout(ctx context.Context) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	err := c.doJSON(ctx, http.MethodPost, "/api/v1/auth/logout", nil, &out)
-	return out, err
-}
-
-func (c *Client) CLIAuthStart(ctx context.Context, req generated.CLIAuthStartRequest) (generated.CLIAuthStartResponse, error) {
-	var out generated.CLIAuthStartResponse
-	err := c.doJSONNoAuth(ctx, http.MethodPost, "/api/v1/auth/cli/start", req, &out)
-	return out, err
-}
-
-func (c *Client) CLIAuthExchange(ctx context.Context, req generated.CLIAuthExchangeRequest) (generated.CLITokenResponse, error) {
-	var out generated.CLITokenResponse
-	err := c.doJSONNoAuth(ctx, http.MethodPost, "/api/v1/auth/cli/exchange", req, &out)
-	return out, err
-}
-
-func (c *Client) CLIAuthPoll(ctx context.Context, req generated.CLIAuthPollRequest) (generated.CLIAuthPollResponse, error) {
-	var out generated.CLIAuthPollResponse
-	err := c.doJSONNoAuth(ctx, http.MethodPost, "/api/v1/auth/cli/poll", req, &out)
-	return out, err
-}
-
-func (c *Client) CLIAuthRefresh(ctx context.Context, refreshToken string) (generated.CLITokenResponse, error) {
-	var out generated.CLITokenResponse
-	err := c.doJSONNoAuth(ctx, http.MethodPost, "/api/v1/auth/cli/refresh", generated.CLIRefreshRequest{
-		RefreshToken: strings.TrimSpace(refreshToken),
-	}, &out)
-	return out, err
-}
-
-func (c *Client) DiagnosticBrief(ctx context.Context, window, repo string) (generated.DiagnosticBriefResponse, error) {
-	q := url.Values{}
-	if strings.TrimSpace(window) != "" {
-		q.Set("window", strings.TrimSpace(window))
-	}
-	if strings.TrimSpace(repo) != "" {
-		q.Set("repo", strings.TrimSpace(repo))
-	}
-	var out generated.DiagnosticBriefResponse
-	err := c.doJSON(ctx, http.MethodGet, withQuery("/api/v1/diagnostics/brief", q), nil, &out)
-	return out, err
-}
-
-func (c *Client) Overview(ctx context.Context) (generated.OverviewResponse, error) {
-	var out generated.OverviewResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/overview", nil, &out)
-	return out, err
-}
-
-func (c *Client) Analytics(ctx context.Context, window, repo string) (generated.AnalyticsResponse, error) {
-	q := url.Values{}
-	if strings.TrimSpace(window) != "" {
-		q.Set("window", strings.TrimSpace(window))
-	}
-	if strings.TrimSpace(repo) != "" {
-		q.Set("repo", strings.TrimSpace(repo))
-	}
-	var out generated.AnalyticsResponse
-	err := c.doJSON(ctx, http.MethodGet, withQuery("/api/v1/analytics", q), nil, &out)
-	return out, err
-}
-
-func (c *Client) ListQueues(ctx context.Context) (generated.QueueListResponse, error) {
-	var out generated.QueueListResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/queues", nil, &out)
-	return out, err
-}
-
-func (c *Client) GetRepoQueue(ctx context.Context, owner, repo string) (generated.RepoQueueView, error) {
-	var out generated.RepoQueueView
-	p := fmt.Sprintf("/api/v1/queues/%s/%s", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodGet, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID string) (generated.QueueItemDiagnostics, error) {
-	var out generated.QueueItemDiagnostics
-	path := fmt.Sprintf("/api/v1/queues/%s/%s/items/%d/diagnostics", url.PathEscape(owner), url.PathEscape(repo), pr)
-	query := url.Values{}
-	if id := strings.TrimSpace(attemptID); id != "" {
-		query.Set("attempt_id", id)
-	}
-	err := c.doJSON(ctx, http.MethodGet, withQuery(path, query), nil, &out)
-	return out, err
-}
-
-func (c *Client) ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error) {
-	q := url.Values{}
-	if strings.TrimSpace(repo) != "" {
-		q.Set("repo", strings.TrimSpace(repo))
-	}
-	if strings.TrimSpace(state) != "" {
-		q.Set("state", strings.TrimSpace(state))
-	}
-	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
-	}
-	if offset > 0 {
-		q.Set("offset", strconv.Itoa(offset))
-	}
-	var out generated.QueueHistoryResponse
-	err := c.doJSON(ctx, http.MethodGet, withQuery("/api/v1/queues/history", q), nil, &out)
-	return out, err
-}
-
-func (c *Client) ReconcileAll(ctx context.Context) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	err := c.doJSON(ctx, http.MethodPost, "/api/v1/queues/reconcile-all", nil, &out)
-	return out, err
-}
-
-func (c *Client) ReconcileRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/queues/%s/%s/reconcile", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodPost, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) PauseRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/queues/%s/%s/pause", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodPost, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) ResumeRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/queues/%s/%s/resume", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodPost, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) AbortRepoBatch(ctx context.Context, owner, repo string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/queues/%s/%s/batch/abort", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodPost, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) RetryPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/queues/%s/%s/items/%d/retry", url.PathEscape(owner), url.PathEscape(repo), pr)
-	err := c.doJSON(ctx, http.MethodPost, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) PromotePR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/queues/%s/%s/items/%d/promote", url.PathEscape(owner), url.PathEscape(repo), pr)
-	err := c.doJSON(ctx, http.MethodPost, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) EjectPR(ctx context.Context, owner, repo string, pr int, reason string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/queues/%s/%s/items/%d/eject", url.PathEscape(owner), url.PathEscape(repo), pr)
-	var body any
-	if strings.TrimSpace(reason) != "" {
-		r := strings.TrimSpace(reason)
-		body = generated.EjectRequest{Reason: &r}
-	}
-	err := c.doJSON(ctx, http.MethodPost, p, body, &out)
-	return out, err
-}
-
-func (c *Client) ListRepos(ctx context.Context) (generated.RepoDiagnosticsListResponse, error) {
-	var out generated.RepoDiagnosticsListResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/repos", nil, &out)
-	return out, err
-}
-
-func (c *Client) ListAvailableRepos(ctx context.Context, query string) (generated.AvailableReposResponse, error) {
-	q := url.Values{}
-	if strings.TrimSpace(query) != "" {
-		q.Set("q", strings.TrimSpace(query))
-	}
-	var out generated.AvailableReposResponse
-	err := c.doJSON(ctx, http.MethodGet, withQuery("/api/v1/repos/available", q), nil, &out)
-	return out, err
-}
-
-func (c *Client) LinkRepo(ctx context.Context, owner, repo string, req generated.LinkRepoRequest) (generated.LinkRepoResponse, error) {
-	var out generated.LinkRepoResponse
-	p := fmt.Sprintf("/api/v1/repos/%s/%s/link", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodPost, p, req, &out)
-	return out, err
-}
-
-func (c *Client) UnlinkRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/repos/%s/%s/link", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) SyncRepoLabels(ctx context.Context, owner, repo string) (generated.SyncLabelsResponse, error) {
-	var out generated.SyncLabelsResponse
-	p := fmt.Sprintf("/api/v1/repos/%s/%s/sync-labels", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodPost, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) EnableRepoBatchPrerequisites(ctx context.Context, owner, repo string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/repos/%s/%s/enable-batch-prerequisites", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodPost, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) GetGlobalPolicy(ctx context.Context) (generated.GlobalPolicy, error) {
-	var out generated.GlobalPolicy
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/policies/global", nil, &out)
-	return out, err
-}
-
-func (c *Client) UpdateGlobalPolicy(ctx context.Context, gp generated.GlobalPolicy) (generated.GlobalPolicy, error) {
-	var out generated.GlobalPolicy
-	err := c.doJSON(ctx, http.MethodPut, "/api/v1/policies/global", gp, &out)
-	return out, err
-}
-
-func (c *Client) ListRunnerPools(ctx context.Context) (generated.RunnerPoolListResponse, error) {
-	var out generated.RunnerPoolListResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/policies/pools", nil, &out)
-	return out, err
-}
-
-func (c *Client) UpsertRunnerPool(ctx context.Context, name string, req generated.RunnerPool) (generated.RunnerPool, error) {
-	var out generated.RunnerPool
-	p := fmt.Sprintf("/api/v1/policies/pools/%s", url.PathEscape(name))
-	err := c.doJSON(ctx, http.MethodPut, p, req, &out)
-	return out, err
-}
-
-func (c *Client) DeleteRunnerPool(ctx context.Context, name string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/policies/pools/%s", url.PathEscape(name))
-	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) ListRepoOverrides(ctx context.Context) (generated.RepoOverrideListResponse, error) {
-	var out generated.RepoOverrideListResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/policies/repos", nil, &out)
-	return out, err
-}
-
-func (c *Client) UpsertRepoOverride(ctx context.Context, owner, repo string, ov generated.RepoOverride) (generated.RepoOverride, error) {
-	var out generated.RepoOverride
-	ov.RepoFullName = owner + "/" + repo
-	p := fmt.Sprintf("/api/v1/policies/repos/%s/%s", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodPut, p, ov, &out)
-	return out, err
-}
-
-func (c *Client) DeleteRepoOverride(ctx context.Context, owner, repo string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/policies/repos/%s/%s", url.PathEscape(owner), url.PathEscape(repo))
-	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
-	return out, err
-}
-
 func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, out any) error {
 	var payload []byte
 	if reqBody != nil {
@@ -658,27 +174,7 @@ func (c *Client) sendJSON(ctx context.Context, method, path string, payload []by
 		return err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var er generated.ErrorResponse
-		if json.Unmarshal(raw, &er) == nil && (er.Code != "" || er.Message != "") {
-			reqID := ""
-			if er.RequestID != nil {
-				reqID = *er.RequestID
-			}
-			return &APIError{
-				StatusCode: resp.StatusCode,
-				Code:       er.Code,
-				Message:    er.Message,
-				RequestID:  reqID,
-			}
-		}
-		msg := strings.TrimSpace(string(raw))
-		if len(msg) > 240 {
-			msg = msg[:240]
-		}
-		return &APIError{
-			StatusCode: resp.StatusCode,
-			Message:    msg,
-		}
+		return parseAPIError(resp.StatusCode, raw)
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -686,6 +182,30 @@ func (c *Client) sendJSON(ctx context.Context, method, path string, payload []by
 		}
 	}
 	return nil
+}
+
+func parseAPIError(statusCode int, raw []byte) *APIError {
+	var er generated.ErrorResponse
+	if json.Unmarshal(raw, &er) == nil && (er.Code != "" || er.Message != "") {
+		reqID := ""
+		if er.RequestID != nil {
+			reqID = *er.RequestID
+		}
+		return &APIError{
+			StatusCode: statusCode,
+			Code:       er.Code,
+			Message:    er.Message,
+			RequestID:  reqID,
+		}
+	}
+	msg := strings.TrimSpace(string(raw))
+	if len(msg) > 240 {
+		msg = msg[:240]
+	}
+	return &APIError{
+		StatusCode: statusCode,
+		Message:    msg,
+	}
 }
 
 func (c *Client) currentBearerToken() string {
@@ -736,91 +256,14 @@ func (c *Client) refreshCLISession(ctx context.Context, failedAccessToken string
 	c.mu.Unlock()
 
 	var refreshed bool
-	runRefresh := func() error {
-		now := c.now()
-		c.mu.Lock()
-		curAccess := c.accessToken
-		curExpires := c.accessExpiresAt
-		curRefresh := c.refreshToken
-		c.mu.Unlock()
-
-		// Reload persisted config under the cross-process file lock so concurrent CLI/MCP
-		// processes reuse any token already rotated by a peer instead of replaying an old one.
-		// Only adopt or overwrite disk config when it targets the exact same server URL.
-		var diskCfg Config
-		canPersistToDisk := false
-		if cfgPath != "" {
-			if loaded, err := LoadConfigFromPath(cfgPath); err == nil {
-				loadedURL := strings.TrimRight(strings.TrimSpace(loaded.URL), "/")
-				sameServer := loadedURL != "" && strings.EqualFold(loadedURL, c.baseURL)
-				if loadedURL == "" || sameServer {
-					canPersistToDisk = true
-				}
-				if sameServer && loaded.EffectiveAuthMode() == AuthModeOAuthCLI {
-					diskCfg = loaded
-					if loaded.AccessToken != "" {
-						if failedAccessToken == "" && loaded.AccessExpiresAt.After(now.Add(proactiveRefreshSkew)) {
-							c.adoptTokens(loaded.AccessToken, loaded.AccessExpiresAt, loaded.RefreshToken)
-							refreshed = true
-							return nil
-						}
-						if failedAccessToken != "" && loaded.AccessToken != failedAccessToken && loaded.AccessExpiresAt.After(now.Add(5*time.Second)) {
-							c.adoptTokens(loaded.AccessToken, loaded.AccessExpiresAt, loaded.RefreshToken)
-							refreshed = true
-							return nil
-						}
-					}
-					if loaded.RefreshToken != "" {
-						curRefresh = loaded.RefreshToken
-					}
-				}
-			}
-		} else {
-			// In-memory coalescing when no configPath is configured.
-			if failedAccessToken != "" && curAccess != "" && curAccess != failedAccessToken && curExpires.After(now.Add(5*time.Second)) {
-				refreshed = true
-				return nil
-			}
-			if failedAccessToken == "" && curAccess != "" && curExpires.After(now.Add(proactiveRefreshSkew)) {
-				refreshed = true
-				return nil
-			}
-		}
-
-		if strings.TrimSpace(curRefresh) == "" {
-			return fmt.Errorf("CLI session expired; run `mergerail auth login` to sign in again")
-		}
-
-		tok, err := c.CLIAuthRefresh(ctx, curRefresh)
-		if err != nil {
-			return fmt.Errorf("refresh CLI session: %w (run `mergerail auth login` to sign in again)", err)
-		}
-		newExp := now.Add(time.Duration(tok.ExpiresIn) * time.Second)
-		c.adoptTokens(tok.AccessToken, newExp, tok.RefreshToken)
-
-		if cfgPath != "" && canPersistToDisk {
-			updated := diskCfg
-			if updated.URL == "" {
-				updated.URL = c.baseURL
-			}
-			updated.AuthMode = AuthModeOAuthCLI
-			updated.Token = ""
-			updated.AccessToken = tok.AccessToken
-			updated.AccessExpiresAt = newExp
-			updated.RefreshToken = tok.RefreshToken
-			updated.Username = tok.User.Username
-			updated.Role = string(tok.Role)
-			updated.Scopes = append([]string(nil), tok.Capabilities...)
-			if err := SaveConfigToPath(cfgPath, updated); err != nil {
-				return fmt.Errorf("persist refreshed CLI session: %w", err)
-			}
-		}
-		refreshed = true
-		return nil
+	run := func() error {
+		var err error
+		refreshed, err = c.refreshCLISessionLocked(ctx, cfgPath, failedAccessToken)
+		return err
 	}
 
 	if cfgPath != "" {
-		if err := withConfigLock(cfgPath, runRefresh); err != nil {
+		if err := withConfigLock(cfgPath, run); err != nil {
 			return false, err
 		}
 		return refreshed, nil
@@ -828,10 +271,112 @@ func (c *Client) refreshCLISession(ctx context.Context, failedAccessToken string
 	// Without a config file, serialize in-process via per-client refreshMu.
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
-	if err := runRefresh(); err != nil {
+	if err := run(); err != nil {
 		return false, err
 	}
 	return refreshed, nil
+}
+
+type diskRefreshState struct {
+	diskCfg          Config
+	canPersistToDisk bool
+	adopted          bool
+	refreshToken     string
+}
+
+func (c *Client) refreshCLISessionLocked(ctx context.Context, cfgPath, failedAccessToken string) (bool, error) {
+	now := c.now()
+	c.mu.Lock()
+	curAccess := c.accessToken
+	curExpires := c.accessExpiresAt
+	curRefresh := c.refreshToken
+	c.mu.Unlock()
+
+	var disk diskRefreshState
+	if cfgPath != "" {
+		disk = c.inspectDiskConfigForRefresh(cfgPath, failedAccessToken, now)
+		if disk.adopted {
+			return true, nil
+		}
+		if disk.refreshToken != "" {
+			curRefresh = disk.refreshToken
+		}
+	} else if isTokenFreshEnough(curAccess, curExpires, failedAccessToken, now) {
+		// In-memory coalescing when no configPath is configured.
+		return true, nil
+	}
+
+	if strings.TrimSpace(curRefresh) == "" {
+		return false, fmt.Errorf("CLI session expired; run `mergerail auth login` to sign in again")
+	}
+
+	tok, err := c.CLIAuthRefresh(ctx, curRefresh)
+	if err != nil {
+		return false, fmt.Errorf("refresh CLI session: %w (run `mergerail auth login` to sign in again)", err)
+	}
+	newExp := now.Add(time.Duration(tok.ExpiresIn) * time.Second)
+	c.adoptTokens(tok.AccessToken, newExp, tok.RefreshToken)
+
+	if cfgPath != "" && disk.canPersistToDisk {
+		if err := c.persistRefreshedConfig(cfgPath, disk.diskCfg, tok, newExp); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (c *Client) inspectDiskConfigForRefresh(cfgPath, failedAccessToken string, now time.Time) diskRefreshState {
+	loaded, err := LoadConfigFromPath(cfgPath)
+	if err != nil {
+		return diskRefreshState{}
+	}
+	loadedURL := strings.TrimRight(strings.TrimSpace(loaded.URL), "/")
+	sameServer := loadedURL != "" && strings.EqualFold(loadedURL, c.baseURL)
+	state := diskRefreshState{
+		canPersistToDisk: loadedURL == "" || sameServer,
+	}
+	if !sameServer || loaded.EffectiveAuthMode() != AuthModeOAuthCLI {
+		return state
+	}
+	state.diskCfg = loaded
+	if isTokenFreshEnough(loaded.AccessToken, loaded.AccessExpiresAt, failedAccessToken, now) {
+		c.adoptTokens(loaded.AccessToken, loaded.AccessExpiresAt, loaded.RefreshToken)
+		state.adopted = true
+		return state
+	}
+	if loaded.RefreshToken != "" {
+		state.refreshToken = loaded.RefreshToken
+	}
+	return state
+}
+
+func isTokenFreshEnough(accessToken string, expiresAt time.Time, failedAccessToken string, now time.Time) bool {
+	if accessToken == "" {
+		return false
+	}
+	if failedAccessToken == "" {
+		return expiresAt.After(now.Add(proactiveRefreshSkew))
+	}
+	return accessToken != failedAccessToken && expiresAt.After(now.Add(5*time.Second))
+}
+
+func (c *Client) persistRefreshedConfig(cfgPath string, base Config, tok generated.CLITokenResponse, newExp time.Time) error {
+	updated := base
+	if updated.URL == "" {
+		updated.URL = c.baseURL
+	}
+	updated.AuthMode = AuthModeOAuthCLI
+	updated.Token = ""
+	updated.AccessToken = tok.AccessToken
+	updated.AccessExpiresAt = newExp
+	updated.RefreshToken = tok.RefreshToken
+	updated.Username = tok.User.Username
+	updated.Role = string(tok.Role)
+	updated.Scopes = append([]string(nil), tok.Capabilities...)
+	if err := SaveConfigToPath(cfgPath, updated); err != nil {
+		return fmt.Errorf("persist refreshed CLI session: %w", err)
+	}
+	return nil
 }
 
 func (c *Client) adoptTokens(accessToken string, expiresAt time.Time, refreshToken string) {

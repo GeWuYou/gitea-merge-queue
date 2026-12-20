@@ -93,16 +93,8 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 	}
 	e.writeStatus(status)
 
-	pullCtx, cancelPull := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancelPull()
-	if err := e.docker.PullImage(pullCtx, p.ImageRef); err != nil {
+	if err := e.pullAndTagImage(ctx, p); err != nil {
 		return e.failStatus(status, "Failed to pull verified container image", err)
-	}
-	if tag := strings.TrimSpace(p.TargetTag); tag != "" {
-		_ = e.docker.TagImage(pullCtx, p.ImageRef, e.allowedImage, tag)
-		if !strings.Contains(tag, "-") {
-			_ = e.docker.TagImage(pullCtx, p.ImageRef, e.allowedImage, "latest")
-		}
 	}
 
 	status.State = updater.StateRecreating
@@ -125,50 +117,9 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 		return e.failStatus(status, "Failed to stop running container", err)
 	}
 
-	renamed := false
-	newCreated := false
-	rollback := func(reason string, cause error) updater.OperationStatus {
-		e.logger.Error("self-update failed; executing automatic rollback", "reason", reason, "error", cause)
-		rbCtx, cancelRB := context.WithTimeout(context.Background(), 45*time.Second)
-		defer cancelRB()
-		if newCreated {
-			_ = e.docker.StopContainer(rbCtx, e.targetContainer, 5)
-			_ = e.docker.RemoveContainer(rbCtx, e.targetContainer, true)
-		}
-		if renamed {
-			_ = e.docker.RenameContainer(rbCtx, rollbackName, e.targetContainer)
-		}
-		if startErr := e.docker.StartContainer(rbCtx, e.targetContainer); startErr != nil {
-			return e.failStatus(status, reason+" (rollback start also failed)", fmt.Errorf("%w; rollback: %w", cause, startErr))
-		}
-		status.State = updater.StateRolledBack
-		status.Progress = 100
-		status.Message = fmt.Sprintf("%s; automatically rolled back to %s", reason, p.FromVersion)
-		status.Error = cause.Error()
-		status.UpdatedAt = time.Now().UTC()
-		e.writeStatus(status)
-		return status
-	}
-
-	if err := e.docker.RenameContainer(opCtx, e.targetContainer, rollbackName); err != nil {
-		return rollback("Failed to stage old container for rollback", err)
-	}
-	renamed = true
-
-	newID, err := e.docker.CreateContainer(opCtx, e.targetContainer, createBody)
-	if err != nil {
-		return rollback("Failed to create updated container", err)
-	}
-	newCreated = true
-
-	for _, netAttach := range extraNets {
-		if err := e.docker.ConnectNetwork(opCtx, netAttach.name, newID, netAttach.ep); err != nil {
-			return rollback("Failed to attach container network "+netAttach.name, err)
-		}
-	}
-
-	if err := e.docker.StartContainer(opCtx, e.targetContainer); err != nil {
-		return rollback("Failed to start updated container", err)
+	state := &recreateState{rollbackName: rollbackName}
+	if reason, err := e.swapAndStartContainer(opCtx, createBody, extraNets, state); err != nil {
+		return e.rollbackContainer(status, p.FromVersion, state, reason, err)
 	}
 
 	status.State = updater.StateVerifying
@@ -177,9 +128,96 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 	e.writeStatus(status)
 
 	if err := e.waitForHealthyVersion(ctx, p.TargetVersion); err != nil {
-		return rollback("Updated container failed health verification", err)
+		return e.rollbackContainer(status, p.FromVersion, state, "Updated container failed health verification", err)
 	}
 
+	return e.finalizeUpdate(status, p, rollbackName, oldImageID)
+}
+
+type recreateState struct {
+	rollbackName string
+	renamed      bool
+	newCreated   bool
+}
+
+func (e *Executor) pullAndTagImage(ctx context.Context, p updater.ApplyPayload) error {
+	pullCtx, cancelPull := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancelPull()
+	if err := e.docker.PullImage(pullCtx, p.ImageRef); err != nil {
+		return err
+	}
+	if tag := strings.TrimSpace(p.TargetTag); tag != "" {
+		_ = e.docker.TagImage(pullCtx, p.ImageRef, e.allowedImage, tag)
+		if !strings.Contains(tag, "-") {
+			_ = e.docker.TagImage(pullCtx, p.ImageRef, e.allowedImage, "latest")
+		}
+	}
+	return nil
+}
+
+func (e *Executor) swapAndStartContainer(
+	ctx context.Context,
+	createBody map[string]any,
+	extraNets []extraNetwork,
+	state *recreateState,
+) (string, error) {
+	if err := e.docker.RenameContainer(ctx, e.targetContainer, state.rollbackName); err != nil {
+		return "Failed to stage old container for rollback", err
+	}
+	state.renamed = true
+
+	newID, err := e.docker.CreateContainer(ctx, e.targetContainer, createBody)
+	if err != nil {
+		return "Failed to create updated container", err
+	}
+	state.newCreated = true
+
+	for _, netAttach := range extraNets {
+		if err := e.docker.ConnectNetwork(ctx, netAttach.name, newID, netAttach.ep); err != nil {
+			return "Failed to attach container network " + netAttach.name, err
+		}
+	}
+
+	if err := e.docker.StartContainer(ctx, e.targetContainer); err != nil {
+		return "Failed to start updated container", err
+	}
+	return "", nil
+}
+
+func (e *Executor) rollbackContainer(
+	status updater.OperationStatus,
+	fromVersion string,
+	state *recreateState,
+	reason string,
+	cause error,
+) updater.OperationStatus {
+	e.logger.Error("self-update failed; executing automatic rollback", "reason", reason, "error", cause)
+	rbCtx, cancelRB := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancelRB()
+	if state.newCreated {
+		_ = e.docker.StopContainer(rbCtx, e.targetContainer, 5)
+		_ = e.docker.RemoveContainer(rbCtx, e.targetContainer, true)
+	}
+	if state.renamed {
+		_ = e.docker.RenameContainer(rbCtx, state.rollbackName, e.targetContainer)
+	}
+	if startErr := e.docker.StartContainer(rbCtx, e.targetContainer); startErr != nil {
+		return e.failStatus(status, reason+" (rollback start also failed)", fmt.Errorf("%w; rollback: %w", cause, startErr))
+	}
+	status.State = updater.StateRolledBack
+	status.Progress = 100
+	status.Message = fmt.Sprintf("%s; automatically rolled back to %s", reason, fromVersion)
+	status.Error = cause.Error()
+	status.UpdatedAt = time.Now().UTC()
+	e.writeStatus(status)
+	return status
+}
+
+func (e *Executor) finalizeUpdate(
+	status updater.OperationStatus,
+	p updater.ApplyPayload,
+	rollbackName, oldImageID string,
+) updater.OperationStatus {
 	shouldCleanup := e.defaultCleanup()
 	if p.CleanupOldArtifacts != nil {
 		shouldCleanup = *p.CleanupOldArtifacts
@@ -206,189 +244,6 @@ func (e *Executor) Execute(ctx context.Context, p updater.ApplyPayload) updater.
 	status.UpdatedAt = time.Now().UTC()
 	e.writeStatus(status)
 	return status
-}
-
-func (e *Executor) defaultCleanup() bool {
-	if e.cleanupDefault != nil {
-		return *e.cleanupDefault
-	}
-	return true
-}
-
-func (e *Executor) cleanupOldArtifacts(ctx context.Context, rollbackName, oldImageID string) updater.CleanupSummary {
-	var summary updater.CleanupSummary
-
-	removedContainers := map[string]struct{}{}
-	if err := e.docker.RemoveContainer(ctx, rollbackName, true); err != nil {
-		e.logger.Warn("failed to remove rollback container", "container", rollbackName, "error", err)
-		summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove rollback container %s: %v", rollbackName, err))
-	} else {
-		summary.RemovedContainers++
-		removedContainers[rollbackName] = struct{}{}
-	}
-
-	orphanRe := regexp.MustCompile(`^` + regexp.QuoteMeta(e.targetContainer) + `-rollback-[0-9]+$`)
-	containers, err := e.docker.ListContainers(ctx, true)
-	if err != nil {
-		e.logger.Warn("failed to list containers for orphan rollback cleanup", "error", err)
-		summary.Warnings = append(summary.Warnings, fmt.Sprintf("list containers: %v", err))
-	} else {
-		for _, c := range containers {
-			if strings.EqualFold(strings.TrimSpace(c.State), "running") {
-				continue
-			}
-			matchedName := ""
-			for _, rawName := range c.Names {
-				name := strings.TrimPrefix(strings.TrimSpace(rawName), "/")
-				if name == rollbackName {
-					matchedName = ""
-					break
-				}
-				if orphanRe.MatchString(name) {
-					matchedName = name
-				}
-			}
-			if matchedName == "" {
-				continue
-			}
-			if rmErr := e.docker.RemoveContainer(ctx, matchedName, true); rmErr != nil {
-				e.logger.Warn("failed to remove orphan rollback container", "container", matchedName, "error", rmErr)
-				summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove orphan container %s: %v", matchedName, rmErr))
-			} else {
-				summary.RemovedContainers++
-				removedContainers[matchedName] = struct{}{}
-			}
-		}
-	}
-
-	newInspect, err := e.docker.InspectContainer(ctx, e.targetContainer)
-	if err != nil {
-		e.logger.Warn("failed to inspect updated container before image cleanup", "container", e.targetContainer, "error", err)
-		summary.Warnings = append(summary.Warnings, fmt.Sprintf("inspect updated container: %v", err))
-		return summary
-	}
-	newImageID := strings.TrimSpace(newInspect.Image)
-	if newImageID == "" {
-		e.logger.Warn("updated container inspect returned empty image ID; skipping image cleanup")
-		summary.Warnings = append(summary.Warnings, "updated container image ID unavailable; skipped image cleanup")
-		return summary
-	}
-
-	inUseImageIDs := map[string]struct{}{newImageID: {}}
-	for _, c := range containers {
-		wasRemoved := false
-		for _, rawName := range c.Names {
-			name := strings.TrimPrefix(strings.TrimSpace(rawName), "/")
-			if _, ok := removedContainers[name]; ok {
-				wasRemoved = true
-				break
-			}
-		}
-		if wasRemoved {
-			continue
-		}
-		if cid := strings.TrimSpace(c.ImageID); cid != "" {
-			inUseImageIDs[cid] = struct{}{}
-		}
-	}
-
-	images, err := e.docker.ListImages(ctx)
-	if err != nil {
-		e.logger.Warn("failed to list images for cleanup", "error", err)
-		summary.Warnings = append(summary.Warnings, fmt.Sprintf("list images: %v", err))
-		return summary
-	}
-
-	tagPrefix := strings.TrimSpace(e.allowedImage) + ":"
-	digestPrefix := strings.TrimSpace(e.allowedImage) + "@"
-	expectedSource := sourceURLForAllowedImage(e.allowedImage)
-	for _, img := range images {
-		imgID := strings.TrimSpace(img.ID)
-		if imgID == "" {
-			continue
-		}
-		if _, inUse := inUseImageIDs[imgID]; inUse {
-			continue
-		}
-		var matchingTags []string
-		var matchingDigestRefs []string
-		hasForeignTags := false
-		for _, rawTag := range img.RepoTags {
-			tag := strings.TrimSpace(rawTag)
-			if tag == "" || tag == "<none>:<none>" {
-				continue
-			}
-			switch {
-			case strings.HasPrefix(tag, tagPrefix):
-				matchingTags = append(matchingTags, tag)
-			case strings.HasPrefix(tag, digestPrefix):
-				// Docker 29+ containerd image store includes pulled-by-digest refs in RepoTags.
-				matchingDigestRefs = append(matchingDigestRefs, tag)
-			default:
-				hasForeignTags = true
-			}
-		}
-		hasMatchingDigest := false
-		hasForeignDigests := false
-		for _, rawDigest := range img.RepoDigests {
-			dig := strings.TrimSpace(rawDigest)
-			if dig == "" || dig == "<none>@<none>" {
-				continue
-			}
-			if strings.HasPrefix(dig, digestPrefix) {
-				hasMatchingDigest = true
-			} else {
-				hasForeignDigests = true
-			}
-		}
-		refsToRemove := append(matchingTags, matchingDigestRefs...)
-		imgSource := strings.TrimRight(strings.TrimSpace(img.Labels["org.opencontainers.image.source"]), "/")
-		matchesDanglingSource := len(refsToRemove) == 0 && !hasForeignTags && !hasMatchingDigest && !hasForeignDigests &&
-			expectedSource != "" && strings.EqualFold(imgSource, expectedSource)
-
-		isCandidate := (oldImageID != "" && imgID == oldImageID) || len(refsToRemove) > 0 || hasMatchingDigest || matchesDanglingSource
-		if !isCandidate {
-			continue
-		}
-
-		anyTagRemoved := false
-		for _, ref := range refsToRemove {
-			removed, conflict, rmErr := e.docker.RemoveImage(ctx, ref)
-			if rmErr != nil {
-				e.logger.Warn("failed to untag old image", "ref", ref, "error", rmErr)
-				summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove image ref %s: %v", ref, rmErr))
-				continue
-			}
-			if conflict {
-				continue
-			}
-			if removed {
-				anyTagRemoved = true
-			}
-		}
-		if hasForeignTags || hasForeignDigests {
-			continue
-		}
-		idRemoved, idConflict, rmErr := e.docker.RemoveImage(ctx, imgID)
-		if rmErr != nil {
-			e.logger.Warn("failed to remove old image", "image_id", imgID, "error", rmErr)
-			summary.Warnings = append(summary.Warnings, fmt.Sprintf("remove image %s: %v", imgID, rmErr))
-			continue
-		}
-		if idRemoved || (anyTagRemoved && !idConflict) {
-			summary.RemovedImages++
-		}
-	}
-	return summary
-}
-
-// sourceURLForAllowedImage derives the canonical GitHub OCI source label for ghcr.io/<owner>/<repo> images.
-func sourceURLForAllowedImage(allowedImage string) string {
-	parts := strings.Split(strings.Trim(strings.TrimSpace(allowedImage), "/"), "/")
-	if len(parts) != 3 || !strings.EqualFold(parts[0], "ghcr.io") || parts[1] == "" || parts[2] == "" {
-		return ""
-	}
-	return strings.ToLower("https://github.com/" + parts[1] + "/" + parts[2])
 }
 
 type extraNetwork struct {
@@ -463,11 +318,11 @@ func (e *Executor) waitForHealthyVersion(ctx context.Context, wantVersion string
 	wantNorm := updater.NormalizeVersion(wantVersion)
 	var lastErr error
 	for {
-		if err := e.probeHealth(ctx, wantNorm); err == nil {
+		err := e.probeHealth(ctx, wantNorm)
+		if err == nil {
 			return nil
-		} else {
-			lastErr = err
 		}
+		lastErr = err
 		if time.Now().After(deadline) {
 			return fmt.Errorf("health check timed out after %s: %w", timeout, lastErr)
 		}

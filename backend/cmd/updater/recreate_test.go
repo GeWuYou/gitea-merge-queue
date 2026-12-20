@@ -16,99 +16,114 @@ import (
 	"github.com/GeWuYou/mergerail/internal/updater"
 )
 
+type happyPathDockerMock struct {
+	mu                sync.Mutex
+	calls             []string
+	createdPayload    map[string]any
+	deletedContainers []string
+	deletedImages     []string
+	inspectCount      int
+}
+
+func (m *happyPathDockerMock) serveHTTP(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	m.calls = append(m.calls, r.Method+" "+r.URL.Path)
+	m.mu.Unlock()
+
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/version":
+		_, _ = w.Write([]byte(`{"ApiVersion":"1.51"}`))
+	case r.Method == http.MethodPost && r.URL.Path == "/v1.51/images/create":
+		_, _ = w.Write([]byte(`{"status":"Pull complete"}` + "\n"))
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tag"):
+		w.WriteHeader(http.StatusCreated)
+	case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/mergerail/json":
+		m.serveInspect(w)
+	case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/json":
+		_, _ = w.Write([]byte(`[
+			{"Id":"orphan-stopped","Names":["/mergerail-rollback-1700000000"],"State":"exited","ImageID":"sha256:olderimg"},
+			{"Id":"orphan-running","Names":["/mergerail-rollback-1700000001"],"State":"running","ImageID":"sha256:olderimg"},
+			{"Id":"other-svc","Names":["/gitea"],"State":"exited","ImageID":"sha256:giteaimg"}
+		]`))
+	case r.Method == http.MethodGet && r.URL.Path == "/v1.51/images/json":
+		_, _ = w.Write([]byte(`[
+			{"Id":"sha256:newimageid0002","RepoTags":["ghcr.io/gewuyou/mergerail:v0.2.0","ghcr.io/gewuyou/mergerail:latest"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:newdigest"]},
+			{"Id":"sha256:oldimageid0001","RepoTags":["ghcr.io/gewuyou/mergerail:v0.1.0"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:olddigest"]},
+			{"Id":"sha256:danglingmr0003","RepoTags":["<none>:<none>"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:staledigest"]},
+			{"Id":"sha256:sharedimg0004","RepoTags":["ghcr.io/gewuyou/mergerail:v0.0.9","custom/alias:keep"],"RepoDigests":[]},
+			{"Id":"sha256:inuseimg0005","RepoTags":["ghcr.io/gewuyou/mergerail:v0.0.8"],"RepoDigests":[]},
+			{"Id":"sha256:unrelated0006","RepoTags":["postgres:16"],"RepoDigests":["postgres@sha256:pg"]}
+		]`))
+	case r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/stop") || strings.HasSuffix(r.URL.Path, "/rename") || strings.HasSuffix(r.URL.Path, "/start")):
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1.51/containers/create":
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &m.createdPayload)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"Id":"newcontainerid"}`))
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.51/containers/"):
+		m.serveDeleteContainer(w, r)
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.51/images/"):
+		m.serveDeleteImage(w, r)
+	default:
+		t.Errorf("unexpected docker call: %s %s", r.Method, r.URL.String())
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (m *happyPathDockerMock) serveInspect(w http.ResponseWriter) {
+	m.mu.Lock()
+	m.inspectCount++
+	n := m.inspectCount
+	m.mu.Unlock()
+	if n == 1 {
+		_, _ = w.Write([]byte(`{
+			"Id": "11112222333344445555",
+			"Name": "/mergerail",
+			"Image": "sha256:oldimageid0001",
+			"Config": {"Hostname": "111122223333", "Image": "ghcr.io/gewuyou/mergerail:0.1.0", "Env": ["A=1"]},
+			"HostConfig": {"Memory": 268435456},
+			"NetworkSettings": {"Networks": {"gitea_gitea": {"Aliases": ["mergerail", "111122223333"]}}}
+		}`))
+		return
+	}
+	_, _ = w.Write([]byte(`{
+		"Id": "newcontainerid",
+		"Name": "/mergerail",
+		"Image": "sha256:newimageid0002",
+		"Config": {"Image": "ghcr.io/gewuyou/mergerail:v0.2.0"}
+	}`))
+}
+
+func (m *happyPathDockerMock) serveDeleteContainer(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/v1.51/containers/")
+	m.mu.Lock()
+	m.deletedContainers = append(m.deletedContainers, name)
+	m.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (m *happyPathDockerMock) serveDeleteImage(w http.ResponseWriter, r *http.Request) {
+	rawRef := strings.TrimPrefix(r.URL.EscapedPath(), "/v1.51/images/")
+	ref, _ := url.PathUnescape(rawRef)
+	m.mu.Lock()
+	m.deletedImages = append(m.deletedImages, ref)
+	m.mu.Unlock()
+	switch ref {
+	case "sha256:oldimageid0001":
+		// Already deleted when final tag was removed.
+		w.WriteHeader(http.StatusNotFound)
+	case "ghcr.io/gewuyou/mergerail:v0.0.8", "sha256:inuseimg0005":
+		w.WriteHeader(http.StatusConflict)
+	default:
+		w.WriteHeader(http.StatusOK)
+	}
+}
+
 func TestExecutorHappyPathAndDocker29Negotiation(t *testing.T) {
-	var mu sync.Mutex
-	var calls []string
-	var createdPayload map[string]any
-	var deletedContainers []string
-	var deletedImages []string
-	inspectCount := 0
-
+	mock := &happyPathDockerMock{}
 	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		calls = append(calls, r.Method+" "+r.URL.Path)
-		mu.Unlock()
-
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/version":
-			_, _ = w.Write([]byte(`{"ApiVersion":"1.51"}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/v1.51/images/create":
-			_, _ = w.Write([]byte(`{"status":"Pull complete"}` + "\n"))
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tag"):
-			w.WriteHeader(http.StatusCreated)
-		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/mergerail/json":
-			mu.Lock()
-			inspectCount++
-			n := inspectCount
-			mu.Unlock()
-			if n == 1 {
-				_, _ = w.Write([]byte(`{
-					"Id": "11112222333344445555",
-					"Name": "/mergerail",
-					"Image": "sha256:oldimageid0001",
-					"Config": {"Hostname": "111122223333", "Image": "ghcr.io/gewuyou/mergerail:0.1.0", "Env": ["A=1"]},
-					"HostConfig": {"Memory": 268435456},
-					"NetworkSettings": {"Networks": {"gitea_gitea": {"Aliases": ["mergerail", "111122223333"]}}}
-				}`))
-			} else {
-				_, _ = w.Write([]byte(`{
-					"Id": "newcontainerid",
-					"Name": "/mergerail",
-					"Image": "sha256:newimageid0002",
-					"Config": {"Image": "ghcr.io/gewuyou/mergerail:v0.2.0"}
-				}`))
-			}
-		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/containers/json":
-			_, _ = w.Write([]byte(`[
-				{"Id":"orphan-stopped","Names":["/mergerail-rollback-1700000000"],"State":"exited","ImageID":"sha256:olderimg"},
-				{"Id":"orphan-running","Names":["/mergerail-rollback-1700000001"],"State":"running","ImageID":"sha256:olderimg"},
-				{"Id":"other-svc","Names":["/gitea"],"State":"exited","ImageID":"sha256:giteaimg"}
-			]`))
-		case r.Method == http.MethodGet && r.URL.Path == "/v1.51/images/json":
-			_, _ = w.Write([]byte(`[
-				{"Id":"sha256:newimageid0002","RepoTags":["ghcr.io/gewuyou/mergerail:v0.2.0","ghcr.io/gewuyou/mergerail:latest"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:newdigest"]},
-				{"Id":"sha256:oldimageid0001","RepoTags":["ghcr.io/gewuyou/mergerail:v0.1.0"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:olddigest"]},
-				{"Id":"sha256:danglingmr0003","RepoTags":["<none>:<none>"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:staledigest"]},
-				{"Id":"sha256:sharedimg0004","RepoTags":["ghcr.io/gewuyou/mergerail:v0.0.9","custom/alias:keep"],"RepoDigests":[]},
-				{"Id":"sha256:inuseimg0005","RepoTags":["ghcr.io/gewuyou/mergerail:v0.0.8"],"RepoDigests":[]},
-				{"Id":"sha256:unrelated0006","RepoTags":["postgres:16"],"RepoDigests":["postgres@sha256:pg"]}
-			]`))
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop"):
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rename"):
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodPost && r.URL.Path == "/v1.51/containers/create":
-			raw, _ := io.ReadAll(r.Body)
-			_ = json.Unmarshal(raw, &createdPayload)
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"Id":"newcontainerid"}`))
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start"):
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.51/containers/"):
-			name := strings.TrimPrefix(r.URL.Path, "/v1.51/containers/")
-			mu.Lock()
-			deletedContainers = append(deletedContainers, name)
-			mu.Unlock()
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.51/images/"):
-			rawRef := strings.TrimPrefix(r.URL.EscapedPath(), "/v1.51/images/")
-			ref, _ := url.PathUnescape(rawRef)
-			mu.Lock()
-			deletedImages = append(deletedImages, ref)
-			mu.Unlock()
-			switch ref {
-			case "sha256:oldimageid0001":
-				// Already deleted when final tag was removed.
-				w.WriteHeader(http.StatusNotFound)
-			case "ghcr.io/gewuyou/mergerail:v0.0.8", "sha256:inuseimg0005":
-				w.WriteHeader(http.StatusConflict)
-			default:
-				w.WriteHeader(http.StatusOK)
-			}
-		default:
-			t.Errorf("unexpected docker call: %s %s", r.Method, r.URL.String())
-			w.WriteHeader(http.StatusNotFound)
-		}
+		mock.serveHTTP(t, w, r)
 	}))
 	defer dockerSrv.Close()
 
@@ -142,32 +157,40 @@ func TestExecutorHappyPathAndDocker29Negotiation(t *testing.T) {
 		t.Fatalf("validate payload: %v", err)
 	}
 	res := exec.Execute(context.Background(), payload)
+	assertHappyPathResult(t, res, payload, mock)
+}
+
+func assertHappyPathResult(t *testing.T, res updater.OperationStatus, payload updater.ApplyPayload, mock *happyPathDockerMock) {
+	t.Helper()
 	if res.State != updater.StateSucceeded {
 		t.Fatalf("expected succeeded, got %+v", res)
 	}
-	if createdPayload["Image"] != payload.ImageRef {
-		t.Fatalf("expected recreated image %s, got %v", payload.ImageRef, createdPayload["Image"])
+	if mock.createdPayload["Image"] != payload.ImageRef {
+		t.Fatalf("expected recreated image %s, got %v", payload.ImageRef, mock.createdPayload["Image"])
 	}
-	if _, hasOldHost := createdPayload["Hostname"]; hasOldHost {
-		t.Fatalf("expected old container short-ID Hostname to be stripped, got %v", createdPayload["Hostname"])
+	if _, hasOldHost := mock.createdPayload["Hostname"]; hasOldHost {
+		t.Fatalf("expected old container short-ID Hostname to be stripped, got %v", mock.createdPayload["Hostname"])
 	}
 	if res.CleanupSummary == nil || res.CleanupSummary.Skipped {
 		t.Fatalf("expected non-skipped cleanup summary, got %+v", res.CleanupSummary)
 	}
 	if res.CleanupSummary.RemovedContainers != 2 {
-		t.Fatalf("expected 2 removed containers (current rollback + stopped orphan), got %+v (deleted=%v)", res.CleanupSummary, deletedContainers)
+		t.Fatalf("expected 2 removed containers (current rollback + stopped orphan), got %+v (deleted=%v)", res.CleanupSummary, mock.deletedContainers)
 	}
 	if res.CleanupSummary.RemovedImages != 2 {
-		t.Fatalf("expected 2 removed images (old + dangling), got %+v (deleted=%v)", res.CleanupSummary, deletedImages)
+		t.Fatalf("expected 2 removed images (old + dangling), got %+v (deleted=%v)", res.CleanupSummary, mock.deletedImages)
 	}
-	for _, c := range deletedContainers {
-		if c == "gitea" || c == "mergerail-rollback-1700000001" {
-			t.Fatalf("must not delete running or unrelated container %q", c)
-		}
-	}
-	for _, img := range deletedImages {
-		if img == "sha256:newimageid0002" || img == "sha256:sharedimg0004" || img == "sha256:unrelated0006" || img == "postgres:16" {
-			t.Fatalf("must not delete protected/foreign/unrelated image %q", img)
+	assertNoneInSlice(t, "container", mock.deletedContainers, "gitea", "mergerail-rollback-1700000001")
+	assertNoneInSlice(t, "image", mock.deletedImages, "sha256:newimageid0002", "sha256:sharedimg0004", "sha256:unrelated0006", "postgres:16")
+}
+
+func assertNoneInSlice(t *testing.T, label string, items []string, forbidden ...string) {
+	t.Helper()
+	for _, item := range items {
+		for _, f := range forbidden {
+			if item == f {
+				t.Fatalf("must not delete protected/unrelated %s %q", label, item)
+			}
 		}
 	}
 }
@@ -371,66 +394,81 @@ func TestExecutorCleanupErrorsDoNotFailUpdate(t *testing.T) {
 	}
 }
 
-func TestExecutorCleanupContainerdDigestRepoTagsAndDanglingOCILabels(t *testing.T) {
-	var mu sync.Mutex
-	var deletedImages []string
-	inspectCount := 0
+type containerdDockerMock struct {
+	mu            sync.Mutex
+	deletedImages []string
+	inspectCount  int
+}
 
+func (m *containerdDockerMock) serveHTTP(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/version":
+		_, _ = w.Write([]byte(`{"ApiVersion":"1.55"}`))
+	case r.Method == http.MethodPost && r.URL.Path == "/v1.55/images/create":
+		_, _ = w.Write([]byte(`{"status":"Pull complete"}` + "\n"))
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tag"):
+		w.WriteHeader(http.StatusCreated)
+	case r.Method == http.MethodGet && r.URL.Path == "/v1.55/containers/mergerail/json":
+		m.serveInspect(w)
+	case r.Method == http.MethodGet && r.URL.Path == "/v1.55/containers/json":
+		_, _ = w.Write([]byte(`[
+			{"Id":"newctr","Names":["/mergerail"],"State":"running","ImageID":"sha256:newv12"},
+			{"Id":"updctr","Names":["/mergerail-updater"],"State":"running","ImageID":"sha256:updateractive"}
+		]`))
+	case r.Method == http.MethodGet && r.URL.Path == "/v1.55/images/json":
+		_, _ = w.Write([]byte(`[
+			{"Id":"sha256:newv12","RepoTags":["ghcr.io/gewuyou/mergerail:latest","ghcr.io/gewuyou/mergerail:v0.12.0","ghcr.io/gewuyou/mergerail@sha256:newv12"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:newv12"],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
+			{"Id":"sha256:oldv11","RepoTags":["ghcr.io/gewuyou/mergerail:v0.11.0","ghcr.io/gewuyou/mergerail@sha256:oldv11"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:oldv11"],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
+			{"Id":"sha256:danglingmr","RepoTags":[],"RepoDigests":[],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
+			{"Id":"sha256:updateractive","RepoTags":["ghcr.io/gewuyou/mergerail-updater:latest"],"RepoDigests":["ghcr.io/gewuyou/mergerail-updater@sha256:updateractive"],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
+			{"Id":"sha256:danglingother","RepoTags":[],"RepoDigests":[],"Labels":{"org.opencontainers.image.source":"https://github.com/other/repo"}},
+			{"Id":"sha256:danglingunlabeled","RepoTags":[],"RepoDigests":[],"Labels":{}}
+		]`))
+	case r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/stop") || strings.HasSuffix(r.URL.Path, "/rename") || strings.HasSuffix(r.URL.Path, "/start")):
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1.55/containers/create":
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"Id":"newctr"}`))
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.55/containers/"):
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.55/images/"):
+		m.serveDeleteImage(w, r)
+	default:
+		t.Errorf("unexpected docker call: %s %s", r.Method, r.URL.String())
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (m *containerdDockerMock) serveInspect(w http.ResponseWriter) {
+	m.mu.Lock()
+	m.inspectCount++
+	n := m.inspectCount
+	m.mu.Unlock()
+	if n == 1 {
+		_, _ = w.Write([]byte(`{"Id":"oldctr","Name":"/mergerail","Image":"sha256:oldv11","Config":{"Image":"ghcr.io/gewuyou/mergerail@sha256:oldv11"},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`))
+		return
+	}
+	_, _ = w.Write([]byte(`{"Id":"newctr","Name":"/mergerail","Image":"sha256:newv12","Config":{"Image":"ghcr.io/gewuyou/mergerail@sha256:newv12"}}`))
+}
+
+func (m *containerdDockerMock) serveDeleteImage(w http.ResponseWriter, r *http.Request) {
+	rawRef := strings.TrimPrefix(r.URL.EscapedPath(), "/v1.55/images/")
+	ref, _ := url.PathUnescape(rawRef)
+	m.mu.Lock()
+	m.deletedImages = append(m.deletedImages, ref)
+	m.mu.Unlock()
+	if ref == "sha256:oldv11" {
+		// Already removed after final digest ref deletion on containerd image store.
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func TestExecutorCleanupContainerdDigestRepoTagsAndDanglingOCILabels(t *testing.T) {
+	mock := &containerdDockerMock{}
 	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/version":
-			_, _ = w.Write([]byte(`{"ApiVersion":"1.55"}`))
-		case r.Method == http.MethodPost && r.URL.Path == "/v1.55/images/create":
-			_, _ = w.Write([]byte(`{"status":"Pull complete"}` + "\n"))
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tag"):
-			w.WriteHeader(http.StatusCreated)
-		case r.Method == http.MethodGet && r.URL.Path == "/v1.55/containers/mergerail/json":
-			mu.Lock()
-			inspectCount++
-			n := inspectCount
-			mu.Unlock()
-			if n == 1 {
-				_, _ = w.Write([]byte(`{"Id":"oldctr","Name":"/mergerail","Image":"sha256:oldv11","Config":{"Image":"ghcr.io/gewuyou/mergerail@sha256:oldv11"},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`))
-			} else {
-				_, _ = w.Write([]byte(`{"Id":"newctr","Name":"/mergerail","Image":"sha256:newv12","Config":{"Image":"ghcr.io/gewuyou/mergerail@sha256:newv12"}}`))
-			}
-		case r.Method == http.MethodGet && r.URL.Path == "/v1.55/containers/json":
-			_, _ = w.Write([]byte(`[
-				{"Id":"newctr","Names":["/mergerail"],"State":"running","ImageID":"sha256:newv12"},
-				{"Id":"updctr","Names":["/mergerail-updater"],"State":"running","ImageID":"sha256:updateractive"}
-			]`))
-		case r.Method == http.MethodGet && r.URL.Path == "/v1.55/images/json":
-			_, _ = w.Write([]byte(`[
-				{"Id":"sha256:newv12","RepoTags":["ghcr.io/gewuyou/mergerail:latest","ghcr.io/gewuyou/mergerail:v0.12.0","ghcr.io/gewuyou/mergerail@sha256:newv12"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:newv12"],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
-				{"Id":"sha256:oldv11","RepoTags":["ghcr.io/gewuyou/mergerail:v0.11.0","ghcr.io/gewuyou/mergerail@sha256:oldv11"],"RepoDigests":["ghcr.io/gewuyou/mergerail@sha256:oldv11"],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
-				{"Id":"sha256:danglingmr","RepoTags":[],"RepoDigests":[],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
-				{"Id":"sha256:updateractive","RepoTags":["ghcr.io/gewuyou/mergerail-updater:latest"],"RepoDigests":["ghcr.io/gewuyou/mergerail-updater@sha256:updateractive"],"Labels":{"org.opencontainers.image.source":"https://github.com/GeWuYou/mergerail"}},
-				{"Id":"sha256:danglingother","RepoTags":[],"RepoDigests":[],"Labels":{"org.opencontainers.image.source":"https://github.com/other/repo"}},
-				{"Id":"sha256:danglingunlabeled","RepoTags":[],"RepoDigests":[],"Labels":{}}
-			]`))
-		case r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/stop") || strings.HasSuffix(r.URL.Path, "/rename") || strings.HasSuffix(r.URL.Path, "/start")):
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodPost && r.URL.Path == "/v1.55/containers/create":
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"Id":"newctr"}`))
-		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.55/containers/"):
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1.55/images/"):
-			rawRef := strings.TrimPrefix(r.URL.EscapedPath(), "/v1.55/images/")
-			ref, _ := url.PathUnescape(rawRef)
-			mu.Lock()
-			deletedImages = append(deletedImages, ref)
-			mu.Unlock()
-			if ref == "sha256:oldv11" {
-				// Already removed after final digest ref deletion on containerd image store.
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-			w.WriteHeader(http.StatusOK)
-		default:
-			t.Errorf("unexpected docker call: %s %s", r.Method, r.URL.String())
-			w.WriteHeader(http.StatusNotFound)
-		}
+		mock.serveHTTP(t, w, r)
 	}))
 	defer dockerSrv.Close()
 
@@ -463,28 +501,26 @@ func TestExecutorCleanupContainerdDigestRepoTagsAndDanglingOCILabels(t *testing.
 		t.Fatalf("expected succeeded, got %+v", res)
 	}
 	if res.CleanupSummary == nil || res.CleanupSummary.RemovedImages != 2 {
-		t.Fatalf("expected 2 removed images (containerd oldv11 + dangling OCI mergerail), got %+v (deleted=%v)", res.CleanupSummary, deletedImages)
+		t.Fatalf("expected 2 removed images (containerd oldv11 + dangling OCI mergerail), got %+v (deleted=%v)", res.CleanupSummary, mock.deletedImages)
 	}
+	assertDeletedImageSet(t, mock.deletedImages,
+		[]string{"ghcr.io/gewuyou/mergerail:v0.11.0", "ghcr.io/gewuyou/mergerail@sha256:oldv11", "sha256:danglingmr"},
+		[]string{"sha256:newv12", "sha256:updateractive", "ghcr.io/gewuyou/mergerail-updater:latest", "sha256:danglingother", "sha256:danglingunlabeled"},
+	)
+}
+
+func assertDeletedImageSet(t *testing.T, deletedImages, wantList, forbiddenList []string) {
+	t.Helper()
 	seen := make(map[string]bool, len(deletedImages))
 	for _, ref := range deletedImages {
 		seen[ref] = true
 	}
-	for _, want := range []string{
-		"ghcr.io/gewuyou/mergerail:v0.11.0",
-		"ghcr.io/gewuyou/mergerail@sha256:oldv11",
-		"sha256:danglingmr",
-	} {
+	for _, want := range wantList {
 		if !seen[want] {
 			t.Fatalf("expected %q in deleted images %v", want, deletedImages)
 		}
 	}
-	for _, forbidden := range []string{
-		"sha256:newv12",
-		"sha256:updateractive",
-		"ghcr.io/gewuyou/mergerail-updater:latest",
-		"sha256:danglingother",
-		"sha256:danglingunlabeled",
-	} {
+	for _, forbidden := range forbiddenList {
 		if seen[forbidden] {
 			t.Fatalf("must not delete protected/unrelated image %q (deleted=%v)", forbidden, deletedImages)
 		}

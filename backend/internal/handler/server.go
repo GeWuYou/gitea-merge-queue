@@ -1,3 +1,4 @@
+// Package handler implements MergeRail strict OpenAPI HTTP handlers and the in-process MCP backend.
 package handler
 
 import (
@@ -21,6 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// SessionCookieName is the HTTP cookie name storing the rotating refresh token.
 const SessionCookieName = auth.RefreshCookieName
 
 // RuntimeInfo carries read-only deployment metadata surfaced in admin /settings diagnostics.
@@ -34,14 +36,14 @@ type RuntimeInfo struct {
 
 // Server implements generated.StrictServerInterface backed by domain services.
 type Server struct {
-	version     string
-	forgeType   string
-	forgeURL    string
-	store       store.Store
-	policy      *policy.Manager
-	engine      *scheduler.Engine
-	updater     *updater.Service
-	authSvc     *auth.Service
+	version         string
+	forgeType       string
+	forgeURL        string
+	store           store.Store
+	policy          *policy.Manager
+	engine          *scheduler.Engine
+	updater         *updater.Service
+	authSvc         *auth.Service
 	settings        *settings.Manager
 	notifier        *notify.WebhookNotifier
 	realtime        *realtime.Broker
@@ -77,14 +79,14 @@ func NewServer(version, forgeURL, adminToken string, st store.Store, pm *policy.
 		settingsMgr.OnChange(notifier.ApplySettings)
 	}
 	return &Server{
-		version:   version,
-		forgeType: forge.TypeGitea,
-		forgeURL:  forgeURL,
-		store:     st,
-		policy:    pm,
-		engine:    eng,
-		updater:   upd,
-		authSvc:   authSvc,
+		version:         version,
+		forgeType:       forge.TypeGitea,
+		forgeURL:        forgeURL,
+		store:           st,
+		policy:          pm,
+		engine:          eng,
+		updater:         upd,
+		authSvc:         authSvc,
 		settings:        settingsMgr,
 		notifier:        notifier,
 		streamHeartbeat: 25 * time.Second,
@@ -151,6 +153,7 @@ func (s *Server) AuthService() *auth.Service {
 	return s.authSvc
 }
 
+// GetHealth returns the liveness probe status and server build version.
 func (s *Server) GetHealth(_ context.Context, _ generated.GetHealthRequestObject) (generated.GetHealthResponseObject, error) {
 	return generated.GetHealth200JSONResponse{
 		Status:  "ok",
@@ -158,6 +161,7 @@ func (s *Server) GetHealth(_ context.Context, _ generated.GetHealthRequestObject
 	}, nil
 }
 
+// GetReady verifies database and forge connectivity for readiness probes.
 func (s *Server) GetReady(ctx context.Context, _ generated.GetReadyRequestObject) (generated.GetReadyResponseObject, error) {
 	dbOK := s.store.Ping(ctx) == nil
 	bot, ready := s.engine.BotUser()
@@ -213,13 +217,13 @@ func requestContext(ctx context.Context) context.Context {
 }
 
 // authorize verifies the current context actor holds required capability (auto-allowing synthetic admin when auth disabled).
-func (s *Server) authorize(ctx context.Context, cap auth.Capability) (*auth.Actor, error) {
+func (s *Server) authorize(ctx context.Context, required auth.Capability) (*auth.Actor, error) {
 	actor := auth.ActorFromContext(ctx)
 	if actor == nil && !s.AuthRequired() && s.authSvc != nil {
 		local := s.authSvc.SyntheticLocalAdmin()
 		actor = &local
 	}
-	if err := auth.Authorize(actor, cap); err != nil {
+	if err := auth.Authorize(actor, required); err != nil {
 		return nil, err
 	}
 	return actor, nil

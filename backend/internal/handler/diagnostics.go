@@ -13,6 +13,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 )
 
+// GetDiagnosticBrief returns an AI-ready operational summary combining policy, pools, queues, analytics, and recommendations.
 func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDiagnosticBriefRequestObject) (generated.GetDiagnosticBriefResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
 		return nil, err
@@ -36,26 +37,68 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 	if err != nil {
 		return nil, err
 	}
-	var diags []scheduler.RepoDiagnostic
-	var acceptedWebhook *domain.WebhookDelivery
-	if repoFilter == "" {
-		// Keep local queue and analytics data available if the Forge is unreachable.
-		diags, _ = s.engine.RepoDiagnostics(ctx)
-	} else if owner, repo, ok := strings.Cut(repoFilter, "/"); ok && owner != "" && repo != "" && !strings.Contains(repo, "/") {
-		if diagnostic, err := s.engine.InspectRepoDiagnostic(ctx, owner, repo); err == nil {
-			diags = []scheduler.RepoDiagnostic{diagnostic}
-		}
-		acceptedWebhook, err = s.store.LatestAcceptedWebhookDelivery(ctx, repoFilter)
-		if err != nil {
-			return nil, fmt.Errorf("read repository webhook evidence: %w", err)
-		}
+	diags, acceptedWebhook, err := s.loadDiagnosticRepoEvidence(ctx, repoFilter)
+	if err != nil {
+		return nil, err
 	}
 	repoDTOs := make([]generated.RepoDiagnostic, 0, len(diags))
 	for _, d := range diags {
 		repoDTOs = append(repoDTOs, s.toRepoDiagnosticDTO(d))
 	}
 
+	poolViews, err := s.buildDiagnosticPoolViews(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	botLogin := ""
+	if u, ok := s.engine.BotUser(); ok {
+		botLogin = u.Login
+	}
+
 	gp := s.policy.Global()
+	now := time.Now().UTC()
+
+	return generated.GetDiagnosticBrief200JSONResponse{
+		GeneratedAt:         now,
+		Version:             s.version,
+		BotLogin:            botLogin,
+		ForgeType:           s.forgeType,
+		ForgeURL:            s.rewritePublicURL(s.forgeURL),
+		Window:              analyticsResp.Window,
+		GlobalPolicy:        toGlobalPolicyDTO(gp),
+		Pools:               poolViews,
+		LiveQueues:          queues,
+		Repos:               repoDTOs,
+		RepoWebhookEvidence: buildWebhookEvidenceDTO(acceptedWebhook, now),
+		AnalyticsSummary:    analyticsResp.Summary,
+		EjectionReasons:     analyticsResp.EjectionReasons,
+		Recommendations:     buildDiagnosticRecommendations(gp, analyticsResp, diags),
+	}, nil
+}
+
+func (s *Server) loadDiagnosticRepoEvidence(ctx context.Context, repoFilter string) ([]scheduler.RepoDiagnostic, *domain.WebhookDelivery, error) {
+	if repoFilter == "" {
+		// Keep local queue and analytics data available if the Forge is unreachable.
+		diags, _ := s.engine.RepoDiagnostics(ctx)
+		return diags, nil, nil
+	}
+	owner, repo, ok := strings.Cut(repoFilter, "/")
+	if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") {
+		return nil, nil, nil
+	}
+	var diags []scheduler.RepoDiagnostic
+	if diagnostic, err := s.engine.InspectRepoDiagnostic(ctx, owner, repo); err == nil {
+		diags = []scheduler.RepoDiagnostic{diagnostic}
+	}
+	acceptedWebhook, err := s.store.LatestAcceptedWebhookDelivery(ctx, repoFilter)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read repository webhook evidence: %w", err)
+	}
+	return diags, acceptedWebhook, nil
+}
+
+func (s *Server) buildDiagnosticPoolViews(ctx context.Context) ([]generated.PoolStatus, error) {
 	openItems, err := s.store.ListOpenQueueItems(ctx)
 	if err != nil {
 		return nil, err
@@ -82,44 +125,23 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 			RepoPatterns: patterns,
 		})
 	}
+	return poolViews, nil
+}
 
-	botLogin := ""
-	if u, ok := s.engine.BotUser(); ok {
-		botLogin = u.Login
+func buildWebhookEvidenceDTO(acceptedWebhook *domain.WebhookDelivery, now time.Time) *generated.RepoWebhookEvidence {
+	if acceptedWebhook == nil || acceptedWebhook.CreatedAt.IsZero() || acceptedWebhook.CreatedAt.After(now) {
+		return nil
 	}
-
-	recs := buildDiagnosticRecommendations(gp, analyticsResp, diags)
-	now := time.Now().UTC()
-	var webhookEvidence *generated.RepoWebhookEvidence
-	if acceptedWebhook != nil && !acceptedWebhook.CreatedAt.IsZero() && !acceptedWebhook.CreatedAt.After(now) {
-		event := acceptedWebhook.EventType
-		if event == "" {
-			event = acceptedWebhook.Event
-		}
-		webhookEvidence = &generated.RepoWebhookEvidence{
-			RepoFullName: acceptedWebhook.RepoFullName,
-			Event:        event,
-			ReceivedAt:   acceptedWebhook.CreatedAt,
-			Stale:        acceptedWebhook.CreatedAt.Before(now.Add(-24 * time.Hour)),
-		}
+	event := acceptedWebhook.EventType
+	if event == "" {
+		event = acceptedWebhook.Event
 	}
-
-	return generated.GetDiagnosticBrief200JSONResponse{
-		GeneratedAt:         now,
-		Version:             s.version,
-		BotLogin:            botLogin,
-		ForgeType:           s.forgeType,
-		ForgeURL:            s.rewritePublicURL(s.forgeURL),
-		Window:              analyticsResp.Window,
-		GlobalPolicy:        toGlobalPolicyDTO(gp),
-		Pools:               poolViews,
-		LiveQueues:          queues,
-		Repos:               repoDTOs,
-		RepoWebhookEvidence: webhookEvidence,
-		AnalyticsSummary:    analyticsResp.Summary,
-		EjectionReasons:     analyticsResp.EjectionReasons,
-		Recommendations:     recs,
-	}, nil
+	return &generated.RepoWebhookEvidence{
+		RepoFullName: acceptedWebhook.RepoFullName,
+		Event:        event,
+		ReceivedAt:   acceptedWebhook.CreatedAt,
+		Stale:        acceptedWebhook.CreatedAt.Before(now.Add(-24 * time.Hour)),
+	}
 }
 
 func buildDiagnosticRecommendations(
@@ -138,7 +160,6 @@ func buildDiagnosticRecommendations(
 			SuggestedAction: "Set global dry_run=false via `mergerail policy set --dry-run false` once verification is complete.",
 		})
 	}
-
 	if !gp.CancelQueuedPRCI {
 		recs = append(recs, generated.DiagnosticRecommendation{
 			Severity:        generated.DiagnosticRecommendationSeverityInfo,
@@ -148,7 +169,6 @@ func buildDiagnosticRecommendations(
 			SuggestedAction: "Enable `cancel_queued_pr_ci` via `mergerail policy set --cancel-queued-pr-ci true` to prioritize active queue verification.",
 		})
 	}
-
 	if analytics.Webhook.InvalidSig24H > 0 {
 		recs = append(recs, generated.DiagnosticRecommendation{
 			Severity:        generated.DiagnosticRecommendationSeverityAction,
@@ -158,7 +178,6 @@ func buildDiagnosticRecommendations(
 			SuggestedAction: "Verify that your forge webhook secret matches MERGERAIL_WEBHOOK_SECRET on the MergeRail server.",
 		})
 	}
-
 	if analytics.Summary.MergedExternally > 0 &&
 		(analytics.Summary.AutomationRate == nil || *analytics.Summary.AutomationRate < 80) {
 		rate := float32(0)
@@ -174,6 +193,25 @@ func buildDiagnosticRecommendations(
 		})
 	}
 
+	recs = appendRepoDiagnosticRecommendations(recs, gp, diags)
+
+	if gp.BatchEnabled && analytics.Summary.MergedByQueue >= 10 && intValPtr(analytics.Summary.BatchesMerged) == 0 {
+		recs = append(recs, generated.DiagnosticRecommendation{
+			Severity:        generated.DiagnosticRecommendationSeverityInfo,
+			Code:            "batch_zero_hits",
+			Title:           "Speculative batching is enabled with zero merged batches",
+			Message:         fmt.Sprintf("%d PR(s) merged in window %s while batches_merged=0; PRs are arriving serially or at depth <= 2 outside batch_min_wait_sec (%ds).", analytics.Summary.MergedByQueue, analytics.Window, gp.BatchMinWaitSec),
+			SuggestedAction: "Increase `batch_min_wait_sec` (e.g. 45s) for rapid bursts, or enable speculative pipelining (`merge_method=fast-forward-only`, `speculative_depth=2`) when your runner pool has spare capacity.",
+		})
+	}
+	return recs
+}
+
+func appendRepoDiagnosticRecommendations(
+	recs []generated.DiagnosticRecommendation,
+	gp domain.GlobalPolicy,
+	diags []scheduler.RepoDiagnostic,
+) []generated.DiagnosticRecommendation {
 	for _, d := range diags {
 		if !d.Managed {
 			continue
@@ -219,16 +257,5 @@ func buildDiagnosticRecommendations(
 			})
 		}
 	}
-
-	if gp.BatchEnabled && analytics.Summary.MergedByQueue >= 10 && intValPtr(analytics.Summary.BatchesMerged) == 0 {
-		recs = append(recs, generated.DiagnosticRecommendation{
-			Severity:        generated.DiagnosticRecommendationSeverityInfo,
-			Code:            "batch_zero_hits",
-			Title:           "Speculative batching is enabled with zero merged batches",
-			Message:         fmt.Sprintf("%d PR(s) merged in window %s while batches_merged=0; PRs are arriving serially or at depth <= 2 outside batch_min_wait_sec (%ds).", analytics.Summary.MergedByQueue, analytics.Window, gp.BatchMinWaitSec),
-			SuggestedAction: "Increase `batch_min_wait_sec` (e.g. 45s) for rapid bursts, or enable speculative pipelining (`merge_method=fast-forward-only`, `speculative_depth=2`) when your runner pool has spare capacity.",
-		})
-	}
-
 	return recs
 }

@@ -89,18 +89,7 @@ func TestDiagnosticBriefReturnsOnlyRetainedAcceptedEvidenceForSelectedRepo(t *te
 	now := time.Now().UTC()
 	recent := now.Add(-time.Hour)
 	old := now.Add(-25 * time.Hour)
-	for _, event := range []domain.WebhookDelivery{
-		{RepoFullName: "Example/Sample", Event: "push", Outcome: "accepted", CreatedAt: recent.Add(-time.Minute)},
-		{RepoFullName: "Example/Sample", Event: "pull_request", EventType: "pull_request_label", Outcome: "accepted", CreatedAt: recent},
-		{RepoFullName: "Example/Sample", Event: "status", Outcome: "ignored", CreatedAt: now},
-		{RepoFullName: "example/old", Event: "workflow_run", Outcome: "accepted", CreatedAt: old},
-		{RepoFullName: "example/unseen", Event: "status", Outcome: "invalid_signature", CreatedAt: now},
-		{RepoFullName: "example/other", Event: "push", Outcome: "accepted", CreatedAt: now},
-	} {
-		if err := st.AppendWebhookDelivery(context.Background(), event); err != nil {
-			t.Fatal(err)
-		}
-	}
+	seedDiagnosticWebhookDeliveries(t, st, now, recent, old)
 
 	for _, tc := range []struct {
 		name string
@@ -121,25 +110,46 @@ func TestDiagnosticBriefReturnsOnlyRetainedAcceptedEvidenceForSelectedRepo(t *te
 		{name: "unfiltered does not expose the global latest receipt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := "/api/v1/diagnostics/brief"
-			if tc.repo != "" {
-				path += "?window=24h&repo=" + url.QueryEscape(tc.repo)
-			}
-			var brief generated.DiagnosticBriefResponse
-			if err := json.Unmarshal(getRepoDiagnosticResponse(t, r, path), &brief); err != nil {
-				t.Fatal(err)
-			}
-			got := brief.RepoWebhookEvidence
-			if tc.want == nil {
-				if got != nil {
-					t.Fatalf("expected no repository webhook evidence, got %+v", got)
-				}
-				return
-			}
-			if got == nil || *got != *tc.want {
-				t.Fatalf("webhook evidence got %+v, want %+v", got, tc.want)
-			}
+			assertDiagnosticWebhookEvidence(t, r, tc.repo, tc.want)
 		})
+	}
+}
+
+func seedDiagnosticWebhookDeliveries(t *testing.T, st *sqlite.Store, now, recent, old time.Time) {
+	t.Helper()
+	for _, event := range []domain.WebhookDelivery{
+		{RepoFullName: "Example/Sample", Event: "push", Outcome: "accepted", CreatedAt: recent.Add(-time.Minute)},
+		{RepoFullName: "Example/Sample", Event: "pull_request", EventType: "pull_request_label", Outcome: "accepted", CreatedAt: recent},
+		{RepoFullName: "Example/Sample", Event: "status", Outcome: "ignored", CreatedAt: now},
+		{RepoFullName: "example/old", Event: "workflow_run", Outcome: "accepted", CreatedAt: old},
+		{RepoFullName: "example/unseen", Event: "status", Outcome: "invalid_signature", CreatedAt: now},
+		{RepoFullName: "example/other", Event: "push", Outcome: "accepted", CreatedAt: now},
+	} {
+		if err := st.AppendWebhookDelivery(context.Background(), event); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func assertDiagnosticWebhookEvidence(t *testing.T, r http.Handler, repo string, want *generated.RepoWebhookEvidence) {
+	t.Helper()
+	path := "/api/v1/diagnostics/brief"
+	if repo != "" {
+		path += "?window=24h&repo=" + url.QueryEscape(repo)
+	}
+	var brief generated.DiagnosticBriefResponse
+	if err := json.Unmarshal(getRepoDiagnosticResponse(t, r, path), &brief); err != nil {
+		t.Fatal(err)
+	}
+	got := brief.RepoWebhookEvidence
+	if want == nil {
+		if got != nil {
+			t.Fatalf("expected no repository webhook evidence, got %+v", got)
+		}
+		return
+	}
+	if got == nil || *got != *want {
+		t.Fatalf("webhook evidence got %+v, want %+v", got, want)
 	}
 }
 

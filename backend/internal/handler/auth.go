@@ -36,7 +36,7 @@ func (r dualTokenCookieResponse) VisitFinishPasskeyLoginResponse(w http.Response
 }
 
 type clearAuthCookieResponse struct {
-	req   *http.Request
+	req    *http.Request
 	err401 *generated.ErrorResponse
 }
 
@@ -83,6 +83,7 @@ func (r rateLimitedLoginResponse) VisitFinishPasskeyLoginResponse(w http.Respons
 	return generated.FinishPasskeyLogin429JSONResponse(r.body).VisitFinishPasskeyLoginResponse(w)
 }
 
+// Login authenticates an admin token and issues a dual-token session.
 func (s *Server) Login(ctx context.Context, request generated.LoginRequestObject) (generated.LoginResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
@@ -129,6 +130,7 @@ func (s *Server) Login(ctx context.Context, request generated.LoginRequestObject
 	}, nil
 }
 
+// RefreshAuth rotates the browser refresh cookie and issues a new access token.
 func (s *Server) RefreshAuth(ctx context.Context, _ generated.RefreshAuthRequestObject) (generated.RefreshAuthResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
@@ -185,6 +187,7 @@ func (s *Server) RefreshAuth(ctx context.Context, _ generated.RefreshAuthRequest
 	}, nil
 }
 
+// Logout revokes the active session family and clears the refresh cookie.
 func (s *Server) Logout(ctx context.Context, _ generated.LogoutRequestObject) (generated.LogoutResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
@@ -202,6 +205,7 @@ func (s *Server) Logout(ctx context.Context, _ generated.LogoutRequestObject) (g
 	return clearAuthCookieResponse{req: httpReq}, nil
 }
 
+// GetAuthStatus returns authentication requirements, active actor identity, and capabilities.
 func (s *Server) GetAuthStatus(ctx context.Context, _ generated.GetAuthStatusRequestObject) (generated.GetAuthStatusResponseObject, error) {
 	oauthEnabled := s.authSvc.ForgeOAuthEnabled()
 	adminEnabled := s.authSvc.AdminTokenEnabled()

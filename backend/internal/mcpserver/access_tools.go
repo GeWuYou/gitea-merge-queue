@@ -11,6 +11,10 @@ import (
 )
 
 func accessToolDefinitions() []toolDefinition {
+	return append(auditAndUserToolDefinitions(), credentialToolDefinitions()...)
+}
+
+func auditAndUserToolDefinitions() []toolDefinition {
 	return []toolDefinition{
 		{
 			Name:        "mq_list_audit_logs",
@@ -65,6 +69,11 @@ func accessToolDefinitions() []toolDefinition {
 				},
 			},
 		},
+	}
+}
+
+func credentialToolDefinitions() []toolDefinition {
+	return []toolDefinition{
 		{
 			Name:        "mq_list_tokens",
 			Description: "List service API tokens (all tokens for admin, own tokens otherwise).",
@@ -127,139 +136,149 @@ func accessToolDefinitions() []toolDefinition {
 }
 
 func (s *Server) callAccessTool(ctx context.Context, name string, rawArgs json.RawMessage) (any, bool, error) {
-	switch name {
-	case "mq_list_audit_logs":
-		var a struct {
-			Category string `json:"category"`
-			Action   string `json:"action"`
-			Result   string `json:"result"`
-			Actor    string `json:"actor"`
-			Q        string `json:"q"`
-			Since    string `json:"since"`
-			Until    string `json:"until"`
-			Cursor   string `json:"cursor"`
-			Limit    int    `json:"limit"`
-			Offset   int    `json:"offset"`
-		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		res, err := s.client.ListSecurityAuditLogs(ctx, railclient.SecurityAuditQuery{
-			Category: a.Category,
-			Action:   a.Action,
-			Result:   a.Result,
-			Actor:    a.Actor,
-			Query:    a.Q,
-			Since:    a.Since,
-			Until:    a.Until,
-			Cursor:   a.Cursor,
-			Limit:    a.Limit,
-			Offset:   a.Offset,
-		})
-		return res, true, err
-	case "mq_list_users":
-		res, err := s.client.ListUsers(ctx)
-		return res, true, err
-	case "mq_update_user":
-		var a struct {
-			ID       string `json:"id"`
-			Role     string `json:"role"`
-			Disabled bool   `json:"disabled"`
-		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Role) == "" {
-			return nil, true, fmt.Errorf("id and role are required")
-		}
-		res, err := s.client.UpdateUser(ctx, strings.TrimSpace(a.ID), generated.UpdateUserRequest{
-			Role:     generated.UserRole(strings.TrimSpace(a.Role)),
-			Disabled: a.Disabled,
-		})
-		return res, true, err
-	case "mq_list_sessions":
-		res, err := s.client.ListAuthSessions(ctx)
-		return res, true, err
-	case "mq_revoke_session":
-		var a struct {
-			FamilyID string `json:"family_id"`
-		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		if strings.TrimSpace(a.FamilyID) == "" {
-			return nil, true, fmt.Errorf("family_id is required")
-		}
-		res, err := s.client.RevokeAuthSession(ctx, strings.TrimSpace(a.FamilyID))
-		return res, true, err
-	case "mq_list_tokens":
-		res, err := s.client.ListAPITokens(ctx)
-		return res, true, err
-	case "mq_create_token":
-		var a struct {
-			Name          string    `json:"name"`
-			Role          string    `json:"role"`
-			Scopes        *[]string `json:"scopes"`
-			ExpiresInDays *int      `json:"expires_in_days"`
-		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		if strings.TrimSpace(a.Name) == "" || strings.TrimSpace(a.Role) == "" {
-			return nil, true, fmt.Errorf("name and role are required")
-		}
-		req := generated.CreateAPITokenRequest{
-			Name:   strings.TrimSpace(a.Name),
-			Role:   generated.UserRole(strings.TrimSpace(a.Role)),
-			Scopes: a.Scopes,
-		}
-		if a.ExpiresInDays != nil && *a.ExpiresInDays > 0 {
-			v := *a.ExpiresInDays
-			req.ExpiresInDays = &v
-		}
-		res, err := s.client.CreateAPIToken(ctx, req)
-		return res, true, err
-	case "mq_revoke_token":
-		var a struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		if strings.TrimSpace(a.ID) == "" {
-			return nil, true, fmt.Errorf("id is required")
-		}
-		res, err := s.client.RevokeAPIToken(ctx, strings.TrimSpace(a.ID))
-		return res, true, err
-	case "mq_list_passkeys":
-		res, err := s.client.ListPasskeys(ctx)
-		return res, true, err
-	case "mq_rename_passkey":
-		var a struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Name) == "" {
-			return nil, true, fmt.Errorf("id and name are required")
-		}
-		res, err := s.client.RenamePasskey(ctx, strings.TrimSpace(a.ID), strings.TrimSpace(a.Name))
-		return res, true, err
-	case "mq_delete_passkey":
-		var a struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(rawArgs, &a); err != nil {
-			return nil, true, err
-		}
-		if strings.TrimSpace(a.ID) == "" {
-			return nil, true, fmt.Errorf("id is required")
-		}
-		res, err := s.client.DeletePasskey(ctx, strings.TrimSpace(a.ID))
-		return res, true, err
-	default:
+	handlers := map[string]toolHandler{
+		"mq_list_audit_logs": s.callListAuditLogs,
+		"mq_list_users":      func(ctx context.Context, _ json.RawMessage) (any, error) { return s.client.ListUsers(ctx) },
+		"mq_update_user":     s.callUpdateUser,
+		"mq_list_sessions":   func(ctx context.Context, _ json.RawMessage) (any, error) { return s.client.ListAuthSessions(ctx) },
+		"mq_revoke_session":  s.callRevokeSession,
+		"mq_list_tokens":     func(ctx context.Context, _ json.RawMessage) (any, error) { return s.client.ListAPITokens(ctx) },
+		"mq_create_token":    s.callCreateToken,
+		"mq_revoke_token":    s.callRevokeToken,
+		"mq_list_passkeys":   func(ctx context.Context, _ json.RawMessage) (any, error) { return s.client.ListPasskeys(ctx) },
+		"mq_rename_passkey":  s.callRenamePasskey,
+		"mq_delete_passkey":  s.callDeletePasskey,
+	}
+	fn, ok := handlers[name]
+	if !ok {
 		return nil, false, nil
 	}
+	res, err := fn(ctx, rawArgs)
+	return res, true, err
+}
+
+func (s *Server) callListAuditLogs(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		Category string `json:"category"`
+		Action   string `json:"action"`
+		Result   string `json:"result"`
+		Actor    string `json:"actor"`
+		Q        string `json:"q"`
+		Since    string `json:"since"`
+		Until    string `json:"until"`
+		Cursor   string `json:"cursor"`
+		Limit    int    `json:"limit"`
+		Offset   int    `json:"offset"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	return s.client.ListSecurityAuditLogs(ctx, railclient.SecurityAuditQuery{
+		Category: a.Category,
+		Action:   a.Action,
+		Result:   a.Result,
+		Actor:    a.Actor,
+		Query:    a.Q,
+		Since:    a.Since,
+		Until:    a.Until,
+		Cursor:   a.Cursor,
+		Limit:    a.Limit,
+		Offset:   a.Offset,
+	})
+}
+
+func (s *Server) callUpdateUser(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		ID       string `json:"id"`
+		Role     string `json:"role"`
+		Disabled bool   `json:"disabled"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Role) == "" {
+		return nil, fmt.Errorf("id and role are required")
+	}
+	return s.client.UpdateUser(ctx, strings.TrimSpace(a.ID), generated.UpdateUserRequest{
+		Role:     generated.UserRole(strings.TrimSpace(a.Role)),
+		Disabled: a.Disabled,
+	})
+}
+
+func (s *Server) callRevokeSession(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		FamilyID string `json:"family_id"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(a.FamilyID) == "" {
+		return nil, fmt.Errorf("family_id is required")
+	}
+	return s.client.RevokeAuthSession(ctx, strings.TrimSpace(a.FamilyID))
+}
+
+func (s *Server) callCreateToken(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		Name          string    `json:"name"`
+		Role          string    `json:"role"`
+		Scopes        *[]string `json:"scopes"`
+		ExpiresInDays *int      `json:"expires_in_days"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(a.Name) == "" || strings.TrimSpace(a.Role) == "" {
+		return nil, fmt.Errorf("name and role are required")
+	}
+	req := generated.CreateAPITokenRequest{
+		Name:   strings.TrimSpace(a.Name),
+		Role:   generated.UserRole(strings.TrimSpace(a.Role)),
+		Scopes: a.Scopes,
+	}
+	if a.ExpiresInDays != nil && *a.ExpiresInDays > 0 {
+		v := *a.ExpiresInDays
+		req.ExpiresInDays = &v
+	}
+	return s.client.CreateAPIToken(ctx, req)
+}
+
+func (s *Server) callRevokeToken(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(a.ID) == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	return s.client.RevokeAPIToken(ctx, strings.TrimSpace(a.ID))
+}
+
+func (s *Server) callRenamePasskey(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(a.ID) == "" || strings.TrimSpace(a.Name) == "" {
+		return nil, fmt.Errorf("id and name are required")
+	}
+	return s.client.RenamePasskey(ctx, strings.TrimSpace(a.ID), strings.TrimSpace(a.Name))
+}
+
+func (s *Server) callDeletePasskey(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(a.ID) == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	return s.client.DeletePasskey(ctx, strings.TrimSpace(a.ID))
 }

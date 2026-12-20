@@ -59,6 +59,7 @@ func (r rateLimitedCLIAuthResponse) VisitRefreshCLIAuthResponse(w http.ResponseW
 	return generated.RefreshCLIAuth429JSONResponse(r.body).VisitRefreshCLIAuthResponse(w)
 }
 
+// StartCLIAuth initiates a browser-approved CLI OAuth2 authorization request.
 func (s *Server) StartCLIAuth(ctx context.Context, request generated.StartCLIAuthRequestObject) (generated.StartCLIAuthResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var httpReq *http.Request
@@ -113,6 +114,7 @@ func (s *Server) StartCLIAuth(ctx context.Context, request generated.StartCLIAut
 	}, nil
 }
 
+// GetCLIAuthRequest retrieves a pending CLI or MCP authorization request for consent review.
 func (s *Server) GetCLIAuthRequest(ctx context.Context, request generated.GetCLIAuthRequestRequestObject) (generated.GetCLIAuthRequestResponseObject, error) {
 	reqCtx := requestContext(ctx)
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
@@ -144,6 +146,7 @@ func (s *Server) GetCLIAuthRequest(ctx context.Context, request generated.GetCLI
 	}, nil
 }
 
+// ApproveCLIAuthRequest approves a pending CLI or MCP authorization request with selected role and scopes.
 func (s *Server) ApproveCLIAuthRequest(ctx context.Context, request generated.ApproveCLIAuthRequestRequestObject) (generated.ApproveCLIAuthRequestResponseObject, error) {
 	if ginCtx, ok := ctx.(*gin.Context); ok && ginCtx != nil {
 		if !s.authSvc.CheckTrustedOrigin(ginCtx.Request) {
@@ -178,6 +181,7 @@ func (s *Server) ApproveCLIAuthRequest(ctx context.Context, request generated.Ap
 	}, nil
 }
 
+// DenyCLIAuthRequest denies a pending CLI or MCP authorization request.
 func (s *Server) DenyCLIAuthRequest(ctx context.Context, request generated.DenyCLIAuthRequestRequestObject) (generated.DenyCLIAuthRequestResponseObject, error) {
 	if ginCtx, ok := ctx.(*gin.Context); ok && ginCtx != nil {
 		if !s.authSvc.CheckTrustedOrigin(ginCtx.Request) {
@@ -199,6 +203,7 @@ func (s *Server) DenyCLIAuthRequest(ctx context.Context, request generated.DenyC
 	}, nil
 }
 
+// ExchangeCLIAuthCode exchanges a loopback authorization code and PKCE verifier for CLI tokens.
 func (s *Server) ExchangeCLIAuthCode(ctx context.Context, request generated.ExchangeCLIAuthCodeRequestObject) (generated.ExchangeCLIAuthCodeResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var ua, ip string
@@ -226,6 +231,7 @@ func (s *Server) ExchangeCLIAuthCode(ctx context.Context, request generated.Exch
 	return cliTokenNoStoreResponse{body: s.toCLITokenResponse(reqCtx, pair)}, nil
 }
 
+// PollCLIAuth polls a pending device-code CLI authorization request for approval.
 func (s *Server) PollCLIAuth(ctx context.Context, request generated.PollCLIAuthRequestObject) (generated.PollCLIAuthResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var ua, ip string
@@ -263,6 +269,7 @@ func (s *Server) PollCLIAuth(ctx context.Context, request generated.PollCLIAuthR
 	return cliPollNoStoreResponse{body: out}, nil
 }
 
+// RefreshCLIAuth rotates a CLI refresh token for a fresh access and refresh token pair.
 func (s *Server) RefreshCLIAuth(ctx context.Context, request generated.RefreshCLIAuthRequestObject) (generated.RefreshCLIAuthResponseObject, error) {
 	ginCtx, _ := ctx.(*gin.Context)
 	var ua, ip string

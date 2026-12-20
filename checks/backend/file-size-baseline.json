@@ -1,13 +1,4 @@
 {
   "defaultMaxLines": 500,
-  "ratchetOverrides": {
-    "backend/cmd/mergerail/auth_login.go": 552,
-    "backend/cmd/mergerail/main.go": 868,
-    "backend/cmd/updater/recreate.go": 552,
-    "backend/internal/handler/mcp_backend.go": 534,
-    "backend/internal/handler/repos.go": 519,
-    "backend/internal/mcphttp/handler.go": 577,
-    "backend/internal/mcpserver/server.go": 612,
-    "backend/internal/railclient/client.go": 853
-  }
+  "ratchetOverrides": {}
 }

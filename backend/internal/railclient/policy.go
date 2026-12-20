@@ -64,65 +64,8 @@ func (c *Client) PatchGlobalPolicy(ctx context.Context, patch PolicyPatch) (gene
 		if err != nil {
 			return generated.GlobalPolicy{}, err
 		}
-		if patch.Enabled != nil {
-			cur.Enabled = *patch.Enabled
-		}
-		if patch.DryRun != nil {
-			cur.DryRun = *patch.DryRun
-		}
-		if patch.EnrollmentMode != nil {
-			cur.EnrollmentMode = generated.EnrollmentMode(*patch.EnrollmentMode)
-		}
-		if patch.MergeMethod != nil {
-			cur.MergeMethod = generated.GlobalPolicyMergeMethod(*patch.MergeMethod)
-		}
-		if patch.UpdateStyle != nil {
-			cur.UpdateStyle = generated.GlobalPolicyUpdateStyle(*patch.UpdateStyle)
-		}
-		if patch.DeleteBranchAfterMerge != nil {
-			cur.DeleteBranchAfterMerge = generated.GlobalPolicyDeleteBranchAfterMerge(*patch.DeleteBranchAfterMerge)
-		}
-		if patch.OnActivePush != nil {
-			cur.OnActivePush = generated.GlobalPolicyOnActivePush(*patch.OnActivePush)
-		}
-		if patch.CancelSupersededMainCI != nil {
-			cur.CancelSupersededMainCi = *patch.CancelSupersededMainCI
-		}
-		if patch.CancelQueuedPRCI != nil {
-			v := *patch.CancelQueuedPRCI
-			cur.CancelQueuedPrCi = &v
-		}
-		if patch.BatchEnabled != nil {
-			v := *patch.BatchEnabled
-			cur.BatchEnabled = &v
-		}
-		if patch.BatchMaxSize != nil {
-			v := *patch.BatchMaxSize
-			cur.BatchMaxSize = &v
-		}
-		if patch.BatchMinWaitSec != nil {
-			v := *patch.BatchMinWaitSec
-			cur.BatchMinWaitSec = &v
-		}
-		if patch.BatchFallbackStrategy != nil {
-			v := generated.GlobalPolicyBatchFallbackStrategy(*patch.BatchFallbackStrategy)
-			cur.BatchFallbackStrategy = &v
-		}
-		if patch.BatchCommitStyle != nil {
-			v := generated.GlobalPolicyBatchCommitStyle(*patch.BatchCommitStyle)
-			cur.BatchCommitStyle = &v
-		}
-		if patch.SpeculativeDepth != nil {
-			v := *patch.SpeculativeDepth
-			cur.SpeculativeDepth = &v
-		}
-		mergeNamingTemplatesDTO(&cur.Naming, patch.Naming)
-		if patch.RepoAllowlist != nil {
-			cur.RepoAllowlist = append([]string(nil), (*patch.RepoAllowlist)...)
-		}
-		if patch.RepoDenylist != nil {
-			cur.RepoDenylist = append([]string(nil), (*patch.RepoDenylist)...)
-		}
+		applyGlobalPolicyCorePatch(&cur, patch)
+		applyGlobalPolicyBatchPatch(&cur, patch)
 		saved, err := c.UpdateGlobalPolicy(ctx, cur)
 		if err == nil {
 			return saved, nil
@@ -134,6 +77,71 @@ func (c *Client) PatchGlobalPolicy(ctx context.Context, patch PolicyPatch) (gene
 		return generated.GlobalPolicy{}, err
 	}
 	return generated.GlobalPolicy{}, fmt.Errorf("policy update conflict after retries")
+}
+
+func applyGlobalPolicyCorePatch(cur *generated.GlobalPolicy, patch PolicyPatch) {
+	if patch.Enabled != nil {
+		cur.Enabled = *patch.Enabled
+	}
+	if patch.DryRun != nil {
+		cur.DryRun = *patch.DryRun
+	}
+	if patch.EnrollmentMode != nil {
+		cur.EnrollmentMode = generated.EnrollmentMode(*patch.EnrollmentMode)
+	}
+	if patch.MergeMethod != nil {
+		cur.MergeMethod = generated.GlobalPolicyMergeMethod(*patch.MergeMethod)
+	}
+	if patch.UpdateStyle != nil {
+		cur.UpdateStyle = generated.GlobalPolicyUpdateStyle(*patch.UpdateStyle)
+	}
+	if patch.DeleteBranchAfterMerge != nil {
+		cur.DeleteBranchAfterMerge = generated.GlobalPolicyDeleteBranchAfterMerge(*patch.DeleteBranchAfterMerge)
+	}
+	if patch.OnActivePush != nil {
+		cur.OnActivePush = generated.GlobalPolicyOnActivePush(*patch.OnActivePush)
+	}
+	if patch.CancelSupersededMainCI != nil {
+		cur.CancelSupersededMainCi = *patch.CancelSupersededMainCI
+	}
+	if patch.CancelQueuedPRCI != nil {
+		v := *patch.CancelQueuedPRCI
+		cur.CancelQueuedPrCi = &v
+	}
+}
+
+func applyGlobalPolicyBatchPatch(cur *generated.GlobalPolicy, patch PolicyPatch) {
+	if patch.BatchEnabled != nil {
+		v := *patch.BatchEnabled
+		cur.BatchEnabled = &v
+	}
+	if patch.BatchMaxSize != nil {
+		v := *patch.BatchMaxSize
+		cur.BatchMaxSize = &v
+	}
+	if patch.BatchMinWaitSec != nil {
+		v := *patch.BatchMinWaitSec
+		cur.BatchMinWaitSec = &v
+	}
+	if patch.BatchFallbackStrategy != nil {
+		v := generated.GlobalPolicyBatchFallbackStrategy(*patch.BatchFallbackStrategy)
+		cur.BatchFallbackStrategy = &v
+	}
+	if patch.BatchCommitStyle != nil {
+		v := generated.GlobalPolicyBatchCommitStyle(*patch.BatchCommitStyle)
+		cur.BatchCommitStyle = &v
+	}
+	if patch.SpeculativeDepth != nil {
+		v := *patch.SpeculativeDepth
+		cur.SpeculativeDepth = &v
+	}
+	mergeNamingTemplatesDTO(&cur.Naming, patch.Naming)
+	if patch.RepoAllowlist != nil {
+		cur.RepoAllowlist = append([]string(nil), (*patch.RepoAllowlist)...)
+	}
+	if patch.RepoDenylist != nil {
+		cur.RepoDenylist = append([]string(nil), (*patch.RepoDenylist)...)
+	}
 }
 
 // PatchRepoOverride merges non-nil fields onto any existing repository override and persists via PUT.
@@ -149,81 +157,51 @@ func (c *Client) PatchRepoOverride(ctx context.Context, owner, repo string, patc
 		}
 	}
 	cur.RepoFullName = fullName
+	applyRepoOverrideCorePatch(&cur, patch)
+	applyRepoOverrideBatchPatch(&cur, patch)
+	return c.UpsertRepoOverride(ctx, owner, repo, cur)
+}
+
+func copyPtr[T any](dst **T, src *T) {
+	if src == nil {
+		return
+	}
+	v := *src
+	*dst = &v
+}
+
+func copySlicePtr(dst **[]string, src *[]string) {
+	if src == nil {
+		return
+	}
+	cp := append([]string(nil), (*src)...)
+	*dst = &cp
+}
+
+func applyRepoOverrideCorePatch(cur *generated.RepoOverride, patch RepoOverridePatch) {
 	if patch.Paused != nil {
 		cur.Paused = *patch.Paused
 	}
-	if patch.DryRun != nil {
-		v := *patch.DryRun
-		cur.DryRun = &v
-	}
-	if patch.EnrollmentMode != nil {
-		v := *patch.EnrollmentMode
-		cur.EnrollmentMode = &v
-	}
-	if patch.MergeMethod != nil {
-		v := *patch.MergeMethod
-		cur.MergeMethod = &v
-	}
-	if patch.UpdateStyle != nil {
-		v := *patch.UpdateStyle
-		cur.UpdateStyle = &v
-	}
-	if patch.DeleteBranchAfterMerge != nil {
-		v := *patch.DeleteBranchAfterMerge
-		cur.DeleteBranchAfterMerge = &v
-	}
-	if patch.RequiredChecksMode != nil {
-		v := *patch.RequiredChecksMode
-		cur.RequiredChecksMode = &v
-	}
-	if patch.ExplicitRequiredChecks != nil {
-		cp := append([]string(nil), (*patch.ExplicitRequiredChecks)...)
-		cur.ExplicitRequiredChecks = &cp
-	}
-	if patch.OnActivePush != nil {
-		v := *patch.OnActivePush
-		cur.OnActivePush = &v
-	}
-	if patch.CITimeoutMin != nil {
-		v := *patch.CITimeoutMin
-		cur.CiTimeoutMin = &v
-	}
-	if patch.CancelSupersededMainCI != nil {
-		v := *patch.CancelSupersededMainCI
-		cur.CancelSupersededMainCi = &v
-	}
-	if patch.CancelQueuedPRCI != nil {
-		v := *patch.CancelQueuedPRCI
-		cur.CancelQueuedPrCi = &v
-	}
-	if patch.SupersededMainWorkflows != nil {
-		cp := append([]string(nil), (*patch.SupersededMainWorkflows)...)
-		cur.SupersededMainWorkflows = &cp
-	}
-	if patch.BatchEnabled != nil {
-		v := *patch.BatchEnabled
-		cur.BatchEnabled = &v
-	}
-	if patch.BatchMaxSize != nil {
-		v := *patch.BatchMaxSize
-		cur.BatchMaxSize = &v
-	}
-	if patch.BatchMinWaitSec != nil {
-		v := *patch.BatchMinWaitSec
-		cur.BatchMinWaitSec = &v
-	}
-	if patch.BatchFallbackStrategy != nil {
-		v := *patch.BatchFallbackStrategy
-		cur.BatchFallbackStrategy = &v
-	}
-	if patch.BatchCommitStyle != nil {
-		v := *patch.BatchCommitStyle
-		cur.BatchCommitStyle = &v
-	}
-	if patch.SpeculativeDepth != nil {
-		v := *patch.SpeculativeDepth
-		cur.SpeculativeDepth = &v
-	}
+	copyPtr(&cur.DryRun, patch.DryRun)
+	copyPtr(&cur.EnrollmentMode, patch.EnrollmentMode)
+	copyPtr(&cur.MergeMethod, patch.MergeMethod)
+	copyPtr(&cur.UpdateStyle, patch.UpdateStyle)
+	copyPtr(&cur.DeleteBranchAfterMerge, patch.DeleteBranchAfterMerge)
+	copyPtr(&cur.RequiredChecksMode, patch.RequiredChecksMode)
+	copySlicePtr(&cur.ExplicitRequiredChecks, patch.ExplicitRequiredChecks)
+	copyPtr(&cur.OnActivePush, patch.OnActivePush)
+	copyPtr(&cur.CiTimeoutMin, patch.CITimeoutMin)
+	copyPtr(&cur.CancelSupersededMainCi, patch.CancelSupersededMainCI)
+	copyPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
+	copySlicePtr(&cur.SupersededMainWorkflows, patch.SupersededMainWorkflows)
+}
+
+func applyRepoOverrideBatchPatch(cur *generated.RepoOverride, patch RepoOverridePatch) {
+	copyPtr(&cur.BatchEnabled, patch.BatchEnabled)
+	copyPtr(&cur.BatchMaxSize, patch.BatchMaxSize)
+	copyPtr(&cur.BatchMinWaitSec, patch.BatchMinWaitSec)
+	copyPtr(&cur.BatchFallbackStrategy, patch.BatchFallbackStrategy)
+	copyPtr(&cur.BatchCommitStyle, patch.BatchCommitStyle)
+	copyPtr(&cur.SpeculativeDepth, patch.SpeculativeDepth)
 	mergeNamingTemplatesDTO(&cur.Naming, patch.Naming)
-	return c.UpsertRepoOverride(ctx, owner, repo, cur)
 }

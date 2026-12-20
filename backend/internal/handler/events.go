@@ -7,59 +7,19 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/pagination"
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
+// ListEvents returns paginated queue audit events filtered by repository, kind, PR, and time bounds.
 func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsRequestObject) (generated.ListEventsResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapEventsRead); err != nil {
 		return nil, err
 	}
 	reqCtx := requestContext(ctx)
-	filter := store.EventFilter{Limit: 50, FetchExtra: true}
-	if request.Params.Repo != nil {
-		filter.RepoFullName = strings.TrimSpace(*request.Params.Repo)
-	}
-	if request.Params.Pr != nil {
-		filter.PRNumber = *request.Params.Pr
-	}
-	if request.Params.Kind != nil {
-		filter.Kind = strings.TrimSpace(*request.Params.Kind)
-	}
-	if request.Params.Since != nil {
-		since := request.Params.Since.UTC()
-		filter.Since = &since
-	}
-	if request.Params.Until != nil {
-		until := request.Params.Until.UTC()
-		filter.Until = &until
-	}
-	if request.Params.Limit != nil {
-		filter.Limit = *request.Params.Limit
-	}
-	if filter.Limit <= 0 || filter.Limit > 200 {
-		filter.Limit = 50
-	}
-	if request.Params.Offset != nil {
-		filter.Offset = *request.Params.Offset
-	}
-	if filter.Offset < 0 {
-		filter.Offset = 0
-	}
-
-	filterHash := pagination.HashFilters(struct {
-		Repo  string `json:"r"`
-		PR    int    `json:"p"`
-		Kind  string `json:"k"`
-		Since string `json:"s"`
-		Until string `json:"u"`
-	}{
-		Repo:  strings.ToLower(filter.RepoFullName),
-		PR:    filter.PRNumber,
-		Kind:  filter.Kind,
-		Since: formatOptionalFilterTime(filter.Since),
-		Until: formatOptionalFilterTime(filter.Until),
-	})
+	filter := parseEventFilter(request.Params)
+	filterHash := hashEventFilter(filter)
 
 	secret := s.cursorHMACSecret(reqCtx)
 	if request.Params.Cursor != nil && strings.TrimSpace(*request.Params.Cursor) != "" {
@@ -90,6 +50,65 @@ func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsReq
 		}
 	}
 
+	return generated.ListEvents200JSONResponse{
+		Events:     toAuditEventDTOs(events),
+		Total:      total,
+		NextCursor: nextCursor,
+		HasMore:    boolPtr(hasMore),
+	}, nil
+}
+
+func parseEventFilter(params generated.ListEventsParams) store.EventFilter {
+	filter := store.EventFilter{Limit: 50, FetchExtra: true}
+	if params.Repo != nil {
+		filter.RepoFullName = strings.TrimSpace(*params.Repo)
+	}
+	if params.Pr != nil {
+		filter.PRNumber = *params.Pr
+	}
+	if params.Kind != nil {
+		filter.Kind = strings.TrimSpace(*params.Kind)
+	}
+	if params.Since != nil {
+		since := params.Since.UTC()
+		filter.Since = &since
+	}
+	if params.Until != nil {
+		until := params.Until.UTC()
+		filter.Until = &until
+	}
+	if params.Limit != nil {
+		filter.Limit = *params.Limit
+	}
+	if filter.Limit <= 0 || filter.Limit > 200 {
+		filter.Limit = 50
+	}
+	if params.Offset != nil {
+		filter.Offset = *params.Offset
+	}
+	if filter.Offset < 0 {
+		filter.Offset = 0
+	}
+	return filter
+}
+
+func hashEventFilter(filter store.EventFilter) string {
+	return pagination.HashFilters(struct {
+		Repo  string `json:"r"`
+		PR    int    `json:"p"`
+		Kind  string `json:"k"`
+		Since string `json:"s"`
+		Until string `json:"u"`
+	}{
+		Repo:  strings.ToLower(filter.RepoFullName),
+		PR:    filter.PRNumber,
+		Kind:  filter.Kind,
+		Since: formatOptionalFilterTime(filter.Since),
+		Until: formatOptionalFilterTime(filter.Until),
+	})
+}
+
+func toAuditEventDTOs(events []domain.AuditEvent) []generated.AuditEvent {
 	out := make([]generated.AuditEvent, 0, len(events))
 	for _, ev := range events {
 		out = append(out, generated.AuditEvent{
@@ -106,12 +125,7 @@ func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsReq
 			CreatedAt:    ev.CreatedAt,
 		})
 	}
-	return generated.ListEvents200JSONResponse{
-		Events:     out,
-		Total:      total,
-		NextCursor: nextCursor,
-		HasMore:    boolPtr(hasMore),
-	}, nil
+	return out
 }
 
 func formatOptionalFilterTime(t *time.Time) string {
