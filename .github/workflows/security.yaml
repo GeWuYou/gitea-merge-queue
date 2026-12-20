@@ -61,14 +61,27 @@ jobs:
           - name: updater
             image: ghcr.io/gewuyou/mergerail-updater:latest
     steps:
-      - name: Scan published GHCR image with Trivy
-        continue-on-error: true
-        uses: aquasecurity/trivy-action@v0.36.0
+      - uses: actions/checkout@v7
         with:
-          scan-type: image
-          image-ref: ${{ matrix.image }}
-          severity: HIGH,CRITICAL
-          exit-code: '1'
+          persist-credentials: false
+      - name: Install Trivy CLI
+        run: |
+          set -euo pipefail
+          version="0.74.0"
+          sha256="2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a"
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          tarball="${tmp_dir}/trivy_${version}_Linux-64bit.tar.gz"
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${version}/trivy_${version}_Linux-64bit.tar.gz" -o "$tarball"
+          echo "${sha256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" -C "$tmp_dir" trivy
+          install -m 0755 "${tmp_dir}/trivy" "${RUNNER_TEMP}/trivy"
+          echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
+      - name: Scan published GHCR image against vulnerability allowlist
+        env:
+          IMAGE_COMPONENT: ${{ matrix.name }}
+          IMAGE_REF: ${{ matrix.image }}
+        run: python3 -B checks/repository/check_image_security.py --component "${IMAGE_COMPONENT}" "${IMAGE_REF}"
 
   docs-links:
     name: Advisory Documentation Link Check (lychee)

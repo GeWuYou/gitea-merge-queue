@@ -10,7 +10,7 @@ help:
 setup:
     cd backend && go mod download
     go -C backend/tools mod download
-    bun install
+    bun install --frozen-lockfile
 
 # Generate Go strict server/models and TypeScript API types from openapi/openapi.yaml.
 generate-api:
@@ -46,6 +46,36 @@ check-security:
 # Verify all local Markdown link targets across tracked *.md files exist on disk.
 check-doc-links:
     python3 checks/docs/check_doc_links.py
+
+# Run unified repository governance suite (docs, registries, size budget, SQL, allowlist, unit tests).
+check-governance:
+    python3 -B checks/repository/check_suite.py --group governance
+
+# Validate Docker Compose manifests (standalone + forge-sidecar, including self-update profile).
+check-compose:
+    python3 -B checks/repository/check_suite.py --group compose
+
+# Preview bounded local validation checks for current or specified working-tree files.
+check-local-plan *args:
+    @python3 -B checks/repository/local_validation.py --plan {{args}}
+
+# Execute bounded local validation checks for current or specified working-tree files.
+check-local *args:
+    python3 -B checks/repository/local_validation.py --execute {{args}}
+
+# Configure opt-in git hooks (profile: light or standard).
+install-git-hooks profile="light":
+    bash scripts/install-git-hooks.sh --install --profile "{{profile}}"
+
+# Verify configured git hooks path and executable permissions.
+check-git-hooks profile="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "{{profile}}" ]]; then
+      bash scripts/install-git-hooks.sh --check --profile "{{profile}}"
+    else
+      bash scripts/install-git-hooks.sh --check
+    fi
 
 # Run real-backend Chromium Playwright smoke & WCAG 2.2 AA accessibility suite cleanly.
 check-e2e-smoke:
