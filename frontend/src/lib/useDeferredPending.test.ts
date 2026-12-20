@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { useDeferredPending } from './useDeferredPending'
@@ -93,5 +94,24 @@ describe('useDeferredPending', () => {
       vi.advanceTimersByTime(600)
     })
     expect(result.current).toBe(true)
+  })
+
+  it('works cleanly under React.StrictMode double-invoked effects', () => {
+    const { result, rerender } = renderHook(({ pending }) => useDeferredPending(pending), {
+      initialProps: { pending: true },
+      wrapper: StrictMode,
+    })
+
+    expect(result.current).toBe(false)
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+    expect(result.current).toBe(true)
+
+    rerender({ pending: false })
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(result.current).toBe(false)
   })
 })

@@ -413,7 +413,7 @@ body {
 
 /* Pointer press feedback & modality focus hygiene */
 [data-app-pressing='true'] {
-  transform: scale(var(--app-motion-press-scale));
+  scale: var(--app-motion-press-scale);
   transition-duration: var(--app-motion-fast);
 }
 

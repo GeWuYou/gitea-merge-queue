@@ -71,8 +71,14 @@ export function useDeferredPending(
 
   useEffect(() => {
     return () => {
-      if (showTimerRef.current !== null) clearTimeout(showTimerRef.current)
-      if (hideTimerRef.current !== null) clearTimeout(hideTimerRef.current)
+      if (showTimerRef.current !== null) {
+        clearTimeout(showTimerRef.current)
+        showTimerRef.current = null
+      }
+      if (hideTimerRef.current !== null) {
+        clearTimeout(hideTimerRef.current)
+        hideTimerRef.current = null
+      }
     }
   }, [])
 

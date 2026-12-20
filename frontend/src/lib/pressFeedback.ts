@@ -52,12 +52,14 @@ export function installPressFeedback(doc: Document = document): () => void {
     doc.documentElement.removeAttribute(POINTER_MODALITY_ATTR)
   }
 
+  const win = doc.defaultView ?? window
+
   doc.addEventListener('pointerdown', handlePointerDown, { passive: true })
   doc.addEventListener('pointerup', handlePointerEnd, { passive: true })
   doc.addEventListener('pointercancel', handlePointerEnd, { passive: true })
   doc.addEventListener('visibilitychange', handleVisibilityChange)
   doc.addEventListener('keydown', handleKeyDown, { passive: true })
-  window.addEventListener('blur', handlePointerEnd)
+  win.addEventListener('blur', handlePointerEnd)
 
   return () => {
     doc.removeEventListener('pointerdown', handlePointerDown)
@@ -65,7 +67,7 @@ export function installPressFeedback(doc: Document = document): () => void {
     doc.removeEventListener('pointercancel', handlePointerEnd)
     doc.removeEventListener('visibilitychange', handleVisibilityChange)
     doc.removeEventListener('keydown', handleKeyDown)
-    window.removeEventListener('blur', handlePointerEnd)
+    win.removeEventListener('blur', handlePointerEnd)
     clearPressing()
     doc.documentElement.removeAttribute(POINTER_MODALITY_ATTR)
   }
