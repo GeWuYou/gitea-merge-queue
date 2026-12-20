@@ -15,6 +15,7 @@ import (
 
 // --- Service API Tokens ---
 
+// CreateAPIToken inserts a new service API token record.
 func (s *Store) CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain.APIToken, error) {
 	if tok.CreatedAt.IsZero() {
 		tok.CreatedAt = time.Now().UTC()
@@ -43,6 +44,7 @@ func (s *Store) CreateAPIToken(ctx context.Context, tok domain.APIToken) (domain
 	return tok, nil
 }
 
+// FindAPITokenByHash returns the API token matching tokenHash, or nil when not found.
 func (s *Store) FindAPITokenByHash(ctx context.Context, tokenHash string) (*domain.APIToken, error) {
 	var tok domain.APIToken
 	var scopesRaw, lastUsed, expiresAt, revokedAt, createdAt string
@@ -75,11 +77,13 @@ func (s *Store) FindAPITokenByHash(ctx context.Context, tokenHash string) (*doma
 	return &tok, nil
 }
 
+// TouchAPIToken updates the last_used_at timestamp for the given token ID.
 func (s *Store) TouchAPIToken(ctx context.Context, id string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, formatTime(at.UTC()), id)
 	return err
 }
 
+// ListAPITokens returns service API tokens, optionally filtered to a single userID.
 func (s *Store) ListAPITokens(ctx context.Context, userID string) ([]domain.APIToken, error) {
 	query := `
 		SELECT t.id, t.name, t.user_id, u.username, t.role, t.scopes_json, t.token_prefix, t.last_used_at, t.expires_at, t.revoked_at, t.created_at
@@ -123,6 +127,7 @@ func (s *Store) ListAPITokens(ctx context.Context, userID string) ([]domain.APIT
 	return out, rows.Err()
 }
 
+// RevokeAPIToken marks an API token revoked, enforcing ownership unless allowAny is true.
 func (s *Store) RevokeAPIToken(ctx context.Context, id string, ownerUserID string, allowAny bool) error {
 	nowStr := formatTime(time.Now().UTC())
 	var res sql.Result

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
 )
 
 // cancelSupersededMainCI cancels redundant intermediate push-to-main workflow runs
@@ -29,12 +30,8 @@ func (e *Engine) cancelSupersededMainCI(
 
 	cancelled := make(map[int64]bool)
 	for _, wait := range delays {
-		if wait > 0 {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(wait):
-			}
+		if !waitForCancelPoll(ctx, wait) {
+			return
 		}
 		runs, err := e.forge.ListActionRuns(ctx, owner, repo, 20)
 		if err != nil {
@@ -42,45 +39,70 @@ func (e *Engine) cancelSupersededMainCI(
 				"repo", owner+"/"+repo, "sha", shortSHA(mergeCommitSHA), "error", err)
 			return
 		}
-		matchedAny := false
-		for _, r := range runs {
-			if cancelled[r.ID] {
-				continue
-			}
-			if !strings.EqualFold(r.HeadSHA, mergeCommitSHA) {
-				continue
-			}
-			if r.Event != "push" {
-				continue
-			}
-			if r.HeadBranch != "" && r.HeadBranch != baseBranch {
-				continue
-			}
-			if !matchesWorkflowPath(r.Path, workflows) {
-				continue
-			}
-			matchedAny = true
-			if r.Status != "queued" && r.Status != "in_progress" && r.Status != "waiting" {
-				continue
-			}
-			if err := e.forge.CancelActionRun(ctx, owner, repo, r.ID); err != nil {
-				e.logger.Warn("cancel superseded main CI run failed",
-					"repo", owner+"/"+repo, "run_id", r.ID, "error", err)
-				continue
-			}
-			cancelled[r.ID] = true
-			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-				RepoFullName: owner + "/" + repo,
-				PRNumber:     prNumber,
-				Kind:         string(domain.QueueEventSupersededMainCICancelled),
-				HeadSHA:      mergeCommitSHA,
-				Message:      fmt.Sprintf("Cancelled intermediate %s push run #%d (%s) while queue still has waiting PRs", baseBranch, r.RunNumber, r.Path),
-			})
-		}
-		if matchedAny && len(cancelled) > 0 {
+		if e.cancelMatchingMainRuns(ctx, owner, repo, baseBranch, mergeCommitSHA, prNumber, workflows, runs, cancelled) && len(cancelled) > 0 {
 			return
 		}
 	}
+}
+
+func waitForCancelPoll(ctx context.Context, wait time.Duration) bool {
+	if wait <= 0 {
+		return true
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(wait):
+		return true
+	}
+}
+
+func (e *Engine) cancelMatchingMainRuns(
+	ctx context.Context,
+	owner, repo, baseBranch, mergeCommitSHA string,
+	prNumber int,
+	workflows []string,
+	runs []forge.ActionRun,
+	cancelled map[int64]bool,
+) bool {
+	matchedAny := false
+	for _, r := range runs {
+		if cancelled[r.ID] || !isSupersededMainPushRun(r, baseBranch, mergeCommitSHA, workflows) {
+			continue
+		}
+		matchedAny = true
+		if !isRunActiveStatus(r.Status) {
+			continue
+		}
+		if err := e.forge.CancelActionRun(ctx, owner, repo, r.ID); err != nil {
+			e.logger.Warn("cancel superseded main CI run failed",
+				"repo", owner+"/"+repo, "run_id", r.ID, "error", err)
+			continue
+		}
+		cancelled[r.ID] = true
+		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
+			RepoFullName: owner + "/" + repo,
+			PRNumber:     prNumber,
+			Kind:         string(domain.QueueEventSupersededMainCICancelled),
+			HeadSHA:      mergeCommitSHA,
+			Message:      fmt.Sprintf("Cancelled intermediate %s push run #%d (%s) while queue still has waiting PRs", baseBranch, r.RunNumber, r.Path),
+		})
+	}
+	return matchedAny
+}
+
+func isSupersededMainPushRun(r forge.ActionRun, baseBranch, mergeCommitSHA string, workflows []string) bool {
+	if !strings.EqualFold(r.HeadSHA, mergeCommitSHA) || r.Event != "push" {
+		return false
+	}
+	if r.HeadBranch != "" && r.HeadBranch != baseBranch {
+		return false
+	}
+	return matchesWorkflowPath(r.Path, workflows)
+}
+
+func isRunActiveStatus(status string) bool {
+	return status == "queued" || status == "in_progress" || status == "waiting"
 }
 
 func matchesWorkflowPath(runPath string, workflows []string) bool {

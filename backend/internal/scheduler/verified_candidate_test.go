@@ -146,14 +146,14 @@ func TestPendingVerifiedAttemptSurvivesMethodAndHeadChange(t *testing.T) {
 	eng = NewEngine(st, ff, pm, nil, eng.logger)
 	eng.stepMerging(ctx, "lab", "game", ff.repos[testVerifiedRepo],
 		domain.EffectivePolicy{GlobalPolicy: domain.GlobalPolicy{MergeMethod: "squash"}},
-		mustOpenVerifiedItem(t, eng, ctx), *ff.pulls[testVerifiedRepo+"#1"], forge.Branch{Name: "main", CommitID: "base"})
-	it := mustOpenVerifiedItem(t, eng, ctx)
+		mustOpenVerifiedItem(ctx, t, eng), *ff.pulls[testVerifiedRepo+"#1"], forge.Branch{Name: "main", CommitID: "base"})
+	it := mustOpenVerifiedItem(ctx, t, eng)
 	if it.State != domain.StateMerging || it.MergeAttemptMethod != verifiedMergeMethod || it.HeadSHA != "older" || len(ff.mergeCalls) != 0 {
 		t.Fatalf("policy/head change must not consume previous intent, got %+v, calls=%v", it, ff.mergeCalls)
 	}
 }
 
-func mustOpenVerifiedItem(t *testing.T, eng *Engine, ctx context.Context) domain.QueueItem {
+func mustOpenVerifiedItem(ctx context.Context, t *testing.T, eng *Engine) domain.QueueItem {
 	t.Helper()
 	item, err := eng.store.GetOpenQueueItem(ctx, testVerifiedRepo, 1)
 	if err != nil || item == nil {
@@ -228,7 +228,7 @@ func TestPendingBatchSurvivesMemberDriftAndRejectsManualEject(t *testing.T) {
 		t.Fatalf("manual eject must preserve an unresolved candidate, got %v", err)
 	}
 	active, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
-	item := mustOpenVerifiedItem(t, eng, ctx)
+	item := mustOpenVerifiedItem(ctx, t, eng)
 	if err != nil || len(active) != 1 || active[0].State != domain.BatchMerging ||
 		item.HeadSHA != "old-head" || item.BatchID != batch.ID ||
 		len(ff.closedPulls) != 0 || len(ff.mergeCalls) != 0 {
@@ -257,7 +257,7 @@ func TestDryRunDoesNotDismissPendingSerialMerge(t *testing.T) {
 	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
 		t.Fatal(err)
 	}
-	item := mustOpenVerifiedItem(t, eng, ctx)
+	item := mustOpenVerifiedItem(ctx, t, eng)
 	if item.State != domain.StateMerging || item.MergeAttemptMethod != verifiedMergeMethod || len(ff.mergeCalls) != 0 {
 		t.Fatalf("enabling dry run must keep the previous merge intent, got %+v", item)
 	}
@@ -301,69 +301,71 @@ func TestVerifiedSingleCandidateHonorsDeleteBranchAfterMerge(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			gp := verifiedTestPolicy()
-			gp.DeleteBranchAfterMerge = tc.policyValue
-			eng, ff, _, st := newTestHarness(t, gp, nil)
-			protectVerifiedTestRepo(ff)
-			ff.addPR(testVerifiedRepo, forge.PullRequest{
-				Number:           1,
-				HeadBranch:       "behind",
-				HeadRepoFullName: testVerifiedRepo,
-				BaseRepoFullName: testVerifiedRepo,
-				HeadSHA:          "behind-sha",
-				MergeBase:        "old-base",
-				Labels:           []forge.Label{{ID: 1, Name: "merge-queue"}},
-			})
-			ff.branches[testVerifiedRepo+":behind"] = "behind-sha"
-			eng.WithGitBuilder(&fakeGitBuilder{fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
-				sha := req.BatchBranch + "-sha"
-				ff.branches[testVerifiedRepo+":"+req.BatchBranch] = sha
-				return gitops.BuildBatchResult{
-					BatchHeadSHA: sha,
-					Included:     []gitops.BuiltMember{{PRNumber: 1, HeadSHA: req.Items[0].HeadSHA, CommitSHA: sha}},
-				}, nil
-			}})
-
-			if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
-				t.Fatalf("reconcile 1 (build candidate): %v", err)
-			}
-			batches, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
-			if err != nil || len(batches) != 1 {
-				t.Fatalf("expected 1 active single-PR candidate, got %+v (%v)", batches, err)
-			}
-			batch := batches[0]
-			setRequiredPullJob(ff, batch.BatchPRNumber, batch.BatchHeadSHA)
-
-			if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
-				t.Fatalf("reconcile 2 (merge candidate, pending autodetect): %v", err)
-			}
-			if slices.Contains(ff.deletedBranches, "behind") {
-				t.Fatalf("must not delete member branch before forge confirms merge; deleted=%v", ff.deletedBranches)
-			}
-			active, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
-			if err != nil || len(active) != 1 || active[0].State != domain.BatchMerging {
-				t.Fatalf("expected candidate awaiting member autodetect in MERGING state, got %+v (%v)", active, err)
-			}
-
-			// Simulate Gitea autodetect_manual_merge marking the member PR merged.
-			ff.pulls[testVerifiedRepo+"#1"].Merged = true
-			ff.pulls[testVerifiedRepo+"#1"].State = "closed"
-
-			if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
-				t.Fatalf("reconcile 3 (finalize after autodetect): %v", err)
-			}
-			active, err = st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
-			if err != nil || len(active) != 0 {
-				t.Fatalf("expected candidate finalized with no active batches, got %+v (%v)", active, err)
-			}
-			if !slices.Contains(ff.deletedBranches, batch.BatchBranch) {
-				t.Fatalf("expected ephemeral candidate branch %q deleted, got %v", batch.BatchBranch, ff.deletedBranches)
-			}
-			gotDeleted := slices.Contains(ff.deletedBranches, "behind")
-			if gotDeleted != tc.wantDeleted {
-				t.Fatalf("member branch deleted=%v, want %v (deletedBranches=%v)", gotDeleted, tc.wantDeleted, ff.deletedBranches)
-			}
+			runVerifiedSingleCandidateDeleteBranchCase(t, tc.policyValue, tc.wantDeleted)
 		})
+	}
+}
+
+func runVerifiedSingleCandidateDeleteBranchCase(t *testing.T, policyValue string, wantDeleted bool) {
+	t.Helper()
+	ctx := context.Background()
+	gp := verifiedTestPolicy()
+	gp.DeleteBranchAfterMerge = policyValue
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	protectVerifiedTestRepo(ff)
+	ff.addPR(testVerifiedRepo, forge.PullRequest{
+		Number:           1,
+		HeadBranch:       "behind",
+		HeadRepoFullName: testVerifiedRepo,
+		BaseRepoFullName: testVerifiedRepo,
+		HeadSHA:          "behind-sha",
+		MergeBase:        "old-base",
+		Labels:           []forge.Label{{ID: 1, Name: "merge-queue"}},
+	})
+	ff.branches[testVerifiedRepo+":behind"] = "behind-sha"
+	eng.WithGitBuilder(&fakeGitBuilder{fn: func(_ context.Context, req gitops.BuildBatchRequest) (gitops.BuildBatchResult, error) {
+		sha := req.BatchBranch + "-sha"
+		ff.branches[testVerifiedRepo+":"+req.BatchBranch] = sha
+		return gitops.BuildBatchResult{
+			BatchHeadSHA: sha,
+			Included:     []gitops.BuiltMember{{PRNumber: 1, HeadSHA: req.Items[0].HeadSHA, CommitSHA: sha}},
+		}, nil
+	}})
+
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("reconcile 1 (build candidate): %v", err)
+	}
+	batches, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+	if err != nil || len(batches) != 1 {
+		t.Fatalf("expected 1 active single-PR candidate, got %+v (%v)", batches, err)
+	}
+	batch := batches[0]
+	setRequiredPullJob(ff, batch.BatchPRNumber, batch.BatchHeadSHA)
+
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("reconcile 2 (merge candidate, pending autodetect): %v", err)
+	}
+	if slices.Contains(ff.deletedBranches, "behind") {
+		t.Fatalf("must not delete member branch before forge confirms merge; deleted=%v", ff.deletedBranches)
+	}
+	active, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+	if err != nil || len(active) != 1 || active[0].State != domain.BatchMerging {
+		t.Fatalf("expected candidate awaiting member autodetect in MERGING state, got %+v (%v)", active, err)
+	}
+
+	ff.pulls[testVerifiedRepo+"#1"].Merged = true
+	ff.pulls[testVerifiedRepo+"#1"].State = "closed"
+
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("reconcile 3 (finalize after autodetect): %v", err)
+	}
+	if active, err = st.ListActiveBatchesByRepo(ctx, testVerifiedRepo); err != nil || len(active) != 0 {
+		t.Fatalf("expected candidate finalized with no active batches, got %+v (%v)", active, err)
+	}
+	if !slices.Contains(ff.deletedBranches, batch.BatchBranch) {
+		t.Fatalf("expected ephemeral candidate branch %q deleted, got %v", batch.BatchBranch, ff.deletedBranches)
+	}
+	if gotDeleted := slices.Contains(ff.deletedBranches, "behind"); gotDeleted != wantDeleted {
+		t.Fatalf("member branch deleted=%v, want %v (deletedBranches=%v)", gotDeleted, wantDeleted, ff.deletedBranches)
 	}
 }

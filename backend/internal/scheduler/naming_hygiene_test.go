@@ -38,37 +38,47 @@ func TestForgeReferenceHygiene(t *testing.T) {
 
 	fset := token.NewFileSet()
 	for _, dir := range dirs {
-		matches, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		if err != nil {
-			t.Fatalf("glob %s: %v", dir, err)
-		}
-		for _, path := range matches {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-			file, err := parser.ParseFile(fset, path, nil, 0)
-			if err != nil {
-				t.Fatalf("parse %s: %v", path, err)
-			}
-			ast.Inspect(file, func(n ast.Node) bool {
-				lit, ok := n.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					return true
-				}
-				val, err := strconv.Unquote(lit.Value)
-				if err != nil {
-					return true
-				}
-				for _, pat := range forbidden {
-					if strings.Contains(val, pat) {
-						pos := fset.Position(lit.Pos())
-						t.Errorf("%s:%d contains forbidden internal reference pattern %q in literal %q", pos.Filename, pos.Line, pat, val)
-					}
-				}
-				return true
-			})
-		}
+		inspectDirForgeReferenceHygiene(t, fset, dir, forbidden)
 	}
+}
+
+func inspectDirForgeReferenceHygiene(t *testing.T, fset *token.FileSet, dir string, forbidden []string) {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		t.Fatalf("glob %s: %v", dir, err)
+	}
+	for _, path := range matches {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		inspectFileForgeReferenceHygiene(t, fset, path, forbidden)
+	}
+}
+
+func inspectFileForgeReferenceHygiene(t *testing.T, fset *token.FileSet, path string, forbidden []string) {
+	t.Helper()
+	file, err := parser.ParseFile(fset, path, nil, 0)
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		lit, ok := n.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return true
+		}
+		val, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			return true
+		}
+		for _, pat := range forbidden {
+			if strings.Contains(val, pat) {
+				pos := fset.Position(lit.Pos())
+				t.Errorf("%s:%d contains forbidden internal reference pattern %q in literal %q", pos.Filename, pos.Line, pat, val)
+			}
+		}
+		return true
+	})
 }
 
 func TestCandidatePRNamingAndCommitTemplateHygiene(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
@@ -101,20 +102,7 @@ func (e *Engine) cancelQueuedPRCI(
 	activeSHAs map[string]bool,
 	queuedItems []domain.QueueItem,
 ) {
-	if len(queuedItems) == 0 {
-		return
-	}
-	queuedBySHA := make(map[string]domain.QueueItem, len(queuedItems))
-	for _, it := range queuedItems {
-		if it.BaseBranch != baseBranch || it.HeadSHA == "" {
-			continue
-		}
-		shaKey := strings.ToLower(it.HeadSHA)
-		if activeSHAs[shaKey] {
-			continue
-		}
-		queuedBySHA[shaKey] = it
-	}
+	queuedBySHA := indexQueuedItemsBySHA(baseBranch, activeSHAs, queuedItems)
 	if len(queuedBySHA) == 0 {
 		return
 	}
@@ -127,21 +115,8 @@ func (e *Engine) cancelQueuedPRCI(
 	fullName := owner + "/" + repo
 	now := e.now()
 	for _, r := range runs {
-		if r.Event != "pull_request" && r.Event != "pull_request_sync" {
-			continue
-		}
-		if r.Status != "queued" && r.Status != "in_progress" && r.Status != "waiting" {
-			continue
-		}
-		shaKey := strings.ToLower(strings.TrimSpace(r.HeadSHA))
-		if shaKey == "" || activeSHAs[shaKey] {
-			continue
-		}
-		item, ok := queuedBySHA[shaKey]
+		item, ok := e.preemptableQueuedRun(fullName, r, activeSHAs, queuedBySHA, now)
 		if !ok {
-			continue
-		}
-		if e.recentlyCancelledRun(fullName, r.ID, now) {
 			continue
 		}
 		if err := e.forge.CancelActionRun(ctx, owner, repo, r.ID); err != nil {
@@ -158,6 +133,42 @@ func (e *Engine) cancelQueuedPRCI(
 			Message:      fmt.Sprintf("Cancelled preempted PR #%d CI run #%d (%s) while active head/batch holds %s", item.PRNumber, r.RunNumber, r.Path, baseBranch),
 		})
 	}
+}
+
+func indexQueuedItemsBySHA(baseBranch string, activeSHAs map[string]bool, queuedItems []domain.QueueItem) map[string]domain.QueueItem {
+	queuedBySHA := make(map[string]domain.QueueItem, len(queuedItems))
+	for _, it := range queuedItems {
+		if it.BaseBranch != baseBranch || it.HeadSHA == "" {
+			continue
+		}
+		shaKey := strings.ToLower(it.HeadSHA)
+		if activeSHAs[shaKey] {
+			continue
+		}
+		queuedBySHA[shaKey] = it
+	}
+	return queuedBySHA
+}
+
+func (e *Engine) preemptableQueuedRun(
+	fullName string,
+	r forge.ActionRun,
+	activeSHAs map[string]bool,
+	queuedBySHA map[string]domain.QueueItem,
+	now time.Time,
+) (domain.QueueItem, bool) {
+	if r.Event != "pull_request" && r.Event != "pull_request_sync" {
+		return domain.QueueItem{}, false
+	}
+	if !isRunActiveStatus(r.Status) {
+		return domain.QueueItem{}, false
+	}
+	shaKey := strings.ToLower(strings.TrimSpace(r.HeadSHA))
+	if shaKey == "" || activeSHAs[shaKey] || e.recentlyCancelledRun(fullName, r.ID, now) {
+		return domain.QueueItem{}, false
+	}
+	item, ok := queuedBySHA[shaKey]
+	return item, ok
 }
 
 // retriggerPreemptedCI re-runs pull_request workflow runs for an up-to-date PR promoted to head

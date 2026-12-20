@@ -19,6 +19,34 @@ func TestMigration013_UpgradesLegacy001Through012Database(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")
 
+	seedLegacy012Database(ctx, t, dbPath)
+
+	// Trigger migration 013 via Open().
+	st, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("Open (applying migration 013): %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	assertMigration013BackupAndFKs(ctx, t, dbPath, st)
+	assertMigration013TableUUIDs(ctx, t, st)
+	alice, bob, sess61ID := assertMigration013ForeignKeyLinks(ctx, t, st)
+	assertMigration013SecurityAudits(ctx, t, st, alice, bob, sess61ID)
+
+	// 6. Post-migration store writes and queries work cleanly.
+	now := time.Now().UTC()
+	newItem, err := st.UpsertQueueItem(ctx, domain.QueueItem{
+		RepoFullName: "acme/app", PRNumber: 9, Title: "Post-013 PR",
+		BaseBranch: "main", HeadSHA: "h9", BaseSHA: "sha30", State: domain.StateQueued,
+		EnqueuedAt: now, StateEnteredAt: now,
+	})
+	if err != nil || !businessid.Valid(newItem.ID) || newItem.BatchID != "" {
+		t.Fatalf("post-migration UpsertQueueItem failed: %+v err=%v", newItem, err)
+	}
+}
+
+func seedLegacy012Database(ctx context.Context, t *testing.T, dbPath string) {
+	t.Helper()
 	rawDB, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatalf("open legacy sqlite: %v", err)
@@ -90,14 +118,10 @@ func TestMigration013_UpgradesLegacy001Through012Database(t *testing.T) {
 	if err := rawDB.Close(); err != nil {
 		t.Fatalf("close legacy db: %v", err)
 	}
+}
 
-	// Trigger migration 013 via Open().
-	st, err := Open(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("Open (applying migration 013): %v", err)
-	}
-	defer func() { _ = st.Close() }()
-
+func assertMigration013BackupAndFKs(ctx context.Context, t *testing.T, dbPath string, st *Store) {
+	t.Helper()
 	// 1. Pre-013 backup exists and contains legacy integer rows.
 	bakPath := dbPath + ".pre-013.bak"
 	info, err := os.Stat(bakPath)
@@ -115,17 +139,18 @@ func TestMigration013_UpgradesLegacy001Through012Database(t *testing.T) {
 	_ = bakDB.Close()
 
 	// 2. PRAGMA foreign_key_check must return 0 violations.
-	func() {
-		fkRows, qErr := st.db.QueryContext(ctx, `PRAGMA foreign_key_check`)
-		if qErr != nil {
-			t.Fatalf("PRAGMA foreign_key_check: %v", qErr)
-		}
-		defer func() { _ = fkRows.Close() }()
-		if fkRows.Next() {
-			t.Fatal("PRAGMA foreign_key_check reported foreign key violations after migration 013")
-		}
-	}()
+	fkRows, qErr := st.db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if qErr != nil {
+		t.Fatalf("PRAGMA foreign_key_check: %v", qErr)
+	}
+	defer func() { _ = fkRows.Close() }()
+	if fkRows.Next() {
+		t.Fatal("PRAGMA foreign_key_check reported foreign key violations after migration 013")
+	}
+}
 
+func assertMigration013TableUUIDs(ctx context.Context, t *testing.T, st *Store) {
+	t.Helper()
 	// 3. Every entity table PK satisfies businessid.Valid.
 	idQueries := map[string]string{
 		"users":               `SELECT id FROM users ORDER BY created_at ASC`,
@@ -139,34 +164,40 @@ func TestMigration013_UpgradesLegacy001Through012Database(t *testing.T) {
 		"cli_auth_requests":   `SELECT id FROM cli_auth_requests ORDER BY created_at ASC`,
 	}
 	for tbl, q := range idQueries {
-		func() {
-			rows, qErr := st.db.QueryContext(ctx, q)
-			if qErr != nil {
-				t.Fatalf("query %s ids: %v", tbl, qErr)
-			}
-			defer func() { _ = rows.Close() }()
-			var prev string
-			var count int
-			for rows.Next() {
-				var id string
-				if err := rows.Scan(&id); err != nil {
-					t.Fatalf("scan %s id: %v", tbl, err)
-				}
-				if !businessid.Valid(id) {
-					t.Fatalf("table %s has non-UUIDv7 id %q", tbl, id)
-				}
-				if prev != "" && id <= prev {
-					t.Fatalf("table %s did not preserve chronological UUIDv7 order: %q <= %q", tbl, id, prev)
-				}
-				prev = id
-				count++
-			}
-			if count == 0 {
-				t.Fatalf("table %s unexpectedly empty after migration", tbl)
-			}
-		}()
+		assertMonotonicTableUUIDs(ctx, t, st, tbl, q)
 	}
+}
 
+func assertMonotonicTableUUIDs(ctx context.Context, t *testing.T, st *Store, tbl, q string) {
+	t.Helper()
+	rows, qErr := st.db.QueryContext(ctx, q)
+	if qErr != nil {
+		t.Fatalf("query %s ids: %v", tbl, qErr)
+	}
+	defer func() { _ = rows.Close() }()
+	var prev string
+	var count int
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatalf("scan %s id: %v", tbl, err)
+		}
+		if !businessid.Valid(id) {
+			t.Fatalf("table %s has non-UUIDv7 id %q", tbl, id)
+		}
+		if prev != "" && id <= prev {
+			t.Fatalf("table %s did not preserve chronological UUIDv7 order: %q <= %q", tbl, id, prev)
+		}
+		prev = id
+		count++
+	}
+	if count == 0 {
+		t.Fatalf("table %s unexpectedly empty after migration", tbl)
+	}
+}
+
+func assertMigration013ForeignKeyLinks(ctx context.Context, t *testing.T, st *Store) (*domain.User, *domain.User, string) {
+	t.Helper()
 	// 4. Verify all 4 nullable FKs converted 0 -> NULL and preserved linked UUIDv7 references.
 	users, err := st.ListUsers(ctx)
 	if err != nil || len(users) != 2 {
@@ -185,6 +216,14 @@ func TestMigration013_UpgradesLegacy001Through012Database(t *testing.T) {
 		t.Fatalf("expected alice & bob with UUIDv7 IDs, got alice=%+v bob=%+v", alice, bob)
 	}
 
+	batch31ID := assertBatchAndItemFKLinks(ctx, t, st)
+	_ = batch31ID
+	sess61ID := assertSessionAndCLIFKLinks(ctx, t, st, bob.ID)
+	return alice, bob, sess61ID
+}
+
+func assertBatchAndItemFKLinks(ctx context.Context, t *testing.T, st *Store) string {
+	t.Helper()
 	var batch30ID, batch31ID string
 	var parent30, parent31 sql.NullString
 	if err := st.db.QueryRowContext(ctx, `SELECT id, parent_batch_id FROM queue_batches WHERE batch_pr_number = 100`).Scan(&batch30ID, &parent30); err != nil {
@@ -207,7 +246,11 @@ func TestMigration013_UpgradesLegacy001Through012Database(t *testing.T) {
 	if item40Batch.Valid || !item41Batch.Valid || item41Batch.String != batch31ID {
 		t.Fatalf("unexpected queue_items.batch_id links: pr1=%+v pr3=%+v want=%s", item40Batch, item41Batch, batch31ID)
 	}
+	return batch31ID
+}
 
+func assertSessionAndCLIFKLinks(ctx context.Context, t *testing.T, st *Store, bobID string) string {
+	t.Helper()
 	var sess60ID, sess61ID string
 	var rot60, rot61 sql.NullString
 	if err := st.db.QueryRowContext(ctx, `SELECT id, rotated_from_id FROM auth_sessions WHERE token_hash = 'sess-hash-60'`).Scan(&sess60ID, &rot60); err != nil {
@@ -227,10 +270,14 @@ func TestMigration013_UpgradesLegacy001Through012Database(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT approved_user_id FROM cli_auth_requests WHERE user_code = 'BBBB-2222'`).Scan(&cliApprovedUser); err != nil {
 		t.Fatalf("query cli approved: %v", err)
 	}
-	if cliPendingUser.Valid || !cliApprovedUser.Valid || cliApprovedUser.String != bob.ID {
-		t.Fatalf("unexpected cli_auth_requests.approved_user_id: pending=%+v approved=%+v want=%s", cliPendingUser, cliApprovedUser, bob.ID)
+	if cliPendingUser.Valid || !cliApprovedUser.Valid || cliApprovedUser.String != bobID {
+		t.Fatalf("unexpected cli_auth_requests.approved_user_id: pending=%+v approved=%+v want=%s", cliPendingUser, cliApprovedUser, bobID)
 	}
+	return sess61ID
+}
 
+func assertMigration013SecurityAudits(ctx context.Context, t *testing.T, st *Store, alice, bob *domain.User, sess61ID string) {
+	t.Helper()
 	// 5. Security audit logs remapped actor_id & target_id and kept append-only UPDATE trigger.
 	tokens, err := st.ListAPITokens(ctx, alice.ID)
 	if err != nil || len(tokens) != 1 {
@@ -251,31 +298,19 @@ func TestMigration013_UpgradesLegacy001Through012Database(t *testing.T) {
 			t.Fatalf("expected actor_id remapped to alice %s, got %q for %s", alice.ID, a.ActorID, a.Action)
 		}
 	}
-	if byAction["token.created"].TargetID != tokens[0].ID {
-		t.Fatalf("expected token target_id=%s, got %q", tokens[0].ID, byAction["token.created"].TargetID)
+	wantTargets := map[string]string{
+		"token.created":      tokens[0].ID,
+		"passkey.registered": passkeys[0].ID,
+		"user.updated":       bob.ID,
+		"session.revoked":    sess61ID,
 	}
-	if byAction["passkey.registered"].TargetID != passkeys[0].ID {
-		t.Fatalf("expected passkey target_id=%s, got %q", passkeys[0].ID, byAction["passkey.registered"].TargetID)
-	}
-	if byAction["user.updated"].TargetID != bob.ID {
-		t.Fatalf("expected user target_id=%s, got %q", bob.ID, byAction["user.updated"].TargetID)
-	}
-	if byAction["session.revoked"].TargetID != sess61ID {
-		t.Fatalf("expected session target_id=%s, got %q", sess61ID, byAction["session.revoked"].TargetID)
+	for action, want := range wantTargets {
+		if got := byAction[action].TargetID; got != want {
+			t.Fatalf("expected %s target_id=%s, got %q", action, want, got)
+		}
 	}
 
 	if _, err := st.db.ExecContext(ctx, `UPDATE security_audit_logs SET result = 'tampered' WHERE id = ?`, audits[0].ID); err == nil {
 		t.Fatal("expected trg_sec_audit_no_update trigger to reject UPDATE on security_audit_logs")
-	}
-
-	// 6. Post-migration store writes and queries work cleanly.
-	now := time.Now().UTC()
-	newItem, err := st.UpsertQueueItem(ctx, domain.QueueItem{
-		RepoFullName: "acme/app", PRNumber: 9, Title: "Post-013 PR",
-		BaseBranch: "main", HeadSHA: "h9", BaseSHA: "sha30", State: domain.StateQueued,
-		EnqueuedAt: now, StateEnteredAt: now,
-	})
-	if err != nil || !businessid.Valid(newItem.ID) || newItem.BatchID != "" {
-		t.Fatalf("post-migration UpsertQueueItem failed: %+v err=%v", newItem, err)
 	}
 }

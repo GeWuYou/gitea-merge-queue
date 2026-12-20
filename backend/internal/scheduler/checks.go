@@ -16,6 +16,7 @@ import (
 // CheckOutcome represents the evaluated CI verdict for an active head SHA.
 type CheckOutcome string
 
+// CheckOutcome values classify the evaluated CI status of a candidate commit.
 const (
 	ChecksPending CheckOutcome = "pending"
 	ChecksPassed  CheckOutcome = "passed"
@@ -43,27 +44,9 @@ func EvaluateChecks(
 	eff domain.EffectivePolicy,
 	now time.Time,
 ) (CheckEvaluation, error) {
-	var requiredContexts []string
-	switch eff.RequiredChecksMode {
-	case "branch_protection":
-		bps, err := client.ListBranchProtections(ctx, owner, repo)
-		if err != nil {
-			return CheckEvaluation{}, fmt.Errorf("list branch protections: %w", err)
-		}
-		for _, bp := range bps {
-			if !bp.EnableStatusCheck {
-				continue
-			}
-			pattern := bp.RuleName
-			if pattern == "" {
-				pattern = bp.BranchName
-			}
-			if matchBranchRule(pattern, baseBranch) {
-				requiredContexts = append(requiredContexts, bp.StatusCheckContexts...)
-			}
-		}
-	case "explicit":
-		requiredContexts = append(requiredContexts, eff.ExplicitRequiredChecks...)
+	requiredContexts, err := resolveRequiredCheckContexts(ctx, client, owner, repo, baseBranch, eff)
+	if err != nil {
+		return CheckEvaluation{}, err
 	}
 
 	combined, err := client.GetCombinedStatus(ctx, owner, repo, headSHA)
@@ -76,10 +59,61 @@ func EvaluateChecks(
 		runs = nil
 	}
 
-	// Build latest status per context (Gitea returns newest first; keep first seen per context).
+	statusByCtx, firstFailURL := indexLatestCommitStatuses(combined.Statuses)
+	// Filter Actions runs for this exact headSHA on pull_request events, keeping ONLY
+	// the latest run per workflow path so a fresh re-run supersedes earlier cancelled/failed attempts.
+	prRuns := latestPRRunsByWorkflow(runs, headSHA)
+
+	// Fast-fail on any failing or cancelled latest Actions run for this SHA.
+	if failEval, failed := findFailedActionRun(prRuns); failed {
+		return failEval, nil
+	}
+
+	// If explicit/branch-protection required contexts exist, verify every one of them strictly.
+	if len(requiredContexts) > 0 {
+		return evaluateRequiredContextChecks(requiredContexts, statusByCtx, prRuns, headObservedAt, eff, now), nil
+	}
+	return evaluateFallbackChecks(statusByCtx, prRuns, firstFailURL, headSHA, headObservedAt, actionsErr, eff, now), nil
+}
+
+func resolveRequiredCheckContexts(
+	ctx context.Context,
+	client forge.Client,
+	owner, repo, baseBranch string,
+	eff domain.EffectivePolicy,
+) ([]string, error) {
+	switch eff.RequiredChecksMode {
+	case "branch_protection":
+		bps, err := client.ListBranchProtections(ctx, owner, repo)
+		if err != nil {
+			return nil, fmt.Errorf("list branch protections: %w", err)
+		}
+		var required []string
+		for _, bp := range bps {
+			if !bp.EnableStatusCheck {
+				continue
+			}
+			pattern := bp.RuleName
+			if pattern == "" {
+				pattern = bp.BranchName
+			}
+			if matchBranchRule(pattern, baseBranch) {
+				required = append(required, bp.StatusCheckContexts...)
+			}
+		}
+		return required, nil
+	case "explicit":
+		return append([]string(nil), eff.ExplicitRequiredChecks...), nil
+	default:
+		return nil, nil
+	}
+}
+
+func indexLatestCommitStatuses(statuses []forge.CommitStatus) (map[string]forge.CommitStatus, string) {
+	// Gitea returns newest first; keep first seen per context.
 	statusByCtx := make(map[string]forge.CommitStatus)
 	var firstFailURL string
-	for _, st := range combined.Statuses {
+	for _, st := range statuses {
 		if _, exists := statusByCtx[st.Context]; !exists {
 			statusByCtx[st.Context] = st
 		}
@@ -87,89 +121,100 @@ func EvaluateChecks(
 			firstFailURL = st.TargetURL
 		}
 	}
+	return statusByCtx, firstFailURL
+}
 
-	// Filter Actions runs for this exact headSHA on pull_request events, keeping ONLY
-	// the latest run per workflow path so a fresh re-run supersedes earlier cancelled/failed attempts.
-	prRuns := latestPRRunsByWorkflow(runs, headSHA)
-
-	// Fast-fail on any failing or cancelled latest Actions run for this SHA.
+func findFailedActionRun(prRuns []forge.ActionRun) (CheckEvaluation, bool) {
 	for _, r := range prRuns {
 		if isFailedConclusion(r.Conclusion) {
 			return CheckEvaluation{
 				Outcome: ChecksFailed,
 				Summary: fmt.Sprintf("Actions run #%d (%s) concluded with %s", r.RunNumber, r.Path, r.Conclusion),
 				URL:     r.HTMLURL,
-			}, nil
+			}, true
 		}
 	}
+	return CheckEvaluation{}, false
+}
 
-	// If explicit/branch-protection required contexts exist, verify every one of them strictly.
-	if len(requiredContexts) > 0 {
-		var pending []string
-		var missing []string
-		var passURL string
-		for _, reqCtx := range requiredContexts {
-			st, ok := findStatus(statusByCtx, reqCtx)
-			if !ok {
-				missing = append(missing, reqCtx)
-				continue
-			}
-			if isFailureStatus(st.Status) {
-				return CheckEvaluation{
-					Outcome: ChecksFailed,
-					Summary: fmt.Sprintf("Required check %q failed (%s)", reqCtx, st.Status),
-					URL:     st.TargetURL,
-				}, nil
-			}
-			if !strings.EqualFold(st.Status, "success") {
-				pending = append(pending, fmt.Sprintf("%s=%s", reqCtx, st.Status))
-				if passURL == "" {
-					passURL = st.TargetURL
-				}
-				continue
-			}
-			if passURL == "" {
-				passURL = st.TargetURL
-			}
+func evaluateRequiredContextChecks(
+	requiredContexts []string,
+	statusByCtx map[string]forge.CommitStatus,
+	prRuns []forge.ActionRun,
+	headObservedAt time.Time,
+	eff domain.EffectivePolicy,
+	now time.Time,
+) CheckEvaluation {
+	var pending []string
+	var missing []string
+	var passURL string
+	for _, reqCtx := range requiredContexts {
+		st, ok := findStatus(statusByCtx, reqCtx)
+		if !ok {
+			missing = append(missing, reqCtx)
+			continue
 		}
-		if len(missing) > 0 {
-			if now.Sub(headObservedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
-				return CheckEvaluation{
-					Outcome: ChecksMissing,
-					Summary: fmt.Sprintf("Required checks did not appear within %ds: %s", eff.CIAppearTimeoutSec, strings.Join(missing, ", ")),
-				}, nil
-			}
+		if isFailureStatus(st.Status) {
 			return CheckEvaluation{
-				Outcome:            ChecksPending,
-				Summary:            fmt.Sprintf("Waiting for required checks to start: %s", strings.Join(missing, ", ")),
-				AwaitingAppearance: true,
-				URL:                passURL,
-			}, nil
+				Outcome: ChecksFailed,
+				Summary: fmt.Sprintf("Required check %q failed (%s)", reqCtx, st.Status),
+				URL:     st.TargetURL,
+			}
 		}
-		if len(pending) > 0 {
+		if passURL == "" {
+			passURL = st.TargetURL
+		}
+		if !strings.EqualFold(st.Status, "success") {
+			pending = append(pending, fmt.Sprintf("%s=%s", reqCtx, st.Status))
+		}
+	}
+	if len(missing) > 0 {
+		if now.Sub(headObservedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
 			return CheckEvaluation{
-				Outcome: ChecksPending,
-				Summary: fmt.Sprintf("Checks in progress: %s", strings.Join(pending, ", ")),
-				URL:     passURL,
-			}, nil
-		}
-		// Ensure no PR actions run is still actively running when required statuses appear green.
-		for _, r := range prRuns {
-			if r.Status == "queued" || r.Status == "in_progress" || r.Status == "waiting" {
-				return CheckEvaluation{
-					Outcome: ChecksPending,
-					Summary: fmt.Sprintf("Actions run #%d still %s", r.RunNumber, r.Status),
-					URL:     r.HTMLURL,
-				}, nil
+				Outcome: ChecksMissing,
+				Summary: fmt.Sprintf("Required checks did not appear within %ds: %s", eff.CIAppearTimeoutSec, strings.Join(missing, ", ")),
 			}
 		}
 		return CheckEvaluation{
-			Outcome: ChecksPassed,
-			Summary: fmt.Sprintf("All %d required check(s) passed", len(requiredContexts)),
-			URL:     passURL,
-		}, nil
+			Outcome:            ChecksPending,
+			Summary:            fmt.Sprintf("Waiting for required checks to start: %s", strings.Join(missing, ", ")),
+			AwaitingAppearance: true,
+			URL:                passURL,
+		}
 	}
+	if len(pending) > 0 {
+		return CheckEvaluation{
+			Outcome: ChecksPending,
+			Summary: fmt.Sprintf("Checks in progress: %s", strings.Join(pending, ", ")),
+			URL:     passURL,
+		}
+	}
+	// Ensure no PR actions run is still actively running when required statuses appear green.
+	for _, r := range prRuns {
+		if r.Status == "queued" || r.Status == "in_progress" || r.Status == "waiting" {
+			return CheckEvaluation{
+				Outcome: ChecksPending,
+				Summary: fmt.Sprintf("Actions run #%d still %s", r.RunNumber, r.Status),
+				URL:     r.HTMLURL,
+			}
+		}
+	}
+	return CheckEvaluation{
+		Outcome: ChecksPassed,
+		Summary: fmt.Sprintf("All %d required check(s) passed", len(requiredContexts)),
+		URL:     passURL,
+	}
+}
 
+func evaluateFallbackChecks(
+	statusByCtx map[string]forge.CommitStatus,
+	prRuns []forge.ActionRun,
+	firstFailURL, headSHA string,
+	headObservedAt time.Time,
+	actionsErr error,
+	eff domain.EffectivePolicy,
+	now time.Time,
+) CheckEvaluation {
 	// Fallback mode (no branch protection contexts configured or any_success mode):
 	// require at least one check to exist, zero failures, and zero pending runs/statuses.
 	for ctxName, st := range statusByCtx {
@@ -178,34 +223,47 @@ func EvaluateChecks(
 				Outcome: ChecksFailed,
 				Summary: fmt.Sprintf("Check %q failed (%s)", ctxName, st.Status),
 				URL:     firstFailURL,
-			}, nil
+			}
 		}
 	}
-
 	if len(statusByCtx) == 0 && len(prRuns) == 0 {
 		if now.Sub(headObservedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
 			return CheckEvaluation{
 				Outcome: ChecksMissing,
 				Summary: fmt.Sprintf("No CI checks or Actions runs appeared for %s within %ds", shortSHA(headSHA), eff.CIAppearTimeoutSec),
-			}, nil
+			}
 		}
 		return CheckEvaluation{
 			Outcome:            ChecksPending,
 			Summary:            "Waiting for CI checks to appear",
 			AwaitingAppearance: true,
 			EvidenceIncomplete: actionsErr != nil,
-		}, nil
+		}
 	}
-
 	for ctxName, st := range statusByCtx {
 		if !strings.EqualFold(st.Status, "success") {
 			return CheckEvaluation{
 				Outcome: ChecksPending,
 				Summary: fmt.Sprintf("Check %q is %s", ctxName, st.Status),
 				URL:     st.TargetURL,
-			}, nil
+			}
 		}
 	}
+	eval, done, lastURL := evaluateFallbackActionRuns(prRuns)
+	if done {
+		return eval
+	}
+	if lastURL == "" {
+		lastURL = firstNonEmptyStatusURL(statusByCtx)
+	}
+	return CheckEvaluation{
+		Outcome: ChecksPassed,
+		Summary: fmt.Sprintf("All checks passed (%d status, %d runs)", len(statusByCtx), len(prRuns)),
+		URL:     lastURL,
+	}
+}
+
+func evaluateFallbackActionRuns(prRuns []forge.ActionRun) (CheckEvaluation, bool, string) {
 	var lastURL string
 	for _, r := range prRuns {
 		if r.HTMLURL != "" && lastURL == "" {
@@ -216,29 +274,26 @@ func EvaluateChecks(
 				Outcome: ChecksPending,
 				Summary: fmt.Sprintf("Actions run #%d is %s", r.RunNumber, r.Status),
 				URL:     r.HTMLURL,
-			}, nil
+			}, true, lastURL
 		}
 		if !strings.EqualFold(r.Conclusion, "success") {
 			return CheckEvaluation{
 				Outcome: ChecksFailed,
 				Summary: fmt.Sprintf("Actions run #%d concluded with %q", r.RunNumber, r.Conclusion),
 				URL:     r.HTMLURL,
-			}, nil
+			}, true, lastURL
 		}
 	}
-	if lastURL == "" {
-		for _, st := range statusByCtx {
-			if st.TargetURL != "" {
-				lastURL = st.TargetURL
-				break
-			}
+	return CheckEvaluation{}, false, lastURL
+}
+
+func firstNonEmptyStatusURL(statusByCtx map[string]forge.CommitStatus) string {
+	for _, st := range statusByCtx {
+		if st.TargetURL != "" {
+			return st.TargetURL
 		}
 	}
-	return CheckEvaluation{
-		Outcome: ChecksPassed,
-		Summary: fmt.Sprintf("All checks passed (%d status, %d runs)", len(statusByCtx), len(prRuns)),
-		URL:     lastURL,
-	}, nil
+	return ""
 }
 
 func matchBranchRule(pattern, branch string) bool {

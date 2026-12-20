@@ -18,6 +18,29 @@ func TestMigration011BackfillAndAppendOnlyTrigger(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "migration011.db")
 
+	seedMigration010Database(ctx, t, dbPath)
+
+	// Re-open through Store.Open so migration 011 runs cleanly.
+	st, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("Store.Open with migration 011: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	// audit_events must retain ONLY pure queue transitions.
+	queueEvents, totalEvents, err := st.ListEvents(ctx, store.EventFilter{Limit: 50})
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if totalEvents != 1 || len(queueEvents) != 1 || queueEvents[0].Kind != "enqueued" {
+		t.Fatalf("expected only 1 enqueued queue event, got total=%d events=%+v", totalEvents, queueEvents)
+	}
+
+	assertMigration011SecurityAudits(ctx, t, st)
+}
+
+func seedMigration010Database(ctx context.Context, t *testing.T, dbPath string) {
+	t.Helper()
 	// Seed a database at migration 010 (before 011_split_queue_and_security_audit.sql).
 	db, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)")
 	if err != nil {
@@ -33,10 +56,7 @@ func TestMigration011BackfillAndAppendOnlyTrigger(t *testing.T) {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	now := time.Now().UTC().Truncate(time.Second)
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
-			continue
-		}
-		if entry.Name() >= "011_" {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") || entry.Name() >= "011_" {
 			continue
 		}
 		raw, err := migrationsFS.ReadFile("migrations/" + entry.Name())
@@ -73,23 +93,10 @@ func TestMigration011BackfillAndAppendOnlyTrigger(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
 
-	// Re-open through Store.Open so migration 011 runs cleanly.
-	st, err := Open(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("Store.Open with migration 011: %v", err)
-	}
-	defer func() { _ = st.Close() }()
-
-	// audit_events must retain ONLY pure queue transitions.
-	queueEvents, totalEvents, err := st.ListEvents(ctx, store.EventFilter{Limit: 50})
-	if err != nil {
-		t.Fatalf("ListEvents: %v", err)
-	}
-	if totalEvents != 1 || len(queueEvents) != 1 || queueEvents[0].Kind != "enqueued" {
-		t.Fatalf("expected only 1 enqueued queue event, got total=%d events=%+v", totalEvents, queueEvents)
-	}
-
+func assertMigration011SecurityAudits(ctx context.Context, t *testing.T, st *Store) {
+	t.Helper()
 	// security_audit_logs must receive all 4 migrated rows with normalized actions & results.
 	audits, totalAudits, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Limit: 50})
 	if err != nil {
@@ -131,6 +138,12 @@ func TestSecurityAuditFiltersAndEventQueriesAndEjectedCounts(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	base := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	seedAndAssertSecurityAuditFilters(ctx, t, st, base)
+	assertEventQueriesAndEjectedCounts(ctx, t, st, base)
+}
+
+func seedAndAssertSecurityAuditFilters(ctx context.Context, t *testing.T, st *Store, base time.Time) {
+	t.Helper()
 	entries := []domain.SecurityAuditLog{
 		{
 			Category: domain.AuditCategoryAuth, Action: domain.AuditActionOAuthLogin,
@@ -157,29 +170,24 @@ func TestSecurityAuditFiltersAndEventQueriesAndEjectedCounts(t *testing.T) {
 		}
 	}
 
-	// Category filter.
 	got, total, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Category: "auth"})
 	if err != nil || total != 2 || len(got) != 2 {
 		t.Fatalf("category=auth expected 2, got total=%d len=%d err=%v", total, len(got), err)
 	}
-	// Action + Result filter.
 	got, total, err = st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Action: "auth.token_replay_revoked", Result: "denied"})
 	if err != nil || total != 1 || got[0].RequestID != "req-2" {
 		t.Fatalf("action+result filter failed: total=%d got=%+v err=%v", total, got, err)
 	}
-	// Case-insensitive actor filter.
 	got, total, err = st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Actor: "alice"})
 	if err != nil || total != 1 || got[0].ActorName != "Alice" {
 		t.Fatalf("actor filter failed: total=%d got=%+v err=%v", total, got, err)
 	}
-	// Free-text query + time window.
 	since := base.Add(30 * time.Minute)
 	until := base.Add(90 * time.Minute)
 	got, total, err = st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Query: "replayed", Since: &since, Until: &until})
 	if err != nil || total != 1 || got[0].Action != domain.AuditActionTokenReplayRevoked {
 		t.Fatalf("query+window filter failed: total=%d got=%+v err=%v", total, got, err)
 	}
-	// PruneSecurityAudits removes only older records.
 	if err := st.PruneSecurityAudits(ctx, base.Add(90*time.Minute)); err != nil {
 		t.Fatalf("PruneSecurityAudits: %v", err)
 	}
@@ -187,7 +195,10 @@ func TestSecurityAuditFiltersAndEventQueriesAndEjectedCounts(t *testing.T) {
 	if err != nil || total != 1 || got[0].Action != domain.AuditActionPolicyGlobalUpdated {
 		t.Fatalf("expected 1 record remaining after prune, got total=%d got=%+v err=%v", total, got, err)
 	}
+}
 
+func assertEventQueriesAndEjectedCounts(ctx context.Context, t *testing.T, st *Store, base time.Time) {
+	t.Helper()
 	// ListEvents: exact match with "/", substring match without "/", and since/until bounds.
 	_ = st.AppendEvent(ctx, domain.AuditEvent{RepoFullName: "GeWuYou/CoreGrid", PRNumber: 1, Kind: "enqueued", Message: "a", CreatedAt: base})
 	_ = st.AppendEvent(ctx, domain.AuditEvent{RepoFullName: "GeWuYou/MergeRail", PRNumber: 2, Kind: "merged", Message: "b", CreatedAt: base.Add(2 * time.Hour)})

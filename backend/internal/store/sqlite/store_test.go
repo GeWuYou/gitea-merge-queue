@@ -198,6 +198,27 @@ func TestMigration002LegacyBackfillAndWebhookTelemetry(t *testing.T) {
 	}
 }
 
+func mustCreatePasskeyTestUser(ctx context.Context, t *testing.T, st *Store, username, displayName, extID, role string) domain.User {
+	t.Helper()
+	u, err := st.UpsertUserByExternal(ctx, domain.User{
+		Username:    username,
+		DisplayName: displayName,
+		Source:      "gitea_oauth",
+		ExternalID:  extID,
+	}, role)
+	if err != nil {
+		t.Fatalf("create %s: %v", username, err)
+	}
+	return u
+}
+
+func assertPasskeyCount(ctx context.Context, t *testing.T, st *Store, want int) {
+	t.Helper()
+	if cnt, err := st.CountPasskeys(ctx); err != nil || cnt != want {
+		t.Fatalf("expected %d passkeys, got cnt=%d err=%v", want, cnt, err)
+	}
+}
+
 func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "passkeys.db"))
@@ -206,28 +227,10 @@ func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 
-	alice, err := st.UpsertUserByExternal(ctx, domain.User{
-		Username:    "alice",
-		DisplayName: "Alice",
-		Source:      "gitea_oauth",
-		ExternalID:  "101",
-	}, "admin")
-	if err != nil {
-		t.Fatalf("create alice: %v", err)
-	}
-	bob, err := st.UpsertUserByExternal(ctx, domain.User{
-		Username:    "bob",
-		DisplayName: "Bob",
-		Source:      "gitea_oauth",
-		ExternalID:  "102",
-	}, "viewer")
-	if err != nil {
-		t.Fatalf("create bob: %v", err)
-	}
+	alice := mustCreatePasskeyTestUser(ctx, t, st, "alice", "Alice", "101", "admin")
+	bob := mustCreatePasskeyTestUser(ctx, t, st, "bob", "Bob", "102", "viewer")
 
-	if cnt, err := st.CountPasskeys(ctx); err != nil || cnt != 0 {
-		t.Fatalf("expected 0 passkeys initially, got cnt=%d err=%v", cnt, err)
-	}
+	assertPasskeyCount(ctx, t, st, 0)
 
 	pk, err := st.CreatePasskey(ctx, domain.PasskeyCredential{
 		UserID:          alice.ID,
@@ -245,9 +248,7 @@ func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
 		t.Fatalf("CreatePasskey: %+v err=%v", pk, err)
 	}
 
-	if cnt, err := st.CountPasskeys(ctx); err != nil || cnt != 1 {
-		t.Fatalf("expected 1 passkey, got cnt=%d err=%v", cnt, err)
-	}
+	assertPasskeyCount(ctx, t, st, 1)
 	fetched, err := st.GetPasskeyByCredentialID(ctx, "cred-abc-123")
 	if err != nil || fetched == nil || fetched.Username != "alice" || !fetched.BackupState {
 		t.Fatalf("GetPasskeyByCredentialID: %+v err=%v", fetched, err)
@@ -281,9 +282,7 @@ func TestPasskeyCRUDAndOwnershipIsolation(t *testing.T) {
 	if err := st.DeletePasskey(ctx, pk.ID, bob.ID, true); err != nil {
 		t.Fatalf("admin DeletePasskey: %v", err)
 	}
-	if cnt, err := st.CountPasskeys(ctx); err != nil || cnt != 0 {
-		t.Fatalf("expected 0 passkeys after delete, got cnt=%d err=%v", cnt, err)
-	}
+	assertPasskeyCount(ctx, t, st, 0)
 }
 
 func TestUpsertKnownRepoTrackingChangeIgnoresLastSeenOnlyUpdates(t *testing.T) {

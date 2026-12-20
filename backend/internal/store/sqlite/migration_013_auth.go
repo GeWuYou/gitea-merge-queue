@@ -31,10 +31,10 @@ func rebuildUsers013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps *migra
 	}
 
 	type row struct {
-		oldID                                                               int64
-		username, displayName, avatarURL, email, source, externalID, role   string
-		disabled                                                            int
-		createdAt, updatedAt, lastLoginAt, accessEnc, refreshEnc, tokenExp  string
+		oldID                                                              int64
+		username, displayName, avatarURL, email, source, externalID, role  string
+		disabled                                                           int
+		createdAt, updatedAt, lastLoginAt, accessEnc, refreshEnc, tokenExp string
 	}
 	var all []row
 	if err := func() error {
@@ -237,6 +237,11 @@ func rebuildUserPasskeys013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps
 	return err
 }
 
+type authSessionRow013 struct {
+	oldID, oldUserID, oldRotatedFrom                                                int64
+	familyID, tokenHash, consumed, revoked, exp, ua, ip, crt, kind, client, cap, sc string
+}
+
 func rebuildAuthSessions013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps *migration013Maps) error {
 	if _, err := tx.ExecContext(ctx, `
 		CREATE TABLE auth_sessions_v7 (
@@ -259,54 +264,74 @@ func rebuildAuthSessions013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps
 		return err
 	}
 
-	type row struct {
-		oldID, oldUserID, oldRotatedFrom                                                int64
-		familyID, tokenHash, consumed, revoked, exp, ua, ip, crt, kind, client, cap, sc string
-	}
-	var all []row
-	if err := func() error {
-		rows, err := tx.QueryContext(ctx, `
-			SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at,
-			       expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json
-			FROM auth_sessions ORDER BY id ASC`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var r row
-			if err := rows.Scan(&r.oldID, &r.familyID, &r.oldUserID, &r.tokenHash, &r.oldRotatedFrom,
-				&r.consumed, &r.revoked, &r.exp, &r.ua, &r.ip, &r.crt, &r.kind, &r.client, &r.cap, &r.sc); err != nil {
-				return err
-			}
-			all = append(all, r)
-		}
-		return rows.Err()
-	}(); err != nil {
+	all, err := loadLegacyAuthSessions013(ctx, tx)
+	if err != nil {
 		return err
 	}
+	if err := assignAuthSessionIDs013(all, gen, maps); err != nil {
+		return err
+	}
+	if err := insertAuthSessions013(ctx, tx, all, maps); err != nil {
+		return err
+	}
+	for _, ddl := range []string{
+		`DROP TABLE auth_sessions`,
+		`ALTER TABLE auth_sessions_v7 RENAME TO auth_sessions`,
+		`CREATE INDEX IF NOT EXISTS idx_auth_sessions_family ON auth_sessions(family_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)`,
+	} {
+		if _, err := tx.ExecContext(ctx, ddl); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
-	// Pass 1: assign IDs and canonical family_id UUIDv7s.
+func loadLegacyAuthSessions013(ctx context.Context, tx *sql.Tx) ([]authSessionRow013, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, family_id, user_id, token_hash, rotated_from_id, consumed_at, revoked_at,
+		       expires_at, user_agent, ip, created_at, session_kind, client_name, role_cap, scopes_json
+		FROM auth_sessions ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var all []authSessionRow013
+	for rows.Next() {
+		var r authSessionRow013
+		if err := rows.Scan(&r.oldID, &r.familyID, &r.oldUserID, &r.tokenHash, &r.oldRotatedFrom,
+			&r.consumed, &r.revoked, &r.exp, &r.ua, &r.ip, &r.crt, &r.kind, &r.client, &r.cap, &r.sc); err != nil {
+			return nil, err
+		}
+		all = append(all, r)
+	}
+	return all, rows.Err()
+}
+
+func assignAuthSessionIDs013(all []authSessionRow013, gen *v7Mapper, maps *migration013Maps) error {
 	for _, r := range all {
 		newID, err := gen.next(r.crt)
 		if err != nil {
 			return err
 		}
 		maps.sessions[r.oldID] = newID
-		if _, seen := maps.families[r.familyID]; !seen {
-			if identifier.ValidV7(r.familyID) {
-				maps.families[r.familyID] = r.familyID
-			} else {
-				famUUID, err := gen.next(r.crt)
-				if err != nil {
-					return err
-				}
-				maps.families[r.familyID] = famUUID
-			}
+		if _, seen := maps.families[r.familyID]; seen {
+			continue
 		}
+		if identifier.ValidV7(r.familyID) {
+			maps.families[r.familyID] = r.familyID
+			continue
+		}
+		famUUID, err := gen.next(r.crt)
+		if err != nil {
+			return err
+		}
+		maps.families[r.familyID] = famUUID
 	}
+	return nil
+}
 
-	// Pass 2: insert rows with mapped self-FK rotated_from_id (0 -> NULL).
+func insertAuthSessions013(ctx context.Context, tx *sql.Tx, all []authSessionRow013, maps *migration013Maps) error {
 	for _, r := range all {
 		userUUID, ok := maps.users[r.oldUserID]
 		if !ok {
@@ -323,17 +348,7 @@ func rebuildAuthSessions013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `DROP TABLE auth_sessions`); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `ALTER TABLE auth_sessions_v7 RENAME TO auth_sessions`); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_auth_sessions_family ON auth_sessions(family_id)`); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)`)
-	return err
+	return nil
 }
 
 func rebuildCLIAuthRequests013(ctx context.Context, tx *sql.Tx, gen *v7Mapper, maps *migration013Maps) error {
