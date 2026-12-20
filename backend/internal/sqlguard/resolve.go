@@ -166,51 +166,66 @@ func (fa *funcAnalyzer) isEmbedFSReadFileCall(expr ast.Expr) bool {
 
 func (fa *funcAnalyzer) inspect(seenQueries map[string]bool, report *SourceReport, addFinding func(string), checkWildcard func(string, token.Pos)) {
 	ast.Inspect(fa.fn.Body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		line := fa.fset.Position(call.Pos()).Line
-		if fa.isFmtSprintf(sel) && len(call.Args) > 0 {
-			if templates, ok := fa.resolveExprs(call.Args[0], fa.file.pkg, fa.file.imports, map[string]bool{}, 0); ok {
-				for _, tmpl := range templates {
-					if unsafeSQLFormat(tmpl) {
-						addFinding(fmt.Sprintf("%s:%d SQL002: fmt.Sprintf must not construct SQL; use static SQL with ? bind parameters", fa.file.path, line))
-						break
-					}
-				}
-			}
-			return true
-		}
-
-		queryArg, isSQLCall := fa.sqlCallQueryArg(call, sel)
-		if !isSQLCall {
-			return true
-		}
-		values, ok := fa.resolveExprs(queryArg, fa.file.pkg, fa.file.imports, map[string]bool{}, 0)
-		if !ok {
-			addFinding(fmt.Sprintf("%s:%d SQL002: %s query must be statically assembled without fmt.Sprintf or dynamic string concatenation", fa.file.path, line, sel.Sel.Name))
-			return true
-		}
-		for _, val := range values {
-			if val == "" {
-				continue
-			}
-			checkWildcard(val, call.Pos())
-			if isSQLStatement(sqlTokens(val)) {
-				key := fa.file.path + "\x00" + val
-				if !seenQueries[key] {
-					seenQueries[key] = true
-					report.Queries = append(report.Queries, Query{Path: fa.file.path, Line: line, SQL: val})
-				}
-			}
+		if call, ok := node.(*ast.CallExpr); ok {
+			fa.inspectCall(call, seenQueries, report, addFinding, checkWildcard)
 		}
 		return true
 	})
+}
+
+func (fa *funcAnalyzer) inspectCall(call *ast.CallExpr, seenQueries map[string]bool, report *SourceReport, addFinding func(string), checkWildcard func(string, token.Pos)) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return
+	}
+	line := fa.fset.Position(call.Pos()).Line
+	if fa.isFmtSprintf(sel) {
+		fa.checkFmtSprintfCall(call, line, addFinding)
+		return
+	}
+	queryArg, isSQLCall := fa.sqlCallQueryArg(call, sel)
+	if !isSQLCall {
+		return
+	}
+	values, ok := fa.resolveExprs(queryArg, fa.file.pkg, fa.file.imports, map[string]bool{}, 0)
+	if !ok {
+		addFinding(fmt.Sprintf("%s:%d SQL002: %s query must be statically assembled without fmt.Sprintf or dynamic string concatenation", fa.file.path, line, sel.Sel.Name))
+		return
+	}
+	fa.recordResolvedQueries(values, call.Pos(), line, seenQueries, report, checkWildcard)
+}
+
+func (fa *funcAnalyzer) checkFmtSprintfCall(call *ast.CallExpr, line int, addFinding func(string)) {
+	if len(call.Args) == 0 {
+		return
+	}
+	templates, ok := fa.resolveExprs(call.Args[0], fa.file.pkg, fa.file.imports, map[string]bool{}, 0)
+	if !ok {
+		return
+	}
+	for _, tmpl := range templates {
+		if unsafeSQLFormat(tmpl) {
+			addFinding(fmt.Sprintf("%s:%d SQL002: fmt.Sprintf must not construct SQL; use static SQL with ? bind parameters", fa.file.path, line))
+			return
+		}
+	}
+}
+
+func (fa *funcAnalyzer) recordResolvedQueries(values []string, pos token.Pos, line int, seenQueries map[string]bool, report *SourceReport, checkWildcard func(string, token.Pos)) {
+	for _, val := range values {
+		if val == "" {
+			continue
+		}
+		checkWildcard(val, pos)
+		if !isSQLStatement(sqlTokens(val)) {
+			continue
+		}
+		key := fa.file.path + "\x00" + val
+		if !seenQueries[key] {
+			seenQueries[key] = true
+			report.Queries = append(report.Queries, Query{Path: fa.file.path, Line: line, SQL: val})
+		}
+	}
 }
 
 func (fa *funcAnalyzer) isFmtSprintf(sel *ast.SelectorExpr) bool {
@@ -375,35 +390,40 @@ func (fa *funcAnalyzer) resolveSliceExpr(expr ast.Expr, selfName, pkg string, im
 	}
 	switch v := expr.(type) {
 	case *ast.CompositeLit:
-		if !isStringSliceType(v.Type) {
-			return nil, false
-		}
-		var out []string
-		for _, elt := range v.Elts {
-			vals, ok := fa.resolveExprs(elt, pkg, imports, visiting, depth+1)
-			if !ok {
-				return nil, false
-			}
-			out = append(out, vals...)
-		}
-		return out, true
+		return fa.resolveSliceCompositeLit(v, pkg, imports, visiting, depth+1)
 	case *ast.CallExpr:
-		if isStringSliceType(v.Fun) && len(v.Args) == 1 {
-			if id, ok := v.Args[0].(*ast.Ident); ok && id.Name == "nil" {
-				return nil, true
-			}
-		}
-		if id, ok := v.Fun.(*ast.Ident); ok && id.Name == "append" && len(v.Args) >= 1 {
-			return fa.resolveAppendCall(v, selfName, pkg, imports, visiting, depth+1)
-		}
+		return fa.resolveSliceCallExpr(v, selfName, pkg, imports, visiting, depth+1)
 	case *ast.Ident:
-		if v.Name == "nil" {
-			return nil, true
-		}
-		if selfName != "" && v.Name == selfName {
+		if v.Name == "nil" || (selfName != "" && v.Name == selfName) {
 			return nil, true
 		}
 		return fa.resolveSliceIdent(v.Name, pkg, imports, visiting, depth+1)
+	}
+	return nil, false
+}
+
+func (fa *funcAnalyzer) resolveSliceCompositeLit(lit *ast.CompositeLit, pkg string, imports map[string]string, visiting map[string]bool, depth int) ([]string, bool) {
+	if !isStringSliceType(lit.Type) {
+		return nil, false
+	}
+	var out []string
+	for _, elt := range lit.Elts {
+		vals, ok := fa.resolveExprs(elt, pkg, imports, visiting, depth)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, vals...)
+	}
+	return out, true
+}
+
+func (fa *funcAnalyzer) resolveSliceCallExpr(call *ast.CallExpr, selfName, pkg string, imports map[string]string, visiting map[string]bool, depth int) ([]string, bool) {
+	if isStringSliceType(call.Fun) && len(call.Args) == 1 {
+		id, ok := call.Args[0].(*ast.Ident)
+		return nil, ok && id.Name == "nil"
+	}
+	if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "append" && len(call.Args) >= 1 {
+		return fa.resolveAppendCall(call, selfName, pkg, imports, visiting, depth)
 	}
 	return nil, false
 }

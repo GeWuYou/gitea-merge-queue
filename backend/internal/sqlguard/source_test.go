@@ -73,10 +73,7 @@ func badWildcards(ctx context.Context, db *sql.DB) {
 	}
 }
 
-func TestInspectSources_SQL002DynamicAndSprintfAcrossPackages(t *testing.T) {
-	root := t.TempDir()
-	writeProjectFile(t, root, "go.mod", "module example.com/testmod\n\ngo 1.26\n")
-	writeProjectFile(t, root, "internal/handler/bad_sql.go", `package handler
+const badSQLHandlerFixture = `package handler
 
 import (
 	"context"
@@ -108,8 +105,9 @@ func badQueries(ctx context.Context, db *sql.DB, userID string, dynamicSQL strin
 	raw, _ := os.ReadFile("/tmp/untrusted.sql")
 	_, _ = db.ExecContext(ctx, string(raw))
 }
-`)
-	writeProjectFile(t, root, "cmd/tool/main.go", `package main
+`
+
+const badSQLCmdFixture = `package main
 
 import (
 	"database/sql"
@@ -120,7 +118,13 @@ func run(db *sql.DB, name string) {
 	_ = fmt.Sprintf("UPDATE users SET name = '%s'", name)
 	_, _ = db.Exec("DELETE FROM users WHERE name = " + name)
 }
-`)
+`
+
+func TestInspectSources_SQL002DynamicAndSprintfAcrossPackages(t *testing.T) {
+	root := t.TempDir()
+	writeProjectFile(t, root, "go.mod", "module example.com/testmod\n\ngo 1.26\n")
+	writeProjectFile(t, root, "internal/handler/bad_sql.go", badSQLHandlerFixture)
+	writeProjectFile(t, root, "cmd/tool/main.go", badSQLCmdFixture)
 
 	report, err := sqlguard.InspectSources(root)
 	if err != nil {
@@ -148,23 +152,7 @@ func run(db *sql.DB, name string) {
 	}
 }
 
-func TestInspectSources_AllowsSafePatternsAndExclusions(t *testing.T) {
-	root := t.TempDir()
-	writeProjectFile(t, root, "go.mod", "module example.com/testmod\n\ngo 1.26\n")
-	writeProjectFile(t, root, "internal/identifier/id.go", `package identifier
-
-const CheckExpr = "length(id) = 36"
-`)
-	writeProjectFile(t, root, "internal/store/consts.go", `package store
-
-import "example.com/testmod/internal/identifier"
-
-const (
-	userCols  = "id, username"
-	uuidPKCol = "id TEXT PRIMARY KEY CHECK (" + identifier.CheckExpr + ")"
-)
-`)
-	writeProjectFile(t, root, "internal/store/safe.go", `package store
+const safeQueriesFixture = `package store
 
 import (
 	"context"
@@ -226,24 +214,31 @@ func safeQueries(ctx context.Context, db *sql.DB, c *gin.Context, r *http.Reques
 	_ = c.Query(userID)
 	_ = r.URL.Query().Get("state")
 }
+`
+
+func writeSafeProjectFixtures(t *testing.T, root string) {
+	t.Helper()
+	writeProjectFile(t, root, "go.mod", "module example.com/testmod\n\ngo 1.26\n")
+	writeProjectFile(t, root, "internal/identifier/id.go", "package identifier\n\nconst CheckExpr = \"length(id) = 36\"\n")
+	writeProjectFile(t, root, "internal/store/consts.go", `package store
+
+import "example.com/testmod/internal/identifier"
+
+const (
+	userCols  = "id, username"
+	uuidPKCol = "id TEXT PRIMARY KEY CHECK (" + identifier.CheckExpr + ")"
+)
 `)
-	// Excluded paths must not trigger findings.
-	writeProjectFile(t, root, "internal/store/safe_test.go", `package store
-import "database/sql"
-func badInTest(db *sql.DB, x string) { _, _ = db.Exec("SELECT * FROM users WHERE id = " + x) }
-`)
-	writeProjectFile(t, root, "internal/api/generated/gen.go", `package generated
-import "database/sql"
-func badInGen(db *sql.DB, x string) { _, _ = db.Exec("SELECT * FROM users WHERE id = " + x) }
-`)
-	writeProjectFile(t, root, "internal/idguard/guard.go", `package idguard
-import "database/sql"
-func badInIDGuard(db *sql.DB, q string) { _, _ = db.Exec("PRAGMA table_info(" + q + ")") }
-`)
-	writeProjectFile(t, root, "internal/sqlguard/self.go", `package sqlguard
-import "database/sql"
-func badInSelf(db *sql.DB, x string) { _, _ = db.Exec("SELECT * FROM users WHERE id = " + x) }
-`)
+	writeProjectFile(t, root, "internal/store/safe.go", safeQueriesFixture)
+}
+
+func TestInspectSources_AllowsSafePatternsAndExclusions(t *testing.T) {
+	root := t.TempDir()
+	writeSafeProjectFixtures(t, root)
+	writeProjectFile(t, root, "internal/store/safe_test.go", "package store\nimport \"database/sql\"\nfunc badInTest(db *sql.DB, x string) { _, _ = db.Exec(\"SELECT * FROM users WHERE id = \" + x) }\n")
+	writeProjectFile(t, root, "internal/api/generated/gen.go", "package generated\nimport \"database/sql\"\nfunc badInGen(db *sql.DB, x string) { _, _ = db.Exec(\"SELECT * FROM users WHERE id = \" + x) }\n")
+	writeProjectFile(t, root, "internal/idguard/guard.go", "package idguard\nimport \"database/sql\"\nfunc badInIDGuard(db *sql.DB, q string) { _, _ = db.Exec(\"PRAGMA table_info(\" + q + \")\") }\n")
+	writeProjectFile(t, root, "internal/sqlguard/self.go", "package sqlguard\nimport \"database/sql\"\nfunc badInSelf(db *sql.DB, x string) { _, _ = db.Exec(\"SELECT * FROM users WHERE id = \" + x) }\n")
 
 	report, err := sqlguard.InspectSources(root)
 	if err != nil {

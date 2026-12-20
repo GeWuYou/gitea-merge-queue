@@ -155,15 +155,14 @@ paths:
 	}
 }
 
-func TestValidateFile_StyleRulesFail(t *testing.T) {
-	cases := []struct {
-		name        string
-		spec        string
-		wantContain string
-	}{
-		{
-			name: "non_lower_camel_operation_id",
-			spec: `openapi: 3.0.3
+var styleRuleTestCases = []struct {
+	name        string
+	spec        string
+	wantContain string
+}{
+	{
+		name: "non_lower_camel_operation_id",
+		spec: `openapi: 3.0.3
 info:
   title: Example API
   version: 1.0.0
@@ -176,11 +175,11 @@ paths:
         '200':
           description: OK
 `,
-			wantContain: "lowerCamelCase operationId",
-		},
-		{
-			name: "duplicate_operation_id",
-			spec: `openapi: 3.0.3
+		wantContain: "lowerCamelCase operationId",
+	},
+	{
+		name: "duplicate_operation_id",
+		spec: `openapi: 3.0.3
 info:
   title: Example API
   version: 1.0.0
@@ -200,11 +199,11 @@ paths:
         '200':
           description: OK
 `,
-			wantContain: "same operation id",
-		},
-		{
-			name: "non_v1_path",
-			spec: `openapi: 3.0.3
+		wantContain: "same operation id",
+	},
+	{
+		name: "non_v1_path",
+		spec: `openapi: 3.0.3
 info:
   title: Example API
   version: 1.0.0
@@ -217,11 +216,11 @@ paths:
         '200':
           description: OK
 `,
-			wantContain: "/api/v1/",
-		},
-		{
-			name: "missing_summary",
-			spec: `openapi: 3.0.3
+		wantContain: "/api/v1/",
+	},
+	{
+		name: "missing_summary",
+		spec: `openapi: 3.0.3
 info:
   title: Example API
   version: 1.0.0
@@ -233,11 +232,12 @@ paths:
         '200':
           description: OK
 `,
-			wantContain: "non-empty summary",
-		},
-	}
+		wantContain: "non-empty summary",
+	},
+}
 
-	for _, tc := range cases {
+func TestValidateFile_StyleRulesFail(t *testing.T) {
+	for _, tc := range styleRuleTestCases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			spec := writeTempSpec(t, dir, "openapi.yaml", tc.spec)
