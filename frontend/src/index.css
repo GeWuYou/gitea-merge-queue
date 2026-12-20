@@ -140,6 +140,301 @@ body {
   background: color-mix(in srgb, var(--app-fg-muted) 56%, transparent);
 }
 
+/* Motion keyframes */
+@keyframes app-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes app-fade-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes app-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes app-dialog-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+}
+
+@keyframes app-drawer-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes app-drawer-out-left {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes app-popover-in-top {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes app-popover-in-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes app-popover-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(4px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes app-popover-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes app-popover-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes app-tab-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes app-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes app-toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+@keyframes app-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+
+  60% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Radix overlays, drawers, popovers, tabs, and toasts */
+.app-overlay-backdrop[data-state='open'] {
+  animation: app-fade-in var(--app-motion-ui) var(--app-motion-easing) forwards;
+}
+
+.app-overlay-backdrop[data-state='closed'] {
+  animation: app-fade-out var(--app-motion-fast) var(--app-motion-easing-exit) forwards;
+}
+
+.app-dialog-motion[data-state='open'] {
+  animation: app-dialog-in var(--app-motion-panel) var(--app-motion-easing) forwards;
+}
+
+.app-dialog-motion[data-state='closed'] {
+  animation: app-dialog-out var(--app-motion-ui) var(--app-motion-easing-exit) forwards;
+}
+
+.app-drawer-motion-left[data-state='open'] {
+  animation: app-drawer-in-left var(--app-motion-panel) var(--app-motion-easing) forwards;
+}
+
+.app-drawer-motion-left[data-state='closed'] {
+  animation: app-drawer-out-left var(--app-motion-ui) var(--app-motion-easing-exit) forwards;
+}
+
+.app-popover-motion:is([data-state='open'], [data-state='delayed-open'], [data-state='instant-open']) {
+  animation: app-popover-in-bottom var(--app-motion-ui) var(--app-motion-easing) forwards;
+}
+
+.app-popover-motion:is([data-state='open'], [data-state='delayed-open'], [data-state='instant-open'])[data-side='top'] {
+  animation-name: app-popover-in-top;
+}
+
+.app-popover-motion:is([data-state='open'], [data-state='delayed-open'], [data-state='instant-open'])[data-side='bottom'] {
+  animation-name: app-popover-in-bottom;
+}
+
+.app-popover-motion:is([data-state='open'], [data-state='delayed-open'], [data-state='instant-open'])[data-side='left'] {
+  animation-name: app-popover-in-left;
+}
+
+.app-popover-motion:is([data-state='open'], [data-state='delayed-open'], [data-state='instant-open'])[data-side='right'] {
+  animation-name: app-popover-in-right;
+}
+
+.app-popover-motion[data-state='closed'] {
+  animation: app-popover-out var(--app-motion-fast) var(--app-motion-easing-exit) forwards;
+}
+
+.app-tab-panel[data-state='active'] {
+  animation: app-tab-panel-in var(--app-motion-ui) var(--app-motion-easing);
+}
+
+.app-toast-enter {
+  animation: app-toast-in var(--app-motion-panel) var(--app-motion-easing) forwards;
+}
+
+.app-toast-exit {
+  animation: app-toast-out var(--app-motion-ui) var(--app-motion-easing-exit) forwards;
+}
+
+.app-pop-in {
+  animation: app-pop-in var(--app-motion-emphasis) var(--app-motion-easing);
+}
+
+/* Accessible CSS Grid disclosure */
+.app-collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--app-motion-panel) var(--app-motion-easing),
+    opacity var(--app-motion-ui) var(--app-motion-easing),
+    visibility 0s linear var(--app-motion-panel);
+}
+
+.app-collapsible[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--app-motion-panel) var(--app-motion-easing),
+    opacity var(--app-motion-ui) var(--app-motion-easing),
+    visibility 0s linear 0s;
+}
+
+.app-collapsible-inner {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Pointer press feedback & modality focus hygiene */
+[data-app-pressing='true'] {
+  transform: scale(var(--app-motion-press-scale));
+  transition-duration: var(--app-motion-fast);
+}
+
+[data-app-pointer-modality='true'] :focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app-hover-lift {
+    transition:
+      transform var(--app-motion-ui) var(--app-motion-easing),
+      box-shadow var(--app-motion-ui) var(--app-motion-easing),
+      border-color var(--app-motion-color) var(--app-motion-easing);
+  }
+
+  .app-hover-lift:hover:not(:disabled, [data-app-pressing='true']) {
+    transform: translateY(var(--app-motion-hover-lift));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
