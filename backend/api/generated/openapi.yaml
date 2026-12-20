@@ -1044,6 +1044,91 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResult'
+  /api/v1/naming/catalog:
+    get:
+      tags: [policies]
+      operationId: getNamingCatalog
+      summary: Get effective naming templates, provenance, allowlisted variables, presets, and reference registry
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: repo
+          in: query
+          required: false
+          description: Optional repository full name (owner/repo) to resolve 4-layer effective templates
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Naming catalog and resolved templates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamingCatalogResponse'
+        '400':
+          description: Invalid repository query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/naming/preview:
+    post:
+      tags: [policies]
+      operationId: previewNaming
+      summary: Validate and preview a naming template without mutating policy state
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NamingPreviewRequest'
+      responses:
+        '200':
+          description: Preview rendering result or structured validation errors
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamingPreviewResponse'
+        '400':
+          description: Malformed request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/naming:
+    patch:
+      tags: [policies]
+      operationId: updateNaming
+      summary: Validate, dry-run diff, or persist global or per-repository naming templates
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateNamingRequest'
+      responses:
+        '200':
+          description: Naming update result (or dry-run diff)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateNamingResponse'
+        '400':
+          description: Structured naming validation error or invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamingValidationErrorResponse'
+        '409':
+          description: Global policy version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/queues/{owner}/{repo}/batch/abort:
     post:
       tags: [queues]
@@ -2759,6 +2844,8 @@ components:
           type: integer
           minimum: 1
           maximum: 4
+        naming:
+          $ref: '#/components/schemas/NamingTemplates'
         labels:
           $ref: '#/components/schemas/LabelConfig'
         hold_labels:
@@ -2864,6 +2951,8 @@ components:
           minimum: 1
           maximum: 4
           nullable: true
+        naming:
+          $ref: '#/components/schemas/NamingTemplates'
         updated_at:
           type: string
           format: date-time
@@ -3626,3 +3715,421 @@ components:
           format: int64
         error:
           type: string
+    NamingSlot:
+      type: string
+      enum:
+        - candidate_pr_title
+        - merge_commit_title
+        - merge_commit_body
+        - squash_commit_title
+        - squash_commit_body
+    NamingSource:
+      type: string
+      enum:
+        - default
+        - global
+        - toml
+        - override
+    RegistryStatus:
+      type: string
+      enum:
+        - active
+        - reserved
+        - frozen
+    CandidateKind:
+      type: string
+      enum:
+        - batch
+        - train
+        - single
+    NamingTemplates:
+      type: object
+      properties:
+        candidate_pr_title:
+          type: string
+          nullable: true
+        merge_commit_title:
+          type: string
+          nullable: true
+        merge_commit_body:
+          type: string
+          nullable: true
+        squash_commit_title:
+          type: string
+          nullable: true
+        squash_commit_body:
+          type: string
+          nullable: true
+    ResolvedNamingSlot:
+      type: object
+      required:
+        - slot
+        - template
+        - default_template
+        - source
+      properties:
+        slot:
+          $ref: '#/components/schemas/NamingSlot'
+        template:
+          type: string
+        default_template:
+          type: string
+        source:
+          $ref: '#/components/schemas/NamingSource'
+        raw_global:
+          type: string
+          nullable: true
+        raw_toml:
+          type: string
+          nullable: true
+        raw_override:
+          type: string
+          nullable: true
+    NamingSlotSpec:
+      type: object
+      required:
+        - slot
+        - label
+        - description
+        - default_template
+        - required_variables
+        - allowed_variables
+        - max_length
+        - allow_empty
+        - allow_newlines
+        - applies_to
+      properties:
+        slot:
+          $ref: '#/components/schemas/NamingSlot'
+        label:
+          type: string
+        description:
+          type: string
+        default_template:
+          type: string
+        required_variables:
+          type: array
+          items:
+            type: string
+        allowed_variables:
+          type: array
+          items:
+            type: string
+        max_length:
+          type: integer
+        allow_empty:
+          type: boolean
+        allow_newlines:
+          type: boolean
+        applies_to:
+          type: string
+    NamingVariableSpec:
+      type: object
+      required:
+        - key
+        - name
+        - example
+        - description
+        - allowed_slots
+        - sanitized
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        example:
+          type: string
+        description:
+          type: string
+        allowed_slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamingSlot'
+        sanitized:
+          type: boolean
+    NamingPreset:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - templates
+        - examples
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        templates:
+          $ref: '#/components/schemas/NamingTemplates'
+        examples:
+          type: object
+          additionalProperties:
+            type: string
+    RefRegistryEntry:
+      type: object
+      required:
+        - prefix
+        - entity
+        - status
+        - id_source
+        - description
+        - example
+      properties:
+        prefix:
+          type: string
+        entity:
+          type: string
+        status:
+          $ref: '#/components/schemas/RegistryStatus'
+        id_source:
+          type: string
+        description:
+          type: string
+        example:
+          type: string
+    CandidateKindEntry:
+      type: object
+      required:
+        - kind
+        - status
+        - description
+      properties:
+        kind:
+          type: string
+        status:
+          $ref: '#/components/schemas/RegistryStatus'
+        description:
+          type: string
+    FrozenIdentifierEntry:
+      type: object
+      required:
+        - identifier
+        - kind
+        - description
+      properties:
+        identifier:
+          type: string
+        kind:
+          type: string
+        description:
+          type: string
+    NamingCatalogResponse:
+      type: object
+      required:
+        - scope
+        - effective
+        - slots
+        - variables
+        - presets
+        - refs
+        - candidate_kinds
+        - frozen_identifiers
+      properties:
+        scope:
+          type: string
+          enum: [global, repo]
+        repo:
+          type: string
+        effective:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResolvedNamingSlot'
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamingSlotSpec'
+        variables:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamingVariableSpec'
+        presets:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamingPreset'
+        refs:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefRegistryEntry'
+        candidate_kinds:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateKindEntry'
+        frozen_identifiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/FrozenIdentifierEntry'
+    NamingPreviewRequest:
+      type: object
+      required:
+        - slot
+        - template
+      properties:
+        slot:
+          $ref: '#/components/schemas/NamingSlot'
+        template:
+          type: string
+        repo:
+          type: string
+        candidate_ref:
+          type: string
+        candidate_kind:
+          $ref: '#/components/schemas/CandidateKind'
+    NamingSampleContext:
+      type: object
+      required:
+        - ref
+        - kind
+        - base_branch
+        - member_prs
+        - pr_number
+        - title
+        - head_branch
+      properties:
+        ref:
+          type: string
+        kind:
+          type: string
+        base_branch:
+          type: string
+        member_prs:
+          type: array
+          items:
+            type: integer
+        pr_number:
+          type: integer
+        title:
+          type: string
+        head_branch:
+          type: string
+    NamingValidationError:
+      type: object
+      required:
+        - code
+        - slot
+        - offset
+        - message
+      properties:
+        code:
+          type: string
+        slot:
+          type: string
+        variable:
+          type: string
+        offset:
+          type: integer
+        message:
+          type: string
+        hint:
+          type: string
+        allowed_variables:
+          type: array
+          items:
+            type: string
+    NamingPreviewResponse:
+      type: object
+      required:
+        - valid
+        - slot
+        - rendered
+        - truncated
+        - sample_source
+        - sample_context
+        - errors
+      properties:
+        valid:
+          type: boolean
+        slot:
+          $ref: '#/components/schemas/NamingSlot'
+        rendered:
+          type: string
+        truncated:
+          type: boolean
+        sample_source:
+          type: string
+          enum: [live_candidate, builtin_sample]
+        sample_context:
+          $ref: '#/components/schemas/NamingSampleContext'
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamingValidationError'
+    UpdateNamingRequest:
+      type: object
+      required:
+        - scope
+      properties:
+        scope:
+          type: string
+          enum: [global, repo]
+        repo:
+          type: string
+        templates:
+          $ref: '#/components/schemas/NamingTemplates'
+        reset_slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamingSlot'
+        dry_run:
+          type: boolean
+    NamingSlotChange:
+      type: object
+      required:
+        - slot
+        - effective_after
+        - source_after
+        - preview
+      properties:
+        slot:
+          $ref: '#/components/schemas/NamingSlot'
+        before:
+          type: string
+          nullable: true
+        after:
+          type: string
+          nullable: true
+        effective_after:
+          type: string
+        source_after:
+          $ref: '#/components/schemas/NamingSource'
+        preview:
+          type: string
+    UpdateNamingResponse:
+      type: object
+      required:
+        - applied
+        - scope
+        - changes
+      properties:
+        applied:
+          type: boolean
+        scope:
+          type: string
+          enum: [global, repo]
+        repo:
+          type: string
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamingSlotChange'
+        policy_version:
+          type: integer
+    NamingValidationErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+        - errors
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        request_id:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamingValidationError'

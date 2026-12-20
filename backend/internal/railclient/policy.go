@@ -27,6 +27,7 @@ type PolicyPatch struct {
 	BatchFallbackStrategy  *string
 	BatchCommitStyle       *string
 	SpeculativeDepth       *int
+	Naming                 *generated.NamingTemplates
 	RepoAllowlist          *[]string
 	RepoDenylist           *[]string
 }
@@ -52,6 +53,7 @@ type RepoOverridePatch struct {
 	BatchFallbackStrategy   *string
 	BatchCommitStyle        *string
 	SpeculativeDepth        *int
+	Naming                  *generated.NamingTemplates
 }
 
 // PatchGlobalPolicy fetches the current GlobalPolicy, applies non-nil fields from patch,
@@ -114,6 +116,7 @@ func (c *Client) PatchGlobalPolicy(ctx context.Context, patch PolicyPatch) (gene
 			v := *patch.SpeculativeDepth
 			cur.SpeculativeDepth = &v
 		}
+		mergeNamingTemplatesDTO(&cur.Naming, patch.Naming)
 		if patch.RepoAllowlist != nil {
 			cur.RepoAllowlist = append([]string(nil), (*patch.RepoAllowlist)...)
 		}
@@ -221,5 +224,6 @@ func (c *Client) PatchRepoOverride(ctx context.Context, owner, repo string, patc
 		v := *patch.SpeculativeDepth
 		cur.SpeculativeDepth = &v
 	}
+	mergeNamingTemplatesDTO(&cur.Naming, patch.Naming)
 	return c.UpsertRepoOverride(ctx, owner, repo, cur)
 }

@@ -326,7 +326,7 @@ export async function refreshSessionOnce(): Promise<LoginResponse | null> {
   return outcome.status === 'ok' ? outcome.data : null
 }
 
-async function request<T>(path: string, init?: RequestInit, allowRefresh = true): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit, allowRefresh = true): Promise<T> {
   const pathname = path.split('?')[0]
   const canRefresh = allowRefresh && !NO_AUTO_REFRESH_PATHS.has(pathname)
 

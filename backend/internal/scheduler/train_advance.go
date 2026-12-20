@@ -70,7 +70,7 @@ func (e *Engine) recordDeferredMembers(
 			FromState:    string(domain.StateQueued),
 			ToState:      string(domain.StateQueued),
 			HeadSHA:      d.HeadSHA,
-			Message:      fmt.Sprintf("Deferred PR #%d from Batch #%d due to conflict with unmerged predecessor (%s); keeping in queue", d.PRNumber, batchID, d.Reason),
+			Message:      fmt.Sprintf("Deferred PR #%d from %s due to conflict with unmerged predecessor (%s); keeping in queue", d.PRNumber, domain.FormatCandidateRef(batchID), d.Reason),
 		})
 	}
 }
@@ -104,7 +104,7 @@ func (e *Engine) advanceTrailingBatch(
 	predOK, rootBaseSHA := e.validateTrainPredecessor(batch, branchBatches, itemByPR)
 	if !predOK {
 		e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR,
-			fmt.Sprintf("Speculative train predecessor for Batch #%d (slot %d) is no longer valid; rebuilding", batch.ID, batch.TrainPosition))
+			fmt.Sprintf("Speculative train predecessor for %s (slot %d) is no longer valid; rebuilding", domain.FormatCandidateRef(batch.ID), batch.TrainPosition))
 		return true
 	}
 	if rootBaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, rootBaseSHA) {
@@ -118,7 +118,7 @@ func (e *Engine) advanceTrailingBatch(
 		pr, open := prByNum[prNum]
 		if !tracked || !open || pr.BaseBranch != batch.BaseBranch || it.BatchID != batch.ID {
 			e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR,
-				fmt.Sprintf("Member PR #%d left queue while speculative Batch #%d was active; rebuilding", prNum, batch.ID))
+				fmt.Sprintf("Member PR #%d left queue while speculative %s was active; rebuilding", prNum, domain.FormatCandidateRef(batch.ID)))
 			return true
 		}
 		if !strings.EqualFold(pr.HeadSHA, it.HeadSHA) {
@@ -127,7 +127,7 @@ func (e *Engine) advanceTrailingBatch(
 			_ = e.store.UpdateQueueItem(ctx, it)
 			itemByPR[prNum] = it
 			e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR,
-				fmt.Sprintf("Member PR #%d changed to %s while speculative Batch #%d was active; rebuilding", prNum, shortSHA(pr.HeadSHA), batch.ID))
+				fmt.Sprintf("Member PR #%d changed to %s while speculative %s was active; rebuilding", prNum, shortSHA(pr.HeadSHA), domain.FormatCandidateRef(batch.ID)))
 			return true
 		}
 	}
@@ -157,7 +157,7 @@ func (e *Engine) advanceTrailingBatch(
 
 	for _, prNum := range batch.MemberPRs {
 		if it, ok := itemByPR[prNum]; ok {
-			it.LastCISummary = fmt.Sprintf("[Batch #%d] %s", batch.ID, summary)
+			it.LastCISummary = fmt.Sprintf("[%s] %s", domain.FormatCandidateRef(batch.ID), summary)
 			if eval.URL != "" {
 				it.LastCIURL = eval.URL
 			}
@@ -173,12 +173,12 @@ func (e *Engine) advanceTrailingBatch(
 	case ChecksPending:
 		if now.Sub(batch.StateEnteredAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
 			e.abortFailedTrailingBatch(ctx, owner, repo, batch, itemByPR,
-				fmt.Sprintf("Speculative Batch #%d CI timed out after %d minutes; requeuing until predecessor completes", batch.ID, eff.CITimeoutMin))
+				fmt.Sprintf("Speculative %s CI timed out after %d minutes; requeuing until predecessor completes", domain.FormatCandidateRef(batch.ID), eff.CITimeoutMin))
 			return true
 		}
 	case ChecksFailed, ChecksMissing:
 		e.abortFailedTrailingBatch(ctx, owner, repo, batch, itemByPR,
-			fmt.Sprintf("Speculative Batch #%d failed CI (%s); waiting for predecessor before isolated verification", batch.ID, eval.Summary))
+			fmt.Sprintf("Speculative %s failed CI (%s); waiting for predecessor before isolated verification", domain.FormatCandidateRef(batch.ID), eval.Summary))
 		return true
 	}
 	return false
@@ -259,15 +259,15 @@ func (e *Engine) ManualAbortBatch(ctx context.Context, owner, repo string) error
 	}
 	for _, b := range batches {
 		if b.State == domain.BatchBuilding && b.BatchHeadSHA != "" {
-			return fmt.Errorf("%w: batch #%d is awaiting candidate readback", domain.ErrVersionConflict, b.ID)
+			return fmt.Errorf("%w: %s is awaiting candidate readback", domain.ErrVersionConflict, domain.FormatCandidateRef(b.ID))
 		}
 		if b.State == domain.BatchMerging && b.LastError != "" {
-			return fmt.Errorf("%w: batch #%d has a pending merge intent", domain.ErrVersionConflict, b.ID)
+			return fmt.Errorf("%w: %s has a pending merge intent", domain.ErrVersionConflict, domain.FormatCandidateRef(b.ID))
 		}
 	}
 	for i := len(batches) - 1; i >= 0; i-- {
 		b := batches[i]
-		e.abortBatch(ctx, owner, repo, b, itemByPR, fmt.Sprintf("Manually aborted Batch #%d via console; switched members to serial queue", b.ID), true)
+		e.abortBatch(ctx, owner, repo, b, itemByPR, fmt.Sprintf("Manually aborted %s via console; switched members to serial queue", domain.FormatCandidateRef(b.ID)), true)
 	}
 	return nil
 }
