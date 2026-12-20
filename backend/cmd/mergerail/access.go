@@ -1,0 +1,351 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/GeWuYou/mergerail/internal/api/generated"
+)
+
+func runUsers(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	cli, err := makeClient(opts)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "list":
+		fs := flag.NewFlagSet("users list", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		res, err := cli.ListUsers(ctx)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, res)
+		}
+		if len(res.Users) == 0 {
+			outln(stdout, "No users found.")
+			return nil
+		}
+		for _, u := range res.Users {
+			outf(stdout, "%-36s %-18s role=%-8s disabled=%-5v source=%s\n",
+				u.ID, u.Username, u.Role, u.Disabled, u.Source)
+		}
+		return nil
+	case "update":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: mergerail users update <id> --role <viewer|operator|admin> [--disabled=true|false] [--json]")
+		}
+		id := strings.TrimSpace(args[1])
+		if id == "" {
+			return fmt.Errorf("invalid user id %q", args[1])
+		}
+		fs := flag.NewFlagSet("users update", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		role := fs.String("role", "", "Role: viewer|operator|admin")
+		disabledStr := fs.String("disabled", "", "true|false")
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		var disabledPtr *bool
+		if err := parseOptionalBool(*disabledStr, &disabledPtr); err != nil {
+			return fmt.Errorf("--disabled: %w", err)
+		}
+		roleVal := strings.TrimSpace(*role)
+		if roleVal == "" && disabledPtr == nil {
+			return fmt.Errorf("at least one of --role or --disabled is required")
+		}
+		var disabledVal bool
+		if disabledPtr != nil {
+			disabledVal = *disabledPtr
+		}
+		if roleVal == "" || disabledPtr == nil {
+			list, listErr := cli.ListUsers(ctx)
+			if listErr != nil {
+				return listErr
+			}
+			found := false
+			for _, u := range list.Users {
+				if u.ID == id {
+					if roleVal == "" {
+						roleVal = string(u.Role)
+					}
+					if disabledPtr == nil {
+						disabledVal = u.Disabled
+					}
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("user %s not found", id)
+			}
+		}
+		updated, err := cli.UpdateUser(ctx, id, generated.UpdateUserRequest{
+			Role:     generated.UserRole(roleVal),
+			Disabled: disabledVal,
+		})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, updated)
+		}
+		outf(stdout, "Updated user %s (%s): role=%s disabled=%v\n", updated.ID, updated.Username, updated.Role, updated.Disabled)
+		return nil
+	default:
+		return fmt.Errorf("unknown users subcommand %q (expected: list|update)", args[0])
+	}
+}
+
+func runSessions(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	cli, err := makeClient(opts)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "list":
+		fs := flag.NewFlagSet("sessions list", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		res, err := cli.ListAuthSessions(ctx)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, res)
+		}
+		if len(res.Sessions) == 0 {
+			outln(stdout, "No active sessions.")
+			return nil
+		}
+		for _, s := range res.Sessions {
+			kind := "web"
+			if s.SessionKind != nil && string(*s.SessionKind) != "" {
+				kind = string(*s.SessionKind)
+			}
+			curMark := ""
+			if s.Current {
+				curMark = " (current)"
+			}
+			outf(stdout, "%-36s %-16s kind=%-4s ip=%-15s expires=%s%s\n",
+				s.FamilyID, s.Username, kind, s.IP, s.ExpiresAt.Format("2006-01-02 15:04:05"), curMark)
+		}
+		return nil
+	case "revoke":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: mergerail sessions revoke <family-id> [--json]")
+		}
+		familyID := strings.TrimSpace(args[1])
+		if familyID == "" {
+			return fmt.Errorf("invalid session family id %q", args[1])
+		}
+		fs := flag.NewFlagSet("sessions revoke", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		res, err := cli.RevokeAuthSession(ctx, familyID)
+		if err != nil {
+			return err
+		}
+		return outputAction(stdout, *asJSON, res)
+	default:
+		return fmt.Errorf("unknown sessions subcommand %q (expected: list|revoke)", args[0])
+	}
+}
+
+func runTokens(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	cli, err := makeClient(opts)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "list":
+		fs := flag.NewFlagSet("tokens list", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		res, err := cli.ListAPITokens(ctx)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, res)
+		}
+		for _, t := range res.Tokens {
+			status := "active"
+			if t.RevokedAt != nil {
+				status = "revoked"
+			}
+			outf(stdout, "%-36s %-24s role=%-8s prefix=%-12s status=%-7s scopes=%v\n",
+				t.ID, t.Name, t.Role, t.TokenPrefix, status, t.Scopes)
+		}
+		return nil
+	case "create":
+		fs := flag.NewFlagSet("tokens create", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		name := fs.String("name", "", "Token name")
+		role := fs.String("role", "viewer", "Role: viewer|operator|admin")
+		scopesCSV := fs.String("scopes", "", "Optional comma-separated capability scopes")
+		expDays := fs.Int("expires-days", 90, "Expiration in days (0 = never)")
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if strings.TrimSpace(*name) == "" {
+			return fmt.Errorf("--name is required")
+		}
+		req := generated.CreateAPITokenRequest{
+			Name: strings.TrimSpace(*name),
+			Role: generated.UserRole(strings.TrimSpace(*role)),
+		}
+		if *expDays > 0 {
+			req.ExpiresInDays = expDays
+		}
+		if strings.TrimSpace(*scopesCSV) != "" {
+			sc := splitCSV(*scopesCSV)
+			req.Scopes = &sc
+		}
+		res, err := cli.CreateAPIToken(ctx, req)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, res)
+		}
+		outf(stdout, "Created token %s (%s, role=%s)\nToken (shown once): %s\n", res.Token.ID, res.Token.Name, res.Token.Role, res.PlainToken)
+		return nil
+	case "revoke":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: mergerail tokens revoke <id> [--json]")
+		}
+		id := strings.TrimSpace(args[1])
+		if id == "" {
+			return fmt.Errorf("invalid token id %q", args[1])
+		}
+		fs := flag.NewFlagSet("tokens revoke", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		res, err := cli.RevokeAPIToken(ctx, id)
+		if err != nil {
+			return err
+		}
+		return outputAction(stdout, *asJSON, res)
+	default:
+		return fmt.Errorf("unknown tokens subcommand %q (expected: list|create|revoke)", args[0])
+	}
+}
+
+func runPasskeys(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	cli, err := makeClient(opts)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "list":
+		fs := flag.NewFlagSet("passkeys list", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		res, err := cli.ListPasskeys(ctx)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, res)
+		}
+		if len(res.Passkeys) == 0 {
+			outln(stdout, "No passkeys registered.")
+			return nil
+		}
+		for _, pk := range res.Passkeys {
+			lastUsed := "never"
+			if pk.LastUsedAt != nil {
+				lastUsed = pk.LastUsedAt.Format("2006-01-02 15:04:05")
+			}
+			outf(stdout, "%-36s %-28s user=%-14s synced=%-5v last_used=%s\n",
+				pk.ID, pk.Name, pk.Username, pk.BackupState, lastUsed)
+		}
+		return nil
+	case "rename":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: mergerail passkeys rename <id> --name <new-name> [--json]")
+		}
+		id := strings.TrimSpace(args[1])
+		if id == "" {
+			return fmt.Errorf("invalid passkey id %q", args[1])
+		}
+		fs := flag.NewFlagSet("passkeys rename", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		name := fs.String("name", "", "New passkey display name (1..80 chars)")
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		if strings.TrimSpace(*name) == "" {
+			return fmt.Errorf("--name is required")
+		}
+		updated, err := cli.RenamePasskey(ctx, id, strings.TrimSpace(*name))
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return writeJSON(stdout, updated)
+		}
+		outf(stdout, "Renamed passkey %s to %q\n", updated.ID, updated.Name)
+		return nil
+	case "delete":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: mergerail passkeys delete <id> [--json]")
+		}
+		id := strings.TrimSpace(args[1])
+		if id == "" {
+			return fmt.Errorf("invalid passkey id %q", args[1])
+		}
+		fs := flag.NewFlagSet("passkeys delete", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		res, err := cli.DeletePasskey(ctx, id)
+		if err != nil {
+			return err
+		}
+		return outputAction(stdout, *asJSON, res)
+	default:
+		return fmt.Errorf("unknown passkeys subcommand %q (expected: list|rename|delete)", args[0])
+	}
+}

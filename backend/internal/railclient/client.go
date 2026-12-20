@@ -580,60 +580,6 @@ func (c *Client) DeleteRepoOverride(ctx context.Context, owner, repo string) (ge
 	return out, err
 }
 
-func (c *Client) ListPasskeys(ctx context.Context) (generated.PasskeyListResponse, error) {
-	var out generated.PasskeyListResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/auth/passkeys", nil, &out)
-	return out, err
-}
-
-func (c *Client) DeletePasskey(ctx context.Context, id string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/auth/passkeys/%s", url.PathEscape(strings.TrimSpace(id)))
-	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
-	return out, err
-}
-
-func (c *Client) ListEvents(ctx context.Context, repo, kind string, pr, limit, offset int) (generated.AuditEventListResponse, error) {
-	q := url.Values{}
-	if strings.TrimSpace(repo) != "" {
-		q.Set("repo", strings.TrimSpace(repo))
-	}
-	if strings.TrimSpace(kind) != "" {
-		q.Set("kind", strings.TrimSpace(kind))
-	}
-	if pr > 0 {
-		q.Set("pr", strconv.Itoa(pr))
-	}
-	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
-	}
-	if offset > 0 {
-		q.Set("offset", strconv.Itoa(offset))
-	}
-	var out generated.AuditEventListResponse
-	err := c.doJSON(ctx, http.MethodGet, withQuery("/api/v1/events", q), nil, &out)
-	return out, err
-}
-
-func (c *Client) ListAPITokens(ctx context.Context) (generated.APITokenListResponse, error) {
-	var out generated.APITokenListResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/auth/tokens", nil, &out)
-	return out, err
-}
-
-func (c *Client) CreateAPIToken(ctx context.Context, req generated.CreateAPITokenRequest) (generated.CreateAPITokenResponse, error) {
-	var out generated.CreateAPITokenResponse
-	err := c.doJSON(ctx, http.MethodPost, "/api/v1/auth/tokens", req, &out)
-	return out, err
-}
-
-func (c *Client) RevokeAPIToken(ctx context.Context, id string) (generated.ActionResult, error) {
-	var out generated.ActionResult
-	p := fmt.Sprintf("/api/v1/auth/tokens/%s", url.PathEscape(strings.TrimSpace(id)))
-	err := c.doJSON(ctx, http.MethodDelete, p, nil, &out)
-	return out, err
-}
-
 func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, out any) error {
 	var payload []byte
 	if reqBody != nil {

@@ -131,10 +131,20 @@ func dispatchCommand(ctx context.Context, opts globalOpts, cmd string, subArgs [
 		return runPools(ctx, opts, subArgs, stdout, stderr)
 	case "events":
 		return runEvents(ctx, opts, subArgs, stdout, stderr)
+	case "audit":
+		return runAudit(ctx, opts, subArgs, stdout, stderr)
+	case "users":
+		return runUsers(ctx, opts, subArgs, stdout, stderr)
+	case "sessions":
+		return runSessions(ctx, opts, subArgs, stdout, stderr)
 	case "tokens":
 		return runTokens(ctx, opts, subArgs, stdout, stderr)
 	case "passkeys":
 		return runPasskeys(ctx, opts, subArgs, stdout, stderr)
+	case "settings":
+		return runSettings(ctx, opts, subArgs, stdout, stderr)
+	case "server-update":
+		return runServerUpdate(ctx, opts, subArgs, stdout, stderr)
 	default:
 		return fmt.Errorf("unknown command %q (run `mergerail help`)", cmd)
 	}
@@ -182,11 +192,26 @@ func runHelp(ctx context.Context, opts globalOpts, args []string, stdout, stderr
 	case "pools":
 		outln(stdout, "Usage: mergerail pools <list|upsert|delete> [args...]")
 		return nil
+	case "audit":
+		outln(stdout, "Usage: mergerail audit list [--category --action --result --actor --q --cursor --limit --offset] [--json]")
+		return nil
+	case "users":
+		outln(stdout, "Usage: mergerail users <list|update> [args...]")
+		return nil
+	case "sessions":
+		outln(stdout, "Usage: mergerail sessions <list|revoke> [args...]")
+		return nil
 	case "tokens":
 		outln(stdout, "Usage: mergerail tokens <list|create|revoke> [args...]")
 		return nil
 	case "passkeys":
-		outln(stdout, "Usage: mergerail passkeys <list|delete> [args...]")
+		outln(stdout, "Usage: mergerail passkeys <list|rename|delete> [args...]")
+		return nil
+	case "settings":
+		outln(stdout, "Usage: mergerail settings <get|set|probe-forge|backup|notify-test> [args...]")
+		return nil
+	case "server-update":
+		outln(stdout, "Usage: mergerail server-update <info|check|apply|status> [args...]")
 		return nil
 	case "completion":
 		printCompletionUsage(stdout)
@@ -380,9 +405,29 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	case "list":
 		fs := flag.NewFlagSet("queues list", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		repoFilter := fs.String("repo", "", "Optional owner/repo to inspect a single repository queue")
 		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
+		}
+		if strings.TrimSpace(*repoFilter) != "" {
+			owner, repo, pErr := parseRepoArg(*repoFilter)
+			if pErr != nil {
+				return pErr
+			}
+			q, qErr := cli.GetRepoQueue(ctx, owner, repo)
+			if qErr != nil {
+				return qErr
+			}
+			if *asJSON {
+				return writeJSON(stdout, q)
+			}
+			outf(stdout, "%s (pool=%s, mode=%s, paused=%v, batch=%v): %d item(s)\n",
+				q.RepoFullName, q.PoolName, q.EnrollmentMode, q.Paused, boolVal(q.BatchEnabled), len(q.Items))
+			for _, it := range q.Items {
+				outf(stdout, "  #%-4d %-14s %-20s %s\n", it.PrNumber, it.State, strVal(it.Author), it.Title)
+			}
+			return nil
 		}
 		res, err := cli.ListQueues(ctx)
 		if err != nil {
@@ -760,182 +805,6 @@ func runPools(ctx context.Context, opts globalOpts, args []string, stdout, stder
 	}
 }
 
-func runEvents(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) > 0 && args[0] == "list" {
-		args = args[1:]
-	}
-	fs := flag.NewFlagSet("events", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	repo := fs.String("repo", "", "Filter owner/repo")
-	pr := fs.Int("pr", 0, "Filter PR number")
-	kind := fs.String("kind", "", "Filter event kind")
-	limit := fs.Int("limit", 30, "Limit")
-	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	cli, err := makeClient(opts)
-	if err != nil {
-		return err
-	}
-	res, err := cli.ListEvents(ctx, *repo, *kind, *pr, *limit, 0)
-	if err != nil {
-		return err
-	}
-	if *asJSON {
-		return writeJSON(stdout, res)
-	}
-	for _, ev := range res.Events {
-		outf(stdout, "%s  %-22s %-24s #%-4d %s\n",
-			ev.CreatedAt.Format("2006-01-02 15:04:05"), ev.Kind, ev.RepoFullName, ev.PrNumber, ev.Message)
-	}
-	return nil
-}
-
-func runTokens(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 {
-		args = []string{"list"}
-	}
-	cli, err := makeClient(opts)
-	if err != nil {
-		return err
-	}
-	switch args[0] {
-	case "list":
-		fs := flag.NewFlagSet("tokens list", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		res, err := cli.ListAPITokens(ctx)
-		if err != nil {
-			return err
-		}
-		if *asJSON {
-			return writeJSON(stdout, res)
-		}
-		for _, t := range res.Tokens {
-			status := "active"
-			if t.RevokedAt != nil {
-				status = "revoked"
-			}
-			outf(stdout, "%-36s %-24s role=%-8s prefix=%-12s status=%-7s scopes=%v\n",
-				t.ID, t.Name, t.Role, t.TokenPrefix, status, t.Scopes)
-		}
-		return nil
-	case "create":
-		fs := flag.NewFlagSet("tokens create", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		name := fs.String("name", "", "Token name")
-		role := fs.String("role", "viewer", "Role: viewer|operator|admin")
-		scopesCSV := fs.String("scopes", "", "Optional comma-separated capability scopes")
-		expDays := fs.Int("expires-days", 90, "Expiration in days (0 = never)")
-		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		if strings.TrimSpace(*name) == "" {
-			return fmt.Errorf("--name is required")
-		}
-		req := generated.CreateAPITokenRequest{
-			Name: strings.TrimSpace(*name),
-			Role: generated.UserRole(strings.TrimSpace(*role)),
-		}
-		if *expDays > 0 {
-			req.ExpiresInDays = expDays
-		}
-		if strings.TrimSpace(*scopesCSV) != "" {
-			sc := splitCSV(*scopesCSV)
-			req.Scopes = &sc
-		}
-		res, err := cli.CreateAPIToken(ctx, req)
-		if err != nil {
-			return err
-		}
-		if *asJSON {
-			return writeJSON(stdout, res)
-		}
-		outf(stdout, "Created token %s (%s, role=%s)\nToken (shown once): %s\n", res.Token.ID, res.Token.Name, res.Token.Role, res.PlainToken)
-		return nil
-	case "revoke":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: mergerail tokens revoke <id>")
-		}
-		id := strings.TrimSpace(args[1])
-		if id == "" {
-			return fmt.Errorf("invalid token id %q", args[1])
-		}
-		res, err := cli.RevokeAPIToken(ctx, id)
-		if err != nil {
-			return err
-		}
-		return outputAction(stdout, opts.JSONOut, res)
-	default:
-		return fmt.Errorf("unknown tokens subcommand %q", args[0])
-	}
-}
-
-func runPasskeys(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 {
-		args = []string{"list"}
-	}
-	cli, err := makeClient(opts)
-	if err != nil {
-		return err
-	}
-	switch args[0] {
-	case "list":
-		fs := flag.NewFlagSet("passkeys list", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		res, err := cli.ListPasskeys(ctx)
-		if err != nil {
-			return err
-		}
-		if *asJSON {
-			return writeJSON(stdout, res)
-		}
-		if len(res.Passkeys) == 0 {
-			outln(stdout, "No passkeys registered.")
-			return nil
-		}
-		for _, pk := range res.Passkeys {
-			lastUsed := "never"
-			if pk.LastUsedAt != nil {
-				lastUsed = pk.LastUsedAt.Format("2006-01-02 15:04:05")
-			}
-			outf(stdout, "%-36s %-28s user=%-14s synced=%-5v last_used=%s\n",
-				pk.ID, pk.Name, pk.Username, pk.BackupState, lastUsed)
-		}
-		return nil
-	case "delete":
-		if len(args) < 2 {
-			return fmt.Errorf("usage: mergerail passkeys delete <id> [--json]")
-		}
-		id := strings.TrimSpace(args[1])
-		if id == "" {
-			return fmt.Errorf("invalid passkey id %q", args[1])
-		}
-		fs := flag.NewFlagSet("passkeys delete", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-		if err := fs.Parse(args[2:]); err != nil {
-			return err
-		}
-		res, err := cli.DeletePasskey(ctx, id)
-		if err != nil {
-			return err
-		}
-		return outputAction(stdout, *asJSON, res)
-	default:
-		return fmt.Errorf("unknown passkeys subcommand %q (expected: list|delete)", args[0])
-	}
-}
-
 func parseRepoArg(arg string) (string, string, error) {
 	parts := strings.SplitN(strings.TrimSpace(arg), "/", 2)
 	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
@@ -982,11 +851,16 @@ Commands:
   repos      list | available | link | unlink | sync-labels | enable-batch-prereqs
   policy     get | set | repo (list | get | set | delete)
   naming     show | preview | set (AI-native reference registry & templates)
-  pools      list | upsert | delete
-  events     list audit events
-  tokens     list | create | revoke
-  passkeys   list | delete
-  mcp        Start built-in stdio MCP server (JSON-RPC 2.0)
+  pools          list | upsert | delete
+  events         list queue transition events (supports --cursor)
+  audit          list security & administrative audit logs (supports --cursor)
+  users          list | update
+  sessions       list | revoke
+  tokens         list | create | revoke
+  passkeys       list | rename | delete
+  settings       get | set | probe-forge | backup | notify-test
+  server-update  info | check | apply | status
+  mcp            Start built-in stdio MCP server (JSON-RPC 2.0)
   update     Update mergerail CLI to the latest verified release (aliases: upgrade, self-update)
   completion Generate shell completion scripts (bash | zsh | fish | powershell)
   version    Show build version

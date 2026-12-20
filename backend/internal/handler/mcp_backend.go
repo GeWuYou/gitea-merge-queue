@@ -146,36 +146,6 @@ func (b *mcpBackend) ListQueueHistory(ctx context.Context, repo, state string, l
 	return generated.QueueHistoryResponse{}, fmt.Errorf("unexpected response type %T", resp)
 }
 
-func (b *mcpBackend) ListEvents(ctx context.Context, repo, kind string, pr, limit, offset int) (generated.AuditEventListResponse, error) {
-	var params generated.ListEventsParams
-	if r := strings.TrimSpace(repo); r != "" {
-		params.Repo = &r
-	}
-	if k := strings.TrimSpace(kind); k != "" {
-		params.Kind = &k
-	}
-	if pr > 0 {
-		p := pr
-		params.Pr = &p
-	}
-	if limit > 0 {
-		l := limit
-		params.Limit = &l
-	}
-	if offset > 0 {
-		o := offset
-		params.Offset = &o
-	}
-	resp, err := b.srv.ListEvents(ctx, generated.ListEventsRequestObject{Params: params})
-	if err != nil {
-		return generated.AuditEventListResponse{}, formatMCPBackendErr(err)
-	}
-	if ok, isOK := resp.(generated.ListEvents200JSONResponse); isOK {
-		return generated.AuditEventListResponse(ok), nil
-	}
-	return generated.AuditEventListResponse{}, fmt.Errorf("unexpected response type %T", resp)
-}
-
 func (b *mcpBackend) ListRepos(ctx context.Context) (generated.RepoDiagnosticsListResponse, error) {
 	resp, err := b.srv.ListRepos(ctx, generated.ListReposRequestObject{})
 	if err != nil {

@@ -1,0 +1,287 @@
+{
+  "schemaVersion": 1,
+  "operations": {
+    "abortRepoBatch": {
+      "cli": "queues abort-batch",
+      "mcp": "mq_operate_queue"
+    },
+    "applySystemUpdate": {
+      "cli": "server-update apply",
+      "mcp": "mq_apply_server_update"
+    },
+    "checkSystemUpdate": {
+      "cli": "server-update check",
+      "mcp": "mq_check_server_update"
+    },
+    "createAPIToken": {
+      "cli": "tokens create",
+      "mcp": "mq_create_token"
+    },
+    "createSystemBackup": {
+      "cli": "settings backup",
+      "mcp": "mq_backup_database"
+    },
+    "deletePasskey": {
+      "cli": "passkeys delete",
+      "mcp": "mq_delete_passkey"
+    },
+    "deleteRepoOverride": {
+      "cli": "policy repo delete",
+      "mcp": "mq_delete_repo_override"
+    },
+    "deleteRunnerPool": {
+      "cli": "pools delete",
+      "mcp": "mq_delete_pool"
+    },
+    "ejectQueueItem": {
+      "cli": "queues eject",
+      "mcp": "mq_operate_queue"
+    },
+    "enableRepoBatchPrerequisites": {
+      "cli": "repos enable-batch-prereqs",
+      "mcp": "mq_operate_queue"
+    },
+    "getAnalytics": {
+      "cli": "analytics",
+      "mcp": "mq_get_analytics"
+    },
+    "getDiagnosticBrief": {
+      "cli": "diagnose",
+      "mcp": "mq_diagnose"
+    },
+    "getGlobalPolicy": {
+      "cli": "policy get",
+      "mcp": "mq_get_policy"
+    },
+    "getNamingCatalog": {
+      "cli": "naming show",
+      "mcp": "mq_get_naming"
+    },
+    "getOverview": {
+      "cli": "overview",
+      "mcp": "mq_get_overview"
+    },
+    "getQueueItemDiagnostics": {
+      "cli": "queues diagnose",
+      "mcp": "mq_get_queue_item_diagnostics"
+    },
+    "getRepoQueue": {
+      "cli": "queues list --repo",
+      "mcp": "mq_list_queues"
+    },
+    "getSystemSettings": {
+      "cli": "settings get",
+      "mcp": "mq_get_settings"
+    },
+    "getSystemUpdate": {
+      "cli": "server-update info",
+      "mcp": "mq_get_server_update"
+    },
+    "getSystemUpdateStatus": {
+      "cli": "server-update status",
+      "mcp": "mq_get_server_update_status"
+    },
+    "linkRepo": {
+      "cli": "repos link",
+      "mcp": "mq_link_repo"
+    },
+    "listAPITokens": {
+      "cli": "tokens list",
+      "mcp": "mq_list_tokens"
+    },
+    "listAuthSessions": {
+      "cli": "sessions list",
+      "mcp": "mq_list_sessions"
+    },
+    "listAvailableRepos": {
+      "cli": "repos available",
+      "mcp": "mq_list_available_repos"
+    },
+    "listEvents": {
+      "cli": "events",
+      "mcp": "mq_list_events"
+    },
+    "listPasskeys": {
+      "cli": "passkeys list",
+      "mcp": "mq_list_passkeys"
+    },
+    "listQueueHistory": {
+      "cli": "queues history",
+      "mcp": "mq_list_queue_history"
+    },
+    "listQueues": {
+      "cli": "queues list",
+      "mcp": "mq_list_queues"
+    },
+    "listRepoOverrides": {
+      "cli": "policy repo list",
+      "mcp": "mq_list_repo_overrides"
+    },
+    "listRepos": {
+      "cli": "repos list",
+      "mcp": "mq_list_repos"
+    },
+    "listRunnerPools": {
+      "cli": "pools list",
+      "mcp": "mq_list_pools"
+    },
+    "listSecurityAuditLogs": {
+      "cli": "audit list",
+      "mcp": "mq_list_audit_logs"
+    },
+    "listUsers": {
+      "cli": "users list",
+      "mcp": "mq_list_users"
+    },
+    "pauseRepo": {
+      "cli": "queues pause",
+      "mcp": "mq_operate_queue"
+    },
+    "previewNaming": {
+      "cli": "naming preview",
+      "mcp": "mq_preview_naming"
+    },
+    "probeForgeConnection": {
+      "cli": "settings probe-forge",
+      "mcp": "mq_probe_forge"
+    },
+    "promoteQueueItem": {
+      "cli": "queues promote",
+      "mcp": "mq_operate_queue"
+    },
+    "reconcileAllRepos": {
+      "cli": "queues reconcile-all",
+      "mcp": "mq_reconcile_all"
+    },
+    "reconcileRepo": {
+      "cli": "queues reconcile",
+      "mcp": "mq_operate_queue"
+    },
+    "renamePasskey": {
+      "cli": "passkeys rename",
+      "mcp": "mq_rename_passkey"
+    },
+    "resumeRepo": {
+      "cli": "queues resume",
+      "mcp": "mq_operate_queue"
+    },
+    "retryQueueItem": {
+      "cli": "queues retry",
+      "mcp": "mq_operate_queue"
+    },
+    "revokeAPIToken": {
+      "cli": "tokens revoke",
+      "mcp": "mq_revoke_token"
+    },
+    "revokeAuthSession": {
+      "cli": "sessions revoke",
+      "mcp": "mq_revoke_session"
+    },
+    "sendTestNotification": {
+      "cli": "settings notify-test",
+      "mcp": "mq_test_notify"
+    },
+    "syncRepoLabels": {
+      "cli": "repos sync-labels",
+      "mcp": "mq_operate_queue"
+    },
+    "unlinkRepo": {
+      "cli": "repos unlink",
+      "mcp": "mq_unlink_repo"
+    },
+    "updateGlobalPolicy": {
+      "cli": "policy set",
+      "mcp": "mq_patch_policy"
+    },
+    "updateNaming": {
+      "cli": "naming set",
+      "mcp": "mq_set_naming"
+    },
+    "updateSystemSettings": {
+      "cli": "settings set",
+      "mcp": "mq_update_settings"
+    },
+    "updateUser": {
+      "cli": "users update",
+      "mcp": "mq_update_user"
+    },
+    "upsertRepoOverride": {
+      "cli": "policy repo set",
+      "mcp": "mq_set_repo_override"
+    },
+    "upsertRunnerPool": {
+      "cli": "pools upsert",
+      "mcp": "mq_upsert_pool"
+    }
+  },
+  "exemptions": {
+    "approveCLIAuthRequest": {
+      "category": "cli_oauth_bootstrap",
+      "reason": "Interactive human browser consent approval for pending CLI/MCP OAuth2 authorization requests."
+    },
+    "beginPasskeyLogin": {
+      "category": "webauthn_browser_ceremony",
+      "reason": "Initiates interactive WebAuthn navigator.credentials.get hardware/platform authenticator assertion in a browser."
+    },
+    "beginPasskeyRegistration": {
+      "category": "webauthn_browser_ceremony",
+      "reason": "Initiates interactive WebAuthn navigator.credentials.create hardware/platform authenticator registration in a browser."
+    },
+    "denyCLIAuthRequest": {
+      "category": "cli_oauth_bootstrap",
+      "reason": "Interactive human browser consent denial for pending CLI/MCP OAuth2 authorization requests."
+    },
+    "exchangeCLIAuthCode": {
+      "category": "cli_oauth_bootstrap",
+      "reason": "Low-level OAuth2 PKCE authorization-code exchange consumed internally during `mergerail auth login` bootstrap."
+    },
+    "finishPasskeyLogin": {
+      "category": "webauthn_browser_ceremony",
+      "reason": "Verifies interactive browser WebAuthn assertion and issues HttpOnly refresh cookies for web console sign-in."
+    },
+    "finishPasskeyRegistration": {
+      "category": "webauthn_browser_ceremony",
+      "reason": "Verifies interactive browser WebAuthn attestation payload to persist a new hardware/platform passkey."
+    },
+    "getAuthStatus": {
+      "category": "browser_session_lifecycle",
+      "reason": "Session bootstrap and auth-mode discovery endpoint consumed by the browser SPA and `mergerail auth status`."
+    },
+    "getCLIAuthRequest": {
+      "category": "cli_oauth_bootstrap",
+      "reason": "Fetches pending CLI/MCP OAuth2 request details for the interactive browser consent screen."
+    },
+    "getHealth": {
+      "category": "probe_only",
+      "reason": "Unauthenticated HTTP liveness probe for container orchestrators and load balancers."
+    },
+    "getReady": {
+      "category": "probe_only",
+      "reason": "Unauthenticated HTTP readiness probe verifying SQLite connectivity for orchestrators."
+    },
+    "login": {
+      "category": "browser_session_lifecycle",
+      "reason": "Interactive browser dual-token login issuing HttpOnly refresh cookies; agents authenticate via API tokens or OAuth."
+    },
+    "logout": {
+      "category": "browser_session_lifecycle",
+      "reason": "Terminates the caller's own browser cookie or local CLI session via `mergerail auth logout`."
+    },
+    "pollCLIAuth": {
+      "category": "cli_oauth_bootstrap",
+      "reason": "Low-level OAuth2 device-flow polling endpoint consumed internally during `mergerail auth login`."
+    },
+    "refreshAuth": {
+      "category": "browser_session_lifecycle",
+      "reason": "Browser HttpOnly refresh-cookie rotation endpoint; CLI/MCP clients use OAuth refresh or bearer tokens."
+    },
+    "refreshCLIAuth": {
+      "category": "cli_oauth_bootstrap",
+      "reason": "Transparent OAuth2 refresh-token rotation invoked internally by `railclient` on behalf of CLI/MCP sessions."
+    },
+    "startCLIAuth": {
+      "category": "cli_oauth_bootstrap",
+      "reason": "Initiates interactive loopback PKCE or device-flow browser authorization during `mergerail auth login`."
+    }
+  }
+}
