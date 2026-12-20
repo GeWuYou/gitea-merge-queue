@@ -122,4 +122,4 @@ evidence before authorizing another write.
 
 ## 7. Optional Gitea OAuth2 Sign-In
 
-To sign into the Merge Queue console with your Gitea account (Dual-Token + PKCE + R1 RBAC), register a confidential OAuth2 app in Gitea pointing to `https://<your-mq-domain>/api/v1/auth/oauth/forge/callback`. See [docs/security-and-auth.md](docs/security-and-auth.md) for full configuration and Nginx reverse-proxy templates.
+To sign into the Merge Queue console with your Gitea account (Dual-Token + PKCE + R1 RBAC), register a confidential OAuth2 app in Gitea pointing to `https://<your-mq-domain>/api/v1/auth/oauth/forge/callback`. See [docs/security-and-auth.md](./security-and-auth.md) for full configuration and Nginx reverse-proxy templates.
