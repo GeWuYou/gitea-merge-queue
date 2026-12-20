@@ -199,7 +199,7 @@ describe('QueuesPage segmented status filter', () => {
 
     expect(await screen.findByText('acme/train-svc')).toBeInTheDocument()
     expect(screen.getByText('feat: serial head')).toBeInTheDocument()
-    expect(screen.getByText('Active Batch #7')).toBeInTheDocument()
-    expect(screen.getByText('Train #1')).toBeInTheDocument()
+    expect(screen.getByText('Active Batch B-7')).toBeInTheDocument()
+    expect(screen.getByText('Train slot 1')).toBeInTheDocument()
   })
 })

@@ -15,6 +15,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { api, type GlobalPolicy, type RepoOverride, type RunnerPool } from '@/api/client'
+import type { NamingTemplates } from '@/api/naming'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
@@ -37,12 +38,16 @@ import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { BatchPolicySection } from './BatchPolicySection'
+import { NamingPolicySection } from './NamingPolicySection'
+import { RepoOverrideNamingFields } from './RepoOverrideNamingFields'
 import {
   buildRepoOverridePayload,
+  countNamingOverrides,
   csvToList,
   formatMergeMethodLabel,
   formatPriorityWeights,
   normalizeGlobalBaseline,
+  normalizeNamingTemplates,
   parsePoliciesTab,
   parsePriorityWeights,
   triBoolToSelect,
@@ -106,6 +111,7 @@ export function PoliciesPage() {
   const [ovBatchEnabled, setOvBatchEnabled] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovPRStatusComment, setOvPRStatusComment] = useState<'inherit' | 'true' | 'false'>('inherit')
   const [ovPaused, setOvPaused] = useState(false)
+  const [ovNaming, setOvNaming] = useState<NamingTemplates | undefined>(undefined)
   const [deleteOvTarget, setDeleteOvTarget] = useState<{ owner: string; repo: string } | null>(null)
 
   const applyGlobalSnapshot = useCallback((next: GlobalPolicy) => {
@@ -122,6 +128,7 @@ export function PoliciesPage() {
   const buildGlobalSnapshot = useCallback(
     (base: NonNullable<typeof form>, priorityWeights: Record<string, number>) => ({
       ...base,
+      naming: normalizeNamingTemplates(base.naming),
       repo_allowlist: csvToList(allowText),
       repo_denylist: csvToList(denyText),
       superseded_main_workflows: csvToList(wfText),
@@ -165,6 +172,7 @@ export function PoliciesPage() {
       qc.setQueryData(['policy-global'], saved)
       showToast('success', t.policies.saved)
       void qc.invalidateQueries({ queryKey: ['overview'] })
+      void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -205,6 +213,7 @@ export function PoliciesPage() {
     setOvBatchEnabled('inherit')
     setOvPRStatusComment('inherit')
     setOvPaused(false)
+    setOvNaming(undefined)
   }
 
   const saveOverrideMut = useMutation({
@@ -215,6 +224,7 @@ export function PoliciesPage() {
       resetOverrideEditor()
       void qc.invalidateQueries({ queryKey: ['policy-repos'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
+      void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -225,6 +235,7 @@ export function PoliciesPage() {
       setDeleteOvTarget(null)
       void qc.invalidateQueries({ queryKey: ['policy-repos'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
+      void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
     },
     onError: (e: Error) => showToast('error', e.message),
   })
@@ -280,6 +291,7 @@ export function PoliciesPage() {
       cancelQueued: ovCancelQueued,
       batchEnabled: ovBatchEnabled,
       prStatusComment: ovPRStatusComment,
+      naming: ovNaming,
     })
     saveOverrideMut.mutate({ owner, repo, ov })
   }
@@ -301,6 +313,7 @@ export function PoliciesPage() {
     setOvBatchEnabled(triBoolToSelect(ov.batch_enabled))
     setOvPRStatusComment(triBoolToSelect(ov.pr_status_comment_enabled))
     setOvPaused(Boolean(ov.paused))
+    setOvNaming(normalizeNamingTemplates(ov.naming))
   }
 
   const renderMergeMethodLabel = (method: string) => formatMergeMethodLabel(method, t.policies)
@@ -401,6 +414,8 @@ export function PoliciesPage() {
               </DomainCard>
 
               <BatchPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
+
+              <NamingPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
 
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 min-w-0">
                 <DomainCard title={t.policies.sectionMerge}>
@@ -966,6 +981,13 @@ export function PoliciesPage() {
                   ]}
                 />
               </div>
+              <RepoOverrideNamingFields
+                repo={ovRepo}
+                value={ovNaming}
+                canWrite={canWritePolicies}
+                t={t}
+                onChange={setOvNaming}
+              />
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-6 pt-1">
                 <label className="inline-flex items-center gap-2.5 text-sm text-[var(--app-fg-muted)] cursor-pointer">
                   <Switch checked={ovPaused} disabled={!canWritePolicies} onCheckedChange={setOvPaused} />
@@ -1078,6 +1100,11 @@ export function PoliciesPage() {
                             '{value}',
                             ov.pr_status_comment_enabled ? t.policies.optionTrue : t.policies.optionFalse,
                           )}
+                        </Badge>
+                      )}
+                      {countNamingOverrides(ov.naming) > 0 && (
+                        <Badge variant="primary">
+                          {t.policies.badgeNaming.replace('{count}', String(countNamingOverrides(ov.naming)))}
                         </Badge>
                       )}
                     </div>

@@ -36,6 +36,7 @@ import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
 import { QueueHistoryTable } from './QueueHistoryTable'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
+import { formatCandidateRef } from '@/lib/refs'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
@@ -455,7 +456,7 @@ export function QueuesPage() {
                               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                                 <Badge variant="primary">
                                   <Layers className="h-3 w-3" />
-                                  {t.queues.batchTitle.replace('{id}', String(batch.id))}
+                                  {t.queues.batchTitle.replace('{ref}', formatCandidateRef(batch.id))}
                                 </Badge>
                                 {(list.length > 1 || (batch.train_position ?? 0) > 0) && (
                                   <Badge variant="info">

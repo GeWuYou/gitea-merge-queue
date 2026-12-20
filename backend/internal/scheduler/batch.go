@@ -194,7 +194,7 @@ func (e *Engine) advanceSingleBatch(
 				e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Member PR #%d left the queue while the candidate merge write is unconfirmed", prNum))
 				return
 			}
-			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Member PR #%d left queue while batch #%d was active; rebuilding batch", prNum, batch.ID), false)
+			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Member PR #%d left queue while %s was active; rebuilding batch", prNum, domain.FormatCandidateRef(batch.ID)), false)
 			return
 		}
 		if !strings.EqualFold(pr.HeadSHA, it.HeadSHA) {
@@ -226,7 +226,7 @@ func (e *Engine) stepBatchWaitingCI(
 	now := e.now()
 	if now.Sub(batch.StateEnteredAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
 		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR,
-			fmt.Sprintf("Batch #%d CI timed out after %d minutes on commit `%s`.", batch.ID, eff.CITimeoutMin, shortSHA(batch.BatchHeadSHA)),
+			fmt.Sprintf("Candidate %s CI timed out after %d minutes on commit `%s`.", domain.FormatCandidateRef(batch.ID), eff.CITimeoutMin, shortSHA(batch.BatchHeadSHA)),
 			batch.LastCIURL)
 		return
 	}
@@ -255,7 +255,7 @@ func (e *Engine) stepBatchWaitingCI(
 	// Mirror CI summary/URL onto member queue items for dashboard visibility.
 	for _, prNum := range batch.MemberPRs {
 		if it, ok := itemByPR[prNum]; ok {
-			it.LastCISummary = fmt.Sprintf("[Batch #%d] %s", batch.ID, eval.Summary)
+			it.LastCISummary = fmt.Sprintf("[%s] %s", domain.FormatCandidateRef(batch.ID), eval.Summary)
 			if eval.URL != "" {
 				it.LastCIURL = eval.URL
 			}
@@ -280,7 +280,7 @@ func (e *Engine) stepBatchWaitingCI(
 		}
 		for _, prNum := range batch.MemberPRs {
 			if it, ok := itemByPR[prNum]; ok {
-				if !e.transition(ctx, &it, domain.StateMerging, domain.QueueEventBatchCIPassed, fmt.Sprintf("Batch #%d passed CI: %s", batch.ID, eval.Summary)) {
+				if !e.transition(ctx, &it, domain.StateMerging, domain.QueueEventBatchCIPassed, fmt.Sprintf("Candidate %s passed CI: %s", domain.FormatCandidateRef(batch.ID), eval.Summary)) {
 					return
 				}
 				itemByPR[prNum] = it
@@ -345,10 +345,10 @@ func (e *Engine) mergeActiveBatch(
 			return
 		}
 		if errors.Is(err, domain.ErrHeadDrift) || errors.Is(err, domain.ErrMergeConflict) {
-			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Batch #%d merge conflicted or drifted (%v); rebuilding", batch.ID, err), false)
+			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Candidate %s merge conflicted or drifted (%v); rebuilding", domain.FormatCandidateRef(batch.ID), err), false)
 			return
 		}
-		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, fmt.Sprintf("Batch #%d fast-forward merge rejected by Gitea: %v", batch.ID, err), batch.LastCIURL)
+		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, fmt.Sprintf("Candidate %s fast-forward merge rejected by Gitea: %v", domain.FormatCandidateRef(batch.ID), err), batch.LastCIURL)
 		return
 	}
 
@@ -469,7 +469,7 @@ func (e *Engine) finalizeBatch(
 					it.BaseBranch = pr.BaseBranch
 					it.HeadSHA = pr.HeadSHA
 					if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventBatchMemberChanged,
-						fmt.Sprintf("Candidate #%d landed before current member head or target could be confirmed", batch.ID)) {
+						fmt.Sprintf("Candidate %s landed before current member head or target could be confirmed", domain.FormatCandidateRef(batch.ID))) {
 						return
 					}
 				}
@@ -497,7 +497,7 @@ func (e *Engine) finalizeBatch(
 			it.MergedByQueue = true
 			it.LastError = ""
 			if !e.transition(ctx, &it, domain.StateMerged, domain.QueueEventMerged,
-				fmt.Sprintf("Merged PR #%d via Batch #%d (batch_pr=#%d, sha=%s)", prNum, batch.ID, batch.BatchPRNumber, shortSHA(commitSHA))) {
+				fmt.Sprintf("Merged PR #%d via %s (batch_pr=#%d, sha=%s)", prNum, domain.FormatCandidateRef(batch.ID), batch.BatchPRNumber, shortSHA(commitSHA))) {
 				return
 			}
 			delete(itemByPR, prNum)
@@ -522,7 +522,7 @@ func (e *Engine) finalizeBatch(
 		FromState:    string(domain.BatchMerging),
 		ToState:      string(domain.BatchMerged),
 		HeadSHA:      mergeSHA,
-		Message:      fmt.Sprintf("Merged Batch #%d (%s) via fast-forward-only (sha=%s)", batch.ID, formatPRList(batch.MemberPRs), shortSHA(mergeSHA)),
+		Message:      fmt.Sprintf("Merged %s (%s) via fast-forward-only (sha=%s)", domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs), shortSHA(mergeSHA)),
 	})
 	e.promoteSpeculativeTrain(ctx, owner, repo, batch.BaseBranch, mergeSHA, itemByPR)
 
@@ -567,7 +567,7 @@ func (e *Engine) abortChangedBatchMember(
 	ctx context.Context, owner, repo string, eff domain.EffectivePolicy,
 	batch domain.QueueBatch, items map[int]domain.QueueItem, item domain.QueueItem, pr forge.PullRequest,
 ) {
-	reason := fmt.Sprintf("Member PR #%d changed to %s; invalidating batch #%d", pr.Number, shortSHA(pr.HeadSHA), batch.ID)
+	reason := fmt.Sprintf("Member PR #%d changed to %s; invalidating %s", pr.Number, shortSHA(pr.HeadSHA), domain.FormatCandidateRef(batch.ID))
 	if len(batch.MemberPRs) == 1 {
 		if e.abortBatch(ctx, owner, repo, batch, items, reason, false) {
 			e.handleVerifiedPush(ctx, owner, repo, eff, items[pr.Number], pr, domain.StateQueued)
@@ -627,7 +627,7 @@ func (e *Engine) reconcileBuildingBatch(ctx context.Context, owner, repo string,
 		e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Interrupted candidate branch cleanup not confirmed: %v", err))
 		return
 	}
-	e.finishBatchAbort(ctx, owner, repo, batch, items, fmt.Sprintf("Batch #%d interrupted during build; re-queuing members", batch.ID), false)
+	e.finishBatchAbort(ctx, owner, repo, batch, items, fmt.Sprintf("Candidate %s interrupted during build; re-queuing members", domain.FormatCandidateRef(batch.ID)), false)
 }
 
 func (e *Engine) cleanupBatchRemote(ctx context.Context, owner, repo string, batch domain.QueueBatch) {
@@ -697,7 +697,7 @@ func (e *Engine) fallbackBatch(
 	reason, ciURL string,
 ) {
 	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR,
-		fmt.Sprintf("Predecessor Batch #%d failed CI; rebuilding speculative train", batch.ID))
+		fmt.Sprintf("Predecessor %s failed CI; rebuilding speculative train", domain.FormatCandidateRef(batch.ID)))
 	e.cleanupBatchRemote(ctx, owner, repo, batch)
 	now := e.now()
 	batch.State = domain.BatchFallback
@@ -739,7 +739,7 @@ func (e *Engine) fallbackBatch(
 				it.ForceSerial = true
 			}
 			if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventBatchFallback,
-				fmt.Sprintf("Batch #%d failed CI; falling back to %s isolation (%s)", batch.ID, strategy, reason)) {
+				fmt.Sprintf("Candidate %s failed CI; falling back to %s isolation (%s)", domain.FormatCandidateRef(batch.ID), strategy, reason)) {
 				return
 			}
 			itemByPR[prNum] = it
@@ -749,7 +749,7 @@ func (e *Engine) fallbackBatch(
 			if useBisect {
 				modeDesc = fmt.Sprintf("smaller bisect sub-batches (size=%d)", len(batch.MemberPRs)/2)
 			}
-			comment := fmt.Sprintf("⚠️ **Merge Queue Batch #%d Failed** (%s)\n\n- **Reason**: %s", batch.ID, formatPRList(batch.MemberPRs), reason)
+			comment := fmt.Sprintf("⚠️ **MergeRail Candidate %s Failed** (%s)\n\n- **Reason**: %s", domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs), reason)
 			if publicCIURL := e.publicForgeURL(ciURL); publicCIURL != "" {
 				comment += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
 			}
@@ -769,11 +769,11 @@ func (e *Engine) fallbackBatch(
 		FromState:    string(domain.BatchWaitingCI),
 		ToState:      string(domain.BatchFallback),
 		HeadSHA:      batch.BatchHeadSHA,
-		Message:      fmt.Sprintf("Batch #%d (%s) failed (%s); falling back to %s", batch.ID, formatPRList(batch.MemberPRs), reason, strategy),
+		Message:      fmt.Sprintf("Candidate %s (%s) failed (%s); falling back to %s", domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs), reason, strategy),
 	})
 	e.notify(
 		domain.NotifyEventBatchFallback,
-		fmt.Sprintf("Batch #%d in %s fell back to %s (%s)", batch.ID, batch.RepoFullName, strategy, formatPRList(batch.MemberPRs)),
+		fmt.Sprintf("Candidate %s in %s fell back to %s (%s)", domain.FormatCandidateRef(batch.ID), batch.RepoFullName, strategy, formatPRList(batch.MemberPRs)),
 		map[string]any{
 			"repo":       batch.RepoFullName,
 			"batch_id":   batch.ID,
@@ -948,6 +948,7 @@ func (e *Engine) startCandidateWithOpts(
 		candByPR[c.PRNumber] = c
 		inputs = append(inputs, gitops.BatchPRInput{
 			PRNumber:   c.PRNumber,
+			BaseBranch: chosenBase,
 			HeadBranch: c.HeadBranch,
 			HeadSHA:    c.HeadSHA,
 			Title:      c.Title,
@@ -970,6 +971,7 @@ func (e *Engine) startCandidateWithOpts(
 		batchRow = candidate
 		return nil
 	}
+	candidateKind := deriveCandidateKind(opts, len(chosenCandidates))
 	buildRes, err := e.gitBuilder.BuildBatchBranch(ctx, gitops.BuildBatchRequest{
 		Owner:                  owner,
 		Repo:                   repo,
@@ -983,6 +985,7 @@ func (e *Engine) startCandidateWithOpts(
 		AuthorName:             botLogin,
 		AuthorEmail:            botLogin + "@noreply.localhost",
 		Items:                  inputs,
+		MessageFor:             buildCandidateCommitMessageFunc(eff, batchRow.ID, candidateKind, chosenBase),
 		BeforePush:             persistCandidate,
 	})
 	if err != nil {
@@ -1003,10 +1006,10 @@ func (e *Engine) startCandidateWithOpts(
 				PRNumber:     conf.PRNumber,
 				Kind:         string(domain.QueueEventBatchConflictEjected),
 				HeadSHA:      conf.HeadSHA,
-				Message:      fmt.Sprintf("Ejected PR #%d during Batch #%d construction due to Git conflict: %s", conf.PRNumber, batchRow.ID, conf.Reason),
+				Message:      fmt.Sprintf("Ejected PR #%d during %s construction due to Git conflict: %s", conf.PRNumber, domain.FormatCandidateRef(batchRow.ID), conf.Reason),
 			})
 			e.eject(ctx, owner, repo, eff, it, domain.EjectConflict,
-				fmt.Sprintf("Merge conflict during Batch #%d against `%s`: %s. Please rebase/merge `%s` locally.", batchRow.ID, chosenBase, conf.Reason, chosenBase), "")
+				fmt.Sprintf("Merge conflict during %s against `%s`: %s. Please rebase/merge `%s` locally.", domain.FormatCandidateRef(batchRow.ID), chosenBase, conf.Reason, chosenBase), "")
 		}
 	}
 	if len(buildRes.Deferred) > 0 {
@@ -1037,19 +1040,10 @@ func (e *Engine) startCandidateWithOpts(
 			return true
 		}
 	}
-	var bodyLines []string
-	bodyLines = append(bodyLines, fmt.Sprintf("Automated speculative merge batch **#%d** targeting `%s` (`%s`).\n", batchRow.ID, chosenBase, shortSHA(baseSHA)))
-	bodyLines = append(bodyLines, "### Included Pull Requests")
-	for _, inc := range buildRes.Included {
-		title := ""
-		if it, ok := candByPR[inc.PRNumber]; ok {
-			title = it.Title
-		}
-		bodyLines = append(bodyLines, fmt.Sprintf("- #%d — %s (`%s`)", inc.PRNumber, title, shortSHA(inc.HeadSHA)))
-	}
 	includedPRs := batchRow.MemberPRs
-	prTitle := fmt.Sprintf("[Merge Queue] Batch #%d (%s)", batchRow.ID, formatPRList(includedPRs))
-	batchPR, err := e.forge.CreatePull(ctx, owner, repo, prTitle, strings.Join(bodyLines, "\n"), batchBranch, chosenBase, labelIDs)
+	finalKind := deriveCandidateKind(opts, len(buildRes.Included))
+	prTitle, prBody := buildCandidatePRTitleAndBody(eff, batchRow, finalKind, chosenBase, baseSHA, buildRes.Included, candByPR)
+	batchPR, err := e.forge.CreatePull(ctx, owner, repo, prTitle, prBody, batchBranch, chosenBase, labelIDs)
 	if err != nil {
 		// Keep BUILDING so the next reconciliation can locate a PR whose
 		// create request was applied but whose response was interrupted.
@@ -1082,10 +1076,10 @@ func (e *Engine) startCandidateWithOpts(
 				it.PromotedAt = startedAt
 			}
 			it.CIStartedAt = startedAt
-			it.LastCISummary = fmt.Sprintf("[Batch #%d] Waiting for batch PR #%d CI", batchRow.ID, batchPR.Number)
+			it.LastCISummary = fmt.Sprintf("[%s] Waiting for batch PR #%d CI", domain.FormatCandidateRef(batchRow.ID), batchPR.Number)
 			it.LastCIURL = batchPR.HTMLURL
 			e.transition(ctx, &it, domain.StateWaitingCI, domain.QueueEventBatchCreated,
-				fmt.Sprintf("Included in Batch #%d (PR #%d @ %s)", batchRow.ID, batchPR.Number, shortSHA(buildRes.BatchHeadSHA)))
+				fmt.Sprintf("Included in %s (PR #%d @ %s)", domain.FormatCandidateRef(batchRow.ID), batchPR.Number, shortSHA(buildRes.BatchHeadSHA)))
 		}
 	}
 
@@ -1096,7 +1090,7 @@ func (e *Engine) startCandidateWithOpts(
 		FromState:    string(domain.BatchBuilding),
 		ToState:      string(domain.BatchWaitingCI),
 		HeadSHA:      buildRes.BatchHeadSHA,
-		Message:      fmt.Sprintf("Created Batch #%d (%s) via PR #%d on %s", batchRow.ID, formatPRList(includedPRs), batchPR.Number, batchBranch),
+		Message:      fmt.Sprintf("Created %s (%s) via PR #%d on %s", domain.FormatCandidateRef(batchRow.ID), formatPRList(includedPRs), batchPR.Number, batchBranch),
 	})
 	return true
 }

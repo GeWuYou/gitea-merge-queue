@@ -179,6 +179,27 @@ func (e CLIAuthStartRequestCodeChallengeMethod) Valid() bool {
 	}
 }
 
+// Defines values for CandidateKind.
+const (
+	Batch  CandidateKind = "batch"
+	Single CandidateKind = "single"
+	Train  CandidateKind = "train"
+)
+
+// Valid indicates whether the value is a known member of the CandidateKind enum.
+func (e CandidateKind) Valid() bool {
+	switch e {
+	case Batch:
+		return true
+	case Single:
+		return true
+	case Train:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DiagnosticRecommendationSeverity.
 const (
 	DiagnosticRecommendationSeverityAction  DiagnosticRecommendationSeverity = "action"
@@ -443,6 +464,93 @@ func (e LinkRepoRequestEnrollmentMode) Valid() bool {
 	}
 }
 
+// Defines values for NamingCatalogResponseScope.
+const (
+	NamingCatalogResponseScopeGlobal NamingCatalogResponseScope = "global"
+	NamingCatalogResponseScopeRepo   NamingCatalogResponseScope = "repo"
+)
+
+// Valid indicates whether the value is a known member of the NamingCatalogResponseScope enum.
+func (e NamingCatalogResponseScope) Valid() bool {
+	switch e {
+	case NamingCatalogResponseScopeGlobal:
+		return true
+	case NamingCatalogResponseScopeRepo:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NamingPreviewResponseSampleSource.
+const (
+	BuiltinSample NamingPreviewResponseSampleSource = "builtin_sample"
+	LiveCandidate NamingPreviewResponseSampleSource = "live_candidate"
+)
+
+// Valid indicates whether the value is a known member of the NamingPreviewResponseSampleSource enum.
+func (e NamingPreviewResponseSampleSource) Valid() bool {
+	switch e {
+	case BuiltinSample:
+		return true
+	case LiveCandidate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NamingSlot.
+const (
+	CandidatePrTitle  NamingSlot = "candidate_pr_title"
+	MergeCommitBody   NamingSlot = "merge_commit_body"
+	MergeCommitTitle  NamingSlot = "merge_commit_title"
+	SquashCommitBody  NamingSlot = "squash_commit_body"
+	SquashCommitTitle NamingSlot = "squash_commit_title"
+)
+
+// Valid indicates whether the value is a known member of the NamingSlot enum.
+func (e NamingSlot) Valid() bool {
+	switch e {
+	case CandidatePrTitle:
+		return true
+	case MergeCommitBody:
+		return true
+	case MergeCommitTitle:
+		return true
+	case SquashCommitBody:
+		return true
+	case SquashCommitTitle:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NamingSource.
+const (
+	NamingSourceDefault  NamingSource = "default"
+	NamingSourceGlobal   NamingSource = "global"
+	NamingSourceOverride NamingSource = "override"
+	NamingSourceToml     NamingSource = "toml"
+)
+
+// Valid indicates whether the value is a known member of the NamingSource enum.
+func (e NamingSource) Valid() bool {
+	switch e {
+	case NamingSourceDefault:
+		return true
+	case NamingSourceGlobal:
+		return true
+	case NamingSourceOverride:
+		return true
+	case NamingSourceToml:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotifyEventType.
 const (
 	BatchFallback         NotifyEventType = "batch_fallback"
@@ -605,6 +713,27 @@ func (e QueueState) Valid() bool {
 	case QueueStateWAITINGCI:
 		return true
 	case QueueStateWAITINGDEP:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RegistryStatus.
+const (
+	Active   RegistryStatus = "active"
+	Frozen   RegistryStatus = "frozen"
+	Reserved RegistryStatus = "reserved"
+)
+
+// Valid indicates whether the value is a known member of the RegistryStatus enum.
+func (e RegistryStatus) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Frozen:
+		return true
+	case Reserved:
 		return true
 	default:
 		return false
@@ -785,6 +914,42 @@ func (e UpdateInfoResponseChannel) Valid() bool {
 	case UpdateInfoResponseChannelBeta:
 		return true
 	case UpdateInfoResponseChannelStable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateNamingRequestScope.
+const (
+	UpdateNamingRequestScopeGlobal UpdateNamingRequestScope = "global"
+	UpdateNamingRequestScopeRepo   UpdateNamingRequestScope = "repo"
+)
+
+// Valid indicates whether the value is a known member of the UpdateNamingRequestScope enum.
+func (e UpdateNamingRequestScope) Valid() bool {
+	switch e {
+	case UpdateNamingRequestScopeGlobal:
+		return true
+	case UpdateNamingRequestScopeRepo:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateNamingResponseScope.
+const (
+	UpdateNamingResponseScopeGlobal UpdateNamingResponseScope = "global"
+	UpdateNamingResponseScopeRepo   UpdateNamingResponseScope = "repo"
+)
+
+// Valid indicates whether the value is a known member of the UpdateNamingResponseScope enum.
+func (e UpdateNamingResponseScope) Valid() bool {
+	switch e {
+	case UpdateNamingResponseScopeGlobal:
+		return true
+	case UpdateNamingResponseScopeRepo:
 		return true
 	default:
 		return false
@@ -1215,6 +1380,16 @@ type CLITokenResponse struct {
 	User             UserProfile `json:"user"`
 }
 
+// CandidateKind defines model for CandidateKind.
+type CandidateKind string
+
+// CandidateKindEntry defines model for CandidateKindEntry.
+type CandidateKindEntry struct {
+	Description string         `json:"description"`
+	Kind        string         `json:"kind"`
+	Status      RegistryStatus `json:"status"`
+}
+
 // CreateAPITokenRequest defines model for CreateAPITokenRequest.
 type CreateAPITokenRequest struct {
 	ExpiresInDays *int      `json:"expires_in_days,omitempty"`
@@ -1306,6 +1481,13 @@ type ForgeProbeResponse struct {
 	Ok        bool    `json:"ok"`
 }
 
+// FrozenIdentifierEntry defines model for FrozenIdentifierEntry.
+type FrozenIdentifierEntry struct {
+	Description string `json:"description"`
+	Identifier  string `json:"identifier"`
+	Kind        string `json:"kind"`
+}
+
 // GlobalPolicy defines model for GlobalPolicy.
 type GlobalPolicy struct {
 	BatchCommitStyle        *GlobalPolicyBatchCommitStyle      `json:"batch_commit_style,omitempty"`
@@ -1326,6 +1508,7 @@ type GlobalPolicy struct {
 	Labels                  LabelConfig                        `json:"labels"`
 	MaxActivePushRetries    int                                `json:"max_active_push_retries"`
 	MergeMethod             GlobalPolicyMergeMethod            `json:"merge_method"`
+	Naming                  *NamingTemplates                   `json:"naming,omitempty"`
 	OnActivePush            GlobalPolicyOnActivePush           `json:"on_active_push"`
 	PrStatusCommentEnabled  *bool                              `json:"pr_status_comment_enabled,omitempty"`
 	PriorityWeights         map[string]int                     `json:"priority_weights"`
@@ -1417,6 +1600,133 @@ type LoginResponse struct {
 	ExpiresIn     int          `json:"expires_in"`
 	TokenType     string       `json:"token_type"`
 	User          *UserProfile `json:"user,omitempty"`
+}
+
+// NamingCatalogResponse defines model for NamingCatalogResponse.
+type NamingCatalogResponse struct {
+	CandidateKinds    []CandidateKindEntry       `json:"candidate_kinds"`
+	Effective         []ResolvedNamingSlot       `json:"effective"`
+	FrozenIdentifiers []FrozenIdentifierEntry    `json:"frozen_identifiers"`
+	Presets           []NamingPreset             `json:"presets"`
+	Refs              []RefRegistryEntry         `json:"refs"`
+	Repo              *string                    `json:"repo,omitempty"`
+	Scope             NamingCatalogResponseScope `json:"scope"`
+	Slots             []NamingSlotSpec           `json:"slots"`
+	Variables         []NamingVariableSpec       `json:"variables"`
+}
+
+// NamingCatalogResponseScope defines model for NamingCatalogResponse.Scope.
+type NamingCatalogResponseScope string
+
+// NamingPreset defines model for NamingPreset.
+type NamingPreset struct {
+	Description string            `json:"description"`
+	Examples    map[string]string `json:"examples"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Templates   NamingTemplates   `json:"templates"`
+}
+
+// NamingPreviewRequest defines model for NamingPreviewRequest.
+type NamingPreviewRequest struct {
+	CandidateKind *CandidateKind `json:"candidate_kind,omitempty"`
+	CandidateRef  *string        `json:"candidate_ref,omitempty"`
+	Repo          *string        `json:"repo,omitempty"`
+	Slot          NamingSlot     `json:"slot"`
+	Template      string         `json:"template"`
+}
+
+// NamingPreviewResponse defines model for NamingPreviewResponse.
+type NamingPreviewResponse struct {
+	Errors        []NamingValidationError           `json:"errors"`
+	Rendered      string                            `json:"rendered"`
+	SampleContext NamingSampleContext               `json:"sample_context"`
+	SampleSource  NamingPreviewResponseSampleSource `json:"sample_source"`
+	Slot          NamingSlot                        `json:"slot"`
+	Truncated     bool                              `json:"truncated"`
+	Valid         bool                              `json:"valid"`
+}
+
+// NamingPreviewResponseSampleSource defines model for NamingPreviewResponse.SampleSource.
+type NamingPreviewResponseSampleSource string
+
+// NamingSampleContext defines model for NamingSampleContext.
+type NamingSampleContext struct {
+	BaseBranch string `json:"base_branch"`
+	HeadBranch string `json:"head_branch"`
+	Kind       string `json:"kind"`
+	MemberPrs  []int  `json:"member_prs"`
+	PrNumber   int    `json:"pr_number"`
+	Ref        string `json:"ref"`
+	Title      string `json:"title"`
+}
+
+// NamingSlot defines model for NamingSlot.
+type NamingSlot string
+
+// NamingSlotChange defines model for NamingSlotChange.
+type NamingSlotChange struct {
+	After          *string      `json:"after"`
+	Before         *string      `json:"before"`
+	EffectiveAfter string       `json:"effective_after"`
+	Preview        string       `json:"preview"`
+	Slot           NamingSlot   `json:"slot"`
+	SourceAfter    NamingSource `json:"source_after"`
+}
+
+// NamingSlotSpec defines model for NamingSlotSpec.
+type NamingSlotSpec struct {
+	AllowEmpty        bool       `json:"allow_empty"`
+	AllowNewlines     bool       `json:"allow_newlines"`
+	AllowedVariables  []string   `json:"allowed_variables"`
+	AppliesTo         string     `json:"applies_to"`
+	DefaultTemplate   string     `json:"default_template"`
+	Description       string     `json:"description"`
+	Label             string     `json:"label"`
+	MaxLength         int        `json:"max_length"`
+	RequiredVariables []string   `json:"required_variables"`
+	Slot              NamingSlot `json:"slot"`
+}
+
+// NamingSource defines model for NamingSource.
+type NamingSource string
+
+// NamingTemplates defines model for NamingTemplates.
+type NamingTemplates struct {
+	CandidatePrTitle  *string `json:"candidate_pr_title"`
+	MergeCommitBody   *string `json:"merge_commit_body"`
+	MergeCommitTitle  *string `json:"merge_commit_title"`
+	SquashCommitBody  *string `json:"squash_commit_body"`
+	SquashCommitTitle *string `json:"squash_commit_title"`
+}
+
+// NamingValidationError defines model for NamingValidationError.
+type NamingValidationError struct {
+	AllowedVariables *[]string `json:"allowed_variables,omitempty"`
+	Code             string    `json:"code"`
+	Hint             *string   `json:"hint,omitempty"`
+	Message          string    `json:"message"`
+	Offset           int       `json:"offset"`
+	Slot             string    `json:"slot"`
+	Variable         *string   `json:"variable,omitempty"`
+}
+
+// NamingValidationErrorResponse defines model for NamingValidationErrorResponse.
+type NamingValidationErrorResponse struct {
+	Code      string                  `json:"code"`
+	Errors    []NamingValidationError `json:"errors"`
+	Message   string                  `json:"message"`
+	RequestID *string                 `json:"request_id,omitempty"`
+}
+
+// NamingVariableSpec defines model for NamingVariableSpec.
+type NamingVariableSpec struct {
+	AllowedSlots []NamingSlot `json:"allowed_slots"`
+	Description  string       `json:"description"`
+	Example      string       `json:"example"`
+	Key          string       `json:"key"`
+	Name         string       `json:"name"`
+	Sanitized    bool         `json:"sanitized"`
 }
 
 // NotifyEventType defines model for NotifyEventType.
@@ -1629,6 +1939,19 @@ type ReadyResponse struct {
 	Status   string `json:"status"`
 }
 
+// RefRegistryEntry defines model for RefRegistryEntry.
+type RefRegistryEntry struct {
+	Description string         `json:"description"`
+	Entity      string         `json:"entity"`
+	Example     string         `json:"example"`
+	IDSource    string         `json:"id_source"`
+	Prefix      string         `json:"prefix"`
+	Status      RegistryStatus `json:"status"`
+}
+
+// RegistryStatus defines model for RegistryStatus.
+type RegistryStatus string
+
 // RenamePasskeyRequest defines model for RenamePasskeyRequest.
 type RenamePasskeyRequest struct {
 	Name string `json:"name"`
@@ -1683,28 +2006,29 @@ type RepoDiagnosticsListResponse struct {
 
 // RepoOverride defines model for RepoOverride.
 type RepoOverride struct {
-	BatchCommitStyle        *string    `json:"batch_commit_style,omitempty"`
-	BatchEnabled            *bool      `json:"batch_enabled"`
-	BatchFallbackStrategy   *string    `json:"batch_fallback_strategy,omitempty"`
-	BatchMaxSize            *int       `json:"batch_max_size"`
-	BatchMinWaitSec         *int       `json:"batch_min_wait_sec"`
-	CancelQueuedPrCi        *bool      `json:"cancel_queued_pr_ci"`
-	CancelSupersededMainCi  *bool      `json:"cancel_superseded_main_ci"`
-	CiTimeoutMin            *int       `json:"ci_timeout_min"`
-	DeleteBranchAfterMerge  *string    `json:"delete_branch_after_merge,omitempty"`
-	DryRun                  *bool      `json:"dry_run"`
-	EnrollmentMode          *string    `json:"enrollment_mode,omitempty"`
-	ExplicitRequiredChecks  *[]string  `json:"explicit_required_checks,omitempty"`
-	MergeMethod             *string    `json:"merge_method,omitempty"`
-	OnActivePush            *string    `json:"on_active_push,omitempty"`
-	Paused                  bool       `json:"paused"`
-	PrStatusCommentEnabled  *bool      `json:"pr_status_comment_enabled"`
-	RepoFullName            string     `json:"repo_full_name"`
-	RequiredChecksMode      *string    `json:"required_checks_mode,omitempty"`
-	SpeculativeDepth        *int       `json:"speculative_depth"`
-	SupersededMainWorkflows *[]string  `json:"superseded_main_workflows,omitempty"`
-	UpdateStyle             *string    `json:"update_style,omitempty"`
-	UpdatedAt               *time.Time `json:"updated_at,omitempty"`
+	BatchCommitStyle        *string          `json:"batch_commit_style,omitempty"`
+	BatchEnabled            *bool            `json:"batch_enabled"`
+	BatchFallbackStrategy   *string          `json:"batch_fallback_strategy,omitempty"`
+	BatchMaxSize            *int             `json:"batch_max_size"`
+	BatchMinWaitSec         *int             `json:"batch_min_wait_sec"`
+	CancelQueuedPrCi        *bool            `json:"cancel_queued_pr_ci"`
+	CancelSupersededMainCi  *bool            `json:"cancel_superseded_main_ci"`
+	CiTimeoutMin            *int             `json:"ci_timeout_min"`
+	DeleteBranchAfterMerge  *string          `json:"delete_branch_after_merge,omitempty"`
+	DryRun                  *bool            `json:"dry_run"`
+	EnrollmentMode          *string          `json:"enrollment_mode,omitempty"`
+	ExplicitRequiredChecks  *[]string        `json:"explicit_required_checks,omitempty"`
+	MergeMethod             *string          `json:"merge_method,omitempty"`
+	Naming                  *NamingTemplates `json:"naming,omitempty"`
+	OnActivePush            *string          `json:"on_active_push,omitempty"`
+	Paused                  bool             `json:"paused"`
+	PrStatusCommentEnabled  *bool            `json:"pr_status_comment_enabled"`
+	RepoFullName            string           `json:"repo_full_name"`
+	RequiredChecksMode      *string          `json:"required_checks_mode,omitempty"`
+	SpeculativeDepth        *int             `json:"speculative_depth"`
+	SupersededMainWorkflows *[]string        `json:"superseded_main_workflows,omitempty"`
+	UpdateStyle             *string          `json:"update_style,omitempty"`
+	UpdatedAt               *time.Time       `json:"updated_at,omitempty"`
 }
 
 // RepoOverrideListResponse defines model for RepoOverrideListResponse.
@@ -1735,6 +2059,17 @@ type RepoWebhookEvidence struct {
 
 	// Stale Whether the receipt is older than 24 hours at the time of the brief.
 	Stale bool `json:"stale"`
+}
+
+// ResolvedNamingSlot defines model for ResolvedNamingSlot.
+type ResolvedNamingSlot struct {
+	DefaultTemplate string       `json:"default_template"`
+	RawGlobal       *string      `json:"raw_global"`
+	RawOverride     *string      `json:"raw_override"`
+	RawToml         *string      `json:"raw_toml"`
+	Slot            NamingSlot   `json:"slot"`
+	Source          NamingSource `json:"source"`
+	Template        string       `json:"template"`
 }
 
 // RunnerPool defines model for RunnerPool.
@@ -1908,6 +2243,30 @@ type UpdateInfoResponse struct {
 // UpdateInfoResponseChannel defines model for UpdateInfoResponse.Channel.
 type UpdateInfoResponseChannel string
 
+// UpdateNamingRequest defines model for UpdateNamingRequest.
+type UpdateNamingRequest struct {
+	DryRun     *bool                    `json:"dry_run,omitempty"`
+	Repo       *string                  `json:"repo,omitempty"`
+	ResetSlots *[]NamingSlot            `json:"reset_slots,omitempty"`
+	Scope      UpdateNamingRequestScope `json:"scope"`
+	Templates  *NamingTemplates         `json:"templates,omitempty"`
+}
+
+// UpdateNamingRequestScope defines model for UpdateNamingRequest.Scope.
+type UpdateNamingRequestScope string
+
+// UpdateNamingResponse defines model for UpdateNamingResponse.
+type UpdateNamingResponse struct {
+	Applied       bool                      `json:"applied"`
+	Changes       []NamingSlotChange        `json:"changes"`
+	PolicyVersion *int                      `json:"policy_version,omitempty"`
+	Repo          *string                   `json:"repo,omitempty"`
+	Scope         UpdateNamingResponseScope `json:"scope"`
+}
+
+// UpdateNamingResponseScope defines model for UpdateNamingResponse.Scope.
+type UpdateNamingResponseScope string
+
 // UpdateOperationState defines model for UpdateOperationState.
 type UpdateOperationState string
 
@@ -2019,6 +2378,12 @@ type ListEventsParams struct {
 	Offset *int       `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetNamingCatalogParams defines parameters for GetNamingCatalog.
+type GetNamingCatalogParams struct {
+	// Repo Optional repository full name (owner/repo) to resolve 4-layer effective templates
+	Repo *string `form:"repo,omitempty" json:"repo,omitempty"`
+}
+
 // ListQueueHistoryParams defines parameters for ListQueueHistory.
 type ListQueueHistoryParams struct {
 	Repo   *string                      `form:"repo,omitempty" json:"repo,omitempty"`
@@ -2070,6 +2435,12 @@ type RenamePasskeyJSONRequestBody = RenamePasskeyRequest
 
 // CreateAPITokenJSONRequestBody defines body for CreateAPIToken for application/json ContentType.
 type CreateAPITokenJSONRequestBody = CreateAPITokenRequest
+
+// UpdateNamingJSONRequestBody defines body for UpdateNaming for application/json ContentType.
+type UpdateNamingJSONRequestBody = UpdateNamingRequest
+
+// PreviewNamingJSONRequestBody defines body for PreviewNaming for application/json ContentType.
+type PreviewNamingJSONRequestBody = NamingPreviewRequest
 
 // UpdateGlobalPolicyJSONRequestBody defines body for UpdateGlobalPolicy for application/json ContentType.
 type UpdateGlobalPolicyJSONRequestBody = GlobalPolicy
@@ -2181,6 +2552,15 @@ type ServerInterface interface {
 	// GetHealth Liveness probe
 	// (GET /api/v1/health)
 	GetHealth(c *gin.Context)
+	// UpdateNaming Validate, dry-run diff, or persist global or per-repository naming templates
+	// (PATCH /api/v1/naming)
+	UpdateNaming(c *gin.Context)
+	// GetNamingCatalog Get effective naming templates, provenance, allowlisted variables, presets, and reference registry
+	// (GET /api/v1/naming/catalog)
+	GetNamingCatalog(c *gin.Context, params GetNamingCatalogParams)
+	// PreviewNaming Validate and preview a naming template without mutating policy state
+	// (POST /api/v1/naming/preview)
+	PreviewNaming(c *gin.Context)
 	// GetOverview Live summary of bot identity, runner pools, active heads, and queue counts
 	// (GET /api/v1/overview)
 	GetOverview(c *gin.Context)
@@ -2947,6 +3327,59 @@ func (siw *ServerInterfaceWrapper) GetHealth(c *gin.Context) {
 	}
 
 	siw.Handler.GetHealth(c)
+}
+
+// UpdateNaming operation middleware
+func (siw *ServerInterfaceWrapper) UpdateNaming(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateNaming(c)
+}
+
+// GetNamingCatalog operation middleware
+func (siw *ServerInterfaceWrapper) GetNamingCatalog(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetNamingCatalogParams
+
+	// ------------- Optional query parameter "repo" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "repo", c.Request.URL.Query(), &params.Repo, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNamingCatalog(c, params)
+}
+
+// PreviewNaming operation middleware
+func (siw *ServerInterfaceWrapper) PreviewNaming(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PreviewNaming(c)
 }
 
 // GetOverview operation middleware
@@ -3981,6 +4414,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/policies/repos", wrapper.ListRepoOverrides)
 	router.DELETE(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.DeleteRepoOverride)
 	router.PUT(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.UpsertRepoOverride)
+	router.GET(options.BaseURL+"/api/v1/naming/catalog", wrapper.GetNamingCatalog)
+	router.POST(options.BaseURL+"/api/v1/naming/preview", wrapper.PreviewNaming)
+	router.PATCH(options.BaseURL+"/api/v1/naming", wrapper.UpdateNaming)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/batch/abort", wrapper.AbortRepoBatch)
 	router.GET(options.BaseURL+"/api/v1/diagnostics/brief", wrapper.GetDiagnosticBrief)
 	router.GET(options.BaseURL+"/api/v1/repos", wrapper.ListRepos)
@@ -4845,6 +5281,128 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateNamingRequestObject struct {
+	Body *UpdateNamingJSONRequestBody
+}
+
+type UpdateNamingResponseObject interface {
+	VisitUpdateNamingResponse(w http.ResponseWriter) error
+}
+
+type UpdateNaming200JSONResponse UpdateNamingResponse
+
+func (response UpdateNaming200JSONResponse) VisitUpdateNamingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateNaming400JSONResponse NamingValidationErrorResponse
+
+func (response UpdateNaming400JSONResponse) VisitUpdateNamingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateNaming409JSONResponse ErrorResponse
+
+func (response UpdateNaming409JSONResponse) VisitUpdateNamingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetNamingCatalogRequestObject struct {
+	Params GetNamingCatalogParams
+}
+
+type GetNamingCatalogResponseObject interface {
+	VisitGetNamingCatalogResponse(w http.ResponseWriter) error
+}
+
+type GetNamingCatalog200JSONResponse NamingCatalogResponse
+
+func (response GetNamingCatalog200JSONResponse) VisitGetNamingCatalogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetNamingCatalog400JSONResponse ErrorResponse
+
+func (response GetNamingCatalog400JSONResponse) VisitGetNamingCatalogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewNamingRequestObject struct {
+	Body *PreviewNamingJSONRequestBody
+}
+
+type PreviewNamingResponseObject interface {
+	VisitPreviewNamingResponse(w http.ResponseWriter) error
+}
+
+type PreviewNaming200JSONResponse NamingPreviewResponse
+
+func (response PreviewNaming200JSONResponse) VisitPreviewNamingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewNaming400JSONResponse ErrorResponse
+
+func (response PreviewNaming400JSONResponse) VisitPreviewNamingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6068,6 +6626,15 @@ type StrictServerInterface interface {
 	// GetHealth Liveness probe
 	// (GET /api/v1/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// UpdateNaming Validate, dry-run diff, or persist global or per-repository naming templates
+	// (PATCH /api/v1/naming)
+	UpdateNaming(ctx context.Context, request UpdateNamingRequestObject) (UpdateNamingResponseObject, error)
+	// GetNamingCatalog Get effective naming templates, provenance, allowlisted variables, presets, and reference registry
+	// (GET /api/v1/naming/catalog)
+	GetNamingCatalog(ctx context.Context, request GetNamingCatalogRequestObject) (GetNamingCatalogResponseObject, error)
+	// PreviewNaming Validate and preview a naming template without mutating policy state
+	// (POST /api/v1/naming/preview)
+	PreviewNaming(ctx context.Context, request PreviewNamingRequestObject) (PreviewNamingResponseObject, error)
 	// GetOverview Live summary of bot identity, runner pools, active heads, and queue counts
 	// (GET /api/v1/overview)
 	GetOverview(ctx context.Context, request GetOverviewRequestObject) (GetOverviewResponseObject, error)
@@ -7114,6 +7681,116 @@ func (sh *strictHandler) GetHealth(ctx *gin.Context) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateNaming operation middleware
+func (sh *strictHandler) UpdateNaming(ctx *gin.Context) {
+	var request UpdateNamingRequestObject
+
+	var body UpdateNamingJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.UpdateNaming(ctx, request.(UpdateNamingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateNaming")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(UpdateNamingResponseObject); ok {
+		if err := validResponse.VisitUpdateNamingResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetNamingCatalog operation middleware
+func (sh *strictHandler) GetNamingCatalog(ctx *gin.Context, params GetNamingCatalogParams) {
+	var request GetNamingCatalogRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetNamingCatalog(ctx, request.(GetNamingCatalogRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetNamingCatalog")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetNamingCatalogResponseObject); ok {
+		if err := validResponse.VisitGetNamingCatalogResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewNaming operation middleware
+func (sh *strictHandler) PreviewNaming(ctx *gin.Context) {
+	var request PreviewNamingRequestObject
+
+	var body PreviewNamingJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.PreviewNaming(ctx, request.(PreviewNamingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewNaming")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(PreviewNamingResponseObject); ok {
+		if err := validResponse.VisitPreviewNamingResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

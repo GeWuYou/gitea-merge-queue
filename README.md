@@ -231,6 +231,7 @@ Versions are calculated deterministically from Conventional Commits via [`script
 | [docs/architecture.md](docs/architecture.md) | State machine invariants, anti-false-green checks, telemetry schema, and SQLite WAL architecture |
 | [docs/observability-and-ui.md](docs/observability-and-ui.md) | Prometheus `/metrics` catalog, Analytics APIs, ECharts conventions, and responsive UI contract |
 | [docs/dynamic-tuning.md](docs/dynamic-tuning.md) | Runner Pools, 3-layer policy inheritance, and `.gitea/merge-queue.toml` reference |
+| [docs/naming.md](docs/naming.md) | Reference prefix registry (`B-`/`A-`), candidate kinds, `.mergerail.toml` `[naming]` templates, presets, and AI/MCP/CLI controls |
 | [docs/self-update.md](docs/self-update.md) | Signed release manifest verification, sidecar protocol, backup & rollback |
 | [docs/conflict-resolver-spec.md](docs/conflict-resolver-spec.md) | `ConflictResolver` plugin interface for future AI / worktree auto-resolution |
 | [openapi/openapi.yaml](openapi/openapi.yaml) | Single-source OpenAPI 3.0.3 contract (`oapi-codegen` + `openapi-typescript`) |

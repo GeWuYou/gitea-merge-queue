@@ -56,6 +56,9 @@ type Backend interface {
 	EjectPR(ctx context.Context, owner, repo string, pr int, reason string) (generated.ActionResult, error)
 	SyncRepoLabels(ctx context.Context, owner, repo string) (generated.SyncLabelsResponse, error)
 	EnableRepoBatchPrerequisites(ctx context.Context, owner, repo string) (generated.ActionResult, error)
+	GetNamingCatalog(ctx context.Context, repo string) (generated.NamingCatalogResponse, error)
+	PreviewNaming(ctx context.Context, req generated.NamingPreviewRequest) (generated.NamingPreviewResponse, error)
+	UpdateNaming(ctx context.Context, req generated.UpdateNamingRequest) (generated.UpdateNamingResponse, error)
 }
 
 var _ Backend = (*railclient.Client)(nil)
@@ -395,6 +398,12 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 	case "mq_patch_policy":
 		data, err = s.callPatchPolicy(ctx, rawArgs)
+	case "mq_get_naming":
+		data, err = s.callGetNaming(ctx, rawArgs)
+	case "mq_preview_naming":
+		data, err = s.callPreviewNaming(ctx, rawArgs)
+	case "mq_set_naming":
+		data, err = s.callSetNaming(ctx, rawArgs)
 	case "mq_operate_queue":
 		var a struct {
 			Action string `json:"action"`
@@ -477,7 +486,7 @@ func splitRepo(full string) (string, string, bool) {
 }
 
 func toolDefinitions() []toolDefinition {
-	return []toolDefinition{
+	base := []toolDefinition{
 		{
 			Name:        "mq_diagnose",
 			Description: "Fetch a comprehensive AI-ready diagnostic brief combining global policy, runner pools, live queues, repo diagnostics, analytics summary, ejection reasons, and actionable tuning recommendations.",
@@ -598,83 +607,6 @@ func toolDefinitions() []toolDefinition {
 			},
 		},
 		{
-			Name:        "mq_get_policy",
-			Description: "Get the current global merge queue policy configuration (including version for optimistic concurrency).",
-			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-		},
-		{
-			Name:        "mq_list_repo_overrides",
-			Description: "List all per-repository merge queue policy overrides stored in MergeRail.",
-			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-		},
-		{
-			Name:        "mq_set_repo_override",
-			Description: "Create or partially update a per-repository merge queue policy override (merges onto existing override).",
-			InputSchema: map[string]any{
-				"type":     "object",
-				"required": []string{"repo"},
-				"properties": map[string]any{
-					"repo":                      map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
-					"paused":                    map[string]any{"type": "boolean"},
-					"dry_run":                   map[string]any{"type": "boolean"},
-					"enrollment_mode":           map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
-					"merge_method":              map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
-					"update_style":              map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
-					"delete_branch_after_merge": map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
-					"required_checks_mode":      map[string]any{"type": "string", "enum": []string{"branch_protection", "explicit", "any_success"}},
-					"explicit_required_checks":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"on_active_push":            map[string]any{"type": "string", "enum": []string{"reverify", "requeue_tail", "eject"}},
-					"ci_timeout_min":            map[string]any{"type": "integer", "minimum": 1, "maximum": 360},
-					"cancel_superseded_main_ci": map[string]any{"type": "boolean"},
-					"cancel_queued_pr_ci":       map[string]any{"type": "boolean"},
-					"superseded_main_workflows": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"batch_enabled":             map[string]any{"type": "boolean"},
-					"batch_max_size":            map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
-					"batch_min_wait_sec":        map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
-					"batch_fallback_strategy":   map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
-					"batch_commit_style":        map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
-					"speculative_depth":         map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
-				},
-			},
-		},
-		{
-			Name:        "mq_delete_repo_override",
-			Description: "Delete a per-repository merge queue policy override so it inherits global defaults again.",
-			InputSchema: map[string]any{
-				"type":     "object",
-				"required": []string{"repo"},
-				"properties": map[string]any{
-					"repo": map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
-				},
-			},
-		},
-		{
-			Name:        "mq_patch_policy",
-			Description: "Partially update global merge queue policy settings with automatic CAS version handling (e.g. batch_enabled, cancel_queued_pr_ci, dry_run, enrollment_mode).",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"enabled":                   map[string]any{"type": "boolean"},
-					"dry_run":                   map[string]any{"type": "boolean"},
-					"enrollment_mode":           map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
-					"merge_method":              map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
-					"update_style":              map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
-					"delete_branch_after_merge": map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
-					"on_active_push":            map[string]any{"type": "string", "enum": []string{"reverify", "requeue_tail", "eject"}},
-					"cancel_superseded_main_ci": map[string]any{"type": "boolean"},
-					"cancel_queued_pr_ci":       map[string]any{"type": "boolean"},
-					"batch_enabled":             map[string]any{"type": "boolean"},
-					"batch_max_size":            map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
-					"batch_min_wait_sec":        map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
-					"batch_fallback_strategy":   map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
-					"batch_commit_style":        map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
-					"speculative_depth":         map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
-					"repo_allowlist":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"repo_denylist":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-				},
-			},
-		},
-		{
 			Name:        "mq_operate_queue",
 			Description: "Perform a queue or repository operation: reconcile, pause, resume, abort_batch, retry, promote, eject, sync_labels, or enable_batch_prereqs.",
 			InputSchema: map[string]any{
@@ -692,4 +624,6 @@ func toolDefinitions() []toolDefinition {
 			},
 		},
 	}
+	defs := append(base, policyToolDefinitions()...)
+	return append(defs, namingToolDefinitions()...)
 }

@@ -36,6 +36,7 @@ const SECURITY_AUDIT_ACTION_META = {
   'policy.pool_deleted': { category: 'policy', tone: 'warning' },
   'policy.repo_override_updated': { category: 'policy', tone: 'info' },
   'policy.repo_override_deleted': { category: 'policy', tone: 'warning' },
+  'policy.naming_updated': { category: 'policy', tone: 'info' },
   'repo.linked': { category: 'repo', tone: 'success' },
   'repo.unlinked': { category: 'repo', tone: 'warning' },
   'repo.paused': { category: 'repo', tone: 'warning' },

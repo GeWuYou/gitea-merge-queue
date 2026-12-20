@@ -119,6 +119,7 @@ const (
 	AuditActionPolicyPoolDeleted         SecurityAuditAction = "policy.pool_deleted"
 	AuditActionPolicyRepoOverrideUpdated SecurityAuditAction = "policy.repo_override_updated"
 	AuditActionPolicyRepoOverrideDeleted SecurityAuditAction = "policy.repo_override_deleted"
+	AuditActionPolicyNamingUpdated       SecurityAuditAction = "policy.naming_updated"
 	AuditActionRepoLinked                SecurityAuditAction = "repo.linked"
 	AuditActionRepoUnlinked              SecurityAuditAction = "repo.unlinked"
 	AuditActionRepoPaused                SecurityAuditAction = "repo.paused"
