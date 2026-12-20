@@ -31,15 +31,17 @@ while IFS=$'\t' read -r added deleted path; do
   fi
 
   # Check for git merge conflict markers in staged text content.
-  if git show ":$path" | LC_ALL=C grep -Eq '^(<{7}( .*)?|={7}|>{7}( .*)?)$'; then
+  # Use process substitution instead of piping to grep -q so early exit on
+  # >64 KB staged blobs cannot trigger SIGPIPE (141) under set -o pipefail.
+  if LC_ALL=C grep -Eq '^(<{7}( .*)?|={7}|>{7}( .*)?)$' < <(git show ":$path"); then
     conflict_files+=("$path")
   fi
 
   # Reject CRLF line endings in staged code/scripts/config/docs.
-  if git show ":$path" | LC_ALL=C grep -q $'\r'; then
+  if LC_ALL=C grep -q $'\r' < <(git show ":$path"); then
     crlf_files+=("$path")
   fi
-done < <(git diff --cached --numstat --diff-filter=ACMR)
+done < <(git diff --cached --numstat --no-renames --diff-filter=ACMR)
 
 failed=0
 if (( ${#conflict_files[@]} > 0 )); then

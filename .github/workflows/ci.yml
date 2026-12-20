@@ -21,9 +21,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
-      run_backend: ${{ steps.changes.outputs.run_backend }}
-      run_frontend: ${{ steps.changes.outputs.run_frontend }}
-      run_docker: ${{ steps.changes.outputs.run_docker }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -82,7 +79,6 @@ jobs:
               changed = git_diff_names([push_before, head_sha])
 
           docs_only = bool(changed) and all(DOCS_RE.match(p) for p in changed)
-          run_heavy = not docs_only
 
           print(f"event={event_name} changed_files={len(changed) if changed is not None else 'unknown'} docs_only={docs_only}")
           if changed:
@@ -91,9 +87,6 @@ jobs:
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"docs_only={'true' if docs_only else 'false'}\n")
-              fh.write(f"run_backend={'true' if run_heavy else 'false'}\n")
-              fh.write(f"run_frontend={'true' if run_heavy else 'false'}\n")
-              fh.write(f"run_docker={'true' if run_heavy else 'false'}\n")
           PY
 
       - name: Run SemVer calculator unit tests
@@ -124,7 +117,7 @@ jobs:
           path: .
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
-          extra_args: --only-verified
+          extra_args: --results=verified
 
   backend:
     name: Backend (OpenAPI, Go vet, race tests, lint)
