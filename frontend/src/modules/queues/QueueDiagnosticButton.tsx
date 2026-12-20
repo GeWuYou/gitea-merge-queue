@@ -95,7 +95,7 @@ const messages = {
 type DiagnosticProps = {
   repo: string
   pr: number
-  attemptId?: number
+  attemptId?: string
   compact?: boolean
 }
 

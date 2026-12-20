@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
@@ -19,12 +21,13 @@ const cliAuthRequestSelectCols = `
 
 func scanCLIAuthRequestRow(scanner interface{ Scan(...any) error }) (*domain.CLIAuthRequest, error) {
 	var r domain.CLIAuthRequest
+	var approvedUserID sql.NullString
 	var statusStr, scopesRaw, authCodeExp, expStr, createdStr string
 	if err := scanner.Scan(
 		&r.ID, &r.UserCode, &r.DeviceCodeHash, &r.CodeChallenge, &r.LoopbackURI,
 		&r.FlowKind, &r.OAuthClientID, &r.OAuthState, &r.OAuthResource,
 		&r.ClientName, &r.RequestedIP, &r.RequestedPreset, &statusStr,
-		&r.ApprovedUserID, &r.ApprovedRole, &scopesRaw, &r.ApprovedExpiresDays,
+		&approvedUserID, &r.ApprovedRole, &scopesRaw, &r.ApprovedExpiresDays,
 		&r.AuthCodeHash, &authCodeExp, &expStr, &createdStr,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -32,6 +35,7 @@ func scanCLIAuthRequestRow(scanner interface{ Scan(...any) error }) (*domain.CLI
 		}
 		return nil, err
 	}
+	r.ApprovedUserID = approvedUserID.String
 	if r.FlowKind == "" {
 		r.FlowKind = "cli"
 	}
@@ -53,6 +57,13 @@ func (s *Store) CreateCLIAuthRequest(ctx context.Context, req domain.CLIAuthRequ
 	if req.FlowKind == "" {
 		req.FlowKind = "cli"
 	}
+	if strings.TrimSpace(req.ID) == "" {
+		newID, err := businessid.New()
+		if err != nil {
+			return domain.CLIAuthRequest{}, err
+		}
+		req.ID = newID
+	}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO cli_auth_requests (
 			id, user_code, device_code_hash, code_challenge, loopback_uri,
@@ -64,7 +75,7 @@ func (s *Store) CreateCLIAuthRequest(ctx context.Context, req domain.CLIAuthRequ
 		req.ID, req.UserCode, req.DeviceCodeHash, req.CodeChallenge, req.LoopbackURI,
 		req.FlowKind, req.OAuthClientID, req.OAuthState, req.OAuthResource,
 		req.ClientName, req.RequestedIP, req.RequestedPreset, string(req.Status),
-		req.ApprovedUserID, req.ApprovedRole, marshalStringSlice(req.ApprovedScopes), req.ApprovedExpiresDays,
+		nullIfEmpty(req.ApprovedUserID), req.ApprovedRole, marshalStringSlice(req.ApprovedScopes), req.ApprovedExpiresDays,
 		req.AuthCodeHash, formatOptionalTime(req.AuthCodeExpiresAt),
 		formatTime(req.ExpiresAt), formatTime(req.CreatedAt))
 	if err != nil {
@@ -97,7 +108,7 @@ func (s *Store) GetCLIAuthRequestByAuthCodeHash(ctx context.Context, authCodeHas
 func (s *Store) ApproveCLIAuthRequest(
 	ctx context.Context,
 	id string,
-	userID int64,
+	userID string,
 	role string,
 	scopes []string,
 	expiresInDays int,
@@ -121,7 +132,7 @@ func (s *Store) ApproveCLIAuthRequest(
 		    auth_code_hash = ?,
 		    auth_code_expires_at = ?
 		WHERE id = ? AND status = 'pending' AND expires_at > ?`,
-		userID, role, marshalStringSlice(scopes), expiresInDays,
+		nullIfEmpty(userID), role, marshalStringSlice(scopes), expiresInDays,
 		authCodeHash, formatOptionalTime(authCodeExpiresAt),
 		id, formatTime(now))
 	if err != nil {

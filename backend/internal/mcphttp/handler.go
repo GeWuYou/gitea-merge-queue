@@ -10,14 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/mcpserver"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 const (
@@ -387,7 +385,11 @@ func (h *Handler) handleMCPPost(c *gin.Context) {
 	}
 
 	if method == "initialize" {
-		newSID := h.sessions.createSession(actor, negotiatedVersion, now)
+		newSID, sErr := h.sessions.createSession(actor, negotiatedVersion, now)
+		if sErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"code": "internal_error", "message": "failed to initialize MCP session"})
+			return
+		}
 		c.Header("Mcp-Session-Id", newSID)
 		if negotiatedVersion != "" {
 			c.Header("MCP-Protocol-Version", negotiatedVersion)
@@ -572,104 +574,4 @@ func renderOAuthErrorHTML(code, description string) string {
 		html.EscapeString(code),
 		html.EscapeString(description),
 	)
-}
-
-type mcpSession struct {
-	id              string
-	userID          int64
-	familyID        string
-	protocolVersion string
-	lastSeen        time.Time
-}
-
-type sessionStore struct {
-	mu       sync.Mutex
-	ttl      time.Duration
-	maxItems int
-	items    map[string]mcpSession
-}
-
-func newSessionStore(ttl time.Duration, maxItems int) *sessionStore {
-	return &sessionStore{
-		ttl:      ttl,
-		maxItems: maxItems,
-		items:    make(map[string]mcpSession),
-	}
-}
-
-func (s *sessionStore) createSession(actor *auth.Actor, protoVer string, now time.Time) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.pruneLocked(now)
-	if len(s.items) >= s.maxItems {
-		var oldestID string
-		var oldestTime time.Time
-		for id, sess := range s.items {
-			if oldestID == "" || sess.lastSeen.Before(oldestTime) {
-				oldestID = id
-				oldestTime = sess.lastSeen
-			}
-		}
-		if oldestID != "" {
-			delete(s.items, oldestID)
-		}
-	}
-
-	id := uuid.NewString()
-	s.items[id] = mcpSession{
-		id:              id,
-		userID:          actor.UserID,
-		familyID:        actor.SessionFamilyID,
-		protocolVersion: protoVer,
-		lastSeen:        now,
-	}
-	return id
-}
-
-func (s *sessionStore) validateAndTouch(id string, actor *auth.Actor, now time.Time) (mcpSession, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	sess, ok := s.items[id]
-	if !ok {
-		return mcpSession{}, false
-	}
-	if now.Sub(sess.lastSeen) > s.ttl {
-		delete(s.items, id)
-		return mcpSession{}, false
-	}
-	if sess.userID != actor.UserID || sess.familyID != actor.SessionFamilyID {
-		return mcpSession{}, false
-	}
-	sess.lastSeen = now
-	s.items[id] = sess
-	return sess, true
-}
-
-func (s *sessionStore) deleteSession(id string, actor *auth.Actor, now time.Time) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	sess, ok := s.items[id]
-	if !ok {
-		return false
-	}
-	if now.Sub(sess.lastSeen) > s.ttl {
-		delete(s.items, id)
-		return false
-	}
-	if sess.userID != actor.UserID || sess.familyID != actor.SessionFamilyID {
-		return false
-	}
-	delete(s.items, id)
-	return true
-}
-
-func (s *sessionStore) pruneLocked(now time.Time) {
-	for id, sess := range s.items {
-		if now.Sub(sess.lastSeen) > s.ttl {
-			delete(s.items, id)
-		}
-	}
 }

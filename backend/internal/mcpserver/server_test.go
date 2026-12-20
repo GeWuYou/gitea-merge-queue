@@ -25,9 +25,9 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 				Window:    "7d",
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/queues/acme/app/items/9/diagnostics" &&
-			r.URL.Query().Get("attempt_id") == "10":
+			r.URL.Query().Get("attempt_id") == "0195b4e2-3d9a-7000-8000-000000000010":
 			_ = json.NewEncoder(w).Encode(generated.QueueItemDiagnostics{
-				AttemptID: 10, RepoFullName: "acme/app", PrNumber: 9,
+				AttemptID: "0195b4e2-3d9a-7000-8000-000000000010", RepoFullName: "acme/app", PrNumber: 9,
 				Reason: generated.QueueDiagnosticReasonMergeConfirmationPending,
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policies/global":
@@ -65,7 +65,7 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mq_link_repo","arguments":{"repo":"acme/app"}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mq_operate_queue","arguments":{"action":"retry","repo":"acme/app","pr":9}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"mq_set_repo_override","arguments":{"repo":"acme/app","ci_timeout_min":35,"delete_branch_after_merge":"true"}}}`,
-		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"mq_get_queue_item_diagnostics","arguments":{"repo":"acme/app","pr":9,"attempt_id":10}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"mq_get_queue_item_diagnostics","arguments":{"repo":"acme/app","pr":9,"attempt_id":"0195b4e2-3d9a-7000-8000-000000000010"}}}`,
 		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"unknown_tool","arguments":{}}}`,
 	}, "\n") + "\n"
 

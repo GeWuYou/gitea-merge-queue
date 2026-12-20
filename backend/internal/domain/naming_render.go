@@ -20,8 +20,8 @@ var (
 
 // NamingRenderContext carries all values available when rendering naming templates.
 type NamingRenderContext struct {
-	CandidateID int64         `json:"candidate_id,omitempty"`
-	AttemptID   int64         `json:"attempt_id,omitempty"`
+	CandidateID string        `json:"candidate_id,omitempty"`
+	AttemptID   string        `json:"attempt_id,omitempty"`
 	Kind        CandidateKind `json:"kind"`
 	BaseBranch  string        `json:"base_branch"`
 	MemberPRs   []int         `json:"member_prs,omitempty"`
@@ -40,7 +40,7 @@ type CandidateBodyMember struct {
 
 // CandidateBodyInput carries data for rendering the fixed, safe candidate PR description.
 type CandidateBodyInput struct {
-	CandidateID int64
+	CandidateID string
 	Kind        CandidateKind
 	BaseBranch  string
 	BaseSHA     string
@@ -49,21 +49,21 @@ type CandidateBodyInput struct {
 
 // ResolvedRef returns the canonical internal ref (B-<id> for candidates, A-<id> for serial attempts).
 func (c NamingRenderContext) ResolvedRef() string {
-	if c.CandidateID > 0 {
+	if strings.TrimSpace(c.CandidateID) != "" {
 		return FormatCandidateRef(c.CandidateID)
 	}
-	if c.AttemptID > 0 {
+	if strings.TrimSpace(c.AttemptID) != "" {
 		return FormatAttemptRef(c.AttemptID)
 	}
-	return FormatCandidateRef(0)
+	return FormatCandidateRef("")
 }
 
 // ResolvedTrailer returns the Git trailer line for commit bodies.
 func (c NamingRenderContext) ResolvedTrailer() string {
-	if c.CandidateID > 0 {
+	if strings.TrimSpace(c.CandidateID) != "" {
 		return fmt.Sprintf("MergeRail-Candidate: %s", FormatCandidateRef(c.CandidateID))
 	}
-	if c.AttemptID > 0 {
+	if strings.TrimSpace(c.AttemptID) != "" {
 		return fmt.Sprintf("MergeRail-Attempt: %s", FormatAttemptRef(c.AttemptID))
 	}
 	return ""
@@ -79,7 +79,7 @@ func DefaultNamingSampleContext(kind CandidateKind) NamingRenderContext {
 		members = []int{495}
 	}
 	return NamingRenderContext{
-		CandidateID: 11,
+		CandidateID: "11",
 		Kind:        kind,
 		BaseBranch:  "main",
 		MemberPRs:   members,

@@ -6,8 +6,10 @@ This directory is the canonical home for MergeRail architecture, operations, sec
 
 - [Architecture Overview](./architecture.md) — Layered Go + embedded React architecture, serial/speculative batch/train state machines, dual-engine reconciliation, telemetry, and SSE invalidation stream.
 - [Reference & Naming Registry](./naming.md) — Authoritative generated registry for internal reference prefixes (`B-`/`A-`), candidate kinds, frozen wire identifiers, Forge reference hygiene, and configurable naming slots.
+- [Identifier Standard & Governance Gates](./identifiers.md) — Canonical lowercase RFC 9562 UUIDv7 policy across SQLite, Go, OpenAPI, React, and E2E tests, plus `just check-identifiers` rules (`ID001`–`ID010`, `ID101`–`ID104`).
 - [Architecture Decision Records (ADR Index)](./architecture/adr/README.md) — Index of accepted and superseded architectural decisions.
 - [ADR-001: Single-Binary SQLite, OpenAPI-First, and AI-Native Parity](./architecture/adr/adr-001-sqlite-single-binary-and-ai-native.md) — Rationale for MergeRail's pure-Go SQLite single-binary architecture, OpenAPI contract source of truth, AI-Native CLI + MCP parity invariant, and deliberate non-adoption of Ent/PostgreSQL/Turborepo.
+- [ADR-002: UUIDv7 Entity Primary Keys, Nullable Foreign Keys, and Identifier Governance](./architecture/adr/adr-002-uuidv7-identifiers.md) — Migration `013_uuidv7_identifiers` design, true nullable foreign keys, keyset cursor & i18n error contract extensions, and automated `check-identifiers` enforcement.
 
 ## Operations, Security & Setup
 

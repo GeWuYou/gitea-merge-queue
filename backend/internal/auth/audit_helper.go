@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
@@ -53,10 +52,7 @@ func ActorAuditIdentity(actor *Actor) (domain.SecurityAuditActorType, string, st
 	if actor == nil {
 		return domain.AuditActorSystem, "", ""
 	}
-	var actorID string
-	if actor.UserID > 0 {
-		actorID = strconv.FormatInt(actor.UserID, 10)
-	}
+	actorID := strings.TrimSpace(actor.UserID)
 	switch {
 	case actor.AuthMethod == "api_token":
 		return domain.AuditActorAPIToken, actorID, actor.Username

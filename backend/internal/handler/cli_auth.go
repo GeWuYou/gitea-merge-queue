@@ -6,7 +6,6 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
-	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
 	"github.com/gin-gonic/gin"
@@ -69,22 +68,14 @@ func (s *Server) StartCLIAuth(ctx context.Context, request generated.StartCLIAut
 		ip = ginCtx.ClientIP()
 		if ok, retry := s.authSvc.AllowCLIStartRate(ip); !ok {
 			return rateLimitedCLIAuthResponse{
-				body: generated.ErrorResponse{
-					Code:      "rate_limited",
-					Message:   "too many CLI authorization attempts; try again later",
-					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-				},
+				body:       buildErrorResponse(ctx, "rate_limited", "too many CLI authorization attempts; try again later"),
 				retryAfter: auth.FormatRetryAfter(retry),
 			}, nil
 		}
 	}
 	reqCtx := requestContext(ctx)
 	if request.Body == nil {
-		return generated.StartCLIAuth400JSONResponse{
-			Code:      "invalid_policy",
-			Message:   "request body is required",
-			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-		}, nil
+		return generated.StartCLIAuth400JSONResponse(buildErrorResponse(reqCtx, "invalid_policy", "request body is required")), nil
 	}
 	in := auth.CLIAuthStartInput{
 		ClientName:    request.Body.ClientName,
@@ -108,11 +99,7 @@ func (s *Server) StartCLIAuth(ctx context.Context, request generated.StartCLIAut
 	if err != nil {
 		if isErr(err, domain.ErrInvalidPolicy) {
 			httpresponse.RecordRejection(reqCtx, "invalid_policy", err)
-			return generated.StartCLIAuth400JSONResponse{
-				Code:      "invalid_policy",
-				Message:   "invalid CLI authorization request parameters",
-				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-			}, nil
+			return generated.StartCLIAuth400JSONResponse(buildErrorResponse(reqCtx, "invalid_policy", "invalid CLI authorization request parameters")), nil
 		}
 		return nil, err
 	}
@@ -135,11 +122,7 @@ func (s *Server) GetCLIAuthRequest(ctx context.Context, request generated.GetCLI
 	if err != nil {
 		if isErr(err, domain.ErrNotFound) {
 			httpresponse.RecordRejection(reqCtx, "not_found", err)
-			return generated.GetCLIAuthRequest404JSONResponse{
-				Code:      "not_found",
-				Message:   "CLI authorization request not found or expired",
-				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-			}, nil
+			return generated.GetCLIAuthRequest404JSONResponse(buildErrorResponse(reqCtx, "not_found", "CLI authorization request not found or expired")), nil
 		}
 		return nil, err
 	}
@@ -224,31 +207,19 @@ func (s *Server) ExchangeCLIAuthCode(ctx context.Context, request generated.Exch
 		ip = ginCtx.ClientIP()
 		if ok, retry := s.authSvc.AllowCLIExchangeRate(ip); !ok {
 			return rateLimitedCLIAuthResponse{
-				body: generated.ErrorResponse{
-					Code:      "rate_limited",
-					Message:   "too many code exchange attempts; try again later",
-					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-				},
+				body:       buildErrorResponse(ctx, "rate_limited", "too many code exchange attempts; try again later"),
 				retryAfter: auth.FormatRetryAfter(retry),
 			}, nil
 		}
 	}
 	reqCtx := requestContext(ctx)
 	if request.Body == nil {
-		return generated.ExchangeCLIAuthCode401JSONResponse{
-			Code:      "unauthorized",
-			Message:   "missing authorization code or code_verifier",
-			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-		}, nil
+		return generated.ExchangeCLIAuthCode401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "missing authorization code or code_verifier")), nil
 	}
 	pair, err := s.authSvc.ExchangeCLIAuthCode(reqCtx, request.Body.Code, request.Body.CodeVerifier, ua, ip)
 	if err != nil {
 		if isErr(err, domain.ErrUnauthorized) {
-			return generated.ExchangeCLIAuthCode401JSONResponse{
-				Code:      "unauthorized",
-				Message:   "invalid, expired, or already-consumed authorization code",
-				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-			}, nil
+			return generated.ExchangeCLIAuthCode401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "invalid, expired, or already-consumed authorization code")), nil
 		}
 		return nil, err
 	}
@@ -263,31 +234,19 @@ func (s *Server) PollCLIAuth(ctx context.Context, request generated.PollCLIAuthR
 		ip = ginCtx.ClientIP()
 		if ok, retry := s.authSvc.AllowCLIPollRate(ip); !ok {
 			return rateLimitedCLIAuthResponse{
-				body: generated.ErrorResponse{
-					Code:      "rate_limited",
-					Message:   "too many poll attempts; slow down",
-					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-				},
+				body:       buildErrorResponse(ctx, "rate_limited", "too many poll attempts; slow down"),
 				retryAfter: auth.FormatRetryAfter(retry),
 			}, nil
 		}
 	}
 	reqCtx := requestContext(ctx)
 	if request.Body == nil {
-		return generated.PollCLIAuth401JSONResponse{
-			Code:      "unauthorized",
-			Message:   "missing device_code or code_verifier",
-			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-		}, nil
+		return generated.PollCLIAuth401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "missing device_code or code_verifier")), nil
 	}
 	res, err := s.authSvc.PollCLIAuth(reqCtx, request.Body.DeviceCode, request.Body.CodeVerifier, ua, ip)
 	if err != nil {
 		if isErr(err, domain.ErrUnauthorized) {
-			return generated.PollCLIAuth401JSONResponse{
-				Code:      "unauthorized",
-				Message:   "invalid device_code or code_verifier",
-				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-			}, nil
+			return generated.PollCLIAuth401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "invalid device_code or code_verifier")), nil
 		}
 		return nil, err
 	}
@@ -312,22 +271,14 @@ func (s *Server) RefreshCLIAuth(ctx context.Context, request generated.RefreshCL
 		ip = ginCtx.ClientIP()
 		if ok, retry := s.authSvc.AllowCLIRefreshRate(ip); !ok {
 			return rateLimitedCLIAuthResponse{
-				body: generated.ErrorResponse{
-					Code:      "rate_limited",
-					Message:   "too many refresh attempts; try again later",
-					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-				},
+				body:       buildErrorResponse(ctx, "rate_limited", "too many refresh attempts; try again later"),
 				retryAfter: auth.FormatRetryAfter(retry),
 			}, nil
 		}
 	}
 	reqCtx := requestContext(ctx)
 	if request.Body == nil {
-		return generated.RefreshCLIAuth401JSONResponse{
-			Code:      "unauthorized",
-			Message:   "missing refresh_token",
-			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-		}, nil
+		return generated.RefreshCLIAuth401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "missing refresh_token")), nil
 	}
 	pair, err := s.authSvc.RefreshCLI(reqCtx, request.Body.RefreshToken, ua, ip)
 	if err != nil {
@@ -338,11 +289,7 @@ func (s *Server) RefreshCLIAuth(ctx context.Context, request generated.RefreshCL
 				code = "token_reused"
 				msg = "CLI refresh token replay detected; session family revoked"
 			}
-			return generated.RefreshCLIAuth401JSONResponse{
-				Code:      code,
-				Message:   msg,
-				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-			}, nil
+			return generated.RefreshCLIAuth401JSONResponse(buildErrorResponse(reqCtx, code, msg)), nil
 		}
 		return nil, err
 	}

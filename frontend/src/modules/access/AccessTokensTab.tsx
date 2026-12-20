@@ -21,7 +21,7 @@ export function AccessTokensTab({ tokens, isAdmin, isOperatorOrAbove, onOpenSess
   const [createTokenOpen, setCreateTokenOpen] = useState(false)
 
   const revokeTokenMut = useMutation({
-    mutationFn: (id: number) => api.revokeAPIToken(id),
+    mutationFn: (id: string) => api.revokeAPIToken(id),
     onSuccess: () => {
       showToast('success', t.access.tokenRevoked)
       void qc.invalidateQueries({ queryKey: ['access-tokens'] })

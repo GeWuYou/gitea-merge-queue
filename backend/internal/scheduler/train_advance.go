@@ -18,7 +18,7 @@ type candidateOpts struct {
 	BaseBranch             string
 	BaseSHA                string
 	BaseRef                string
-	ParentBatchID          int64
+	ParentBatchID          string
 	TrainPosition          int
 	Single                 bool
 	AllowBaseConflictDefer bool
@@ -56,7 +56,7 @@ func (e *Engine) shouldWaitForBatchMembers(
 func (e *Engine) recordDeferredMembers(
 	ctx context.Context,
 	fullName, baseBranch, parentSHA string,
-	batchID int64,
+	batchID string,
 	deferred []gitops.DeferredMember,
 ) {
 	for _, d := range deferred {
@@ -211,7 +211,7 @@ func (e *Engine) validateTrainPredecessor(
 			break
 		}
 	}
-	if batch.ParentBatchID > 0 {
+	if batch.ParentBatchID != "" {
 		for _, b := range branchBatches {
 			if b.ID == batch.ParentBatchID && b.TrainPosition == batch.TrainPosition-1 {
 				if !strings.EqualFold(b.BatchHeadSHA, batch.BaseSHA) {
@@ -224,7 +224,7 @@ func (e *Engine) validateTrainPredecessor(
 	}
 	if batch.TrainPosition == 1 {
 		for _, it := range itemByPR {
-			if it.BaseBranch == batch.BaseBranch && it.BatchID == 0 && (it.State == domain.StateWaitingCI || it.State == domain.StateMerging) {
+			if it.BaseBranch == batch.BaseBranch && it.BatchID == "" && (it.State == domain.StateWaitingCI || it.State == domain.StateMerging) {
 				if strings.EqualFold(it.HeadSHA, batch.BaseSHA) {
 					return true, it.BaseSHA
 				}

@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,7 +30,7 @@ const (
 
 type passkeyChallengeEntry struct {
 	kind      string
-	userID    int64
+	userID    string
 	session   *webauthn.SessionData
 	rpID      string
 	rpOrigins []string
@@ -112,8 +111,8 @@ type webauthnUser struct {
 	credentials []webauthn.Credential
 }
 
-func passkeyUserHandle(userID int64) []byte {
-	return []byte(fmt.Sprintf("mr:uid:%d", userID))
+func passkeyUserHandle(userID string) []byte {
+	return []byte("mr:uid:" + userID)
 }
 
 func (u webauthnUser) WebAuthnID() []byte {
@@ -224,7 +223,7 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, actor Actor, r *
 	if actor.AuthMethod == "api_token" {
 		return "", nil, fmt.Errorf("%w: API tokens cannot register passkeys", domain.ErrForbidden)
 	}
-	if actor.UserID <= 0 {
+	if strings.TrimSpace(actor.UserID) == "" {
 		return "", nil, domain.ErrUnauthorized
 	}
 	user, err := s.store.GetUserByID(ctx, actor.UserID)
@@ -307,7 +306,7 @@ func (s *Service) FinishPasskeyRegistration(
 	if actor.AuthMethod == "api_token" {
 		return domain.PasskeyCredential{}, fmt.Errorf("%w: API tokens cannot register passkeys", domain.ErrForbidden)
 	}
-	if actor.UserID <= 0 {
+	if strings.TrimSpace(actor.UserID) == "" {
 		return domain.PasskeyCredential{}, domain.ErrUnauthorized
 	}
 
@@ -391,10 +390,10 @@ func (s *Service) FinishPasskeyRegistration(
 		Action:       domain.AuditActionPasskeyRegistered,
 		Result:       domain.AuditResultSuccess,
 		ActorType:    domain.AuditActorUser,
-		ActorID:      strconv.FormatInt(user.ID, 10),
+		ActorID:      user.ID,
 		ActorName:    user.Username,
 		TargetType:   "passkey",
-		TargetID:     strconv.FormatInt(created.ID, 10),
+		TargetID:     created.ID,
 		Summary:      fmt.Sprintf("Registered passkey %q", created.Name),
 		MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": created.ID, "name": created.Name, "transports": created.Transports}),
 	})
@@ -541,10 +540,10 @@ func (s *Service) FinishPasskeyLogin(
 				Action:       domain.AuditActionPasskeyCloneWarning,
 				Result:       domain.AuditResultSuccess,
 				ActorType:    domain.AuditActorSystem,
-				ActorID:      strconv.FormatInt(matchedUser.ID, 10),
+				ActorID:      matchedUser.ID,
 				ActorName:    matchedUser.Username,
 				TargetType:   "passkey",
-				TargetID:     strconv.FormatInt(matchedPK.ID, 10),
+				TargetID:     matchedPK.ID,
 				IPAddress:    ip,
 				Summary:      fmt.Sprintf("Passkey %q triggered authenticator clone warning during sign-in", matchedPK.Name),
 				MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": matchedPK.ID, "name": matchedPK.Name, "sign_count": verifiedCred.Authenticator.SignCount, "clone_warning": true}),
@@ -562,10 +561,10 @@ func (s *Service) FinishPasskeyLogin(
 		Action:       domain.AuditActionPasskeyLogin,
 		Result:       domain.AuditResultSuccess,
 		ActorType:    domain.AuditActorUser,
-		ActorID:      strconv.FormatInt(matchedUser.ID, 10),
+		ActorID:      matchedUser.ID,
 		ActorName:    matchedUser.Username,
 		TargetType:   "passkey",
-		TargetID:     strconv.FormatInt(matchedPK.ID, 10),
+		TargetID:     matchedPK.ID,
 		IPAddress:    ip,
 		Summary:      fmt.Sprintf("Signed in via Passkey %q (%s)", matchedPK.Name, matchedUser.Role),
 		MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": matchedPK.ID, "name": matchedPK.Name, "role": matchedUser.Role}),

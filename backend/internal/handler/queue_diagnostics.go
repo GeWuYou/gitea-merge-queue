@@ -9,6 +9,7 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/store"
@@ -21,11 +22,11 @@ func (s *Server) GetQueueItemDiagnostics(ctx context.Context, request generated.
 	repo := request.Owner + "/" + request.Repo
 	pools := s.policy.Pools()
 	pool := policy.ResolveRunnerPool(pools, repo)
-	var attemptID int64
+	var attemptID string
 	if request.Params.AttemptID != nil {
-		attemptID = *request.Params.AttemptID
-		if attemptID < 1 {
-			return queueDiagnosticsNotFound(), nil
+		attemptID = strings.TrimSpace(*request.Params.AttemptID)
+		if attemptID == "" || !businessid.Valid(attemptID) {
+			return queueDiagnosticsNotFound(ctx), nil
 		}
 	}
 	snapshot, err := s.store.GetQueueDiagnosticSnapshot(requestContext(ctx), repo, request.Pr, attemptID, pool != nil)
@@ -33,7 +34,7 @@ func (s *Server) GetQueueItemDiagnostics(ctx context.Context, request generated.
 		return nil, err
 	}
 	if snapshot == nil {
-		return queueDiagnosticsNotFound(), nil
+		return queueDiagnosticsNotFound(ctx), nil
 	}
 	eff := s.policy.EffectiveLocal(request.Owner, request.Repo, snapshot.DefaultBranch)
 	if eff.Paused || !eff.Enabled || eff.DryRun || !eff.IsRepoAllowed(repo) {
@@ -43,8 +44,8 @@ func (s *Server) GetQueueItemDiagnostics(ctx context.Context, request generated.
 	return generated.GetQueueItemDiagnostics200JSONResponse(out), nil
 }
 
-func queueDiagnosticsNotFound() generated.GetQueueItemDiagnostics404JSONResponse {
-	return generated.GetQueueItemDiagnostics404JSONResponse{Code: "not_found", Message: "queue attempt not found"}
+func queueDiagnosticsNotFound(ctx context.Context) generated.GetQueueItemDiagnostics404JSONResponse {
+	return generated.GetQueueItemDiagnostics404JSONResponse(buildErrorResponse(ctx, "not_found", "queue attempt not found"))
 }
 
 func (s *Server) explainQueueItem(
@@ -162,7 +163,7 @@ func (s *Server) explainCI(
 			return
 		}
 		obs, headSHA, baseSHA, enteredAt = batch.CIObservation, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt
-	} else if item.BatchID != 0 {
+	} else if item.BatchID != "" {
 		return
 	}
 	freshFor := max(30*time.Second, 2*time.Duration(reconcileSec)*time.Second)

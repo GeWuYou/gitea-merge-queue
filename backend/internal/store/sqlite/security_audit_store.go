@@ -2,9 +2,11 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
@@ -12,6 +14,13 @@ import (
 func (s *Store) AppendSecurityAudit(ctx context.Context, entry domain.SecurityAuditLog) error {
 	if entry.CreatedAt.IsZero() {
 		entry.CreatedAt = time.Now().UTC()
+	}
+	if strings.TrimSpace(entry.ID) == "" {
+		newID, err := businessid.New()
+		if err != nil {
+			return err
+		}
+		entry.ID = newID
 	}
 	if entry.Result == "" {
 		entry.Result = domain.AuditResultSuccess
@@ -28,12 +37,13 @@ func (s *Store) AppendSecurityAudit(ctx context.Context, entry domain.SecurityAu
 	}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO security_audit_logs (
-			category, action, result,
+			id, category, action, result,
 			actor_type, actor_id, actor_name,
 			target_type, target_id,
 			ip_address, request_id,
 			summary, metadata_json, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		entry.ID,
 		string(entry.Category),
 		string(entry.Action),
 		string(entry.Result),
@@ -107,22 +117,40 @@ func (s *Store) ListSecurityAudits(ctx context.Context, filter domain.SecurityAu
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	offset := filter.Offset
-	if offset < 0 {
-		offset = 0
+	fetchLimit := limit
+	if filter.FetchExtra {
+		fetchLimit++
 	}
-
-	queryArgs := append(append([]any{}, args...), limit, offset)
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT
-			id, category, action, result,
-			actor_type, actor_id, actor_name,
-			target_type, target_id,
-			ip_address, request_id,
-			summary, metadata_json, created_at
-		FROM security_audit_logs `+where+`
-		ORDER BY id DESC
-		LIMIT ? OFFSET ?`, queryArgs...)
+	var rows *sql.Rows
+	var err error
+	if filter.CursorCreatedAt != "" && filter.CursorID != "" {
+		pageConds := append(append([]string(nil), conds...), "(created_at < ? OR (created_at = ? AND id < ?))")
+		pageArgs := append(append([]any(nil), args...), filter.CursorCreatedAt, filter.CursorCreatedAt, filter.CursorID, fetchLimit)
+		//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT
+				id, category, action, result,
+				actor_type, actor_id, actor_name,
+				target_type, target_id,
+				ip_address, request_id,
+				summary, metadata_json, created_at
+			FROM security_audit_logs WHERE `+strings.Join(pageConds, " AND ")+`
+			ORDER BY created_at DESC, id DESC
+			LIMIT ?`, pageArgs...)
+	} else {
+		offset := max(filter.Offset, 0)
+		queryArgs := append(append([]any{}, args...), fetchLimit, offset)
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT
+				id, category, action, result,
+				actor_type, actor_id, actor_name,
+				target_type, target_id,
+				ip_address, request_id,
+				summary, metadata_json, created_at
+			FROM security_audit_logs `+where+`
+			ORDER BY created_at DESC, id DESC
+			LIMIT ? OFFSET ?`, queryArgs...)
+	}
 	if err != nil {
 		return nil, 0, err
 	}

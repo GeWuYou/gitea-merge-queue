@@ -142,9 +142,9 @@ func TestRepoOverrideAndPasskeyClientMethods(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "deleted"})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/passkeys":
 			_ = json.NewEncoder(w).Encode(generated.PasskeyListResponse{
-				Passkeys: []generated.PasskeyView{{ID: 3, Name: "MacBook", Username: "alice", BackupState: true, Transports: []string{"internal"}}},
+				Passkeys: []generated.PasskeyView{{ID: "0195b4e2-3d9a-7000-8000-000000000003", Name: "MacBook", Username: "alice", BackupState: true, Transports: []string{"internal"}}},
 			})
-		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/auth/passkeys/3":
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/auth/passkeys/0195b4e2-3d9a-7000-8000-000000000003":
 			deletedPasskey = true
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "passkey deleted"})
 		default:
@@ -176,7 +176,7 @@ func TestRepoOverrideAndPasskeyClientMethods(t *testing.T) {
 	if err != nil || len(pks.Passkeys) != 1 || pks.Passkeys[0].Name != "MacBook" {
 		t.Fatalf("ListPasskeys: %+v err=%v", pks, err)
 	}
-	if _, err := cli.DeletePasskey(ctx, 3); err != nil || !deletedPasskey {
+	if _, err := cli.DeletePasskey(ctx, "0195b4e2-3d9a-7000-8000-000000000003"); err != nil || !deletedPasskey {
 		t.Fatalf("DeletePasskey: deleted=%v err=%v", deletedPasskey, err)
 	}
 }
@@ -217,7 +217,7 @@ func TestConcurrentClientRefreshFileLocking(t *testing.T) {
 				ExpiresIn:        900,
 				RefreshToken:     activeRefresh,
 				RefreshExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour),
-				User:             generated.UserProfile{ID: 1, Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+				User:             generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
 				Role:             generated.UserRoleOperator,
 				Capabilities:     []string{"dashboard.read", "queues.read"},
 			})
@@ -302,7 +302,7 @@ func TestClientReactive401RetryAndStaticTokenOverride(t *testing.T) {
 				ExpiresIn:        900,
 				RefreshToken:     "fresh-refresh",
 				RefreshExpiresAt: time.Now().UTC().Add(24 * time.Hour),
-				User:             generated.UserProfile{ID: 1, Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+				User:             generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
 				Role:             generated.UserRoleViewer,
 				Capabilities:     []string{"dashboard.read"},
 			})
@@ -369,7 +369,7 @@ func TestClientRefreshIgnoresDifferentServerDiskConfig(t *testing.T) {
 				ExpiresIn:        900,
 				RefreshToken:     "server-a-refresh-2",
 				RefreshExpiresAt: time.Now().UTC().Add(24 * time.Hour),
-				User:             generated.UserProfile{ID: 1, Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+				User:             generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
 				Role:             generated.UserRoleViewer,
 				Capabilities:     []string{"dashboard.read"},
 			})

@@ -39,6 +39,10 @@ check-backend-size:
 check-sql-migrations:
     python3 checks/backend/check_sql_migrations.py
 
+# Enforce UUIDv7 identifier standard across SQLite, Go AST, OpenAPI, frontend, and E2E (ID001-ID010, ID101-ID104).
+check-identifiers:
+    python3 -B checks/repository/check_suite.py --group identifiers
+
 # Scan Go backend packages for known reachable vulnerabilities via pinned govulncheck.
 check-security:
     cd backend && go -C tools tool govulncheck -C .. ./...

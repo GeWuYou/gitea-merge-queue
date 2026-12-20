@@ -1,0 +1,5 @@
+-- Executed atomically by backend/internal/store/sqlite/migration_013.go.
+-- Rebuilds all 9 entity tables with canonical RFC 9562 lowercase UUIDv7 primary keys,
+-- replaces the 4 zero-sentinel foreign keys with nullable NULL FKs, creates a WAL-safe
+-- pre-migration backup (<dbPath>.pre-013.bak) for non-empty file databases, and enforces
+-- PRAGMA foreign_key_check after commit.

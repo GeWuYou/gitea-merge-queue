@@ -10,11 +10,30 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// ErrorDetail describes one structured field or parameter validation failure.
+type ErrorDetail struct {
+	Location   string `json:"location"`
+	Path       string `json:"path"`
+	Code       string `json:"code"`
+	Message    string `json:"message"`
+	MessageKey string `json:"message_key,omitempty"`
+}
+
 // ErrorEnvelope is the canonical JSON error body returned by the HTTP boundary.
 type ErrorEnvelope struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	RequestID string `json:"request_id,omitempty"`
+	Code       string        `json:"code"`
+	Message    string        `json:"message"`
+	MessageKey string        `json:"message_key,omitempty"`
+	RequestID  string        `json:"request_id,omitempty"`
+	Details    []ErrorDetail `json:"details,omitempty"`
+}
+
+// MessageKeyForCode returns the stable client i18n lookup key for an API error code.
+func MessageKeyForCode(code string) string {
+	if code == "" {
+		return ""
+	}
+	return "error." + code
 }
 
 // Writer centralizes structured request logging, recovery, and canonical error responses.
@@ -32,6 +51,11 @@ func NewWriter(logger *slog.Logger) *Writer {
 
 // WriteError writes a sanitized error envelope without leaking internal details.
 func (w *Writer) WriteError(c *gin.Context, status int, code, message string) {
+	w.WriteErrorWithDetails(c, status, code, message, MessageKeyForCode(code), nil)
+}
+
+// WriteErrorWithDetails writes a sanitized error envelope with structured message_key and field details.
+func (w *Writer) WriteErrorWithDetails(c *gin.Context, status int, code, message, messageKey string, details []ErrorDetail) {
 	if record := requestRecord(c); record != nil && code != "" {
 		record.Lock()
 		record.code = code
@@ -41,10 +65,15 @@ func (w *Writer) WriteError(c *gin.Context, status int, code, message string) {
 	if reqID != "" {
 		c.Header(requestid.HeaderName, reqID)
 	}
+	if messageKey == "" && code != "" {
+		messageKey = MessageKeyForCode(code)
+	}
 	c.AbortWithStatusJSON(status, ErrorEnvelope{
-		Code:      code,
-		Message:   message,
-		RequestID: reqID,
+		Code:       code,
+		Message:    message,
+		MessageKey: messageKey,
+		RequestID:  reqID,
+		Details:    details,
 	})
 }
 

@@ -63,7 +63,7 @@ func (s *Server) ListAvailableRepos(ctx context.Context, request generated.ListA
 	}
 
 	oauthAvailable := false
-	if s.authSvc != nil && actor.UserID > 0 {
+	if s.authSvc != nil && actor.UserID != "" {
 		if userToken, ok, tErr := s.authSvc.GetUserForgeAccessToken(ctx, actor.UserID); tErr == nil && ok && userToken != "" {
 			if userRepos, uErr := s.engine.ForgeClient().ListUserReposWithToken(ctx, userToken); uErr == nil {
 				oauthAvailable = true
@@ -225,7 +225,7 @@ func (s *Server) LinkRepo(ctx context.Context, request generated.LinkRepoRequest
 	if _, getErr := s.engine.ForgeClient().GetRepo(ctx, owner, repoName); getErr == nil {
 		botCanAccess = true
 	} else if grantBot && botLogin != "" {
-		if s.authSvc != nil && actor.UserID > 0 {
+		if s.authSvc != nil && actor.UserID != "" {
 			if userToken, ok, _ := s.authSvc.GetUserForgeAccessToken(ctx, actor.UserID); ok && userToken != "" {
 				if addErr := s.engine.ForgeClient().AddCollaboratorWithToken(ctx, userToken, owner, repoName, botLogin, botPerm); addErr != nil {
 					warnings = append(warnings, fmt.Sprintf("Failed to grant %s collaborator access (%s) via OAuth: %v", botLogin, botPerm, addErr))

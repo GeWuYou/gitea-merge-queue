@@ -77,7 +77,7 @@ func TestCLIAuthLoginLoopbackStatusAndLogout(t *testing.T) {
 				ExpiresIn:        900,
 				RefreshToken:     "cli-ref-1",
 				RefreshExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour),
-				User:             generated.UserProfile{ID: 1, Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+				User:             generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
 				Role:             generated.UserRoleOperator,
 				Capabilities:     []string{"dashboard.read", "queues.read"},
 			})
@@ -86,7 +86,7 @@ func TestCLIAuthLoginLoopbackStatusAndLogout(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(generated.AuthStatusResponse{
 				AuthRequired:  true,
 				Authenticated: r.Header.Get("Authorization") == "Bearer cli-jwt-1",
-				User:          &generated.UserProfile{ID: 1, Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
+				User:          &generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000001", Username: "alice", DisplayName: "Alice", Source: "gitea_oauth", Role: generated.UserRoleAdmin, CreatedAt: time.Now().UTC()},
 				Capabilities:  &caps,
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/logout":
@@ -175,7 +175,7 @@ func TestCLIAuthLoginDeviceMode(t *testing.T) {
 					ExpiresIn:        900,
 					RefreshToken:     "dev-ref-1",
 					RefreshExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour),
-					User:             generated.UserProfile{ID: 2, Username: "bob", DisplayName: "Bob", Source: "gitea_oauth", Role: generated.UserRoleViewer, CreatedAt: time.Now().UTC()},
+					User:             generated.UserProfile{ID: "0195b4e2-3d9a-7000-8000-000000000002", Username: "bob", DisplayName: "Bob", Source: "gitea_oauth", Role: generated.UserRoleViewer, CreatedAt: time.Now().UTC()},
 					Role:             generated.UserRoleViewer,
 					Capabilities:     []string{"dashboard.read"},
 				},

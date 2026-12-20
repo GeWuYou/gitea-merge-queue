@@ -195,12 +195,9 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 			c := generated.EjectCategory(cat)
 			ejectCat = &c
 		}
-		var batchID *int
-		if it.BatchID > 0 {
-			batchID = intPtr(int(it.BatchID))
-		}
+		batchID := strPtrOrNil(it.BatchID)
 		out = append(out, generated.QueueHistoryItem{
-			ID:                int(it.ID),
+			ID:                it.ID,
 			RepoFullName:      it.RepoFullName,
 			PrNumber:          it.PRNumber,
 			BaseBranch:        it.BaseBranch,
@@ -300,11 +297,11 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 				members = []int{}
 			}
 			view := generated.ActiveBatchView{
-				ID:             int(b.ID),
+				ID:             b.ID,
 				RepoFullName:   b.RepoFullName,
 				BaseBranch:     b.BaseBranch,
 				BaseSha:        strPtrOrNil(b.BaseSHA),
-				ParentBatchID:  intPtr(int(b.ParentBatchID)),
+				ParentBatchID:  strPtrOrNil(b.ParentBatchID),
 				TrainPosition:  intPtr(b.TrainPosition),
 				BatchBranch:    b.BatchBranch,
 				BatchPrNumber:  b.BatchPRNumber,
@@ -325,7 +322,7 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 	}
 	for _, it := range items {
 		dto := s.toQueueItemDTO(it, eff.CITimeoutMin)
-		if it.State.IsActive() && it.BatchID == 0 && activeHead == nil {
+		if it.State.IsActive() && it.BatchID == "" && activeHead == nil {
 			cp := dto
 			activeHead = &cp
 		} else {
@@ -362,7 +359,7 @@ func (s *Server) toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated
 		ejectCat = &c
 	}
 	return generated.QueueItem{
-		ID:                 int(it.ID),
+		ID:                 it.ID,
 		RepoFullName:       it.RepoFullName,
 		PrNumber:           it.PRNumber,
 		BaseBranch:         it.BaseBranch,
@@ -379,7 +376,7 @@ func (s *Server) toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated
 		AuthorPushCount:    intPtr(it.AuthorPushCount),
 		ConflictCheckCount: intPtr(it.ConflictCheckCount),
 		BranchUpdateCount:  intPtr(it.BranchUpdateCount),
-		BatchID:            intPtr(int(it.BatchID)),
+		BatchID:            strPtrOrNil(it.BatchID),
 		ForceSerial:        boolPtr(it.ForceSerial),
 		EjectCategory:      ejectCat,
 		CiTimeoutMin:       intPtr(ciTimeoutMin),

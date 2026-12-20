@@ -14,7 +14,7 @@ import (
 // GetQueueDiagnosticSnapshot reads the selected attempt, candidate and occupancy
 // from one local transaction. No scheduling state is written.
 func (s *Store) GetQueueDiagnosticSnapshot(
-	ctx context.Context, repoFullName string, prNumber int, attemptID int64, includeSlots bool,
+	ctx context.Context, repoFullName string, prNumber int, attemptID string, includeSlots bool,
 ) (*store.QueueDiagnosticSnapshot, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -26,8 +26,8 @@ func (s *Store) GetQueueDiagnosticSnapshot(
 	items, err := func() ([]domain.QueueItem, error) {
 		rows, qErr := tx.QueryContext(ctx, `
 			SELECT `+queueItemSelectCols+` FROM queue_items
-			WHERE lower(repo_full_name) = lower(?) AND pr_number = ? AND (? = 0 OR id = ?)
-			ORDER BY (state IN `+openStatesSQL+`) DESC, id DESC LIMIT 1`,
+			WHERE lower(repo_full_name) = lower(?) AND pr_number = ? AND (? = '' OR id = ?)
+			ORDER BY (state IN `+openStatesSQL+`) DESC, enqueued_at DESC, id DESC LIMIT 1`,
 			repoFullName, prNumber, attemptID, attemptID)
 		if qErr != nil {
 			return nil, qErr
@@ -93,8 +93,8 @@ func diagnosticSlots(ctx context.Context, tx *sql.Tx) ([]store.ActiveQueueSlot, 
 	rows, err := tx.QueryContext(ctx, `
 		SELECT lower(repo_full_name), base_branch, id FROM queue_batches WHERE state IN `+activeBatchStatesSQL+`
 		UNION ALL
-		SELECT lower(repo_full_name), base_branch, 0 FROM queue_items
-		WHERE batch_id = 0 AND state IN ('CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')
+		SELECT lower(repo_full_name), base_branch, '' FROM queue_items
+		WHERE batch_id IS NULL AND state IN ('CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')
 		  AND NOT EXISTS (
 			SELECT 1 FROM queue_batches b
 			WHERE lower(b.repo_full_name) = lower(queue_items.repo_full_name)

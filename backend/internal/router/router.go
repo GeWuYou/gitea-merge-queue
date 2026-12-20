@@ -1,6 +1,7 @@
 package router
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -96,7 +97,8 @@ func New(
 		generated.StrictGinServerOptions{
 			RequestErrorHandlerFunc: func(c *gin.Context, err error) {
 				httpresponse.RecordRejection(c, "bad_request", err)
-				errorWriter.WriteError(c, http.StatusBadRequest, "bad_request", "invalid request parameters or body")
+				details := requestErrorDetails(err)
+				errorWriter.WriteErrorWithDetails(c, http.StatusBadRequest, "bad_request", "invalid request parameters or body", httpresponse.MessageKeyForCode("bad_request"), details)
 			},
 			HandlerErrorFunc: func(c *gin.Context, err error) {
 				switch {
@@ -166,6 +168,31 @@ func operationDiagnosticMiddleware(next generated.StrictHandlerFunc, operationID
 		httpresponse.RecordResponseCode(c, response)
 		return response, err
 	}
+}
+
+func requestErrorDetails(err error) []httpresponse.ErrorDetail {
+	if err == nil {
+		return nil
+	}
+	location := "body"
+	path := ""
+	code := "invalid_parameter"
+	var typeErr *json.UnmarshalTypeError
+	var syntaxErr *json.SyntaxError
+	switch {
+	case errors.As(err, &typeErr):
+		path = typeErr.Field
+		code = "invalid_type"
+	case errors.As(err, &syntaxErr):
+		code = "invalid_json"
+	}
+	return []httpresponse.ErrorDetail{{
+		Location:   location,
+		Path:       path,
+		Code:       code,
+		Message:    "invalid request parameters or body",
+		MessageKey: httpresponse.MessageKeyForCode("bad_request"),
+	}}
 }
 
 func adminAuthMiddleware(apiServer *handler.Server, errorWriter *httpresponse.Writer) gin.HandlerFunc {

@@ -531,7 +531,7 @@ func (e *Engine) ManualEject(ctx context.Context, owner, repo string, prNumber i
 	if item.State == domain.StateMerging && item.MergeAttemptMethod != "" {
 		return fmt.Errorf("%w: PR #%d has a pending merge intent", domain.ErrVersionConflict, prNumber)
 	}
-	if item.BatchID > 0 {
+	if item.BatchID != "" {
 		batches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
 		if err != nil {
 			return err

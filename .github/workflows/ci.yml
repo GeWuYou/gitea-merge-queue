@@ -157,6 +157,9 @@ jobs:
         run: |
           (cd backend && go run ./cmd/openapi-check -spec ../openapi/openapi.yaml)
           python3 checks/openapi/check_breaking.py
+      - name: Run backend identifier governance check (ID001-ID010)
+        working-directory: backend
+        run: go run ./cmd/id-check
       - name: Run go vet and race tests
         working-directory: backend
         run: |

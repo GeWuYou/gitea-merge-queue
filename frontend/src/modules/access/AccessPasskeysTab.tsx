@@ -21,7 +21,7 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
   const qc = useQueryClient()
 
   const [passkeyName, setPasskeyName] = useState(() => suggestPasskeyName())
-  const [editingPasskeyId, setEditingPasskeyId] = useState<number | null>(null)
+  const [editingPasskeyId, setEditingPasskeyId] = useState<string | null>(null)
   const [editingPasskeyName, setEditingPasskeyName] = useState('')
   const passkeySupported = isPasskeySupported()
 
@@ -41,7 +41,7 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
   })
 
   const renamePasskeyMut = useMutation({
-    mutationFn: ({ id, name }: { id: number; name: string }) => api.renamePasskey(id, name.trim()),
+    mutationFn: ({ id, name }: { id: string; name: string }) => api.renamePasskey(id, name.trim()),
     onSuccess: () => {
       setEditingPasskeyId(null)
       setEditingPasskeyName('')
@@ -52,7 +52,7 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
   })
 
   const deletePasskeyMut = useMutation({
-    mutationFn: (id: number) => api.deletePasskey(id),
+    mutationFn: (id: string) => api.deletePasskey(id),
     onSuccess: () => {
       showToast('success', t.access.passkeyDeleted)
       void qc.invalidateQueries({ queryKey: ['access-passkeys'] })

@@ -12,16 +12,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/store"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 const (
@@ -311,7 +310,7 @@ func (s *Service) ValidateAdminToken(candidate string) bool {
 // SyntheticLocalAdmin returns an anonymous local admin actor used only when authentication is disabled.
 func (s *Service) SyntheticLocalAdmin() Actor {
 	return Actor{
-		UserID:       0,
+		UserID:       "",
 		Username:     "local-admin",
 		DisplayName:  "Local Admin",
 		Role:         RoleAdmin,
@@ -349,7 +348,7 @@ func (s *Service) LoginWithAdminToken(ctx context.Context, token, userAgent, ip 
 		Action:       domain.AuditActionAdminTokenLogin,
 		Result:       domain.AuditResultSuccess,
 		ActorType:    domain.AuditActorUser,
-		ActorID:      strconv.FormatInt(user.ID, 10),
+		ActorID:      user.ID,
 		ActorName:    user.Username,
 		TargetType:   "session",
 		TargetID:     shortID(pair.Actor.SessionFamilyID),
@@ -445,25 +444,23 @@ func (s *Service) Logout(ctx context.Context, rawRefreshToken string, actor *Act
 		})
 		return nil
 	}
-	if strings.TrimSpace(rawRefreshToken) != "" {
-		hash := hashSecret(strings.TrimSpace(rawRefreshToken))
-		rotated, reusedFam, err := s.store.RotateAuthSession(ctx, hash, hashSecret("logout-"+uuid.NewString()), s.now().Add(-time.Second), "", "")
-		famID := ""
-		var uid int64
+	if raw := strings.TrimSpace(rawRefreshToken); raw != "" {
+		logoutNonce, err := randomTokenString(16)
+		if err != nil {
+			return err
+		}
+		rotated, reusedFam, err := s.store.RotateAuthSession(ctx, hashSecret(raw), hashSecret("logout-"+logoutNonce), s.now().Add(-time.Second), "", "")
+		famID, uid := reusedFam, ""
 		if err == nil && rotated.FamilyID != "" {
-			famID = rotated.FamilyID
-			uid = rotated.UserID
-		} else if reusedFam != "" {
-			famID = reusedFam
+			famID, uid = rotated.FamilyID, rotated.UserID
 		}
 		if famID != "" {
 			if err := s.store.RevokeAuthSessionFamily(ctx, famID); err != nil {
 				return err
 			}
 			actorType, actorID, actorName := ActorAuditIdentity(actor)
-			if actor == nil && uid > 0 {
-				actorType = domain.AuditActorUser
-				actorID = strconv.FormatInt(uid, 10)
+			if actor == nil && uid != "" {
+				actorType, actorID = domain.AuditActorUser, uid
 				if u, uErr := s.store.GetUserByID(ctx, uid); uErr == nil && u != nil {
 					actorName = u.Username
 				}
@@ -522,7 +519,7 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 						if famErr != nil || fam == nil || !fam.Active {
 							return nil, domain.ErrUnauthorized
 						}
-						if fam.UserID != 0 && fam.UserID != user.ID {
+						if fam.UserID != "" && fam.UserID != user.ID {
 							return nil, domain.ErrUnauthorized
 						}
 						if fam.SessionKind == "mcp" {
@@ -597,7 +594,7 @@ func (s *Service) AuthenticateMCPRequest(c *gin.Context, expectedResource string
 		if famErr != nil || fam == nil || !fam.Active || fam.SessionKind != "mcp" {
 			return nil, domain.ErrUnauthorized
 		}
-		if fam.UserID != 0 && fam.UserID != user.ID {
+		if fam.UserID != "" && fam.UserID != user.ID {
 			return nil, domain.ErrUnauthorized
 		}
 		a := actorFromUserWithCap(*user, "jwt", claims.SessionID, "mcp", fam.RoleCap, fam.Scopes)
@@ -656,7 +653,7 @@ func (s *Service) authenticateAdminToken(ctx context.Context) (*Actor, error) {
 		return &a, nil
 	}
 	a := Actor{
-		UserID:       0,
+		UserID:       "",
 		Username:     "admin-token",
 		DisplayName:  "Admin Token",
 		Role:         RoleAdmin,
@@ -698,7 +695,7 @@ func (s *Service) CreateServiceAPIToken(
 		cleanScopes = append(cleanScopes, sc)
 	}
 	userID := actor.UserID
-	if userID <= 0 {
+	if userID == "" {
 		u, err := s.store.EnsureBreakGlassUser(ctx)
 		if err != nil {
 			return domain.APIToken{}, "", err
@@ -739,7 +736,10 @@ func (s *Service) CreateServiceAPIToken(
 
 func (s *Service) issueDualTokenSession(ctx context.Context, user domain.User, authMethod, userAgent, ip string) (TokenPair, error) {
 	now := s.now()
-	familyID := uuid.NewString()
+	familyID, err := businessid.New()
+	if err != nil {
+		return TokenPair{}, err
+	}
 	rawRefresh, err := randomTokenString(32)
 	if err != nil {
 		return TokenPair{}, err

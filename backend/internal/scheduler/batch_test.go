@@ -200,7 +200,7 @@ func TestBatchMode_CIFailureFallbackSerialAndBisect(t *testing.T) {
 			t.Fatalf("expected batch PR closed & branch deleted, closed=%v deleted=%v", ff.closedPulls, ff.deletedBranches)
 		}
 		it1, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 1)
-		if it1 == nil || !it1.ForceSerial || it1.BatchID != 0 {
+		if it1 == nil || !it1.ForceSerial || it1.BatchID != "" {
 			t.Fatalf("expected PR #1 forced serial after batch failure, got %+v", it1)
 		}
 	})
@@ -280,7 +280,7 @@ func TestBatchMode_RequiredApprovalsDegradesToSerial(t *testing.T) {
 		t.Fatalf("expected zero batch build calls when required_approvals > 0, got %d", len(gb.calls))
 	}
 	it1, _ := st.GetOpenQueueItem(ctx, "gewuyou/CoreGrid", 1)
-	if it1 == nil || it1.State != domain.StateWaitingCI || it1.BatchID != 0 {
+	if it1 == nil || it1.State != domain.StateWaitingCI || it1.BatchID != "" {
 		t.Fatalf("expected PR #1 promoted serially, got %+v", it1)
 	}
 }

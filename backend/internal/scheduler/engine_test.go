@@ -611,7 +611,7 @@ func TestScenario5_CIFailureAndAntiFalseGreenMissingTimeout(t *testing.T) {
 	} else if observed := it2.CIObservation; observed.Reason != "checks_not_seen" || observed.HeadSHA != "h2" || !observed.ObservedAt.Equal(now) {
 		t.Fatalf("expected missing CI evidence for #2's checked head, got %+v", observed)
 	}
-	failed, err := st.GetQueueDiagnosticSnapshot(ctx, "gewuyou/CoreGrid", 1, 0, false)
+	failed, err := st.GetQueueDiagnosticSnapshot(ctx, "gewuyou/CoreGrid", 1, "", false)
 	if err != nil || failed == nil || failed.Item.CIObservation.Reason != "ci_failed" || failed.Item.CIObservation.HeadSHA != "h1" {
 		t.Fatalf("failed CI evidence was not preserved: %+v, %v", failed, err)
 	}
@@ -645,7 +645,7 @@ func TestQueueDiagnosticTerminalEventBelongsToItsAttempt(t *testing.T) {
 	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
 		t.Fatal(err)
 	}
-	failed, err := st.GetQueueDiagnosticSnapshot(ctx, fullName, 1, 0, false)
+	failed, err := st.GetQueueDiagnosticSnapshot(ctx, fullName, 1, "", false)
 	if err != nil || failed == nil || failed.Item.State != domain.StateEjected || len(failed.Events) == 0 {
 		t.Fatalf("terminal attempt was missing its transition event: %+v, %v", failed, err)
 	}
@@ -662,7 +662,7 @@ func TestQueueDiagnosticTerminalEventBelongsToItsAttempt(t *testing.T) {
 	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
 		t.Fatal(err)
 	}
-	retried, err := st.GetQueueDiagnosticSnapshot(ctx, fullName, 1, 0, false)
+	retried, err := st.GetQueueDiagnosticSnapshot(ctx, fullName, 1, "", false)
 	if err != nil || retried == nil || retried.Item.ID == failed.Item.ID || retried.Item.State != domain.StateWaitingCI || len(retried.Events) == 0 {
 		t.Fatalf("retry was missing its own transition events: %+v, %v", retried, err)
 	}

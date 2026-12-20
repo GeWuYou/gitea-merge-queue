@@ -278,6 +278,30 @@ func (e EnrollmentMode) Valid() bool {
 	}
 }
 
+// Defines values for ErrorDetailLocation.
+const (
+	Body   ErrorDetailLocation = "body"
+	Header ErrorDetailLocation = "header"
+	Path   ErrorDetailLocation = "path"
+	Query  ErrorDetailLocation = "query"
+)
+
+// Valid indicates whether the value is a known member of the ErrorDetailLocation enum.
+func (e ErrorDetailLocation) Valid() bool {
+	switch e {
+	case Body:
+		return true
+	case Header:
+		return true
+	case Path:
+		return true
+	case Query:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GlobalPolicyBatchCommitStyle.
 const (
 	GlobalPolicyBatchCommitStyleMerge  GlobalPolicyBatchCommitStyle = "merge"
@@ -1089,17 +1113,21 @@ type APITokenListResponse struct {
 
 // APITokenView defines model for APITokenView.
 type APITokenView struct {
-	CreatedAt   time.Time  `json:"created_at"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
-	ID          int        `json:"id"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID          ResourceID `json:"id"`
 	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
 	Name        string     `json:"name"`
 	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
 	Role        UserRole   `json:"role"`
 	Scopes      []string   `json:"scopes"`
 	TokenPrefix string     `json:"token_prefix"`
-	UserID      int        `json:"user_id"`
-	Username    string     `json:"username"`
+
+	// UserID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	UserID   ResourceID `json:"user_id"`
+	Username string     `json:"username"`
 }
 
 // ActionResult defines model for ActionResult.
@@ -1110,19 +1138,23 @@ type ActionResult struct {
 
 // ActiveBatchView defines model for ActiveBatchView.
 type ActiveBatchView struct {
-	BaseBranch     string               `json:"base_branch"`
-	BaseSha        *string              `json:"base_sha,omitempty"`
-	BatchBranch    string               `json:"batch_branch"`
-	BatchHeadSha   string               `json:"batch_head_sha"`
-	BatchPrNumber  int                  `json:"batch_pr_number"`
-	BatchPrURL     *string              `json:"batch_pr_url,omitempty"`
-	CiTimeoutMin   *int                 `json:"ci_timeout_min,omitempty"`
-	CreatedAt      time.Time            `json:"created_at"`
-	ID             int                  `json:"id"`
-	LastCiSummary  *string              `json:"last_ci_summary,omitempty"`
-	LastCiURL      *string              `json:"last_ci_url,omitempty"`
-	MemberPrs      []int                `json:"member_prs"`
-	ParentBatchID  *int                 `json:"parent_batch_id,omitempty"`
+	BaseBranch    string    `json:"base_branch"`
+	BaseSha       *string   `json:"base_sha,omitempty"`
+	BatchBranch   string    `json:"batch_branch"`
+	BatchHeadSha  string    `json:"batch_head_sha"`
+	BatchPrNumber int       `json:"batch_pr_number"`
+	BatchPrURL    *string   `json:"batch_pr_url,omitempty"`
+	CiTimeoutMin  *int      `json:"ci_timeout_min,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID            ResourceID `json:"id"`
+	LastCiSummary *string    `json:"last_ci_summary,omitempty"`
+	LastCiURL     *string    `json:"last_ci_url,omitempty"`
+	MemberPrs     []int      `json:"member_prs"`
+
+	// ParentBatchID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ParentBatchID  *ResourceID          `json:"parent_batch_id,omitempty"`
 	RepoFullName   string               `json:"repo_full_name"`
 	State          ActiveBatchViewState `json:"state"`
 	StateEnteredAt time.Time            `json:"state_entered_at"`
@@ -1196,23 +1228,27 @@ type ApplyUpdateRequest struct {
 
 // AuditEvent defines model for AuditEvent.
 type AuditEvent struct {
-	Actor        *string   `json:"actor,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	DetailsJSON  *string   `json:"details_json,omitempty"`
-	FromState    *string   `json:"from_state,omitempty"`
-	HeadSha      *string   `json:"head_sha,omitempty"`
-	ID           int       `json:"id"`
-	Kind         string    `json:"kind"`
-	Message      string    `json:"message"`
-	PrNumber     int       `json:"pr_number"`
-	RepoFullName string    `json:"repo_full_name"`
-	ToState      *string   `json:"to_state,omitempty"`
+	Actor       *string   `json:"actor,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	DetailsJSON *string   `json:"details_json,omitempty"`
+	FromState   *string   `json:"from_state,omitempty"`
+	HeadSha     *string   `json:"head_sha,omitempty"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID           ResourceID `json:"id"`
+	Kind         string     `json:"kind"`
+	Message      string     `json:"message"`
+	PrNumber     int        `json:"pr_number"`
+	RepoFullName string     `json:"repo_full_name"`
+	ToState      *string    `json:"to_state,omitempty"`
 }
 
 // AuditEventListResponse defines model for AuditEventListResponse.
 type AuditEventListResponse struct {
-	Events []AuditEvent `json:"events"`
-	Total  int          `json:"total"`
+	Events     []AuditEvent `json:"events"`
+	HasMore    *bool        `json:"has_more,omitempty"`
+	NextCursor *string      `json:"next_cursor"`
+	Total      int          `json:"total"`
 }
 
 // AuthSessionListResponse defines model for AuthSessionListResponse.
@@ -1222,18 +1258,22 @@ type AuthSessionListResponse struct {
 
 // AuthSessionView defines model for AuthSessionView.
 type AuthSessionView struct {
-	ClientName  *string                     `json:"client_name,omitempty"`
-	CreatedAt   time.Time                   `json:"created_at"`
-	Current     bool                        `json:"current"`
-	ExpiresAt   time.Time                   `json:"expires_at"`
-	FamilyID    string                      `json:"family_id"`
+	ClientName *string   `json:"client_name,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	Current    bool      `json:"current"`
+	ExpiresAt  time.Time `json:"expires_at"`
+
+	// FamilyID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	FamilyID    ResourceID                  `json:"family_id"`
 	IP          string                      `json:"ip"`
 	RoleCap     *UserRole                   `json:"role_cap,omitempty"`
 	Scopes      *[]string                   `json:"scopes,omitempty"`
 	SessionKind *AuthSessionViewSessionKind `json:"session_kind,omitempty"`
 	UserAgent   string                      `json:"user_agent"`
-	UserID      int                         `json:"user_id"`
-	Username    string                      `json:"username"`
+
+	// UserID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	UserID   ResourceID `json:"user_id"`
+	Username string     `json:"username"`
 }
 
 // AuthSessionViewSessionKind defines model for AuthSessionView.SessionKind.
@@ -1325,12 +1365,14 @@ type CLIAuthPollResponseStatus string
 
 // CLIAuthRequestView defines model for CLIAuthRequestView.
 type CLIAuthRequestView struct {
-	ClientName      string                   `json:"client_name"`
-	ExpiresAt       time.Time                `json:"expires_at"`
-	Mode            CLIAuthMode              `json:"mode"`
-	OauthResource   *string                  `json:"oauth_resource,omitempty"`
-	RedirectURI     *string                  `json:"redirect_uri,omitempty"`
-	RequestID       string                   `json:"request_id"`
+	ClientName    string      `json:"client_name"`
+	ExpiresAt     time.Time   `json:"expires_at"`
+	Mode          CLIAuthMode `json:"mode"`
+	OauthResource *string     `json:"oauth_resource,omitempty"`
+	RedirectURI   *string     `json:"redirect_uri,omitempty"`
+
+	// RequestID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	RequestID       ResourceID               `json:"request_id"`
 	RequestedIP     string                   `json:"requested_ip"`
 	RequestedPreset *string                  `json:"requested_preset,omitempty"`
 	Status          CLIAuthRequestViewStatus `json:"status"`
@@ -1359,8 +1401,10 @@ type CLIAuthStartResponse struct {
 	DeviceCode      string `json:"device_code"`
 	ExpiresIn       int    `json:"expires_in"`
 	PollIntervalSec int    `json:"poll_interval_sec"`
-	RequestID       string `json:"request_id"`
-	UserCode        string `json:"user_code"`
+
+	// RequestID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	RequestID ResourceID `json:"request_id"`
+	UserCode  string     `json:"user_code"`
 }
 
 // CLIRefreshRequest defines model for CLIRefreshRequest.
@@ -1424,6 +1468,9 @@ type DiagnosticBriefResponse struct {
 	Window              string               `json:"window"`
 }
 
+// DiagnosticID Canonical lowercase RFC 9562 UUIDv7 diagnostic and request correlation identifier.
+type DiagnosticID = string
+
 // DiagnosticRecommendation defines model for DiagnosticRecommendation.
 type DiagnosticRecommendation struct {
 	Code            string                           `json:"code"`
@@ -1465,11 +1512,27 @@ type EngineRuntimeStats struct {
 // EnrollmentMode defines model for EnrollmentMode.
 type EnrollmentMode string
 
+// ErrorDetail defines model for ErrorDetail.
+type ErrorDetail struct {
+	Code       string              `json:"code"`
+	Location   ErrorDetailLocation `json:"location"`
+	Message    string              `json:"message"`
+	MessageKey *string             `json:"message_key,omitempty"`
+	Path       string              `json:"path"`
+}
+
+// ErrorDetailLocation defines model for ErrorDetail.Location.
+type ErrorDetailLocation string
+
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
-	Code      string  `json:"code"`
-	Message   string  `json:"message"`
-	RequestID *string `json:"request_id,omitempty"`
+	Code       string         `json:"code"`
+	Details    *[]ErrorDetail `json:"details,omitempty"`
+	Message    string         `json:"message"`
+	MessageKey *string        `json:"message_key,omitempty"`
+
+	// RequestID Canonical lowercase RFC 9562 UUIDv7 diagnostic and request correlation identifier.
+	RequestID *DiagnosticID `json:"request_id,omitempty"`
 }
 
 // ForgeProbeResponse defines model for ForgeProbeResponse.
@@ -1713,10 +1776,13 @@ type NamingValidationError struct {
 
 // NamingValidationErrorResponse defines model for NamingValidationErrorResponse.
 type NamingValidationErrorResponse struct {
-	Code      string                  `json:"code"`
-	Errors    []NamingValidationError `json:"errors"`
-	Message   string                  `json:"message"`
-	RequestID *string                 `json:"request_id,omitempty"`
+	Code       string                  `json:"code"`
+	Errors     []NamingValidationError `json:"errors"`
+	Message    string                  `json:"message"`
+	MessageKey *string                 `json:"message_key,omitempty"`
+
+	// RequestID Canonical lowercase RFC 9562 UUIDv7 diagnostic and request correlation identifier.
+	RequestID *DiagnosticID `json:"request_id,omitempty"`
 }
 
 // NamingVariableSpec defines model for NamingVariableSpec.
@@ -1784,16 +1850,20 @@ type PasskeyRegisterFinishRequest struct {
 
 // PasskeyView defines model for PasskeyView.
 type PasskeyView struct {
-	BackupEligible bool       `json:"backup_eligible"`
-	BackupState    bool       `json:"backup_state"`
-	CloneWarning   bool       `json:"clone_warning"`
-	CreatedAt      time.Time  `json:"created_at"`
-	ID             int        `json:"id"`
-	LastUsedAt     *time.Time `json:"last_used_at,omitempty"`
-	Name           string     `json:"name"`
-	Transports     []string   `json:"transports"`
-	UserID         int        `json:"user_id"`
-	Username       string     `json:"username"`
+	BackupEligible bool      `json:"backup_eligible"`
+	BackupState    bool      `json:"backup_state"`
+	CloneWarning   bool      `json:"clone_warning"`
+	CreatedAt      time.Time `json:"created_at"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID         ResourceID `json:"id"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Name       string     `json:"name"`
+	Transports []string   `json:"transports"`
+
+	// UserID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	UserID   ResourceID `json:"user_id"`
+	Username string     `json:"username"`
 }
 
 // PoolStatus defines model for PoolStatus.
@@ -1832,9 +1902,11 @@ type QueueDiagnosticReason string
 
 // QueueHistoryItem defines model for QueueHistoryItem.
 type QueueHistoryItem struct {
-	Author            *string        `json:"author,omitempty"`
-	BaseBranch        string         `json:"base_branch"`
-	BatchID           *int           `json:"batch_id,omitempty"`
+	Author     *string `json:"author,omitempty"`
+	BaseBranch string  `json:"base_branch"`
+
+	// BatchID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	BatchID           *ResourceID    `json:"batch_id,omitempty"`
 	BranchUpdateCount int            `json:"branch_update_count"`
 	CiStartedAt       *time.Time     `json:"ci_started_at,omitempty"`
 	CiTimeSec         *int           `json:"ci_time_sec"`
@@ -1844,18 +1916,20 @@ type QueueHistoryItem struct {
 	HeadBranch        string         `json:"head_branch"`
 	HeadSha           string         `json:"head_sha"`
 	HTMLURL           *string        `json:"html_url,omitempty"`
-	ID                int            `json:"id"`
-	LastCiSummary     *string        `json:"last_ci_summary,omitempty"`
-	LastCiURL         *string        `json:"last_ci_url,omitempty"`
-	LastError         *string        `json:"last_error,omitempty"`
-	LeadTimeSec       *int           `json:"lead_time_sec"`
-	MergedByQueue     bool           `json:"merged_by_queue"`
-	PrNumber          int            `json:"pr_number"`
-	PromotedAt        *time.Time     `json:"promoted_at,omitempty"`
-	RepoFullName      string         `json:"repo_full_name"`
-	State             QueueState     `json:"state"`
-	Title             string         `json:"title"`
-	WaitTimeSec       *int           `json:"wait_time_sec"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID            ResourceID `json:"id"`
+	LastCiSummary *string    `json:"last_ci_summary,omitempty"`
+	LastCiURL     *string    `json:"last_ci_url,omitempty"`
+	LastError     *string    `json:"last_error,omitempty"`
+	LeadTimeSec   *int       `json:"lead_time_sec"`
+	MergedByQueue bool       `json:"merged_by_queue"`
+	PrNumber      int        `json:"pr_number"`
+	PromotedAt    *time.Time `json:"promoted_at,omitempty"`
+	RepoFullName  string     `json:"repo_full_name"`
+	State         QueueState `json:"state"`
+	Title         string     `json:"title"`
+	WaitTimeSec   *int       `json:"wait_time_sec"`
 }
 
 // QueueHistoryResponse defines model for QueueHistoryResponse.
@@ -1866,11 +1940,13 @@ type QueueHistoryResponse struct {
 
 // QueueItem defines model for QueueItem.
 type QueueItem struct {
-	Author             *string        `json:"author,omitempty"`
-	AuthorPushCount    *int           `json:"author_push_count,omitempty"`
-	BaseBranch         string         `json:"base_branch"`
-	BaseSha            *string        `json:"base_sha,omitempty"`
-	BatchID            *int           `json:"batch_id,omitempty"`
+	Author          *string `json:"author,omitempty"`
+	AuthorPushCount *int    `json:"author_push_count,omitempty"`
+	BaseBranch      string  `json:"base_branch"`
+	BaseSha         *string `json:"base_sha,omitempty"`
+
+	// BatchID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	BatchID            *ResourceID    `json:"batch_id,omitempty"`
 	BranchUpdateCount  *int           `json:"branch_update_count,omitempty"`
 	CiStartedAt        *time.Time     `json:"ci_started_at,omitempty"`
 	CiTimeoutMin       *int           `json:"ci_timeout_min,omitempty"`
@@ -1882,26 +1958,29 @@ type QueueItem struct {
 	HeadBranch         string         `json:"head_branch"`
 	HeadSha            string         `json:"head_sha"`
 	HTMLURL            *string        `json:"html_url,omitempty"`
-	ID                 int            `json:"id"`
-	LastCiSummary      *string        `json:"last_ci_summary,omitempty"`
-	LastCiURL          *string        `json:"last_ci_url,omitempty"`
-	LastError          *string        `json:"last_error,omitempty"`
-	PrNumber           int            `json:"pr_number"`
-	PriorityLabel      *string        `json:"priority_label,omitempty"`
-	PriorityWeight     int            `json:"priority_weight"`
-	PromotedAt         *time.Time     `json:"promoted_at,omitempty"`
-	RepoFullName       string         `json:"repo_full_name"`
-	State              QueueState     `json:"state"`
-	StateEnteredAt     *time.Time     `json:"state_entered_at,omitempty"`
-	Title              string         `json:"title"`
-	UpdatedAt          time.Time      `json:"updated_at"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID             ResourceID `json:"id"`
+	LastCiSummary  *string    `json:"last_ci_summary,omitempty"`
+	LastCiURL      *string    `json:"last_ci_url,omitempty"`
+	LastError      *string    `json:"last_error,omitempty"`
+	PrNumber       int        `json:"pr_number"`
+	PriorityLabel  *string    `json:"priority_label,omitempty"`
+	PriorityWeight int        `json:"priority_weight"`
+	PromotedAt     *time.Time `json:"promoted_at,omitempty"`
+	RepoFullName   string     `json:"repo_full_name"`
+	State          QueueState `json:"state"`
+	StateEnteredAt *time.Time `json:"state_entered_at,omitempty"`
+	Title          string     `json:"title"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 // QueueItemDiagnostics defines model for QueueItemDiagnostics.
 type QueueItemDiagnostics struct {
-	AttemptID         int64   `json:"attempt_id"`
-	CandidatePrNumber *int    `json:"candidate_pr_number,omitempty"`
-	CandidateSha      *string `json:"candidate_sha,omitempty"`
+	// AttemptID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	AttemptID         ResourceID `json:"attempt_id"`
+	CandidatePrNumber *int       `json:"candidate_pr_number,omitempty"`
+	CandidateSha      *string    `json:"candidate_sha,omitempty"`
 
 	// Dependencies Dependencies recorded for this attempt. Some may already be merged.
 	Dependencies *[]int                    `json:"dependencies,omitempty"`
@@ -2072,6 +2151,9 @@ type ResolvedNamingSlot struct {
 	Template        string       `json:"template"`
 }
 
+// ResourceID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+type ResourceID = string
+
 // RunnerPool defines model for RunnerPool.
 type RunnerPool struct {
 	Enabled      bool       `json:"enabled"`
@@ -2094,28 +2176,32 @@ type SecurityAuditCategory string
 
 // SecurityAuditListResponse defines model for SecurityAuditListResponse.
 type SecurityAuditListResponse struct {
-	Items  []SecurityAuditLog `json:"items"`
-	Limit  int                `json:"limit"`
-	Offset int                `json:"offset"`
-	Total  int                `json:"total"`
+	HasMore    *bool              `json:"has_more,omitempty"`
+	Items      []SecurityAuditLog `json:"items"`
+	Limit      int                `json:"limit"`
+	NextCursor *string            `json:"next_cursor"`
+	Offset     int                `json:"offset"`
+	Total      int                `json:"total"`
 }
 
 // SecurityAuditLog defines model for SecurityAuditLog.
 type SecurityAuditLog struct {
-	Action       string                 `json:"action"`
-	ActorID      *string                `json:"actor_id,omitempty"`
-	ActorName    *string                `json:"actor_name,omitempty"`
-	ActorType    SecurityAuditActorType `json:"actor_type"`
-	Category     SecurityAuditCategory  `json:"category"`
-	CreatedAt    time.Time              `json:"created_at"`
-	ID           int                    `json:"id"`
-	IPAddress    *string                `json:"ip_address,omitempty"`
-	MetadataJSON *string                `json:"metadata_json,omitempty"`
-	RequestID    *string                `json:"request_id,omitempty"`
-	Result       SecurityAuditResult    `json:"result"`
-	Summary      string                 `json:"summary"`
-	TargetID     *string                `json:"target_id,omitempty"`
-	TargetType   *string                `json:"target_type,omitempty"`
+	Action    string                 `json:"action"`
+	ActorID   *string                `json:"actor_id,omitempty"`
+	ActorName *string                `json:"actor_name,omitempty"`
+	ActorType SecurityAuditActorType `json:"actor_type"`
+	Category  SecurityAuditCategory  `json:"category"`
+	CreatedAt time.Time              `json:"created_at"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID           ResourceID          `json:"id"`
+	IPAddress    *string             `json:"ip_address,omitempty"`
+	MetadataJSON *string             `json:"metadata_json,omitempty"`
+	RequestID    *string             `json:"request_id,omitempty"`
+	Result       SecurityAuditResult `json:"result"`
+	Summary      string              `json:"summary"`
+	TargetID     *string             `json:"target_id,omitempty"`
+	TargetType   *string             `json:"target_type,omitempty"`
 }
 
 // SecurityAuditResult defines model for SecurityAuditResult.
@@ -2298,12 +2384,14 @@ type UserListResponse struct {
 
 // UserProfile defines model for UserProfile.
 type UserProfile struct {
-	AvatarURL   *string    `json:"avatar_url,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	Disabled    bool       `json:"disabled"`
-	DisplayName string     `json:"display_name"`
-	Email       *string    `json:"email,omitempty"`
-	ID          int        `json:"id"`
+	AvatarURL   *string   `json:"avatar_url,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	Disabled    bool      `json:"disabled"`
+	DisplayName string    `json:"display_name"`
+	Email       *string   `json:"email,omitempty"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID          ResourceID `json:"id"`
 	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
 	Role        UserRole   `json:"role"`
 	Source      string     `json:"source"`
@@ -2354,8 +2442,11 @@ type ListSecurityAuditLogsParams struct {
 	Q        *string                `form:"q,omitempty" json:"q,omitempty"`
 	Since    *time.Time             `form:"since,omitempty" json:"since,omitempty"`
 	Until    *time.Time             `form:"until,omitempty" json:"until,omitempty"`
-	Limit    *int                   `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset   *int                   `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Cursor Opaque integrity-checked keyset pagination cursor bound to the active filters.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // GetDiagnosticBriefParams defines parameters for GetDiagnosticBrief.
@@ -2369,13 +2460,16 @@ type GetDiagnosticBriefParamsWindow string
 
 // ListEventsParams defines parameters for ListEvents.
 type ListEventsParams struct {
-	Repo   *string    `form:"repo,omitempty" json:"repo,omitempty"`
-	Pr     *int       `form:"pr,omitempty" json:"pr,omitempty"`
-	Kind   *string    `form:"kind,omitempty" json:"kind,omitempty"`
-	Since  *time.Time `form:"since,omitempty" json:"since,omitempty"`
-	Until  *time.Time `form:"until,omitempty" json:"until,omitempty"`
-	Limit  *int       `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset *int       `form:"offset,omitempty" json:"offset,omitempty"`
+	Repo  *string    `form:"repo,omitempty" json:"repo,omitempty"`
+	Pr    *int       `form:"pr,omitempty" json:"pr,omitempty"`
+	Kind  *string    `form:"kind,omitempty" json:"kind,omitempty"`
+	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
+	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
+
+	// Cursor Opaque integrity-checked keyset pagination cursor bound to the active filters.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // GetNamingCatalogParams defines parameters for GetNamingCatalog.
@@ -2398,7 +2492,7 @@ type ListQueueHistoryParamsState string
 // GetQueueItemDiagnosticsParams defines parameters for GetQueueItemDiagnostics.
 type GetQueueItemDiagnosticsParams struct {
 	// AttemptID Exact queue item ID from history. Defaults to the current or most recent attempt.
-	AttemptID *int64 `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
+	AttemptID *ResourceID `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
 }
 
 // ListAvailableReposParams defines parameters for ListAvailableRepos.
@@ -2485,13 +2579,13 @@ type ServerInterface interface {
 	RefreshCLIAuth(c *gin.Context)
 	// GetCLIAuthRequest Fetch details of a CLI/MCP authorization request for the browser consent screen
 	// (GET /api/v1/auth/cli/requests/{id})
-	GetCLIAuthRequest(c *gin.Context, id string)
+	GetCLIAuthRequest(c *gin.Context, id ResourceID)
 	// ApproveCLIAuthRequest Approve a pending CLI/MCP authorization request with capped role and capability scopes
 	// (POST /api/v1/auth/cli/requests/{id}/approve)
-	ApproveCLIAuthRequest(c *gin.Context, id string)
+	ApproveCLIAuthRequest(c *gin.Context, id ResourceID)
 	// DenyCLIAuthRequest Deny a pending CLI/MCP authorization request
 	// (POST /api/v1/auth/cli/requests/{id}/deny)
-	DenyCLIAuthRequest(c *gin.Context, id string)
+	DenyCLIAuthRequest(c *gin.Context, id ResourceID)
 	// StartCLIAuth Start a CLI/MCP browser authorization request (loopback PKCE or device flow)
 	// (POST /api/v1/auth/cli/start)
 	StartCLIAuth(c *gin.Context)
@@ -2521,10 +2615,10 @@ type ServerInterface interface {
 	FinishPasskeyRegistration(c *gin.Context)
 	// DeletePasskey Delete/revoke a registered passkey
 	// (DELETE /api/v1/auth/passkeys/{id})
-	DeletePasskey(c *gin.Context, id int)
+	DeletePasskey(c *gin.Context, id ResourceID)
 	// RenamePasskey Rename a registered passkey
 	// (PATCH /api/v1/auth/passkeys/{id})
-	RenamePasskey(c *gin.Context, id int)
+	RenamePasskey(c *gin.Context, id ResourceID)
 	// RefreshAuth Rotate HttpOnly Refresh Token cookie and issue a fresh short-lived Access JWT
 	// (POST /api/v1/auth/refresh)
 	RefreshAuth(c *gin.Context)
@@ -2533,7 +2627,7 @@ type ServerInterface interface {
 	ListAuthSessions(c *gin.Context)
 	// RevokeAuthSession Revoke a refresh token session family immediately
 	// (DELETE /api/v1/auth/sessions/{family_id})
-	RevokeAuthSession(c *gin.Context, familyID string)
+	RevokeAuthSession(c *gin.Context, familyID ResourceID)
 	// ListAPITokens List service API tokens (all tokens for admin, own tokens otherwise)
 	// (GET /api/v1/auth/tokens)
 	ListAPITokens(c *gin.Context)
@@ -2542,7 +2636,7 @@ type ServerInterface interface {
 	CreateAPIToken(c *gin.Context)
 	// RevokeAPIToken Revoke a service API token
 	// (DELETE /api/v1/auth/tokens/{id})
-	RevokeAPIToken(c *gin.Context, id int)
+	RevokeAPIToken(c *gin.Context, id ResourceID)
 	// GetDiagnosticBrief Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
 	// (GET /api/v1/diagnostics/brief)
 	GetDiagnosticBrief(c *gin.Context, params GetDiagnosticBriefParams)
@@ -2677,7 +2771,7 @@ type ServerInterface interface {
 	ListUsers(c *gin.Context)
 	// UpdateUser Update a console user's role or disabled status (admin only)
 	// (PATCH /api/v1/users/{id})
-	UpdateUser(c *gin.Context, id int)
+	UpdateUser(c *gin.Context, id ResourceID)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -2797,6 +2891,14 @@ func (siw *ServerInterfaceWrapper) ListSecurityAuditLogs(c *gin.Context) {
 		return
 	}
 
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", c.Request.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter cursor: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	// ------------- Optional query parameter "limit" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
@@ -2869,9 +2971,9 @@ func (siw *ServerInterfaceWrapper) GetCLIAuthRequest(c *gin.Context) {
 	_ = err
 
 	// ------------- Path parameter "id" -------------
-	var id string
+	var id ResourceID
 
-	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
 		return
@@ -2894,9 +2996,9 @@ func (siw *ServerInterfaceWrapper) ApproveCLIAuthRequest(c *gin.Context) {
 	_ = err
 
 	// ------------- Path parameter "id" -------------
-	var id string
+	var id ResourceID
 
-	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
 		return
@@ -2919,9 +3021,9 @@ func (siw *ServerInterfaceWrapper) DenyCLIAuthRequest(c *gin.Context) {
 	_ = err
 
 	// ------------- Path parameter "id" -------------
-	var id string
+	var id ResourceID
 
-	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
 		return
@@ -3061,9 +3163,9 @@ func (siw *ServerInterfaceWrapper) DeletePasskey(c *gin.Context) {
 	_ = err
 
 	// ------------- Path parameter "id" -------------
-	var id int
+	var id ResourceID
 
-	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
 		return
@@ -3086,9 +3188,9 @@ func (siw *ServerInterfaceWrapper) RenamePasskey(c *gin.Context) {
 	_ = err
 
 	// ------------- Path parameter "id" -------------
-	var id int
+	var id ResourceID
 
-	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
 		return
@@ -3137,9 +3239,9 @@ func (siw *ServerInterfaceWrapper) RevokeAuthSession(c *gin.Context) {
 	_ = err
 
 	// ------------- Path parameter "family_id" -------------
-	var familyID string
+	var familyID ResourceID
 
-	err = runtime.BindStyledParameterWithOptions("simple", "family_id", c.Param("family_id"), &familyID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "family_id", c.Param("family_id"), &familyID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter family_id: %w", err), http.StatusBadRequest)
 		return
@@ -3188,9 +3290,9 @@ func (siw *ServerInterfaceWrapper) RevokeAPIToken(c *gin.Context) {
 	_ = err
 
 	// ------------- Path parameter "id" -------------
-	var id int
+	var id ResourceID
 
-	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
 		return
@@ -3287,6 +3389,14 @@ func (siw *ServerInterfaceWrapper) ListEvents(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "until", c.Request.URL.Query(), &params.Until, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter until: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", c.Request.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter cursor: %w", err), http.StatusBadRequest)
 		return
 	}
 
@@ -3748,7 +3858,7 @@ func (siw *ServerInterfaceWrapper) GetQueueItemDiagnostics(c *gin.Context) {
 
 	// ------------- Optional query parameter "attempt_id" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt_id", c.Request.URL.Query(), &params.AttemptID, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt_id", c.Request.URL.Query(), &params.AttemptID, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter attempt_id: %w", err), http.StatusBadRequest)
 		return
@@ -4321,9 +4431,9 @@ func (siw *ServerInterfaceWrapper) UpdateUser(c *gin.Context) {
 	_ = err
 
 	// ------------- Path parameter "id" -------------
-	var id int
+	var id ResourceID
 
-	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
 		return
@@ -4478,6 +4588,20 @@ func (response ListSecurityAuditLogs200JSONResponse) VisitListSecurityAuditLogsR
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSecurityAuditLogs400JSONResponse ErrorResponse
+
+func (response ListSecurityAuditLogs400JSONResponse) VisitListSecurityAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4647,7 +4771,7 @@ func (response RefreshCLIAuth429JSONResponse) VisitRefreshCLIAuthResponse(w http
 }
 
 type GetCLIAuthRequestRequestObject struct {
-	ID string `json:"id"`
+	ID ResourceID `json:"id"`
 }
 
 type GetCLIAuthRequestResponseObject interface {
@@ -4683,7 +4807,7 @@ func (response GetCLIAuthRequest404JSONResponse) VisitGetCLIAuthRequestResponse(
 }
 
 type ApproveCLIAuthRequestRequestObject struct {
-	ID   string `json:"id"`
+	ID   ResourceID `json:"id"`
 	Body *ApproveCLIAuthRequestJSONRequestBody
 }
 
@@ -4706,7 +4830,7 @@ func (response ApproveCLIAuthRequest200JSONResponse) VisitApproveCLIAuthRequestR
 }
 
 type DenyCLIAuthRequestRequestObject struct {
-	ID string `json:"id"`
+	ID ResourceID `json:"id"`
 }
 
 type DenyCLIAuthRequestResponseObject interface {
@@ -5019,7 +5143,7 @@ func (response FinishPasskeyRegistration201JSONResponse) VisitFinishPasskeyRegis
 }
 
 type DeletePasskeyRequestObject struct {
-	ID int `json:"id"`
+	ID ResourceID `json:"id"`
 }
 
 type DeletePasskeyResponseObject interface {
@@ -5041,7 +5165,7 @@ func (response DeletePasskey200JSONResponse) VisitDeletePasskeyResponse(w http.R
 }
 
 type RenamePasskeyRequestObject struct {
-	ID   int `json:"id"`
+	ID   ResourceID `json:"id"`
 	Body *RenamePasskeyJSONRequestBody
 }
 
@@ -5134,7 +5258,7 @@ func (response ListAuthSessions200JSONResponse) VisitListAuthSessionsResponse(w 
 }
 
 type RevokeAuthSessionRequestObject struct {
-	FamilyID string `json:"family_id"`
+	FamilyID ResourceID `json:"family_id"`
 }
 
 type RevokeAuthSessionResponseObject interface {
@@ -5199,7 +5323,7 @@ func (response CreateAPIToken201JSONResponse) VisitCreateAPITokenResponse(w http
 }
 
 type RevokeAPITokenRequestObject struct {
-	ID int `json:"id"`
+	ID ResourceID `json:"id"`
 }
 
 type RevokeAPITokenResponseObject interface {
@@ -5260,6 +5384,20 @@ func (response ListEvents200JSONResponse) VisitListEventsResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEvents400JSONResponse ErrorResponse
+
+func (response ListEvents400JSONResponse) VisitListEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6504,7 +6642,7 @@ func (response ListUsers200JSONResponse) VisitListUsersResponse(w http.ResponseW
 }
 
 type UpdateUserRequestObject struct {
-	ID   int `json:"id"`
+	ID   ResourceID `json:"id"`
 	Body *UpdateUserJSONRequestBody
 }
 
@@ -6993,7 +7131,7 @@ func (sh *strictHandler) RefreshCLIAuth(ctx *gin.Context) {
 }
 
 // GetCLIAuthRequest operation middleware
-func (sh *strictHandler) GetCLIAuthRequest(ctx *gin.Context, id string) {
+func (sh *strictHandler) GetCLIAuthRequest(ctx *gin.Context, id ResourceID) {
 	var request GetCLIAuthRequestRequestObject
 
 	request.ID = id
@@ -7019,7 +7157,7 @@ func (sh *strictHandler) GetCLIAuthRequest(ctx *gin.Context, id string) {
 }
 
 // ApproveCLIAuthRequest operation middleware
-func (sh *strictHandler) ApproveCLIAuthRequest(ctx *gin.Context, id string) {
+func (sh *strictHandler) ApproveCLIAuthRequest(ctx *gin.Context, id ResourceID) {
 	var request ApproveCLIAuthRequestRequestObject
 
 	request.ID = id
@@ -7063,7 +7201,7 @@ func (sh *strictHandler) ApproveCLIAuthRequest(ctx *gin.Context, id string) {
 }
 
 // DenyCLIAuthRequest operation middleware
-func (sh *strictHandler) DenyCLIAuthRequest(ctx *gin.Context, id string) {
+func (sh *strictHandler) DenyCLIAuthRequest(ctx *gin.Context, id ResourceID) {
 	var request DenyCLIAuthRequestRequestObject
 
 	request.ID = id
@@ -7377,7 +7515,7 @@ func (sh *strictHandler) FinishPasskeyRegistration(ctx *gin.Context) {
 }
 
 // DeletePasskey operation middleware
-func (sh *strictHandler) DeletePasskey(ctx *gin.Context, id int) {
+func (sh *strictHandler) DeletePasskey(ctx *gin.Context, id ResourceID) {
 	var request DeletePasskeyRequestObject
 
 	request.ID = id
@@ -7403,7 +7541,7 @@ func (sh *strictHandler) DeletePasskey(ctx *gin.Context, id int) {
 }
 
 // RenamePasskey operation middleware
-func (sh *strictHandler) RenamePasskey(ctx *gin.Context, id int) {
+func (sh *strictHandler) RenamePasskey(ctx *gin.Context, id ResourceID) {
 	var request RenamePasskeyRequestObject
 
 	request.ID = id
@@ -7495,7 +7633,7 @@ func (sh *strictHandler) ListAuthSessions(ctx *gin.Context) {
 }
 
 // RevokeAuthSession operation middleware
-func (sh *strictHandler) RevokeAuthSession(ctx *gin.Context, familyID string) {
+func (sh *strictHandler) RevokeAuthSession(ctx *gin.Context, familyID ResourceID) {
 	var request RevokeAuthSessionRequestObject
 
 	request.FamilyID = familyID
@@ -7587,7 +7725,7 @@ func (sh *strictHandler) CreateAPIToken(ctx *gin.Context) {
 }
 
 // RevokeAPIToken operation middleware
-func (sh *strictHandler) RevokeAPIToken(ctx *gin.Context, id int) {
+func (sh *strictHandler) RevokeAPIToken(ctx *gin.Context, id ResourceID) {
 	var request RevokeAPITokenRequestObject
 
 	request.ID = id
@@ -8904,7 +9042,7 @@ func (sh *strictHandler) ListUsers(ctx *gin.Context) {
 }
 
 // UpdateUser operation middleware
-func (sh *strictHandler) UpdateUser(ctx *gin.Context, id int) {
+func (sh *strictHandler) UpdateUser(ctx *gin.Context, id ResourceID) {
 	var request UpdateUserRequestObject
 
 	request.ID = id

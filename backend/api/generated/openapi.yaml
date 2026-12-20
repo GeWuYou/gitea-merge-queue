@@ -154,7 +154,7 @@ paths:
           in: path
           required: true
           schema:
-            type: string
+            $ref: '#/components/schemas/ResourceID'
       responses:
         '200':
           description: Session revoked
@@ -207,7 +207,7 @@ paths:
           in: path
           required: true
           schema:
-            type: integer
+            $ref: '#/components/schemas/ResourceID'
       responses:
         '200':
           description: API token revoked
@@ -323,7 +323,7 @@ paths:
           in: path
           required: true
           schema:
-            type: integer
+            $ref: '#/components/schemas/ResourceID'
       requestBody:
         required: true
         content:
@@ -348,7 +348,7 @@ paths:
           in: path
           required: true
           schema:
-            type: integer
+            $ref: '#/components/schemas/ResourceID'
       responses:
         '200':
           description: Passkey deleted
@@ -398,7 +398,7 @@ paths:
           in: path
           required: true
           schema:
-            type: string
+            $ref: '#/components/schemas/ResourceID'
       responses:
         '200':
           description: CLI authorization request details
@@ -424,7 +424,7 @@ paths:
           in: path
           required: true
           schema:
-            type: string
+            $ref: '#/components/schemas/ResourceID'
       requestBody:
         required: true
         content:
@@ -450,7 +450,7 @@ paths:
           in: path
           required: true
           schema:
-            type: string
+            $ref: '#/components/schemas/ResourceID'
       responses:
         '200':
           description: CLI authorization denied
@@ -574,7 +574,7 @@ paths:
           in: path
           required: true
           schema:
-            type: integer
+            $ref: '#/components/schemas/ResourceID'
       requestBody:
         required: true
         content:
@@ -682,6 +682,7 @@ paths:
           schema:
             type: integer
             default: 30
+            minimum: 1
             maximum: 100
         - name: offset
           in: query
@@ -689,6 +690,7 @@ paths:
           schema:
             type: integer
             default: 0
+            minimum: 0
       responses:
         '200':
           description: Paginated queue history
@@ -793,9 +795,7 @@ paths:
           in: query
           description: Exact queue item ID from history. Defaults to the current or most recent attempt.
           schema:
-            type: integer
-            format: int64
-            minimum: 1
+            $ref: '#/components/schemas/ResourceID'
       responses:
         '200':
           description: Explanation based on local queue evidence
@@ -1315,12 +1315,19 @@ paths:
           schema:
             type: string
             format: date-time
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque integrity-checked keyset pagination cursor bound to the active filters.
+          schema:
+            type: string
         - name: limit
           in: query
           required: false
           schema:
             type: integer
             default: 50
+            minimum: 1
             maximum: 200
         - name: offset
           in: query
@@ -1328,6 +1335,7 @@ paths:
           schema:
             type: integer
             default: 0
+            minimum: 0
       responses:
         '200':
           description: Paginated queue state transition events
@@ -1335,6 +1343,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventListResponse'
+        '400':
+          description: Invalid or filter-mismatched pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/audit-logs:
     get:
       tags: [audit]
@@ -1380,12 +1394,19 @@ paths:
           schema:
             type: string
             format: date-time
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque integrity-checked keyset pagination cursor bound to the active filters.
+          schema:
+            type: string
         - name: limit
           in: query
           required: false
           schema:
             type: integer
             default: 50
+            minimum: 1
             maximum: 200
         - name: offset
           in: query
@@ -1393,6 +1414,7 @@ paths:
           schema:
             type: integer
             default: 0
+            minimum: 0
       responses:
         '200':
           description: Paginated security and operations audit logs
@@ -1400,6 +1422,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SecurityAuditListResponse'
+        '400':
+          description: Invalid or filter-mismatched pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Missing users.manage capability
           content:
@@ -1634,6 +1662,40 @@ components:
       schema:
         type: integer
   schemas:
+    ResourceID:
+      type: string
+      format: uuid
+      x-go-type: string
+      minLength: 36
+      maxLength: 36
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      x-identifier-kind: resource
+      description: Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+    DiagnosticID:
+      type: string
+      format: uuid
+      x-go-type: string
+      minLength: 36
+      maxLength: 36
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      x-identifier-kind: diagnostic
+      x-identifier-reason: Correlates an operation or HTTP request independently of business resource identity.
+      description: Canonical lowercase RFC 9562 UUIDv7 diagnostic and request correlation identifier.
+    ErrorDetail:
+      type: object
+      required: [location, path, code, message]
+      properties:
+        location:
+          type: string
+          enum: [path, query, header, body]
+        path:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+        message_key:
+          type: string
     HealthResponse:
       type: object
       required: [status, version]
@@ -1662,8 +1724,14 @@ components:
           type: string
         message:
           type: string
-        request_id:
+        message_key:
           type: string
+        request_id:
+          $ref: '#/components/schemas/DiagnosticID'
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
     ActionResult:
       type: object
       required: [ok, message]
@@ -1686,7 +1754,7 @@ components:
       required: [id, username, display_name, source, role, disabled, created_at]
       properties:
         id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         username:
           type: string
         display_name:
@@ -1772,9 +1840,9 @@ components:
       required: [family_id, user_id, username, user_agent, ip, created_at, expires_at, current]
       properties:
         family_id:
-          type: string
+          $ref: '#/components/schemas/ResourceID'
         user_id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         username:
           type: string
         user_agent:
@@ -1833,7 +1901,7 @@ components:
       required: [request_id, user_code, device_code, authorize_url, expires_in, poll_interval_sec]
       properties:
         request_id:
-          type: string
+          $ref: '#/components/schemas/ResourceID'
         user_code:
           type: string
         device_code:
@@ -1849,7 +1917,7 @@ components:
       required: [request_id, user_code, client_name, requested_ip, mode, status, expires_at]
       properties:
         request_id:
-          type: string
+          $ref: '#/components/schemas/ResourceID'
         user_code:
           type: string
         client_name:
@@ -1966,6 +2034,8 @@ components:
       properties:
         challenge_id:
           type: string
+          x-identifier-kind: security
+          x-identifier-reason: Single-use ephemeral WebAuthn ceremony challenge lookup key stored only in memory.
         public_key:
           type: object
           additionalProperties: true
@@ -1975,6 +2045,8 @@ components:
       properties:
         challenge_id:
           type: string
+          x-identifier-kind: security
+          x-identifier-reason: Single-use ephemeral WebAuthn ceremony challenge lookup key stored only in memory.
         credential:
           type: object
           additionalProperties: true
@@ -1984,6 +2056,8 @@ components:
       properties:
         challenge_id:
           type: string
+          x-identifier-kind: security
+          x-identifier-reason: Single-use ephemeral WebAuthn ceremony challenge lookup key stored only in memory.
         name:
           type: string
         credential:
@@ -2000,9 +2074,9 @@ components:
       required: [id, user_id, username, name, transports, backup_eligible, backup_state, clone_warning, created_at]
       properties:
         id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         user_id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         username:
           type: string
         name:
@@ -2036,11 +2110,11 @@ components:
       required: [id, name, user_id, username, role, scopes, token_prefix, created_at]
       properties:
         id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         name:
           type: string
         user_id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         username:
           type: string
         role:
@@ -2159,8 +2233,7 @@ components:
       required: [attempt_id, repo_full_name, pr_number, state, reason, observed_at, evidence, next_action]
       properties:
         attempt_id:
-          type: integer
-          format: int64
+          $ref: '#/components/schemas/ResourceID'
         repo_full_name:
           type: string
         pr_number:
@@ -2213,7 +2286,7 @@ components:
         - updated_at
       properties:
         id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         repo_full_name:
           type: string
         pr_number:
@@ -2249,7 +2322,7 @@ components:
         branch_update_count:
           type: integer
         batch_id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         force_serial:
           type: boolean
         eject_category:
@@ -2294,7 +2367,7 @@ components:
         - completed_at
       properties:
         id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         repo_full_name:
           type: string
         pr_number:
@@ -2316,7 +2389,7 @@ components:
         branch_update_count:
           type: integer
         batch_id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         merged_by_queue:
           type: boolean
         eject_category:
@@ -2368,7 +2441,7 @@ components:
       required: [id, repo_full_name, base_branch, batch_branch, batch_pr_number, batch_head_sha, state, member_prs, created_at, state_entered_at]
       properties:
         id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         repo_full_name:
           type: string
         base_branch:
@@ -2376,7 +2449,7 @@ components:
         base_sha:
           type: string
         parent_batch_id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         train_position:
           type: integer
         batch_branch:
@@ -3239,7 +3312,7 @@ components:
       required: [id, repo_full_name, pr_number, kind, message, created_at]
       properties:
         id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         repo_full_name:
           type: string
         pr_number:
@@ -3271,6 +3344,11 @@ components:
             $ref: '#/components/schemas/AuditEvent'
         total:
           type: integer
+        next_cursor:
+          type: string
+          nullable: true
+        has_more:
+          type: boolean
     SecurityAuditCategory:
       type: string
       enum: [auth, access, policy, repo, system]
@@ -3301,7 +3379,7 @@ components:
       required: [id, category, action, result, actor_type, summary, created_at]
       properties:
         id:
-          type: integer
+          $ref: '#/components/schemas/ResourceID'
         category:
           $ref: '#/components/schemas/SecurityAuditCategory'
         action:
@@ -3312,16 +3390,22 @@ components:
           $ref: '#/components/schemas/SecurityAuditActorType'
         actor_id:
           type: string
+          x-identifier-kind: historical
+          x-identifier-reason: Polymorphic historical actor identifier (user UUIDv7 or empty for system events).
         actor_name:
           type: string
         target_type:
           type: string
         target_id:
           type: string
+          x-identifier-kind: historical
+          x-identifier-reason: Polymorphic audit target identifier (entity UUIDv7, repository full name, session prefix, or natural key).
         ip_address:
           type: string
         request_id:
           type: string
+          x-identifier-kind: diagnostic
+          x-identifier-reason: Diagnostic request correlation identifier recorded on the audit entry; may be empty for background or backfilled records.
         summary:
           type: string
         metadata_json:
@@ -3343,6 +3427,11 @@ components:
           type: integer
         offset:
           type: integer
+        next_cursor:
+          type: string
+          nullable: true
+        has_more:
+          type: boolean
     UpdateExecutorMode:
       type: string
       enum:
@@ -3390,6 +3479,8 @@ components:
       properties:
         operation_id:
           type: string
+          x-identifier-kind: diagnostic
+          x-identifier-reason: Ephemeral self-update operation correlation identifier.
         state:
           $ref: '#/components/schemas/UpdateOperationState'
         progress:
@@ -3858,6 +3949,8 @@ components:
       properties:
         id:
           type: string
+          x-identifier-kind: natural
+          x-identifier-reason: Code-registered naming preset slug (e.g. mergerail_default, conventional).
         name:
           type: string
         description:
@@ -4127,8 +4220,10 @@ components:
           type: string
         message:
           type: string
-        request_id:
+        message_key:
           type: string
+        request_id:
+          $ref: '#/components/schemas/DiagnosticID'
         errors:
           type: array
           items:

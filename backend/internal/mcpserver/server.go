@@ -35,7 +35,7 @@ type Backend interface {
 	Analytics(ctx context.Context, window, repo string) (generated.AnalyticsResponse, error)
 	GetRepoQueue(ctx context.Context, owner, repo string) (generated.RepoQueueView, error)
 	ListQueues(ctx context.Context) (generated.QueueListResponse, error)
-	QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID int64) (generated.QueueItemDiagnostics, error)
+	QueueItemDiagnostics(ctx context.Context, owner, repo string, pr int, attemptID string) (generated.QueueItemDiagnostics, error)
 	ListQueueHistory(ctx context.Context, repo, state string, limit, offset int) (generated.QueueHistoryResponse, error)
 	ListEvents(ctx context.Context, repo, kind string, pr, limit, offset int) (generated.AuditEventListResponse, error)
 	ListRepos(ctx context.Context) (generated.RepoDiagnosticsListResponse, error)
@@ -294,14 +294,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		var a struct {
 			Repo      string `json:"repo"`
 			PR        int    `json:"pr"`
-			AttemptID int64  `json:"attempt_id"`
+			AttemptID string `json:"attempt_id"`
 		}
 		if err = json.Unmarshal(rawArgs, &a); err == nil {
 			owner, repo, ok := splitRepo(a.Repo)
-			if !ok || a.PR < 1 || a.AttemptID < 0 {
-				err = fmt.Errorf("repo must be owner/repo, pr must be positive, and attempt_id must be positive if provided")
+			if !ok || a.PR < 1 {
+				err = fmt.Errorf("repo must be owner/repo and pr must be positive")
 			} else {
-				data, err = s.client.QueueItemDiagnostics(ctx, owner, repo, a.PR, a.AttemptID)
+				data, err = s.client.QueueItemDiagnostics(ctx, owner, repo, a.PR, strings.TrimSpace(a.AttemptID))
 			}
 		}
 	case "mq_list_queue_history":
@@ -533,7 +533,7 @@ func toolDefinitions() []toolDefinition {
 				"properties": map[string]any{
 					"repo":       map[string]any{"type": "string", "description": "Repository as owner/repo"},
 					"pr":         map[string]any{"type": "integer", "minimum": 1},
-					"attempt_id": map[string]any{"type": "integer", "minimum": 1, "description": "Exact queue history attempt ID. Defaults to current or most recent."},
+					"attempt_id": map[string]any{"type": "string", "format": "uuid", "description": "Exact queue history attempt UUIDv7. Defaults to current or most recent."},
 				},
 			},
 		},

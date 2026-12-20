@@ -19,7 +19,7 @@ const sampleQueues: RepoQueueView[] = [
     dry_run: true,
     enrollment_mode: 'auto_ready',
     active_head: {
-      id: 1,
+      id: '0195b4e2-3d9a-7000-8000-000000000001',
       repo_full_name: 'acme/active-svc',
       pr_number: 101,
       base_branch: 'main',
@@ -33,7 +33,7 @@ const sampleQueues: RepoQueueView[] = [
     },
     items: [
       {
-        id: 2,
+        id: '0195b4e2-3d9a-7000-8000-000000000002',
         repo_full_name: 'acme/active-svc',
         pr_number: 102,
         base_branch: 'main',
@@ -156,7 +156,7 @@ describe('QueuesPage segmented status filter', () => {
           enrollment_mode: 'auto_ready',
           batch_enabled: true,
           active_head: {
-            id: 10,
+            id: '0195b4e2-3d9a-7000-8000-000000000010',
             repo_full_name: 'acme/train-svc',
             pr_number: 201,
             base_branch: 'main',
@@ -170,11 +170,11 @@ describe('QueuesPage segmented status filter', () => {
           },
           active_batches: [
             {
-              id: 7,
+              id: '0195b4e2-3d9a-7000-8000-000000000007',
               repo_full_name: 'acme/train-svc',
               base_branch: 'main',
               train_position: 1,
-              batch_branch: 'mq-batch-7',
+              batch_branch: 'mq-batch-0195b4e2-3d9a-7000-8000-000000000007',
               batch_pr_number: 210,
               batch_head_sha: 'bbbb33334444',
               state: 'WAITING_CI',
@@ -199,7 +199,7 @@ describe('QueuesPage segmented status filter', () => {
 
     expect(await screen.findByText('acme/train-svc')).toBeInTheDocument()
     expect(screen.getByText('feat: serial head')).toBeInTheDocument()
-    expect(screen.getByText('Active Batch B-7')).toBeInTheDocument()
+    expect(screen.getByText('Active Batch B-0195b4e2-3d9a-7000-8000-000000000007')).toBeInTheDocument()
     expect(screen.getByText('Train slot 1')).toBeInTheDocument()
   })
 })

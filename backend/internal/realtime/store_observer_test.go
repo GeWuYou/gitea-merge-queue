@@ -41,7 +41,7 @@ func (s *stubStore) UpsertSystemSettings(_ context.Context, _ domain.SystemSetti
 func (s *stubStore) UpsertUserByExternal(_ context.Context, u domain.User, _ string) (domain.User, error) {
 	return u, s.err
 }
-func (s *stubStore) UpdateUserRoleAndStatus(_ context.Context, id int64, role string, disabled bool) (domain.User, error) {
+func (s *stubStore) UpdateUserRoleAndStatus(_ context.Context, id string, role string, disabled bool) (domain.User, error) {
 	return domain.User{ID: id, Role: role, Disabled: disabled}, s.err
 }
 func (s *stubStore) CreateAuthSession(_ context.Context, sess domain.AuthSession) (domain.AuthSession, error) {
@@ -54,15 +54,15 @@ func (s *stubStore) RevokeAuthSessionFamily(_ context.Context, _ string) error {
 func (s *stubStore) CreateAPIToken(_ context.Context, tok domain.APIToken) (domain.APIToken, error) {
 	return tok, s.err
 }
-func (s *stubStore) RevokeAPIToken(_ context.Context, _, _ int64, _ bool) error { return s.err }
+func (s *stubStore) RevokeAPIToken(_ context.Context, _, _ string, _ bool) error { return s.err }
 func (s *stubStore) CreatePasskey(_ context.Context, pk domain.PasskeyCredential) (domain.PasskeyCredential, error) {
 	return pk, s.err
 }
-func (s *stubStore) RenamePasskey(_ context.Context, _ int64, _ int64, _ bool, name string) (domain.PasskeyCredential, error) {
+func (s *stubStore) RenamePasskey(_ context.Context, _ string, _ string, _ bool, name string) (domain.PasskeyCredential, error) {
 	return domain.PasskeyCredential{Name: name}, s.err
 }
-func (s *stubStore) DeletePasskey(_ context.Context, _ int64, _ int64, _ bool) error { return s.err }
-func (s *stubStore) ApproveCLIAuthRequest(_ context.Context, id string, _ int64, _ string, _ []string, _ int, _ string, _ time.Time) (domain.CLIAuthRequest, error) {
+func (s *stubStore) DeletePasskey(_ context.Context, _ string, _ string, _ bool) error { return s.err }
+func (s *stubStore) ApproveCLIAuthRequest(_ context.Context, id string, _ string, _ string, _ []string, _ int, _ string, _ time.Time) (domain.CLIAuthRequest, error) {
 	return domain.CLIAuthRequest{ID: id}, s.err
 }
 func (s *stubStore) DenyCLIAuthRequest(_ context.Context, _ string) error { return s.err }
@@ -72,7 +72,7 @@ func (s *stubStore) ConsumeCLIAuthRequest(_ context.Context, id string) (domain.
 func (s *stubStore) CreateOAuthClient(_ context.Context, c domain.OAuthClient) (domain.OAuthClient, error) {
 	return c, s.err
 }
-func (s *stubStore) TouchUserLastLogin(_ context.Context, _ int64, _ time.Time) error { return s.err }
+func (s *stubStore) TouchUserLastLogin(_ context.Context, _ string, _ time.Time) error { return s.err }
 
 func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 	broker := NewBroker(WithCoalesceWindow(0))
@@ -213,16 +213,26 @@ func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 		fn   func() error
 	}{
 		{"UpsertUserByExternal", func() error { _, e := obs.UpsertUserByExternal(context.Background(), domain.User{Username: "a"}, "viewer"); return e }},
-		{"UpdateUserRoleAndStatus", func() error { _, e := obs.UpdateUserRoleAndStatus(context.Background(), 1, "admin", false); return e }},
+		{"UpdateUserRoleAndStatus", func() error {
+			_, e := obs.UpdateUserRoleAndStatus(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001", "admin", false)
+			return e
+		}},
 		{"CreateAuthSession", func() error { _, e := obs.CreateAuthSession(context.Background(), domain.AuthSession{}); return e }},
 		{"RevokeAuthSessionFamily", func() error { return obs.RevokeAuthSessionFamily(context.Background(), "fam") }},
 		{"CreateAPIToken", func() error { _, e := obs.CreateAPIToken(context.Background(), domain.APIToken{}); return e }},
-		{"RevokeAPIToken", func() error { return obs.RevokeAPIToken(context.Background(), 1, 1, true) }},
+		{"RevokeAPIToken", func() error {
+			return obs.RevokeAPIToken(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001", "0195b4e2-3d9a-7000-8000-000000000001", true)
+		}},
 		{"CreatePasskey", func() error { _, e := obs.CreatePasskey(context.Background(), domain.PasskeyCredential{}); return e }},
-		{"RenamePasskey", func() error { _, e := obs.RenamePasskey(context.Background(), 1, 1, true, "k"); return e }},
-		{"DeletePasskey", func() error { return obs.DeletePasskey(context.Background(), 1, 1, true) }},
+		{"RenamePasskey", func() error {
+			_, e := obs.RenamePasskey(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001", "0195b4e2-3d9a-7000-8000-000000000001", true, "k")
+			return e
+		}},
+		{"DeletePasskey", func() error {
+			return obs.DeletePasskey(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001", "0195b4e2-3d9a-7000-8000-000000000001", true)
+		}},
 		{"ApproveCLIAuthRequest", func() error {
-			_, e := obs.ApproveCLIAuthRequest(context.Background(), "id", 1, "viewer", nil, 7, "h", time.Now())
+			_, e := obs.ApproveCLIAuthRequest(context.Background(), "id", "0195b4e2-3d9a-7000-8000-000000000001", "viewer", nil, 7, "h", time.Now())
 			return e
 		}},
 		{"DenyCLIAuthRequest", func() error { return obs.DenyCLIAuthRequest(context.Background(), "id") }},
@@ -246,7 +256,7 @@ func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 	if _, _, err := obs.RotateAuthSession(context.Background(), "old", "new", time.Now(), "ua", "127.0.0.1"); err != nil {
 		t.Fatalf("RotateAuthSession failed: %v", err)
 	}
-	if err := obs.TouchUserLastLogin(context.Background(), 1, time.Now()); err != nil {
+	if err := obs.TouchUserLastLogin(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001", time.Now()); err != nil {
 		t.Fatalf("TouchUserLastLogin failed: %v", err)
 	}
 	select {

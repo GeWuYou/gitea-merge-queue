@@ -9,10 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
-func (s *Store) TouchUserLastLogin(ctx context.Context, userID int64, at time.Time) error {
+func (s *Store) TouchUserLastLogin(ctx context.Context, userID string, at time.Time) error {
 	ts := formatTime(at.UTC())
 	_, err := s.db.ExecContext(ctx, `UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?`, ts, ts, userID)
 	return err
@@ -22,29 +23,31 @@ func (s *Store) CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) 
 	if pk.CreatedAt.IsZero() {
 		pk.CreatedAt = time.Now().UTC()
 	}
+	if strings.TrimSpace(pk.ID) == "" {
+		newID, err := businessid.New()
+		if err != nil {
+			return domain.PasskeyCredential{}, err
+		}
+		pk.ID = newID
+	}
 	transports := pk.Transports
 	if transports == nil {
 		transports = []string{}
 	}
 	transportsJSON, _ := json.Marshal(transports)
 
-	res, err := s.db.ExecContext(ctx, `
+	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO user_passkeys (
-			user_id, name, credential_id, public_key, attestation_type, aaguid,
+			id, user_id, name, credential_id, public_key, attestation_type, aaguid,
 			sign_count, transports_json, backup_eligible, backup_state, clone_warning,
 			credential_json, last_used_at, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
-		pk.UserID, pk.Name, pk.CredentialID, pk.PublicKey, pk.AttestationType, pk.AAGUID,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
+		pk.ID, pk.UserID, pk.Name, pk.CredentialID, pk.PublicKey, pk.AttestationType, pk.AAGUID,
 		pk.SignCount, string(transportsJSON), boolToInt(pk.BackupEligible), boolToInt(pk.BackupState), boolToInt(pk.CloneWarning),
 		pk.CredentialJSON, formatTime(pk.CreatedAt))
 	if err != nil {
 		return domain.PasskeyCredential{}, err
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return domain.PasskeyCredential{}, err
-	}
-	pk.ID = id
 	pk.Transports = transports
 	if pk.Username == "" {
 		if u, uErr := s.GetUserByID(ctx, pk.UserID); uErr == nil && u != nil {
@@ -77,7 +80,7 @@ func (s *Store) GetPasskeyByCredentialID(ctx context.Context, credentialID strin
 	return &pk, nil
 }
 
-func (s *Store) ListPasskeys(ctx context.Context, userID int64) ([]domain.PasskeyCredential, error) {
+func (s *Store) ListPasskeys(ctx context.Context, userID string) ([]domain.PasskeyCredential, error) {
 	query := `
 		SELECT p.id, p.user_id, u.username, p.name, p.credential_id, p.public_key, p.attestation_type, p.aaguid,
 		       p.sign_count, p.transports_json, p.backup_eligible, p.backup_state, p.clone_warning,
@@ -85,11 +88,11 @@ func (s *Store) ListPasskeys(ctx context.Context, userID int64) ([]domain.Passke
 		FROM user_passkeys p
 		JOIN users u ON u.id = p.user_id`
 	var args []any
-	if userID > 0 {
+	if strings.TrimSpace(userID) != "" {
 		query += ` WHERE p.user_id = ?`
 		args = append(args, userID)
 	}
-	query += ` ORDER BY p.id DESC`
+	query += ` ORDER BY p.created_at DESC, p.id DESC`
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -126,7 +129,7 @@ func (s *Store) CountPasskeys(ctx context.Context) (int, error) {
 
 func (s *Store) UpdatePasskeyUsage(
 	ctx context.Context,
-	id int64,
+	id string,
 	signCount uint32,
 	backupEligible, backupState, cloneWarning bool,
 	credentialJSON string,
@@ -141,7 +144,7 @@ func (s *Store) UpdatePasskeyUsage(
 	return err
 }
 
-func (s *Store) RenamePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool, name string) (domain.PasskeyCredential, error) {
+func (s *Store) RenamePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool, name string) (domain.PasskeyCredential, error) {
 	name = strings.TrimSpace(name)
 	var res sql.Result
 	var err error
@@ -154,7 +157,7 @@ func (s *Store) RenamePasskey(ctx context.Context, id int64, ownerUserID int64, 
 		return domain.PasskeyCredential{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.PasskeyCredential{}, fmt.Errorf("%w: passkey %d", domain.ErrNotFound, id)
+		return domain.PasskeyCredential{}, fmt.Errorf("%w: passkey %s", domain.ErrNotFound, id)
 	}
 	var pk domain.PasskeyCredential
 	var transportsRaw, lastUsed, createdAt string
@@ -175,7 +178,7 @@ func (s *Store) RenamePasskey(ctx context.Context, id int64, ownerUserID int64, 
 	return pk, nil
 }
 
-func (s *Store) DeletePasskey(ctx context.Context, id int64, ownerUserID int64, allowAny bool) error {
+func (s *Store) DeletePasskey(ctx context.Context, id string, ownerUserID string, allowAny bool) error {
 	var res sql.Result
 	var err error
 	if allowAny {
@@ -187,7 +190,7 @@ func (s *Store) DeletePasskey(ctx context.Context, id int64, ownerUserID int64, 
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: passkey %d", domain.ErrNotFound, id)
+		return fmt.Errorf("%w: passkey %s", domain.ErrNotFound, id)
 	}
 	return nil
 }

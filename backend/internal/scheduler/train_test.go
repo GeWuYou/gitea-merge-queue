@@ -104,7 +104,7 @@ func TestSpeculativeTrain_Depth2OutOfOrderGreenAndZeroReCI(t *testing.T) {
 		t.Fatalf("reconcile 1: %v", err)
 	}
 	it1, _ := st.GetOpenQueueItem(ctx, testVerifiedRepo, 1)
-	if it1 == nil || it1.State != domain.StateWaitingCI || it1.BatchID != 0 {
+	if it1 == nil || it1.State != domain.StateWaitingCI || it1.BatchID != "" {
 		t.Fatalf("expected PR #1 direct-FF waiting CI at slot 0, got %+v", it1)
 	}
 
@@ -173,7 +173,7 @@ func TestSpeculativeTrain_Depth2OutOfOrderGreenAndZeroReCI(t *testing.T) {
 		if h.PRNumber == 2 && h.State == domain.StateMerged {
 			foundPR2 = true
 			if h.BatchID != slot1.ID {
-				t.Fatalf("expected merged PR #2 to preserve BatchID=%d, got %d", slot1.ID, h.BatchID)
+				t.Fatalf("expected merged PR #2 to preserve BatchID=%s, got %s", slot1.ID, h.BatchID)
 			}
 		}
 	}
@@ -312,20 +312,20 @@ func TestSmartSoloBatchWait_UpToDateVsBehind(t *testing.T) {
 func TestCountPoolActive_MultiSlotTrainAndNoBuildingDoubleCount(t *testing.T) {
 	pool := &domain.RunnerPool{Name: "ci", Enabled: true, MaxActive: 3, RepoPatterns: []string{"lab/*"}}
 
-	// Case A: Single-PR candidate BUILDING while item is still CHECKING_HEAD (BatchID=0) -> must count as 1 slot!
-	openA := []domain.QueueItem{{RepoFullName: "lab/game", BaseBranch: "main", PRNumber: 1, State: domain.StateCheckingHead, BatchID: 0}}
-	batchesA := []domain.QueueBatch{{ID: 1, RepoFullName: "lab/game", BaseBranch: "main", State: domain.BatchBuilding, MemberPRs: []int{1}}}
+	// Case A: Single-PR candidate BUILDING while item is still CHECKING_HEAD (BatchID="") -> must count as 1 slot!
+	openA := []domain.QueueItem{{RepoFullName: "lab/game", BaseBranch: "main", PRNumber: 1, State: domain.StateCheckingHead, BatchID: ""}}
+	batchesA := []domain.QueueBatch{{ID: "0195b4e2-3d9a-7000-8000-000000000001", RepoFullName: "lab/game", BaseBranch: "main", State: domain.BatchBuilding, MemberPRs: []int{1}}}
 	if got := CountPoolActive(openA, batchesA, pool, nil); got != 1 {
 		t.Fatalf("expected 1 slot during single-PR candidate build, got %d", got)
 	}
 
 	// Case B: Direct-FF head (slot 0) + speculative trailing batch (slot 1) -> must count as 2 slots!
 	openB := []domain.QueueItem{
-		{RepoFullName: "lab/game", BaseBranch: "main", PRNumber: 1, State: domain.StateWaitingCI, BatchID: 0},
-		{RepoFullName: "lab/game", BaseBranch: "main", PRNumber: 2, State: domain.StateWaitingCI, BatchID: 2},
+		{RepoFullName: "lab/game", BaseBranch: "main", PRNumber: 1, State: domain.StateWaitingCI, BatchID: ""},
+		{RepoFullName: "lab/game", BaseBranch: "main", PRNumber: 2, State: domain.StateWaitingCI, BatchID: "0195b4e2-3d9a-7000-8000-000000000002"},
 	}
 	batchesB := []domain.QueueBatch{
-		{ID: 2, RepoFullName: "lab/game", BaseBranch: "main", TrainPosition: 1, State: domain.BatchWaitingCI, MemberPRs: []int{2}},
+		{ID: "0195b4e2-3d9a-7000-8000-000000000002", RepoFullName: "lab/game", BaseBranch: "main", TrainPosition: 1, State: domain.BatchWaitingCI, MemberPRs: []int{2}},
 	}
 	if got := CountPoolActive(openB, batchesB, pool, nil); got != 2 {
 		t.Fatalf("expected 2 slots for 2-slot train, got %d", got)
@@ -404,7 +404,7 @@ func TestSpeculativeTrain_BatchHeadPromotesTrailingBatchWithZeroReCI(t *testing.
 		t.Fatalf("expected main at slot 0 SHA %s, got %s", slot0.BatchHeadSHA, gotMain)
 	}
 	batches, err = st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
-	if err != nil || len(batches) != 1 || batches[0].ID != slot1.ID || batches[0].TrainPosition != 0 || batches[0].ParentBatchID != 0 {
+	if err != nil || len(batches) != 1 || batches[0].ID != slot1.ID || batches[0].TrainPosition != 0 || batches[0].ParentBatchID != "" {
 		t.Fatalf("expected slot 1 promoted to pos=0 (not cascade-aborted!), got %+v err=%v", batches, err)
 	}
 

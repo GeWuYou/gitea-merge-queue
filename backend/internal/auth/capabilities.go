@@ -116,7 +116,7 @@ func CapabilityStrings(caps []Capability) []string {
 
 // Actor represents the authenticated principal for a request.
 type Actor struct {
-	UserID          int64
+	UserID          string
 	Username        string
 	DisplayName     string
 	AvatarURL       string

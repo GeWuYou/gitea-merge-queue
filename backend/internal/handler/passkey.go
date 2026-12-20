@@ -5,12 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
-	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/businessid"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/gin-gonic/gin"
 )
@@ -25,11 +24,7 @@ func (s *Server) BeginPasskeyLogin(ctx context.Context, _ generated.BeginPasskey
 		}
 		if ok, retry := s.authSvc.AllowLoginRate(ginCtx.ClientIP()); !ok {
 			return rateLimitedLoginResponse{
-				body: generated.ErrorResponse{
-					Code:      "rate_limited",
-					Message:   "too many login attempts; try again later",
-					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-				},
+				body:       buildErrorResponse(ctx, "rate_limited", "too many login attempts; try again later"),
 				retryAfter: auth.FormatRetryAfter(retry),
 			}, nil
 		}
@@ -62,40 +57,24 @@ func (s *Server) FinishPasskeyLogin(ctx context.Context, request generated.Finis
 		}
 		if ok, retry := s.authSvc.AllowLoginRate(ip); !ok {
 			return rateLimitedLoginResponse{
-				body: generated.ErrorResponse{
-					Code:      "rate_limited",
-					Message:   "too many login attempts; try again later",
-					RequestID: strPtrOrNil(diagnostics.RequestID(ctx)),
-				},
+				body:       buildErrorResponse(ctx, "rate_limited", "too many login attempts; try again later"),
 				retryAfter: auth.FormatRetryAfter(retry),
 			}, nil
 		}
 	}
 	reqCtx := requestContext(ctx)
 	if request.Body == nil || strings.TrimSpace(request.Body.ChallengeID) == "" || len(request.Body.Credential) == 0 {
-		return generated.FinishPasskeyLogin401JSONResponse{
-			Code:      "unauthorized",
-			Message:   "missing passkey challenge or credential",
-			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-		}, nil
+		return generated.FinishPasskeyLogin401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "missing passkey challenge or credential")), nil
 	}
 	rawCred, err := json.Marshal(request.Body.Credential)
 	if err != nil {
-		return generated.FinishPasskeyLogin401JSONResponse{ //nolint:nilerr // oapi-codegen strict handler encodes malformed payload as 401 response
-			Code:      "unauthorized",
-			Message:   "malformed passkey credential payload",
-			RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-		}, nil
+		return generated.FinishPasskeyLogin401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "malformed passkey credential payload")), nil //nolint:nilerr // oapi-codegen strict handler encodes malformed payload as 401 response
 	}
 
 	pair, err := s.authSvc.FinishPasskeyLogin(reqCtx, request.Body.ChallengeID, rawCred, ua, ip)
 	if err != nil {
 		if isErr(err, domain.ErrUnauthorized) {
-			return generated.FinishPasskeyLogin401JSONResponse{
-				Code:      "unauthorized",
-				Message:   "passkey verification failed or expired",
-				RequestID: strPtrOrNil(diagnostics.RequestID(reqCtx)),
-			}, nil
+			return generated.FinishPasskeyLogin401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "passkey verification failed or expired")), nil
 		}
 		return nil, err
 	}
@@ -126,7 +105,7 @@ func (s *Server) ListPasskeys(ctx context.Context, _ generated.ListPasskeysReque
 	}
 	filterUserID := actor.UserID
 	if auth.Authorize(actor, auth.CapUsersManage) == nil {
-		filterUserID = 0
+		filterUserID = ""
 	}
 	items, err := s.store.ListPasskeys(reqCtx, filterUserID)
 	if err != nil {
@@ -208,8 +187,11 @@ func (s *Server) RenamePasskey(ctx context.Context, request generated.RenamePass
 	if name == "" || len(name) > 80 {
 		return nil, fmt.Errorf("%w: passkey name must be 1..80 chars", domain.ErrInvalidPolicy)
 	}
+	if !businessid.Valid(request.ID) {
+		return nil, domain.ErrNotFound
+	}
 	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
-	updated, err := s.store.RenamePasskey(reqCtx, int64(request.ID), actor.UserID, isAdmin, name)
+	updated, err := s.store.RenamePasskey(reqCtx, request.ID, actor.UserID, isAdmin, name)
 	if err != nil {
 		return nil, err
 	}
@@ -217,8 +199,8 @@ func (s *Server) RenamePasskey(ctx context.Context, request generated.RenamePass
 		Category:     domain.AuditCategoryAuth,
 		Action:       domain.AuditActionPasskeyRenamed,
 		TargetType:   "passkey",
-		TargetID:     strconv.Itoa(request.ID),
-		Summary:      fmt.Sprintf("Renamed passkey #%d to %q", request.ID, updated.Name),
+		TargetID:     request.ID,
+		Summary:      fmt.Sprintf("Renamed passkey %s to %q", request.ID, updated.Name),
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"passkey_id": request.ID, "name": updated.Name}),
 	})
 	return generated.RenamePasskey200JSONResponse(toPasskeyDTO(updated)), nil
@@ -230,16 +212,19 @@ func (s *Server) DeletePasskey(ctx context.Context, request generated.DeletePass
 	if err != nil {
 		return nil, err
 	}
+	if !businessid.Valid(request.ID) {
+		return nil, domain.ErrNotFound
+	}
 	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
-	if err := s.store.DeletePasskey(reqCtx, int64(request.ID), actor.UserID, isAdmin); err != nil {
+	if err := s.store.DeletePasskey(reqCtx, request.ID, actor.UserID, isAdmin); err != nil {
 		return nil, err
 	}
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
 		Category:     domain.AuditCategoryAuth,
 		Action:       domain.AuditActionPasskeyDeleted,
 		TargetType:   "passkey",
-		TargetID:     strconv.Itoa(request.ID),
-		Summary:      fmt.Sprintf("Deleted passkey #%d", request.ID),
+		TargetID:     request.ID,
+		Summary:      fmt.Sprintf("Deleted passkey %s", request.ID),
 		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"passkey_id": request.ID, "by_admin": isAdmin}),
 	})
 	return generated.DeletePasskey200JSONResponse{Ok: true, Message: "passkey deleted"}, nil
@@ -251,8 +236,8 @@ func toPasskeyDTO(pk domain.PasskeyCredential) generated.PasskeyView {
 		transports = []string{}
 	}
 	return generated.PasskeyView{
-		ID:             int(pk.ID),
-		UserID:         int(pk.UserID),
+		ID:             pk.ID,
+		UserID:         pk.UserID,
 		Username:       pk.Username,
 		Name:           pk.Name,
 		Transports:     transports,

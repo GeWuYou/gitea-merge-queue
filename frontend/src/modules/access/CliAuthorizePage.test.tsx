@@ -12,7 +12,7 @@ function mockAuthUser(role: UserRole, caps: string[]) {
     auth_required: true,
     authenticated: true,
     user: {
-      id: 1,
+      id: '0195b4e2-3d9a-7000-8000-000000000001',
       username: role === 'admin' ? 'alice' : 'bob',
       display_name: role === 'admin' ? 'Alice' : 'Bob',
       role,

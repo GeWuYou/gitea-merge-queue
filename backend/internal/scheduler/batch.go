@@ -465,7 +465,7 @@ func (e *Engine) finalizeBatch(
 			if !tracked || it.BatchID != batch.ID || !strings.EqualFold(pr.HeadSHA, it.HeadSHA) ||
 				pr.BaseBranch != batch.BaseBranch || pr.State != "open" {
 				if tracked && it.BatchID == batch.ID {
-					it.BatchID = 0
+					it.BatchID = ""
 					it.BaseBranch = pr.BaseBranch
 					it.HeadSHA = pr.HeadSHA
 					if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventBatchMemberChanged,
@@ -660,7 +660,7 @@ func (e *Engine) finishBatchAbort(ctx context.Context, owner, repo string, batch
 	batch.UpdatedAt = now
 	for _, prNum := range batch.MemberPRs {
 		if it, ok := itemByPR[prNum]; ok && it.BatchID == batch.ID {
-			it.BatchID = 0
+			it.BatchID = ""
 			if forceSerial {
 				it.ForceSerial = true
 			}
@@ -706,7 +706,7 @@ func (e *Engine) fallbackBatch(
 	batch.UpdatedAt = now
 	if len(batch.MemberPRs) == 1 {
 		if it, ok := itemByPR[batch.MemberPRs[0]]; ok && it.BatchID == batch.ID {
-			it.BatchID = 0
+			it.BatchID = ""
 			if !e.eject(ctx, owner, repo, eff, it, domain.EjectCIFailed, reason, ciURL) {
 				return
 			}
@@ -734,7 +734,7 @@ func (e *Engine) fallbackBatch(
 			continue
 		}
 		{
-			it.BatchID = 0
+			it.BatchID = ""
 			if !useBisect {
 				it.ForceSerial = true
 			}
@@ -928,7 +928,7 @@ func (e *Engine) startCandidateWithOpts(
 		return opts.TrainPosition == 0
 	}
 
-	batchBranch := fmt.Sprintf("%s%d", batchBranchPrefix, batchRow.ID)
+	batchBranch := batchBranchPrefix + batchRow.ID
 	batchRow.BatchBranch = batchBranch
 	if err := e.store.UpdateBatch(ctx, batchRow); err != nil {
 		e.logger.Warn("persist candidate identity failed", "repo", fullName, "batch", batchRow.ID, "error", err)

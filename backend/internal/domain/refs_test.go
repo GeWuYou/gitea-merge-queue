@@ -54,27 +54,37 @@ func TestRefRegistryInvariants(t *testing.T) {
 }
 
 func TestFormatAndParseRef(t *testing.T) {
-	ref, err := FormatRef(RefSpaceCandidate, 11)
+	ref, err := FormatRef(RefSpaceCandidate, "11")
 	if err != nil || ref != "B-11" {
 		t.Fatalf("FormatRef(B, 11) = (%q, %v)", ref, err)
 	}
 	space, id, err := ParseRef(ref)
-	if err != nil || space != RefSpaceCandidate || id != 11 {
-		t.Fatalf("ParseRef(B-11) = (%q, %d, %v)", space, id, err)
+	if err != nil || space != RefSpaceCandidate || id != "11" {
+		t.Fatalf("ParseRef(B-11) = (%q, %q, %v)", space, id, err)
 	}
 
-	aRef, err := FormatRef(RefSpaceAttempt, 42)
+	uuidRefID := "0195b4e2-3d9a-7000-8000-000000000011"
+	uuidRef, err := FormatRef(RefSpaceCandidate, uuidRefID)
+	if err != nil || uuidRef != "B-"+uuidRefID {
+		t.Fatalf("FormatRef(B, uuid) = (%q, %v)", uuidRef, err)
+	}
+	space, id, err = ParseRef(uuidRef)
+	if err != nil || space != RefSpaceCandidate || id != uuidRefID {
+		t.Fatalf("ParseRef(B-uuid) = (%q, %q, %v)", space, id, err)
+	}
+
+	aRef, err := FormatRef(RefSpaceAttempt, "42")
 	if err != nil || aRef != "A-42" {
 		t.Fatalf("FormatRef(A, 42) = (%q, %v)", aRef, err)
 	}
 	space, id, err = ParseRef(aRef)
-	if err != nil || space != RefSpaceAttempt || id != 42 {
-		t.Fatalf("ParseRef(A-42) = (%q, %d, %v)", space, id, err)
+	if err != nil || space != RefSpaceAttempt || id != "42" {
+		t.Fatalf("ParseRef(A-42) = (%q, %q, %v)", space, id, err)
 	}
 
 	// Reserved prefixes must be rejected by both FormatRef and ParseRef.
 	for _, reserved := range []RefSpace{RefSpaceQueueItem, RefSpaceEvent, RefSpaceRollback, RefSpacePool, RefSpacePolicySnap} {
-		if _, err := FormatRef(reserved, 1); err == nil {
+		if _, err := FormatRef(reserved, "1"); err == nil {
 			t.Errorf("expected FormatRef(%q, 1) to reject reserved prefix", reserved)
 		}
 		if _, _, err := ParseRef(string(reserved) + "-1"); err == nil {
@@ -87,7 +97,10 @@ func TestFormatAndParseRef(t *testing.T) {
 			t.Errorf("expected ParseRef(%q) to fail", bad)
 		}
 	}
-	if _, err := FormatRef(RefSpaceCandidate, 0); err == nil {
-		t.Error("expected non-positive id to fail FormatRef")
+	if _, err := FormatRef(RefSpaceCandidate, ""); err == nil {
+		t.Error("expected empty id to fail FormatRef")
+	}
+	if _, err := FormatRef(RefSpaceCandidate, "0"); err == nil {
+		t.Error("expected zero id to fail FormatRef")
 	}
 }
