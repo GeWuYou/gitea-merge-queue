@@ -14,6 +14,7 @@ import {
   ScrollText,
   Search,
   Settings,
+  ShieldCheck,
   Sliders,
 } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
@@ -109,7 +110,10 @@ export function AppShell({ authRequired, user }: AppShellProps) {
             ? [{ to: '/access', label: t.nav.access, icon: KeyRound, end: false, badge: 0 }]
             : []),
           ...(isAdmin
-            ? [{ to: '/settings', label: t.nav.settings, icon: Settings, end: false, badge: 0 }]
+            ? [
+                { to: '/audit', label: t.nav.audit, icon: ShieldCheck, end: false, badge: 0 },
+                { to: '/settings', label: t.nav.settings, icon: Settings, end: false, badge: 0 },
+              ]
             : []),
         ],
       },

@@ -34,9 +34,10 @@ type SystemSettings struct {
 	WebAuthnEnabled        bool     `json:"webauthn_enabled"`
 
 	// Maintenance & Logging
-	LogLevel             string `json:"log_level"`
-	WebhookRetentionDays int    `json:"webhook_retention_days"`
-	AuditRetentionDays   int    `json:"audit_retention_days"`
+	LogLevel                   string `json:"log_level"`
+	WebhookRetentionDays       int    `json:"webhook_retention_days"`
+	AuditRetentionDays         int    `json:"audit_retention_days"`
+	SecurityAuditRetentionDays int    `json:"security_audit_retention_days"`
 
 	// Updates & Notifications
 	UpdateCheckEnabled        bool     `json:"update_check_enabled"`
@@ -62,9 +63,10 @@ func DefaultSystemSettings() SystemSettings {
 		CLIRefreshTokenTTLDays: 30,
 		DefaultOAuthRole:       UserRoleViewer,
 		WebAuthnEnabled:        true,
-		LogLevel:               "info",
-		WebhookRetentionDays:   30,
-		AuditRetentionDays:     90,
+		LogLevel:                   "info",
+		WebhookRetentionDays:       30,
+		AuditRetentionDays:         90,
+		SecurityAuditRetentionDays: 365,
 		UpdateCheckEnabled:        true,
 		UpdateChannel:             "stable",
 		UpdateCleanupOldArtifacts: true,
@@ -150,6 +152,9 @@ func (s SystemSettings) Validate() error {
 	}
 	if norm.AuditRetentionDays < 7 || norm.AuditRetentionDays > 3650 {
 		return fmt.Errorf("%w: audit_retention_days must be in 7..3650", ErrInvalidPolicy)
+	}
+	if norm.SecurityAuditRetentionDays < 7 || norm.SecurityAuditRetentionDays > 3650 {
+		return fmt.Errorf("%w: security_audit_retention_days must be in 7..3650", ErrInvalidPolicy)
 	}
 	switch norm.UpdateChannel {
 	case "stable", "prerelease":

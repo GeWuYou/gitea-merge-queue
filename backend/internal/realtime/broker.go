@@ -16,6 +16,7 @@ const (
 	TopicOverview  Topic = "overview"
 	TopicQueues    Topic = "queues"
 	TopicEvents    Topic = "events"
+	TopicAudit     Topic = "audit"
 	TopicAnalytics Topic = "analytics"
 	TopicRepos     Topic = "repos"
 	TopicPolicies  Topic = "policies"
@@ -40,6 +41,7 @@ var allTopics = []Topic{
 	TopicOverview,
 	TopicQueues,
 	TopicEvents,
+	TopicAudit,
 	TopicAnalytics,
 	TopicRepos,
 	TopicPolicies,

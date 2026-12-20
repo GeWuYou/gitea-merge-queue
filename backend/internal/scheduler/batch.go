@@ -262,7 +262,7 @@ func (e *Engine) stepBatchWaitingCI(
 		}
 		for _, prNum := range batch.MemberPRs {
 			if it, ok := itemByPR[prNum]; ok {
-				if !e.transition(ctx, &it, domain.StateMerging, "batch_ci_passed", fmt.Sprintf("Batch #%d passed CI: %s", batch.ID, eval.Summary)) {
+				if !e.transition(ctx, &it, domain.StateMerging, domain.QueueEventBatchCIPassed, fmt.Sprintf("Batch #%d passed CI: %s", batch.ID, eval.Summary)) {
 					return
 				}
 				itemByPR[prNum] = it
@@ -454,7 +454,7 @@ func (e *Engine) finalizeBatch(
 					it.BatchID = 0
 					it.BaseBranch = pr.BaseBranch
 					it.HeadSHA = pr.HeadSHA
-					if !e.transition(ctx, &it, domain.StateQueued, "batch_member_changed",
+					if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventBatchMemberChanged,
 						fmt.Sprintf("Candidate #%d landed before current member head or target could be confirmed", batch.ID)) {
 						return
 					}
@@ -482,7 +482,7 @@ func (e *Engine) finalizeBatch(
 			it.ForceSerial = false
 			it.MergedByQueue = true
 			it.LastError = ""
-			if !e.transition(ctx, &it, domain.StateMerged, "merged",
+			if !e.transition(ctx, &it, domain.StateMerged, domain.QueueEventMerged,
 				fmt.Sprintf("Merged PR #%d via Batch #%d (batch_pr=#%d, sha=%s)", prNum, batch.ID, batch.BatchPRNumber, shortSHA(commitSHA))) {
 				return
 			}
@@ -504,7 +504,7 @@ func (e *Engine) finalizeBatch(
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: batch.RepoFullName,
 		PRNumber:     batch.BatchPRNumber,
-		Kind:         "batch_merged",
+		Kind:         string(domain.QueueEventBatchMerged),
 		FromState:    string(domain.BatchMerging),
 		ToState:      string(domain.BatchMerged),
 		HeadSHA:      mergeSHA,
@@ -648,7 +648,7 @@ func (e *Engine) finishBatchAbort(ctx context.Context, owner, repo string, batch
 			if forceSerial {
 				it.ForceSerial = true
 			}
-			if !e.transition(ctx, &it, domain.StateQueued, "batch_aborted", reason) {
+			if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventBatchAborted, reason) {
 				return false
 			}
 			itemByPR[prNum] = it
@@ -661,7 +661,7 @@ func (e *Engine) finishBatchAbort(ctx context.Context, owner, repo string, batch
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: batch.RepoFullName,
 		PRNumber:     batch.BatchPRNumber,
-		Kind:         "batch_aborted",
+		Kind:         string(domain.QueueEventBatchAborted),
 		Actor:        auth.ActorUsername(ctx),
 		FromState:    string(previous),
 		ToState:      string(domain.BatchAborted),
@@ -720,7 +720,7 @@ func (e *Engine) fallbackBatch(
 			if !useBisect {
 				it.ForceSerial = true
 			}
-			if !e.transition(ctx, &it, domain.StateQueued, "batch_fallback",
+			if !e.transition(ctx, &it, domain.StateQueued, domain.QueueEventBatchFallback,
 				fmt.Sprintf("Batch #%d failed CI; falling back to %s isolation (%s)", batch.ID, strategy, reason)) {
 				return
 			}
@@ -747,7 +747,7 @@ func (e *Engine) fallbackBatch(
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: batch.RepoFullName,
 		PRNumber:     batch.BatchPRNumber,
-		Kind:         "batch_fallback",
+		Kind:         string(domain.QueueEventBatchFallback),
 		FromState:    string(domain.BatchWaitingCI),
 		ToState:      string(domain.BatchFallback),
 		HeadSHA:      batch.BatchHeadSHA,
@@ -960,7 +960,7 @@ func (e *Engine) startCandidate(
 			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 				RepoFullName: fullName,
 				PRNumber:     conf.PRNumber,
-				Kind:         "batch_conflict_ejected",
+				Kind:         string(domain.QueueEventBatchConflictEjected),
 				HeadSHA:      conf.HeadSHA,
 				Message:      fmt.Sprintf("Ejected PR #%d during Batch #%d construction due to Git conflict: %s", conf.PRNumber, batchRow.ID, conf.Reason),
 			})
@@ -1032,7 +1032,7 @@ func (e *Engine) startCandidate(
 			it.CIStartedAt = startedAt
 			it.LastCISummary = fmt.Sprintf("[Batch #%d] Waiting for batch PR #%d CI", batchRow.ID, batchPR.Number)
 			it.LastCIURL = batchPR.HTMLURL
-			e.transition(ctx, &it, domain.StateWaitingCI, "batch_created",
+			e.transition(ctx, &it, domain.StateWaitingCI, domain.QueueEventBatchCreated,
 				fmt.Sprintf("Included in Batch #%d (PR #%d @ %s)", batchRow.ID, batchPR.Number, shortSHA(buildRes.BatchHeadSHA)))
 		}
 	}
@@ -1040,7 +1040,7 @@ func (e *Engine) startCandidate(
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: fullName,
 		PRNumber:     batchPR.Number,
-		Kind:         "batch_created",
+		Kind:         string(domain.QueueEventBatchCreated),
 		FromState:    string(domain.BatchBuilding),
 		ToState:      string(domain.BatchWaitingCI),
 		HeadSHA:      buildRes.BatchHeadSHA,
@@ -1096,11 +1096,24 @@ func (e *Engine) EnableBatchPrerequisites(ctx context.Context, owner, repo strin
 	if err != nil {
 		return forge.Repository{}, err
 	}
-	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: owner + "/" + repo,
-		Kind:         "batch_prerequisites_enabled",
-		Actor:        auth.ActorUsername(ctx),
-		Message:      "Enabled allow_fast_forward_only_merge, allow_manual_merge, and autodetect_manual_merge for batch mode",
+	fullName := owner + "/" + repo
+	actorType, actorID, actorName := auth.ActorAuditIdentity(auth.ActorFromContext(ctx))
+	reqID, ip := auth.RequestAuditMeta(ctx)
+	_ = e.store.AppendSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:   domain.AuditCategoryRepo,
+		Action:     domain.AuditActionRepoBatchPrereqsEnabled,
+		Result:     domain.AuditResultSuccess,
+		ActorType:  actorType,
+		ActorID:    actorID,
+		ActorName:  actorName,
+		TargetType: "repo",
+		TargetID:   fullName,
+		IPAddress:  ip,
+		RequestID:  reqID,
+		Summary:    "Enabled allow_fast_forward_only_merge, allow_manual_merge, and autodetect_manual_merge for batch mode",
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
+			"repo": fullName,
+		}),
 	})
 	return updated, nil
 }

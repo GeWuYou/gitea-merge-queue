@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -322,6 +323,17 @@ func (s *Service) SyntheticLocalAdmin() Actor {
 // LoginWithAdminToken validates MERGERAIL_ADMIN_TOKEN and issues a standard dual-token session.
 func (s *Service) LoginWithAdminToken(ctx context.Context, token, userAgent, ip string) (TokenPair, error) {
 	if !s.ValidateAdminToken(token) {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionLoginFailed,
+			Result:       domain.AuditResultFailed,
+			ActorType:    domain.AuditActorSystem,
+			TargetType:   "auth",
+			TargetID:     "admin_token",
+			IPAddress:    ip,
+			Summary:      "Rejected sign-in attempt with invalid MERGERAIL_ADMIN_TOKEN",
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "admin_token", "reason": "invalid_token"}),
+		})
 		return TokenPair{}, domain.ErrUnauthorized
 	}
 	user, err := s.store.EnsureBreakGlassUser(ctx)
@@ -332,11 +344,18 @@ func (s *Service) LoginWithAdminToken(ctx context.Context, token, userAgent, ip 
 	if err != nil {
 		return TokenPair{}, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "auth_login",
-		Actor:        user.Username,
-		Message:      "Signed in via MERGERAIL_ADMIN_TOKEN (dual-token session issued)",
+	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryAuth,
+		Action:       domain.AuditActionAdminTokenLogin,
+		Result:       domain.AuditResultSuccess,
+		ActorType:    domain.AuditActorUser,
+		ActorID:      strconv.FormatInt(user.ID, 10),
+		ActorName:    user.Username,
+		TargetType:   "session",
+		TargetID:     shortID(pair.Actor.SessionFamilyID),
+		IPAddress:    ip,
+		Summary:      "Signed in via MERGERAIL_ADMIN_TOKEN (dual-token session issued)",
+		MetadataJSON: MarshalAuditMetadata(map[string]any{"role": user.Role, "auth_method": "admin_token"}),
 	})
 	return pair, nil
 }
@@ -366,10 +385,16 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 	rotated, reusedFamilyID, err := s.store.RotateAuthSession(ctx, oldHash, newHash, newExp, userAgent, ip)
 	if err != nil {
 		if errors.Is(err, domain.ErrTokenReused) {
-			_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-				RepoFullName: "_system",
-				Kind:         "auth_token_reuse_detected",
-				Message:      fmt.Sprintf("Revoked session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+			s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+				Category:     domain.AuditCategoryAuth,
+				Action:       domain.AuditActionTokenReplayRevoked,
+				Result:       domain.AuditResultDenied,
+				ActorType:    domain.AuditActorSystem,
+				TargetType:   "session",
+				TargetID:     shortID(reusedFamilyID),
+				IPAddress:    ip,
+				Summary:      fmt.Sprintf("Revoked session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+				MetadataJSON: MarshalAuditMetadata(map[string]any{"session_kind": "web", "family_prefix": shortID(reusedFamilyID)}),
 			})
 		}
 		return TokenPair{}, err
@@ -402,16 +427,59 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 // Logout revokes the session family associated with rawRefreshToken or the current actor's family.
 func (s *Service) Logout(ctx context.Context, rawRefreshToken string, actor *Actor) error {
 	if actor != nil && actor.SessionFamilyID != "" {
-		return s.store.RevokeAuthSessionFamily(ctx, actor.SessionFamilyID)
+		if err := s.store.RevokeAuthSessionFamily(ctx, actor.SessionFamilyID); err != nil {
+			return err
+		}
+		actorType, actorID, actorName := ActorAuditIdentity(actor)
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionLogout,
+			Result:       domain.AuditResultSuccess,
+			ActorType:    actorType,
+			ActorID:      actorID,
+			ActorName:    actorName,
+			TargetType:   "session",
+			TargetID:     shortID(actor.SessionFamilyID),
+			Summary:      fmt.Sprintf("Signed out and revoked session family %s", shortID(actor.SessionFamilyID)),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"session_kind": actor.SessionKind}),
+		})
+		return nil
 	}
 	if strings.TrimSpace(rawRefreshToken) != "" {
 		hash := hashSecret(strings.TrimSpace(rawRefreshToken))
 		rotated, reusedFam, err := s.store.RotateAuthSession(ctx, hash, hashSecret("logout-"+uuid.NewString()), s.now().Add(-time.Second), "", "")
+		famID := ""
+		var uid int64
 		if err == nil && rotated.FamilyID != "" {
-			return s.store.RevokeAuthSessionFamily(ctx, rotated.FamilyID)
+			famID = rotated.FamilyID
+			uid = rotated.UserID
+		} else if reusedFam != "" {
+			famID = reusedFam
 		}
-		if reusedFam != "" {
-			return s.store.RevokeAuthSessionFamily(ctx, reusedFam)
+		if famID != "" {
+			if err := s.store.RevokeAuthSessionFamily(ctx, famID); err != nil {
+				return err
+			}
+			actorType, actorID, actorName := ActorAuditIdentity(actor)
+			if actor == nil && uid > 0 {
+				actorType = domain.AuditActorUser
+				actorID = strconv.FormatInt(uid, 10)
+				if u, uErr := s.store.GetUserByID(ctx, uid); uErr == nil && u != nil {
+					actorName = u.Username
+				}
+			}
+			s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+				Category:   domain.AuditCategoryAuth,
+				Action:     domain.AuditActionLogout,
+				Result:     domain.AuditResultSuccess,
+				ActorType:  actorType,
+				ActorID:    actorID,
+				ActorName:  actorName,
+				TargetType: "session",
+				TargetID:   shortID(famID),
+				Summary:    fmt.Sprintf("Signed out and revoked session family %s", shortID(famID)),
+			})
+			return nil
 		}
 	}
 	return nil

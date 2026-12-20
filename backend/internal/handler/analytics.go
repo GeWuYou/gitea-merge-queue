@@ -84,19 +84,19 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 	var summary generated.AnalyticsSummary
 	for _, ev := range events {
 		switch ev.Kind {
-		case "merged":
+		case string(domain.QueueEventMerged), string(domain.QueueEventMergeReconciled):
 			summary.MergedByQueue++
-		case "merged_externally":
+		case string(domain.QueueEventMergedExternally):
 			summary.MergedExternally++
-		case "ejected":
+		case string(domain.QueueEventEjected):
 			summary.EjectedTotal++
-		case "removed":
+		case string(domain.QueueEventRemoved):
 			summary.RemovedTotal++
-		case "enqueued":
+		case string(domain.QueueEventEnqueued):
 			summary.EnqueuedTotal++
-		case "branch_updated":
+		case string(domain.QueueEventBranchUpdated):
 			summary.BranchUpdates++
-		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled", "candidate_ci_cancelled":
+		case string(domain.QueueEventSupersededMainCICancelled), string(domain.QueueEventQueuedPRCICancelled), string(domain.QueueEventCandidateCICancelled):
 			summary.CancelledMainCi++
 		}
 	}
@@ -196,20 +196,20 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 		}
 	}
 	for _, ev := range events {
-		if ev.RepoFullName == "" || strings.EqualFold(ev.RepoFullName, "_system") {
+		if ev.RepoFullName == "" {
 			continue
 		}
 		agg := ensureRepo(ev.RepoFullName)
 		switch ev.Kind {
-		case "merged":
+		case string(domain.QueueEventMerged), string(domain.QueueEventMergeReconciled):
 			agg.mergedByQueue++
-		case "merged_externally":
+		case string(domain.QueueEventMergedExternally):
 			agg.mergedExternally++
-		case "ejected":
+		case string(domain.QueueEventEjected):
 			agg.ejected++
-		case "branch_updated":
+		case string(domain.QueueEventBranchUpdated):
 			agg.branchUpdates++
-		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled", "candidate_ci_cancelled":
+		case string(domain.QueueEventSupersededMainCICancelled), string(domain.QueueEventQueuedPRCICancelled), string(domain.QueueEventCandidateCICancelled):
 			agg.cancelledMainCI++
 		}
 	}
@@ -449,17 +449,17 @@ func buildAnalyticsTrends(
 			continue
 		}
 		switch ev.Kind {
-		case "merged":
+		case string(domain.QueueEventMerged), string(domain.QueueEventMergeReconciled):
 			points[idx].Merged++
-		case "merged_externally":
+		case string(domain.QueueEventMergedExternally):
 			points[idx].MergedExternally++
-		case "ejected":
+		case string(domain.QueueEventEjected):
 			points[idx].Ejected++
-		case "branch_updated":
+		case string(domain.QueueEventBranchUpdated):
 			points[idx].BranchUpdates++
-		case "superseded_main_ci_cancelled", "queued_pr_ci_cancelled", "candidate_ci_cancelled":
+		case string(domain.QueueEventSupersededMainCICancelled), string(domain.QueueEventQueuedPRCICancelled), string(domain.QueueEventCandidateCICancelled):
 			points[idx].CancelledMainCi++
-		case "enqueued":
+		case string(domain.QueueEventEnqueued):
 			points[idx].Enqueued++
 		}
 	}

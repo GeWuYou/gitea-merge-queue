@@ -3,10 +3,12 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
+	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/updater"
 )
 
@@ -29,7 +31,8 @@ func (s *Server) CheckSystemUpdate(ctx context.Context, _ generated.CheckSystemU
 }
 
 func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySystemUpdateRequestObject) (generated.ApplySystemUpdateResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapSystemUpdate); err != nil {
+	actor, err := s.authorize(ctx, auth.CapSystemUpdate)
+	if err != nil {
 		return nil, err
 	}
 	applyReq := updater.ApplyRequest{}
@@ -78,6 +81,19 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 			return nil, err
 		}
 	}
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:   domain.AuditCategorySystem,
+		Action:     domain.AuditActionSystemUpdateApplied,
+		TargetType: "system_update",
+		TargetID:   op.TargetVersion,
+		Summary:    fmt.Sprintf("Initiated self-update from %s to %s (operation=%s)", op.FromVersion, op.TargetVersion, op.OperationID),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
+			"operation_id":    op.OperationID,
+			"from_version":    op.FromVersion,
+			"target_version":  op.TargetVersion,
+			"force_when_busy": applyReq.ForceWhenBusy,
+		}),
+	})
 	return generated.ApplySystemUpdate202JSONResponse(toGeneratedOperationStatus(op)), nil
 }
 

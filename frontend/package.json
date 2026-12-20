@@ -15,10 +15,11 @@
     "governance:check": "bun run checks/check-ui-governance.ts",
     "boundaries:check": "bun run checks/check-module-boundaries.ts",
     "file-size:check": "bun run checks/check-file-size-budget.ts",
+    "event-parity:check": "bun run checks/check-event-kind-parity.ts",
     "performance:check": "bun run checks/check-performance-budget.ts",
     "brand:export": "bun run scripts/export-brand-assets.ts",
     "test": "vitest run",
-    "check:all": "bun run typecheck && bun run lint && bun run stylelint && bun run deadcode:check && bun run theme-tokens:check && bun run design-tokens:check && bun run governance:check && bun run boundaries:check && bun run file-size:check && bun run test && bun run build && bun run performance:check",
+    "check:all": "bun run typecheck && bun run lint && bun run stylelint && bun run deadcode:check && bun run theme-tokens:check && bun run design-tokens:check && bun run governance:check && bun run boundaries:check && bun run file-size:check && bun run event-parity:check && bun run test && bun run build && bun run performance:check",
     "preview": "vite preview"
   },
   "dependencies": {

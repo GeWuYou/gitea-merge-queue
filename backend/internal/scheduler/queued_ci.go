@@ -153,7 +153,7 @@ func (e *Engine) cancelQueuedPRCI(
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 			RepoFullName: fullName,
 			PRNumber:     item.PRNumber,
-			Kind:         "queued_pr_ci_cancelled",
+			Kind:         string(domain.QueueEventQueuedPRCICancelled),
 			HeadSHA:      r.HeadSHA,
 			Message:      fmt.Sprintf("Cancelled preempted PR #%d CI run #%d (%s) while active head/batch holds %s", item.PRNumber, r.RunNumber, r.Path, baseBranch),
 		})
@@ -170,7 +170,7 @@ func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, p
 	events, _, err := e.store.ListEvents(ctx, store.EventFilter{
 		RepoFullName: fullName,
 		PRNumber:     prNumber,
-		Kind:         "queued_pr_ci_cancelled",
+		Kind:         string(domain.QueueEventQueuedPRCICancelled),
 		Limit:        50,
 	})
 	if err != nil || len(events) == 0 {
@@ -213,7 +213,7 @@ func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, p
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 			RepoFullName: fullName,
 			PRNumber:     prNumber,
-			Kind:         "queued_pr_ci_retriggered",
+			Kind:         string(domain.QueueEventQueuedPRCIRetriggered),
 			HeadSHA:      headSHA,
 			Message:      fmt.Sprintf("Retriggered previously preempted CI run #%d (%s) for promoted PR #%d", r.RunNumber, r.Path, prNumber),
 		})

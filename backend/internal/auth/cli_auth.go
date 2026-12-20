@@ -414,12 +414,47 @@ func (s *Service) ApproveCLIAuthRequest(
 	if len(cleanScopes) > 0 {
 		scopeSummary = strings.Join(cleanScopes, ",")
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "cli_auth_approved",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Approved CLI session for %q (mode=%s, role=%s, ttl=%dd, scopes=%s)", updated.ClientName, mode, role, expiresInDays, scopeSummary),
-	})
+	actorType, actorID, actorName := ActorAuditIdentity(&actor)
+	if mode == "oauth_redirect" {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:   domain.AuditCategoryAuth,
+			Action:     domain.AuditActionMCPApproved,
+			Result:     domain.AuditResultSuccess,
+			ActorType:  actorType,
+			ActorID:    actorID,
+			ActorName:  actorName,
+			TargetType: "mcp_oauth",
+			TargetID:   shortID(updated.ID),
+			Summary:    fmt.Sprintf("Approved MCP OAuth session for %q (role=%s, ttl=%dd, scopes=%s)", updated.ClientName, role, expiresInDays, scopeSummary),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{
+				"client_name": updated.ClientName,
+				"client_id":   updated.OAuthClientID,
+				"mode":        mode,
+				"role":        string(role),
+				"ttl_days":    expiresInDays,
+				"scopes":      cleanScopes,
+			}),
+		})
+	} else {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:   domain.AuditCategoryAuth,
+			Action:     domain.AuditActionCLIApproved,
+			Result:     domain.AuditResultSuccess,
+			ActorType:  actorType,
+			ActorID:    actorID,
+			ActorName:  actorName,
+			TargetType: "cli_auth",
+			TargetID:   shortID(updated.ID),
+			Summary:    fmt.Sprintf("Approved CLI session for %q (mode=%s, role=%s, ttl=%dd, scopes=%s)", updated.ClientName, mode, role, expiresInDays, scopeSummary),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{
+				"client_name": updated.ClientName,
+				"mode":        mode,
+				"role":        string(role),
+				"ttl_days":    expiresInDays,
+				"scopes":      cleanScopes,
+			}),
+		})
+	}
 
 	return CLIAuthApproveResult{
 		Mode:        mode,
@@ -451,12 +486,34 @@ func (s *Service) DenyCLIAuthRequestWithResult(ctx context.Context, id string, a
 	if err := s.store.DenyCLIAuthRequest(ctx, existing.ID); err != nil {
 		return CLIAuthDenyResult{}, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "cli_auth_denied",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Denied CLI authorization request %s for %q", shortID(existing.ID), existing.ClientName),
-	})
+	actorType, actorID, actorName := ActorAuditIdentity(&actor)
+	if existing.Mode() == "oauth_redirect" {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionMCPDenied,
+			Result:       domain.AuditResultDenied,
+			ActorType:    actorType,
+			ActorID:      actorID,
+			ActorName:    actorName,
+			TargetType:   "mcp_oauth",
+			TargetID:     shortID(existing.ID),
+			Summary:      fmt.Sprintf("Denied MCP OAuth authorization request %s for %q", shortID(existing.ID), existing.ClientName),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"client_name": existing.ClientName, "client_id": existing.OAuthClientID}),
+		})
+	} else {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionCLIDenied,
+			Result:       domain.AuditResultDenied,
+			ActorType:    actorType,
+			ActorID:      actorID,
+			ActorName:    actorName,
+			TargetType:   "cli_auth",
+			TargetID:     shortID(existing.ID),
+			Summary:      fmt.Sprintf("Denied CLI authorization request %s for %q", shortID(existing.ID), existing.ClientName),
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"client_name": existing.ClientName, "mode": existing.Mode()}),
+		})
+	}
 	var res CLIAuthDenyResult
 	if existing.Mode() == "oauth_redirect" && strings.TrimSpace(existing.LoopbackURI) != "" {
 		res.CallbackURL = appendOAuthCallbackParams(existing.LoopbackURI, map[string]string{
@@ -584,10 +641,16 @@ func (s *Service) RefreshCLI(ctx context.Context, rawRefreshToken, userAgent, ip
 	rotated, reusedFamilyID, err := s.store.RotateAuthSession(ctx, oldHash, newHash, newExp, userAgent, ip)
 	if err != nil {
 		if errors.Is(err, domain.ErrTokenReused) {
-			_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-				RepoFullName: "_system",
-				Kind:         "auth_token_reuse_detected",
-				Message:      fmt.Sprintf("Revoked CLI session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+			s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+				Category:     domain.AuditCategoryAuth,
+				Action:       domain.AuditActionTokenReplayRevoked,
+				Result:       domain.AuditResultDenied,
+				ActorType:    domain.AuditActorSystem,
+				TargetType:   "session",
+				TargetID:     shortID(reusedFamilyID),
+				IPAddress:    ip,
+				Summary:      fmt.Sprintf("Revoked CLI session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+				MetadataJSON: MarshalAuditMetadata(map[string]any{"session_kind": "cli", "family_prefix": shortID(reusedFamilyID)}),
 			})
 		}
 		return TokenPair{}, err
@@ -672,11 +735,23 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 		return TokenPair{}, err
 	}
 
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "cli_auth_exchanged",
-		Actor:        user.Username,
-		Message:      fmt.Sprintf("Issued CLI session %s for %q (mode=%s, role=%s, ip=%s)", shortID(familyID), req.ClientName, req.Mode(), effRole, ip),
+	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:   domain.AuditCategoryAuth,
+		Action:     domain.AuditActionCLIExchanged,
+		Result:     domain.AuditResultSuccess,
+		ActorType:  domain.AuditActorCLI,
+		ActorID:    strconv.FormatInt(user.ID, 10),
+		ActorName:  user.Username,
+		TargetType: "session",
+		TargetID:   shortID(familyID),
+		IPAddress:  ip,
+		Summary:    fmt.Sprintf("Issued CLI session %s for %q (mode=%s, role=%s, ip=%s)", shortID(familyID), req.ClientName, req.Mode(), effRole, ip),
+		MetadataJSON: MarshalAuditMetadata(map[string]any{
+			"client_name": req.ClientName,
+			"mode":        req.Mode(),
+			"role":        string(effRole),
+			"ttl_days":    days,
+		}),
 	})
 
 	return TokenPair{

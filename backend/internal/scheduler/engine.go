@@ -329,6 +329,7 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 				if shouldPrune {
 					webhookDays := 30
 					auditDays := 90
+					secAuditDays := 365
 					if e.settings != nil {
 						cur := e.settings.Current()
 						if cur.WebhookRetentionDays >= 1 {
@@ -337,15 +338,19 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 						if cur.AuditRetentionDays >= 7 {
 							auditDays = cur.AuditRetentionDays
 						}
+						if cur.SecurityAuditRetentionDays >= 7 {
+							secAuditDays = cur.SecurityAuditRetentionDays
+						}
 					}
-					go func(runNow time.Time, whDays, audDays int) {
+					go func(runNow time.Time, whDays, audDays, secDays int) {
 						pruneCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 						defer cancel()
 						_ = e.store.PruneWebhookDeliveries(pruneCtx, runNow.Add(-time.Duration(whDays)*24*time.Hour))
 						_ = e.store.PruneAuditEvents(pruneCtx, runNow.Add(-time.Duration(audDays)*24*time.Hour))
+						_ = e.store.PruneSecurityAudits(pruneCtx, runNow.Add(-time.Duration(secDays)*24*time.Hour))
 						_ = e.store.DeleteExpiredAuthSessions(pruneCtx, runNow.Add(-14*24*time.Hour))
 						_ = e.store.PruneExpiredCLIAuthRequests(pruneCtx, runNow.Add(-24*time.Hour))
-					}(now, webhookDays, auditDays)
+					}(now, webhookDays, auditDays, secAuditDays)
 				}
 			}
 		}
@@ -600,7 +605,7 @@ func (e *Engine) ManualRetry(ctx context.Context, owner, repo string, prNumber i
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: fullName,
 		PRNumber:     prNumber,
-		Kind:         "manual_retry",
+		Kind:         string(domain.QueueEventManualRetry),
 		HeadSHA:      pr.HeadSHA,
 		Actor:        auth.ActorUsername(ctx),
 		Message:      fmt.Sprintf("Manually retried PR #%d via console", prNumber),
@@ -632,7 +637,7 @@ func (e *Engine) ManualPromote(ctx context.Context, owner, repo string, prNumber
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName: fullName,
 		PRNumber:     prNumber,
-		Kind:         "promoted_priority",
+		Kind:         string(domain.QueueEventPromotedPriority),
 		FromState:    string(item.State),
 		ToState:      string(item.State),
 		HeadSHA:      item.HeadSHA,

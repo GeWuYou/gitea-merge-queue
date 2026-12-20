@@ -889,8 +889,17 @@ func TestQueuesRewritePublicURLsAndAnalyticsFiltersSystemAndCountsPools(t *testi
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_ = st.AppendEvent(ctx, domain.AuditEvent{RepoFullName: "_system", Kind: "auth_login", Message: "admin login", CreatedAt: now})
-	_ = st.AppendEvent(ctx, domain.AuditEvent{RepoFullName: "gewuyou/CoreGrid", PRNumber: 413, Kind: "candidate_ci_cancelled", Message: "cancelled candidate", CreatedAt: now})
+	_ = st.AppendSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:  domain.AuditCategoryAuth,
+		Action:    domain.AuditActionAdminTokenLogin,
+		Result:    domain.AuditResultSuccess,
+		ActorType: domain.AuditActorUser,
+		ActorName: "admin",
+		Summary:   "admin login",
+		CreatedAt: now,
+	})
+	_ = st.AppendEvent(ctx, domain.AuditEvent{RepoFullName: "gewuyou/CoreGrid", PRNumber: 413, Kind: string(domain.QueueEventCandidateCICancelled), Message: "cancelled candidate", CreatedAt: now})
+	_ = st.AppendEvent(ctx, domain.AuditEvent{RepoFullName: "gewuyou/CoreGrid", PRNumber: 418, Kind: string(domain.QueueEventMergeReconciled), Message: "reconciled merge", CreatedAt: now})
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	eng := scheduler.NewEngine(st, fc, pm, nil, logger).WithForgeURLs("http://gitea:3000", "https://gitea.girigirilove.com")
@@ -955,7 +964,7 @@ func TestQueuesRewritePublicURLsAndAnalyticsFiltersSystemAndCountsPools(t *testi
 		t.Fatalf("expected gewuyou-ci=1 and default=0, got %+v", poolActive)
 	}
 
-	// 4. Analytics filters out _system and counts candidate_ci_cancelled.
+	// 4. Analytics has zero _system noise and counts candidate_ci_cancelled + merge_reconciled.
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/analytics?window=7d", nil)
 	req.Header.Set("Authorization", "Bearer admin-secret")
 	rec = httptest.NewRecorder()
@@ -969,5 +978,8 @@ func TestQueuesRewritePublicURLsAndAnalyticsFiltersSystemAndCountsPools(t *testi
 	}
 	if an.Summary.CancelledMainCi != 1 {
 		t.Fatalf("expected candidate_ci_cancelled counted in cancelled_main_ci=1, got %d", an.Summary.CancelledMainCi)
+	}
+	if an.Summary.MergedByQueue != 1 {
+		t.Fatalf("expected merge_reconciled counted in merged_by_queue=1, got %d", an.Summary.MergedByQueue)
 	}
 }

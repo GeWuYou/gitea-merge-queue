@@ -4,6 +4,7 @@ export type RealtimeTopic =
   | 'overview'
   | 'queues'
   | 'events'
+  | 'audit'
   | 'analytics'
   | 'repos'
   | 'policies'
@@ -32,6 +33,7 @@ const VALID_TOPICS = new Set<RealtimeTopic>([
   'overview',
   'queues',
   'events',
+  'audit',
   'analytics',
   'repos',
   'policies',

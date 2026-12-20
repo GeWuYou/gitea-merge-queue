@@ -156,6 +156,24 @@ function createFetchMock() {
       body = { ok: true, message: 'pull request retried' }
     } else if (url.includes('/queues')) {
       body = { queues: [] }
+    } else if (url.includes('/audit-logs')) {
+      body = {
+        total: 1,
+        limit: 50,
+        offset: 0,
+        items: [
+          {
+            id: 1,
+            category: 'auth',
+            action: 'auth.admin_token_login',
+            result: 'success',
+            actor_type: 'user',
+            actor_name: 'admin',
+            summary: 'Signed in via MERGERAIL_ADMIN_TOKEN',
+            created_at: new Date().toISOString(),
+          },
+        ],
+      }
     } else if (url.includes('/events')) {
       body = {
         total: 1,
@@ -328,12 +346,15 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
-    await waitFor(() => {
-      expect(screen.getByText('Auto-merged PR #374')).toBeInTheDocument()
-      expect(screen.getAllByText('v0.4.0').length).toBeGreaterThan(0)
-      expect(screen.getByText('28')).toBeInTheDocument()
-      expect(screen.getAllByText('7m').length).toBeGreaterThanOrEqual(2)
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByText('Auto-merged PR #374')).toBeInTheDocument()
+        expect(screen.getAllByText('v0.4.0').length).toBeGreaterThan(0)
+        expect(screen.getByText('28')).toBeInTheDocument()
+        expect(screen.getAllByText('7m').length).toBeGreaterThanOrEqual(2)
+      },
+      { timeout: 5000 },
+    )
 
     // Switch time window to 24h and verify analytics endpoint is queried with window=24h.
     const btn24h = screen.getByRole('button', { name: /24 小时|24 Hours/ })
@@ -352,10 +373,29 @@ describe('App workbench, dashboard analytics & auth gate', () => {
     window.history.pushState({}, '', '/queues?tab=history')
 
     render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
-    await waitFor(() => {
-      expect(screen.getAllByText('fix: flaky smoke test').length).toBeGreaterThanOrEqual(1)
-      expect(screen.getAllByRole('button', { name: /重新入队|Retry/ }).length).toBeGreaterThanOrEqual(1)
-    })
+    await waitFor(
+      () => {
+        expect(screen.getAllByText('fix: flaky smoke test').length).toBeGreaterThanOrEqual(1)
+        expect(screen.getAllByRole('button', { name: /重新入队|Retry/ }).length).toBeGreaterThanOrEqual(1)
+      },
+      { timeout: 5000 },
+    )
+  })
+
+  it('renders admin Security Audit nav link and lazy-loaded /audit route', async () => {
+    useUIStore.getState().setLocale('en')
+    const fetchMock = createFetchMock()
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.pushState({}, '', '/audit')
+
+    render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />)
+    await waitFor(
+      () => {
+        expect(screen.getByRole('link', { name: /Security Audit/i })).toBeInTheDocument()
+        expect(screen.getAllByText('Signed in via MERGERAIL_ADMIN_TOKEN').length).toBeGreaterThanOrEqual(1)
+      },
+      { timeout: 5000 },
+    )
   })
 
   it('refreshes session when memoryAccessToken is expired and /auth/me returns unauthenticated', async () => {

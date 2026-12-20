@@ -32,6 +32,7 @@ function makeSettingsResponse(overrides?: Partial<SystemSettingsResponse>): Syst
       log_level: 'info',
       webhook_retention_days: 30,
       audit_retention_days: 90,
+      security_audit_retention_days: 365,
       update_check_enabled: true,
       update_cleanup_old_artifacts: true,
       update_channel: 'stable',
@@ -111,6 +112,7 @@ describe('SettingsPage admin workspace', () => {
           log_level: body.settings.log_level,
           webhook_retention_days: body.settings.webhook_retention_days,
           audit_retention_days: body.settings.audit_retention_days,
+          security_audit_retention_days: body.settings.security_audit_retention_days ?? 365,
           update_check_enabled: body.settings.update_check_enabled,
           update_cleanup_old_artifacts: body.settings.update_cleanup_old_artifacts ?? true,
           update_channel: body.settings.update_channel,
@@ -193,11 +195,13 @@ describe('SettingsPage admin workspace', () => {
       expect(screen.getByTestId('settings-version-badge')).toHaveTextContent('v5')
     })
 
-    // Switch to maintenance section -> test SQLite Backup
+    // Switch to maintenance section -> verify security_audit_retention_days input and test SQLite Backup
     fireEvent.click(screen.getByRole('button', { name: 'Maintenance & Logging' }))
     await waitFor(() => {
       expect(screen.getByTestId('loc')).toHaveTextContent('/settings?section=maintenance')
     })
+    const secAuditInput = screen.getByLabelText(/Security Audit Retention/i) as HTMLInputElement
+    expect(secAuditInput.value).toBe('365')
     fireEvent.click(screen.getByRole('button', { name: 'Create SQLite Backup' }))
     const backupBox = await screen.findByTestId('sqlite-backup-result')
     expect(backupBox).toHaveTextContent('mergerail-backup-20261219-120000.000.db')

@@ -54,7 +54,7 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
 
     act(() => {
       capturedOnInvalidate?.(['queues'])
-      capturedOnInvalidate?.(['queues', 'events', 'access', 'update', 'settings', 'policies'])
+      capturedOnInvalidate?.(['queues', 'events', 'audit', 'access', 'update', 'settings', 'policies'])
     })
     expect(invalidateSpy).not.toHaveBeenCalled()
 
@@ -68,6 +68,7 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
         'queue-history',
         'queue-item-diagnostics',
         'events',
+        'security-audit-logs',
         'dashboard-recent-events',
         'access-users',
         'access-sessions',
@@ -106,6 +107,7 @@ describe('useRealtimeStream and useAdaptiveRefetchInterval', () => {
         'queues',
         'queue-history',
         'events',
+        'security-audit-logs',
         'dashboard-recent-events',
         'analytics',
         'repos',

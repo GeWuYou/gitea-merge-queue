@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { api } from '@/api/client'
+import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
 import { AuditLogPage } from './AuditLogPage'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -60,5 +61,14 @@ describe('AuditLogPage URL-synced AppPagination', () => {
       expect(screen.getByTestId('audit-loc')).toHaveTextContent('/events?pageSize=20')
       expect(listEventsSpy).toHaveBeenCalledWith(expect.objectContaining({ limit: 20, offset: 0 }))
     })
+  })
+
+  it('exposes pure queue event kinds without dead or security audit entries', () => {
+    expect(ALL_EVENT_KINDS).toContain('merge_reconciled')
+    expect(ALL_EVENT_KINDS).toContain('dry_run_check')
+    expect(ALL_EVENT_KINDS).not.toContain('dry_run_skip')
+    expect(ALL_EVENT_KINDS).not.toContain('auth_login')
+    expect(getEventMeta('merge_reconciled', 'en').label).toBe('Merge Reconciled')
+    expect(getEventMeta('merge_reconciled', 'zh-CN').label).toBe('合入状态对账确认')
   })
 })

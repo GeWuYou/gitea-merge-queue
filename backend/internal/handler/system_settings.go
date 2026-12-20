@@ -45,7 +45,7 @@ func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.Upd
 	reqCtx := requestContext(ctx)
 	clearSecret := request.Body.ClearNotifyWebhookSecret != nil && *request.Body.ClearNotifyWebhookSecret
 	current := s.settings.Current()
-	next := fromSystemSettingsWriteDTO(request.Body.Settings, current.UpdateCleanupOldArtifacts)
+	next := fromSystemSettingsWriteDTO(request.Body.Settings, current.UpdateCleanupOldArtifacts, current.SecurityAuditRetentionDays)
 	secretProvided := strings.TrimSpace(next.NotifyWebhookSecret) != ""
 
 	saved, err := s.settings.Update(reqCtx, request.Body.ExpectedVersion, next, clearSecret)
@@ -74,11 +74,12 @@ func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.Upd
 	} else if secretProvided {
 		secretStatus = "rotated"
 	}
-	_ = s.store.AppendEvent(reqCtx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "system_settings_updated",
-		Actor:        actor.Username,
-		Message: fmt.Sprintf(
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:   domain.AuditCategorySystem,
+		Action:     domain.AuditActionSystemSettingsUpdated,
+		TargetType: "system",
+		TargetID:   "settings",
+		Summary: fmt.Sprintf(
 			"Updated system settings to v%d (log_level=%s, webauthn=%v, update_channel=%s, cleanup=%v, notify_secret=%s)",
 			saved.Version,
 			saved.Settings.LogLevel,
@@ -87,6 +88,15 @@ func (s *Server) UpdateSystemSettings(ctx context.Context, request generated.Upd
 			saved.Settings.UpdateCleanupOldArtifacts,
 			secretStatus,
 		),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
+			"version":                       saved.Version,
+			"log_level":                     saved.Settings.LogLevel,
+			"webauthn_enabled":              saved.Settings.WebAuthnEnabled,
+			"update_channel":                saved.Settings.UpdateChannel,
+			"audit_retention_days":          saved.Settings.AuditRetentionDays,
+			"security_audit_retention_days": saved.Settings.SecurityAuditRetentionDays,
+			"notify_secret":                 secretStatus,
+		}),
 	})
 	return generated.UpdateSystemSettings200JSONResponse(s.toSystemSettingsResponse(ctx, saved)), nil
 }
@@ -136,11 +146,13 @@ func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSyste
 	if err != nil {
 		return nil, fmt.Errorf("stat backup file: %w", err)
 	}
-	_ = s.store.AppendEvent(reqCtx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "system_backup_created",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Created SQLite backup %s (%d bytes)", filename, fi.Size()),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategorySystem,
+		Action:       domain.AuditActionSystemBackupCreated,
+		TargetType:   "backup",
+		TargetID:     filename,
+		Summary:      fmt.Sprintf("Created SQLite backup %s (%d bytes)", filename, fi.Size()),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"filename": filename, "size_bytes": fi.Size()}),
 	})
 	return generated.CreateSystemBackup200JSONResponse{
 		Filename:  filename,
@@ -263,9 +275,10 @@ func (s *Server) toSystemSettingsResponse(ctx context.Context, rec domain.System
 			DefaultOauthRole:       generated.UserRole(rec.Settings.DefaultOAuthRole),
 			WebauthnEnabled:        rec.Settings.WebAuthnEnabled,
 			LogLevel:               generated.SystemLogLevel(rec.Settings.LogLevel),
-			WebhookRetentionDays:   rec.Settings.WebhookRetentionDays,
-			AuditRetentionDays:     rec.Settings.AuditRetentionDays,
-			UpdateCheckEnabled:        rec.Settings.UpdateCheckEnabled,
+			WebhookRetentionDays:       rec.Settings.WebhookRetentionDays,
+			AuditRetentionDays:         rec.Settings.AuditRetentionDays,
+			SecurityAuditRetentionDays: rec.Settings.SecurityAuditRetentionDays,
+			UpdateCheckEnabled:         rec.Settings.UpdateCheckEnabled,
 			UpdateCleanupOldArtifacts: rec.Settings.UpdateCleanupOldArtifacts,
 			UpdateChannel:             generated.SystemUpdateChannel(rec.Settings.UpdateChannel),
 			NotifyWebhookURL:       rec.Settings.NotifyWebhookURL,
@@ -274,7 +287,7 @@ func (s *Server) toSystemSettingsResponse(ctx context.Context, rec domain.System
 	}
 }
 
-func fromSystemSettingsWriteDTO(dto generated.SystemSettingsWrite, currentCleanup bool) domain.SystemSettings {
+func fromSystemSettingsWriteDTO(dto generated.SystemSettingsWrite, currentCleanup bool, currentSecAuditDays int) domain.SystemSettings {
 	secret := ""
 	if dto.NotifyWebhookSecret != nil {
 		secret = *dto.NotifyWebhookSecret
@@ -283,24 +296,32 @@ func fromSystemSettingsWriteDTO(dto generated.SystemSettingsWrite, currentCleanu
 	if dto.UpdateCleanupOldArtifacts != nil {
 		cleanupOldArtifacts = *dto.UpdateCleanupOldArtifacts
 	}
+	secAuditDays := currentSecAuditDays
+	if secAuditDays < 7 {
+		secAuditDays = domain.DefaultSystemSettings().SecurityAuditRetentionDays
+	}
+	if dto.SecurityAuditRetentionDays != nil {
+		secAuditDays = *dto.SecurityAuditRetentionDays
+	}
 	events := make([]string, 0, len(dto.NotifyEvents))
 	for _, ev := range dto.NotifyEvents {
 		events = append(events, string(ev))
 	}
 	return domain.SystemSettings{
-		AccessTokenTTLMin:         dto.AccessTokenTTLMin,
-		RefreshTokenTTLDays:       dto.RefreshTokenTTLDays,
-		CLIRefreshTokenTTLDays:    dto.CliRefreshTokenTTLDays,
-		DefaultOAuthRole:          domain.UserRole(dto.DefaultOauthRole),
-		WebAuthnEnabled:           dto.WebauthnEnabled,
-		LogLevel:                  string(dto.LogLevel),
-		WebhookRetentionDays:      dto.WebhookRetentionDays,
-		AuditRetentionDays:        dto.AuditRetentionDays,
-		UpdateCheckEnabled:        dto.UpdateCheckEnabled,
-		UpdateCleanupOldArtifacts: cleanupOldArtifacts,
-		UpdateChannel:             string(dto.UpdateChannel),
-		NotifyWebhookURL:          dto.NotifyWebhookURL,
-		NotifyWebhookSecret:       secret,
-		NotifyEvents:              events,
+		AccessTokenTTLMin:          dto.AccessTokenTTLMin,
+		RefreshTokenTTLDays:        dto.RefreshTokenTTLDays,
+		CLIRefreshTokenTTLDays:     dto.CliRefreshTokenTTLDays,
+		DefaultOAuthRole:           domain.UserRole(dto.DefaultOauthRole),
+		WebAuthnEnabled:            dto.WebauthnEnabled,
+		LogLevel:                   string(dto.LogLevel),
+		WebhookRetentionDays:       dto.WebhookRetentionDays,
+		AuditRetentionDays:         dto.AuditRetentionDays,
+		SecurityAuditRetentionDays: secAuditDays,
+		UpdateCheckEnabled:         dto.UpdateCheckEnabled,
+		UpdateCleanupOldArtifacts:  cleanupOldArtifacts,
+		UpdateChannel:              string(dto.UpdateChannel),
+		NotifyWebhookURL:           dto.NotifyWebhookURL,
+		NotifyWebhookSecret:        secret,
+		NotifyEvents:               events,
 	}
 }

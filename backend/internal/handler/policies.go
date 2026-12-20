@@ -48,11 +48,13 @@ func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.Updat
 		}
 		return nil, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "policy_updated",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Updated global policy to v%d (enabled=%v, dry_run=%v, batch=%v)", saved.Version, saved.Enabled, saved.DryRun, saved.BatchEnabled),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryPolicy,
+		Action:       domain.AuditActionPolicyGlobalUpdated,
+		TargetType:   "policy",
+		TargetID:     "global",
+		Summary:      fmt.Sprintf("Updated global policy to v%d (enabled=%v, dry_run=%v, batch=%v)", saved.Version, saved.Enabled, saved.DryRun, saved.BatchEnabled),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"version": saved.Version, "enabled": saved.Enabled, "dry_run": saved.DryRun, "batch_enabled": saved.BatchEnabled}),
 	})
 	return generated.UpdateGlobalPolicy200JSONResponse(toGlobalPolicyDTO(saved)), nil
 }
@@ -87,11 +89,13 @@ func (s *Server) UpsertRunnerPool(ctx context.Context, request generated.UpsertR
 	if err != nil {
 		return nil, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "pool_updated",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Saved runner pool %q (max_active=%d, enabled=%v)", saved.Name, saved.MaxActive, saved.Enabled),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryPolicy,
+		Action:       domain.AuditActionPolicyPoolUpdated,
+		TargetType:   "pool",
+		TargetID:     saved.Name,
+		Summary:      fmt.Sprintf("Saved runner pool %q (max_active=%d, enabled=%v)", saved.Name, saved.MaxActive, saved.Enabled),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"pool": saved.Name, "max_active": saved.MaxActive, "enabled": saved.Enabled, "repo_patterns": saved.RepoPatterns}),
 	})
 	return generated.UpsertRunnerPool200JSONResponse(toRunnerPoolDTO(saved)), nil
 }
@@ -104,11 +108,13 @@ func (s *Server) DeleteRunnerPool(ctx context.Context, request generated.DeleteR
 	if err := s.policy.DeletePool(ctx, request.Name); err != nil {
 		return nil, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "pool_deleted",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Deleted runner pool %q", request.Name),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryPolicy,
+		Action:       domain.AuditActionPolicyPoolDeleted,
+		TargetType:   "pool",
+		TargetID:     request.Name,
+		Summary:      fmt.Sprintf("Deleted runner pool %q", request.Name),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"pool": request.Name}),
 	})
 	return generated.DeleteRunnerPool200JSONResponse{Ok: true, Message: "runner pool deleted"}, nil
 }
@@ -138,11 +144,13 @@ func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.Upser
 	if err != nil {
 		return nil, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: saved.RepoFullName,
-		Kind:         "repo_override_updated",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Updated repository policy override for %s", saved.RepoFullName),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryPolicy,
+		Action:       domain.AuditActionPolicyRepoOverrideUpdated,
+		TargetType:   "repo",
+		TargetID:     saved.RepoFullName,
+		Summary:      fmt.Sprintf("Updated repository policy override for %s", saved.RepoFullName),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": saved.RepoFullName, "paused": saved.Paused, "dry_run": saved.DryRun, "batch_enabled": saved.BatchEnabled}),
 	})
 	return generated.UpsertRepoOverride200JSONResponse(toRepoOverrideDTO(saved)), nil
 }
@@ -156,11 +164,13 @@ func (s *Server) DeleteRepoOverride(ctx context.Context, request generated.Delet
 	if err := s.policy.DeleteRepoOverride(ctx, fullName); err != nil {
 		return nil, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: fullName,
-		Kind:         "repo_override_deleted",
-		Actor:        actor.Username,
-		Message:      fmt.Sprintf("Deleted repository policy override for %s", fullName),
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryPolicy,
+		Action:       domain.AuditActionPolicyRepoOverrideDeleted,
+		TargetType:   "repo",
+		TargetID:     fullName,
+		Summary:      fmt.Sprintf("Deleted repository policy override for %s", fullName),
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
 	})
 	return generated.DeleteRepoOverride200JSONResponse{Ok: true, Message: "repo override deleted"}, nil
 }

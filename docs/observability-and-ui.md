@@ -28,10 +28,10 @@ This document is the authoritative design and operational reference for `mergera
 | `mergerail_pool_max_active` | gauge | `pool` | Configured `max_active` concurrency cap per runner pool |
 | `mergerail_pool_active` | gauge | `pool` | Active repository branches in each pool, including batches under construction |
 | `mergerail_pool_queued` | gauge | `pool` | Queued PRs waiting behind each pool |
-| `mergerail_events_total` | counter | `kind` | Cumulative audit events by kind (`enqueued`, `branch_updated`, `merged`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, `queued_pr_ci_cancelled`, `batch_created`, `batch_merged`, `batch_fallback`, `batch_aborted`, etc.) |
+| `mergerail_events_total` | counter | `kind` | Cumulative queue state transition events by kind (`enqueued`, `branch_updated`, `merged`, `merge_reconciled`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, `queued_pr_ci_cancelled`, `candidate_ci_cancelled`, `batch_created`, `batch_merged`, `batch_fallback`, `batch_aborted`, etc.) |
 | `mergerail_active_batches` | gauge | — | Active speculative batches currently in `BUILDING` / `WAITING_CI` / `MERGING` |
-| `mergerail_repo_events_total` | counter | `repo`, `kind` | Cumulative key queue events per repository |
-| `mergerail_ejected_by_category_total` | counter | `category` | Cumulative ejected PRs by structured root-cause category (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`) |
+| `mergerail_repo_events_total` | counter | `repo`, `kind` | Cumulative key queue events per repository (including `merge_reconciled`) |
+| `mergerail_ejected_by_category_total` | counter | `category` | Cumulative ejected PRs by structured root-cause category aggregated via SQL `GROUP BY` (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`) |
 | `mergerail_webhook_deliveries_total` | counter | `outcome` | Recorded webhook deliveries over the 30-day rolling retention window (`accepted`, `ignored`, `invalid_signature`, `bad_request`) |
 | `mergerail_lead_time_seconds_avg` | gauge | — | Average end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
 | `mergerail_lead_time_seconds_p50` | gauge | — | Median (P50) end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
@@ -72,7 +72,7 @@ All `/api/v1/*` routes are defined in `openapi/openapi.yaml`:
 - `POST /api/v1/queues/{owner}/{repo}/items/{pr}/retry`
   - Re-enrolls an ejected PR back into the queue (clears `merge-queue:failed` / adds queue label as appropriate); returns `409 Conflict` if the PR is already queued or no longer open.
 - `GET /api/v1/stream` (Server-Sent Events, `text/event-stream; charset=utf-8`)
-  - Authenticated invalidation stream (`Authorization: Bearer` only, R1 per-topic capability filtering across `overview`, `queues`, `events`, `analytics`, `repos`, `policies`, `settings`, `access`, `update`) emitting `connected`, 120ms-coalesced `invalidate` (`{topics, ts}`), and 25s `heartbeat` frames.
+  - Authenticated invalidation stream (`Authorization: Bearer` only, R1 per-topic capability filtering across `overview`, `queues`, `events`, `audit` (`users.manage` only), `analytics`, `repos`, `policies`, `settings`, `access`, `update`) emitting `connected`, 120ms-coalesced `invalidate` (`{topics, ts}`), and 25s `heartbeat` frames.
   - The frontend connects via native `fetch` + `ReadableStream` (`frontend/src/api/eventStream.ts` + `useRealtimeStream.ts`), debounces TanStack Query invalidations over 150ms, surfaces interactive live connection state in the global `AppShell` header via `<RealtimeStatusBadge />` (clicking when degraded triggers immediate reconnect + active query catch-up), relaxes fallback polling (`useAdaptiveRefetchInterval`) to `60s` while connected, and automatically falls back to standard polling intervals (`5s`–`10s`) when disconnected or unavailable.
 
 ---
@@ -85,8 +85,10 @@ All `/api/v1/*` routes are defined in `openapi/openapi.yaml`:
 - **`/queues` (Live Queues & Completed History)**: Operational workbench with two URL-synced tabs (`Live Queues` and `?tab=history` Completed History), active speculative **Batch card** (with member PRs, batch PR link, and Abort-to-Serial button), live stage elapsed timers, repo-averaged ETA estimates, and one-click retry for ejected PRs. Open **Queue details** from a live PR, a batch member, or a history row to inspect its recorded blocker, evidence, and available next step.
 - **`/repos` (Repository Diagnostics)**: Displays Branch Protection status and **Batch Readiness** badges (`FF-Only`, `Manual Merge`, `Approvals=0`) with one-click **Enable Batch Prerequisites**.
 - **`/policies` (Dynamic Policies & Pools)**: Global defaults (including collapsible **Advanced Policy Settings** for queue/failed/paused labels, priority weights, explicit required checks, active push retries, and hot-reloadable `pr_status_comment_enabled`), Runner Pools, and per-repository overrides (`ci_timeout_min`, `update_style`, `delete_branch_after_merge`, `batch_max_size`, and tri-state `pr_status_comment_enabled`).
+- **`/events` (Queue State Transitions, `events.read`)**: Pure merge-queue state transition log (`audit_events`) covering enrollments, branch updates, CI verdicts, merges, reconciliations, speculative batches, and ejections, with repo substring/exact filtering and zero `_system` or security audit noise.
 - **`/access` (Access Control)**: Capability-aware management console for Users & Roles (`viewer`/`operator`/`admin`), Active Refresh Sessions (revoke per family), and revocable Service API Tokens (`mrk_...`). Viewer accounts see a read-only banner and mutating buttons are hidden.
-- **`/settings` (System Settings, admin only)**: Guarded by `users.manage`, structured as an Aruhaia 2-pane workspace with URL-synced `?section=diagnostics|security|maintenance|updates` (responsive wrapping pills on mobile/tablet). Covers read-only integration endpoints & live **Probe Forge** action, live session/OAuth2/WebAuthn defaults, live `slog.LevelVar` log level + retention days + on-demand `VACUUM INTO` SQLite backup, and update channel + HMAC-SHA256 outbound webhook notifications with live **Send Test Notification**.
+- **`/audit` (Security & Operations Audit, admin only)**: Guarded strictly by `users.manage` (`GET /api/v1/audit-logs`), backed by the append-only `security_audit_logs` table (`trg_sec_audit_no_update`) with category/action/result/search filtering, copyable Request IDs, expandable structured metadata, and isolated `audit` SSE live updates.
+- **`/settings` (System Settings, admin only)**: Guarded by `users.manage`, structured as an Aruhaia 2-pane workspace with URL-synced `?section=diagnostics|security|maintenance|updates` (responsive wrapping pills on mobile/tablet). Covers read-only integration endpoints & live **Probe Forge** action, live session/OAuth2/WebAuthn defaults, live `slog.LevelVar` log level + retention days (webhooks, queue events, and security audits) + on-demand `VACUUM INTO` SQLite backup, and update channel + HMAC-SHA256 outbound webhook notifications with live **Send Test Notification**.
 
 ### Apache ECharts Rules
 - Always use **Apache ECharts (`echarts/core`)** with modular on-demand imports and `SVGRenderer` via `frontend/src/components/charts/EChart.tsx` and `frontend/src/components/charts/useChartPalette.ts`.
@@ -114,6 +116,7 @@ All business module tables MUST use the shared generic data table primitives in 
 - `QueueHistoryTable`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="queue-history-mobile-cards"`) / `hidden lg:block`
 - `ReposPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="repos-mobile-cards"`) / `hidden lg:block`
 - `AuditLogPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="audit-events-mobile-cards"`) / `hidden lg:block`
+- `SecurityAuditPage`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="security-audit-mobile-cards"`) / `hidden lg:block`
 - `AccessUsersTab`: `lg:hidden grid grid-cols-1 md:grid-cols-2` (`data-testid="access-users-mobile-cards"`) / `hidden lg:block` for Users
 
 ### Shared Control & Navigation Invariants

@@ -257,6 +257,19 @@ func (s *Service) RegisterOAuthClient(ctx context.Context, req OAuthClientRegist
 		return domain.OAuthClient{}, err
 	}
 	_ = s.store.PruneOAuthClients(ctx, now.Add(-mcpOAuthPruneAge), mcpOAuthMaxClientsKeep)
+	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:   domain.AuditCategoryAuth,
+		Action:     domain.AuditActionMCPClientRegistered,
+		Result:     domain.AuditResultSuccess,
+		ActorType:  domain.AuditActorMCP,
+		TargetType: "oauth_client",
+		TargetID:   created.ClientID,
+		Summary:    fmt.Sprintf("Registered MCP OAuth client %q (%s)", created.ClientName, created.ClientID),
+		MetadataJSON: MarshalAuditMetadata(map[string]any{
+			"client_name":        created.ClientName,
+			"redirect_uri_count": len(created.RedirectURIs),
+		}),
+	})
 	return created, nil
 }
 
@@ -452,11 +465,23 @@ func (s *Service) ExchangeMCPOAuthCode(
 	}
 
 	_ = s.store.TouchOAuthClient(ctx, consumed.OAuthClientID, now)
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "mcp_oauth_exchanged",
-		Actor:        user.Username,
-		Message:      fmt.Sprintf("Issued MCP OAuth session %s for %q (role=%s, resource=%s, ip=%s)", shortID(familyID), consumed.ClientName, effRole, consumed.OAuthResource, ip),
+	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:   domain.AuditCategoryAuth,
+		Action:     domain.AuditActionMCPExchanged,
+		Result:     domain.AuditResultSuccess,
+		ActorType:  domain.AuditActorMCP,
+		ActorID:    strconv.FormatInt(user.ID, 10),
+		ActorName:  user.Username,
+		TargetType: "session",
+		TargetID:   shortID(familyID),
+		IPAddress:  ip,
+		Summary:    fmt.Sprintf("Issued MCP OAuth session %s for %q (role=%s, resource=%s, ip=%s)", shortID(familyID), consumed.ClientName, effRole, consumed.OAuthResource, ip),
+		MetadataJSON: MarshalAuditMetadata(map[string]any{
+			"client_name": consumed.ClientName,
+			"client_id":   consumed.OAuthClientID,
+			"role":        string(effRole),
+			"resource":    consumed.OAuthResource,
+		}),
 	})
 
 	return TokenPair{
@@ -507,10 +532,16 @@ func (s *Service) RefreshMCPOAuthToken(
 	rotated, reusedFamilyID, err := s.store.RotateAuthSession(ctx, oldHash, newHash, newExp, userAgent, ip)
 	if err != nil {
 		if errors.Is(err, domain.ErrTokenReused) {
-			_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-				RepoFullName: "_system",
-				Kind:         "auth_token_reuse_detected",
-				Message:      fmt.Sprintf("Revoked MCP session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+			s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+				Category:     domain.AuditCategoryAuth,
+				Action:       domain.AuditActionTokenReplayRevoked,
+				Result:       domain.AuditResultDenied,
+				ActorType:    domain.AuditActorSystem,
+				TargetType:   "session",
+				TargetID:     shortID(reusedFamilyID),
+				IPAddress:    ip,
+				Summary:      fmt.Sprintf("Revoked MCP session family %s after refresh token replay from %s", shortID(reusedFamilyID), ip),
+				MetadataJSON: MarshalAuditMetadata(map[string]any{"session_kind": "mcp", "family_prefix": shortID(reusedFamilyID)}),
 			})
 			return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "refresh token reuse detected; session family revoked"}, nil
 		}

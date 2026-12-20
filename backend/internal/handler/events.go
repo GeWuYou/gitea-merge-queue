@@ -22,13 +22,21 @@ func (s *Server) ListEvents(ctx context.Context, request generated.ListEventsReq
 	if request.Params.Kind != nil {
 		filter.Kind = *request.Params.Kind
 	}
+	if request.Params.Since != nil {
+		since := request.Params.Since.UTC()
+		filter.Since = &since
+	}
+	if request.Params.Until != nil {
+		until := request.Params.Until.UTC()
+		filter.Until = &until
+	}
 	if request.Params.Limit != nil {
 		filter.Limit = *request.Params.Limit
 	}
 	if request.Params.Offset != nil {
 		filter.Offset = *request.Params.Offset
 	}
-	events, total, err := s.store.ListEvents(ctx, filter)
+	events, total, err := s.store.ListEvents(requestContext(ctx), filter)
 	if err != nil {
 		return nil, err
 	}

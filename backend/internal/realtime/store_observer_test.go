@@ -21,7 +21,11 @@ func (s *stubStore) UpsertQueueItem(_ context.Context, item domain.QueueItem) (d
 	return item, s.err
 }
 func (s *stubStore) AppendEvent(_ context.Context, _ domain.AuditEvent) error { return s.err }
+func (s *stubStore) AppendSecurityAudit(_ context.Context, _ domain.SecurityAuditLog) error {
+	return s.err
+}
 func (s *stubStore) PruneAuditEvents(_ context.Context, _ time.Time) error    { return s.err }
+func (s *stubStore) PruneSecurityAudits(_ context.Context, _ time.Time) error { return s.err }
 func (s *stubStore) PruneWebhookDeliveries(_ context.Context, _ time.Time) error {
 	return s.err
 }
@@ -147,6 +151,33 @@ func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 		}
 	case <-time.After(200 * time.Millisecond):
 		t.Fatal("timed out waiting for UpsertKnownRepo topics")
+	}
+
+	// AppendSecurityAudit and PruneSecurityAudits publish ONLY TopicAudit (never TopicEvents).
+	if err := obs.AppendSecurityAudit(context.Background(), domain.SecurityAuditLog{Action: domain.AuditActionAdminTokenLogin}); err != nil {
+		t.Fatalf("AppendSecurityAudit failed: %v", err)
+	}
+	select {
+	case got := <-sub.Events():
+		want := []Topic{TopicAudit}
+		if !slices.Equal(got, want) {
+			t.Fatalf("AppendSecurityAudit topics = %v, want %v", got, want)
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("timed out waiting for AppendSecurityAudit topics")
+	}
+
+	if err := obs.PruneSecurityAudits(context.Background(), time.Now().UTC()); err != nil {
+		t.Fatalf("PruneSecurityAudits failed: %v", err)
+	}
+	select {
+	case got := <-sub.Events():
+		want := []Topic{TopicAudit}
+		if !slices.Equal(got, want) {
+			t.Fatalf("PruneSecurityAudits topics = %v, want %v", got, want)
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("timed out waiting for PruneSecurityAudits topics")
 	}
 
 	// Prune operations publish Events/Analytics and Analytics respectively.

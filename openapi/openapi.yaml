@@ -17,6 +17,7 @@ tags:
   - name: policies
   - name: repos
   - name: events
+  - name: audit
   - name: system
 paths:
   /api/v1/health:
@@ -1198,7 +1199,7 @@ paths:
     get:
       tags: [events]
       operationId: listEvents
-      summary: List recent audit events with optional filtering
+      summary: List merge queue state transition events with optional filtering
       security:
         - bearerAuth: []
       parameters:
@@ -1217,6 +1218,18 @@ paths:
           required: false
           schema:
             type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
         - name: limit
           in: query
           required: false
@@ -1232,11 +1245,82 @@ paths:
             default: 0
       responses:
         '200':
-          description: Paginated audit events
+          description: Paginated queue state transition events
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventListResponse'
+  /api/v1/audit-logs:
+    get:
+      tags: [audit]
+      operationId: listSecurityAuditLogs
+      summary: List append-only security and administrative audit logs (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/SecurityAuditCategory'
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: result
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/SecurityAuditResult'
+        - name: actor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Paginated security and operations audit logs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAuditListResponse'
+        '403':
+          description: Missing users.manage capability
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/system/update:
     get:
       tags: [system]
@@ -3067,6 +3151,78 @@ components:
             $ref: '#/components/schemas/AuditEvent'
         total:
           type: integer
+    SecurityAuditCategory:
+      type: string
+      enum: [auth, access, policy, repo, system]
+      x-enum-varnames:
+        - SecurityAuditCategoryAuth
+        - SecurityAuditCategoryAccess
+        - SecurityAuditCategoryPolicy
+        - SecurityAuditCategoryRepo
+        - SecurityAuditCategorySystem
+    SecurityAuditResult:
+      type: string
+      enum: [success, denied, failed]
+      x-enum-varnames:
+        - SecurityAuditResultSuccess
+        - SecurityAuditResultDenied
+        - SecurityAuditResultFailed
+    SecurityAuditActorType:
+      type: string
+      enum: [user, api_token, cli, mcp, system]
+      x-enum-varnames:
+        - SecurityAuditActorTypeUser
+        - SecurityAuditActorTypeAPIToken
+        - SecurityAuditActorTypeCLI
+        - SecurityAuditActorTypeMCP
+        - SecurityAuditActorTypeSystem
+    SecurityAuditLog:
+      type: object
+      required: [id, category, action, result, actor_type, summary, created_at]
+      properties:
+        id:
+          type: integer
+        category:
+          $ref: '#/components/schemas/SecurityAuditCategory'
+        action:
+          type: string
+        result:
+          $ref: '#/components/schemas/SecurityAuditResult'
+        actor_type:
+          $ref: '#/components/schemas/SecurityAuditActorType'
+        actor_id:
+          type: string
+        actor_name:
+          type: string
+        target_type:
+          type: string
+        target_id:
+          type: string
+        ip_address:
+          type: string
+        request_id:
+          type: string
+        summary:
+          type: string
+        metadata_json:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    SecurityAuditListResponse:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityAuditLog'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
     UpdateExecutorMode:
       type: string
       enum:
@@ -3227,6 +3383,7 @@ components:
         - log_level
         - webhook_retention_days
         - audit_retention_days
+        - security_audit_retention_days
         - update_check_enabled
         - update_channel
         - update_cleanup_old_artifacts
@@ -3256,6 +3413,10 @@ components:
           minimum: 1
           maximum: 365
         audit_retention_days:
+          type: integer
+          minimum: 7
+          maximum: 3650
+        security_audit_retention_days:
           type: integer
           minimum: 7
           maximum: 3650
@@ -3310,6 +3471,10 @@ components:
           minimum: 1
           maximum: 365
         audit_retention_days:
+          type: integer
+          minimum: 7
+          maximum: 3650
+        security_audit_retention_days:
           type: integer
           minimum: 7
           maximum: 3650

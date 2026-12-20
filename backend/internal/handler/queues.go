@@ -92,11 +92,13 @@ func (s *Server) PauseRepo(ctx context.Context, request generated.PauseRepoReque
 	if err := s.policy.SetRepoPaused(ctx, fullName, true); err != nil {
 		return nil, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: fullName,
-		Kind:         "repo_paused",
-		Actor:        actor.Username,
-		Message:      "Paused repository merge queue via console",
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryRepo,
+		Action:       domain.AuditActionRepoPaused,
+		TargetType:   "repo",
+		TargetID:     fullName,
+		Summary:      "Paused repository merge queue via console",
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
 	})
 	return generated.PauseRepo200JSONResponse{Ok: true, Message: "repository paused"}, nil
 }
@@ -110,11 +112,13 @@ func (s *Server) ResumeRepo(ctx context.Context, request generated.ResumeRepoReq
 	if err := s.policy.SetRepoPaused(ctx, fullName, false); err != nil {
 		return nil, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: fullName,
-		Kind:         "repo_resumed",
-		Actor:        actor.Username,
-		Message:      "Resumed repository merge queue via console",
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryRepo,
+		Action:       domain.AuditActionRepoResumed,
+		TargetType:   "repo",
+		TargetID:     fullName,
+		Summary:      "Resumed repository merge queue via console",
+		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
 	})
 	s.engine.NotifyRepo(request.Owner, request.Repo)
 	return generated.ResumeRepo200JSONResponse{Ok: true, Message: "repository resumed"}, nil

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -385,11 +386,17 @@ func (s *Service) FinishPasskeyRegistration(
 		return domain.PasskeyCredential{}, err
 	}
 
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "passkey_registered",
-		Actor:        user.Username,
-		Message:      fmt.Sprintf("Registered passkey %q", created.Name),
+	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryAuth,
+		Action:       domain.AuditActionPasskeyRegistered,
+		Result:       domain.AuditResultSuccess,
+		ActorType:    domain.AuditActorUser,
+		ActorID:      strconv.FormatInt(user.ID, 10),
+		ActorName:    user.Username,
+		TargetType:   "passkey",
+		TargetID:     strconv.FormatInt(created.ID, 10),
+		Summary:      fmt.Sprintf("Registered passkey %q", created.Name),
+		MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": created.ID, "name": created.Name, "transports": created.Transports}),
 	})
 	return created, nil
 }
@@ -440,6 +447,17 @@ func (s *Service) FinishPasskeyLogin(
 	}
 	ent, ok := s.passkeys.Take(strings.TrimSpace(challengeID), passkeyKindLogin, s.now())
 	if !ok {
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionLoginFailed,
+			Result:       domain.AuditResultFailed,
+			ActorType:    domain.AuditActorSystem,
+			TargetType:   "passkey",
+			TargetID:     "challenge",
+			IPAddress:    ip,
+			Summary:      "Rejected passkey sign-in: challenge expired or invalid",
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "passkey", "reason": "invalid_challenge"}),
+		})
 		return TokenPair{}, domain.ErrUnauthorized
 	}
 
@@ -487,6 +505,16 @@ func (s *Service) FinishPasskeyLogin(
 		if err != nil {
 			s.logWarn("passkey login verification failed", "error", err.Error())
 		}
+		s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+			Category:     domain.AuditCategoryAuth,
+			Action:       domain.AuditActionLoginFailed,
+			Result:       domain.AuditResultFailed,
+			ActorType:    domain.AuditActorSystem,
+			TargetType:   "passkey",
+			IPAddress:    ip,
+			Summary:      "Passkey sign-in assertion verification failed",
+			MetadataJSON: MarshalAuditMetadata(map[string]any{"method": "passkey", "reason": "assertion_failed"}),
+		})
 		return TokenPair{}, domain.ErrUnauthorized
 	}
 
@@ -508,11 +536,18 @@ func (s *Service) FinishPasskeyLogin(
 			now,
 		)
 		if verifiedCred.Authenticator.CloneWarning {
-			_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-				RepoFullName: "_system",
-				Kind:         "passkey_clone_warning",
-				Actor:        matchedUser.Username,
-				Message:      fmt.Sprintf("Passkey %q triggered authenticator clone warning during sign-in", matchedPK.Name),
+			s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+				Category:     domain.AuditCategoryAuth,
+				Action:       domain.AuditActionPasskeyCloneWarning,
+				Result:       domain.AuditResultSuccess,
+				ActorType:    domain.AuditActorSystem,
+				ActorID:      strconv.FormatInt(matchedUser.ID, 10),
+				ActorName:    matchedUser.Username,
+				TargetType:   "passkey",
+				TargetID:     strconv.FormatInt(matchedPK.ID, 10),
+				IPAddress:    ip,
+				Summary:      fmt.Sprintf("Passkey %q triggered authenticator clone warning during sign-in", matchedPK.Name),
+				MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": matchedPK.ID, "name": matchedPK.Name, "sign_count": verifiedCred.Authenticator.SignCount, "clone_warning": true}),
 			})
 		}
 	}
@@ -522,11 +557,18 @@ func (s *Service) FinishPasskeyLogin(
 	if err != nil {
 		return TokenPair{}, err
 	}
-	_ = s.store.AppendEvent(ctx, domain.AuditEvent{
-		RepoFullName: "_system",
-		Kind:         "passkey_login",
-		Actor:        matchedUser.Username,
-		Message:      fmt.Sprintf("Signed in via Passkey %q (%s)", matchedPK.Name, matchedUser.Role),
+	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryAuth,
+		Action:       domain.AuditActionPasskeyLogin,
+		Result:       domain.AuditResultSuccess,
+		ActorType:    domain.AuditActorUser,
+		ActorID:      strconv.FormatInt(matchedUser.ID, 10),
+		ActorName:    matchedUser.Username,
+		TargetType:   "passkey",
+		TargetID:     strconv.FormatInt(matchedPK.ID, 10),
+		IPAddress:    ip,
+		Summary:      fmt.Sprintf("Signed in via Passkey %q (%s)", matchedPK.Name, matchedUser.Role),
+		MetadataJSON: MarshalAuditMetadata(map[string]any{"passkey_id": matchedPK.ID, "name": matchedPK.Name, "role": matchedUser.Role}),
 	})
 	return pair, nil
 }
