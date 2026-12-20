@@ -139,3 +139,53 @@ func TestClientBranchPathEscapingAndPullRepoMetadata(t *testing.T) {
 		t.Fatalf("unexpected PR repo metadata: base=%q head=%q", pr.BaseRepoFullName, pr.HeadRepoFullName)
 	}
 }
+
+func TestClient_MarkPullManuallyMerged(t *testing.T) {
+	var capturedBody map[string]any
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "token test-pat" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/acme/app/pulls/15/merge":
+			_ = json.NewDecoder(r.Body).Decode(&capturedBody)
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/acme/app/pulls/16/merge":
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_ = json.NewEncoder(w).Encode(map[string]string{"message": "branch protection blocked"})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/acme/app/pulls/17/merge":
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"message": "permission denied"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "test-pat", srv.Client())
+	ctx := context.Background()
+
+	if err := c.MarkPullManuallyMerged(ctx, "acme", "app", 15, "deadbeef1234", false); err != nil {
+		t.Fatalf("MarkPullManuallyMerged failed: %v", err)
+	}
+	if capturedBody["do"] != "manually-merged" {
+		t.Fatalf("expected lowercase do='manually-merged', got %+v", capturedBody)
+	}
+	if capturedBody["merge_commit_id"] != "deadbeef1234" {
+		t.Fatalf("expected snake_case merge_commit_id='deadbeef1234', got %+v", capturedBody)
+	}
+	if _, legacyKey := capturedBody["MergeCommitID"]; legacyKey {
+		t.Fatalf("legacy PascalCase MergeCommitID key must not be sent: %+v", capturedBody)
+	}
+	if capturedBody["delete_branch_after_merge"] != false {
+		t.Fatalf("expected delete_branch_after_merge=false, got %+v", capturedBody)
+	}
+	if err := c.MarkPullManuallyMerged(ctx, "acme", "app", 16, "deadbeef", false); !errors.Is(err, domain.ErrProtectionBlocked) {
+		t.Fatalf("expected ErrProtectionBlocked on 405, got %v", err)
+	}
+	if err := c.MarkPullManuallyMerged(ctx, "acme", "app", 17, "deadbeef", false); !errors.Is(err, domain.ErrPermissionDenied) {
+		t.Fatalf("expected ErrPermissionDenied on 403, got %v", err)
+	}
+}

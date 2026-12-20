@@ -42,6 +42,7 @@ type GlobalPolicy struct {
 	BatchMinWaitSec        int            `json:"batch_min_wait_sec" yaml:"batch_min_wait_sec"`
 	BatchFallbackStrategy  string         `json:"batch_fallback_strategy" yaml:"batch_fallback_strategy"`
 	BatchCommitStyle       string         `json:"batch_commit_style" yaml:"batch_commit_style"`
+	SpeculativeDepth       int            `json:"speculative_depth" yaml:"speculative_depth"`
 	Labels                 LabelConfig    `json:"labels" yaml:"labels"`
 	HoldLabels             []string       `json:"hold_labels" yaml:"hold_labels"`
 	PriorityWeights        map[string]int `json:"priority_weights" yaml:"priority_weights"`
@@ -81,6 +82,7 @@ type RepoOverride struct {
 	BatchMinWaitSec        *int      `json:"batch_min_wait_sec,omitempty" yaml:"batch_min_wait_sec,omitempty" toml:"batch_min_wait_sec"`
 	BatchFallbackStrategy  string    `json:"batch_fallback_strategy,omitempty" yaml:"batch_fallback_strategy,omitempty" toml:"batch_fallback_strategy"`
 	BatchCommitStyle       string    `json:"batch_commit_style,omitempty" yaml:"batch_commit_style,omitempty" toml:"batch_commit_style"`
+	SpeculativeDepth       *int      `json:"speculative_depth,omitempty" yaml:"speculative_depth,omitempty" toml:"speculative_depth"`
 	UpdatedAt              time.Time `json:"updated_at,omitempty" yaml:"-" toml:"-"`
 }
 
@@ -117,6 +119,7 @@ func DefaultGlobalPolicy() GlobalPolicy {
 		BatchMinWaitSec:        15,
 		BatchFallbackStrategy:  "bisect",
 		BatchCommitStyle:       "merge",
+		SpeculativeDepth:       1,
 		Labels: LabelConfig{
 			Queue:  "merge-queue",
 			Failed: "merge-queue:failed",
@@ -182,6 +185,9 @@ func (p GlobalPolicy) Validate() error {
 	if err := validateBatchCommitStyle(p.BatchCommitStyle, true); err != nil {
 		return err
 	}
+	if err := validateSpeculativeDepth(p.SpeculativeDepth); err != nil {
+		return err
+	}
 	if strings.TrimSpace(p.Labels.Queue) == "" || strings.TrimSpace(p.Labels.Failed) == "" {
 		return fmt.Errorf("%w: labels.queue and labels.failed are required", ErrInvalidPolicy)
 	}
@@ -233,6 +239,11 @@ func (o RepoOverride) Validate() error {
 	}
 	if err := validateBatchCommitStyle(o.BatchCommitStyle, true); err != nil {
 		return err
+	}
+	if o.SpeculativeDepth != nil {
+		if err := validateSpeculativeDepthPtr(*o.SpeculativeDepth); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -299,6 +310,9 @@ func (e EffectivePolicy) ApplyOverride(o *RepoOverride) EffectivePolicy {
 	if o.BatchCommitStyle != "" {
 		e.BatchCommitStyle = o.BatchCommitStyle
 	}
+	if o.SpeculativeDepth != nil {
+		e.SpeculativeDepth = *o.SpeculativeDepth
+	}
 	return e
 }
 
@@ -355,30 +369,6 @@ func (p GlobalPolicy) EffectiveEnrollmentMode() string {
 		return "label"
 	}
 	return p.EnrollmentMode
-}
-
-// EffectiveBatchMaxSize returns the normalized maximum batch size (default 3).
-func (p GlobalPolicy) EffectiveBatchMaxSize() int {
-	if p.BatchMaxSize < 2 || p.BatchMaxSize > 10 {
-		return 3
-	}
-	return p.BatchMaxSize
-}
-
-// EffectiveBatchFallbackStrategy returns the normalized fallback strategy ("bisect" or "serial").
-func (p GlobalPolicy) EffectiveBatchFallbackStrategy() string {
-	if p.BatchFallbackStrategy == "serial" {
-		return "serial"
-	}
-	return "bisect"
-}
-
-// EffectiveBatchCommitStyle returns the normalized batch commit style ("merge" or "squash").
-func (p GlobalPolicy) EffectiveBatchCommitStyle() string {
-	if p.BatchCommitStyle == "squash" {
-		return "squash"
-	}
-	return "merge"
 }
 
 // HasHoldLabel reports whether any PR label matches a configured hold label or the paused label.
@@ -465,29 +455,5 @@ func validateOnActivePush(v string, allowEmpty bool) error {
 		return nil
 	default:
 		return fmt.Errorf("%w: invalid on_active_push %q", ErrInvalidPolicy, v)
-	}
-}
-
-func validateBatchFallbackStrategy(v string, allowEmpty bool) error {
-	if allowEmpty && v == "" {
-		return nil
-	}
-	switch v {
-	case "bisect", "serial":
-		return nil
-	default:
-		return fmt.Errorf("%w: invalid batch_fallback_strategy %q", ErrInvalidPolicy, v)
-	}
-}
-
-func validateBatchCommitStyle(v string, allowEmpty bool) error {
-	if allowEmpty && v == "" {
-		return nil
-	}
-	switch v {
-	case "merge", "squash":
-		return nil
-	default:
-		return fmt.Errorf("%w: invalid batch_commit_style %q", ErrInvalidPolicy, v)
 	}
 }

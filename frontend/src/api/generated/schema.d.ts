@@ -1364,6 +1364,7 @@ export interface components {
             html_url?: string;
             state: components["schemas"]["QueueState"];
             branch_update_count: number;
+            batch_id?: number;
             merged_by_queue: boolean;
             eject_category?: components["schemas"]["EjectCategory"];
             last_error?: string;
@@ -1392,6 +1393,8 @@ export interface components {
             repo_full_name: string;
             base_branch: string;
             base_sha?: string;
+            parent_batch_id?: number;
+            train_position?: number;
             batch_branch: string;
             batch_pr_number: number;
             batch_pr_url?: string;
@@ -1415,6 +1418,7 @@ export interface components {
             enrollment_mode: components["schemas"]["EnrollmentMode"];
             batch_enabled?: boolean;
             active_batch?: components["schemas"]["ActiveBatchView"];
+            active_batches?: components["schemas"]["ActiveBatchView"][];
             active_head?: components["schemas"]["QueueItem"];
             items: components["schemas"]["QueueItem"][];
         };
@@ -1461,6 +1465,12 @@ export interface components {
             p50_lead_time_sec?: number | null;
             avg_wait_time_sec?: number | null;
             avg_ci_time_sec?: number | null;
+            batches_created?: number;
+            batches_merged?: number;
+            batches_fallback?: number;
+            batches_aborted?: number;
+            prs_merged_in_batches?: number;
+            batch_ci_runs_saved?: number;
         };
         AnalyticsTrendPoint: {
             /** Format: date-time */
@@ -1569,6 +1579,7 @@ export interface components {
             batch_fallback_strategy?: "bisect" | "serial";
             /** @enum {string} */
             batch_commit_style?: "merge" | "squash";
+            speculative_depth?: number;
             labels: components["schemas"]["LabelConfig"];
             hold_labels: string[];
             priority_weights: {
@@ -1609,6 +1620,7 @@ export interface components {
             batch_min_wait_sec?: number | null;
             batch_fallback_strategy?: string;
             batch_commit_style?: string;
+            speculative_depth?: number | null;
             /** Format: date-time */
             updated_at?: string;
         };

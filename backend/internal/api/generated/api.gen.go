@@ -957,9 +957,11 @@ type ActiveBatchView struct {
 	LastCiSummary  *string              `json:"last_ci_summary,omitempty"`
 	LastCiURL      *string              `json:"last_ci_url,omitempty"`
 	MemberPrs      []int                `json:"member_prs"`
+	ParentBatchID  *int                 `json:"parent_batch_id,omitempty"`
 	RepoFullName   string               `json:"repo_full_name"`
 	State          ActiveBatchViewState `json:"state"`
 	StateEnteredAt time.Time            `json:"state_entered_at"`
+	TrainPosition  *int                 `json:"train_position,omitempty"`
 }
 
 // ActiveBatchViewState defines model for ActiveBatchView.State.
@@ -985,21 +987,27 @@ type AnalyticsResponseBucketUnit string
 
 // AnalyticsSummary defines model for AnalyticsSummary.
 type AnalyticsSummary struct {
-	AutomatedActions int      `json:"automated_actions"`
-	AutomationRate   *float32 `json:"automation_rate"`
-	AvgCiTimeSec     *int     `json:"avg_ci_time_sec"`
-	AvgLeadTimeSec   *int     `json:"avg_lead_time_sec"`
-	AvgWaitTimeSec   *int     `json:"avg_wait_time_sec"`
-	BranchUpdates    int      `json:"branch_updates"`
-	CancelledMainCi  int      `json:"cancelled_main_ci"`
-	EjectedTotal     int      `json:"ejected_total"`
-	EnqueuedTotal    int      `json:"enqueued_total"`
-	LeadTimeSamples  int      `json:"lead_time_samples"`
-	MergeSuccessRate *float32 `json:"merge_success_rate"`
-	MergedByQueue    int      `json:"merged_by_queue"`
-	MergedExternally int      `json:"merged_externally"`
-	P50LeadTimeSec   *int     `json:"p50_lead_time_sec"`
-	RemovedTotal     int      `json:"removed_total"`
+	AutomatedActions   int      `json:"automated_actions"`
+	AutomationRate     *float32 `json:"automation_rate"`
+	AvgCiTimeSec       *int     `json:"avg_ci_time_sec"`
+	AvgLeadTimeSec     *int     `json:"avg_lead_time_sec"`
+	AvgWaitTimeSec     *int     `json:"avg_wait_time_sec"`
+	BatchCiRunsSaved   *int     `json:"batch_ci_runs_saved,omitempty"`
+	BatchesAborted     *int     `json:"batches_aborted,omitempty"`
+	BatchesCreated     *int     `json:"batches_created,omitempty"`
+	BatchesFallback    *int     `json:"batches_fallback,omitempty"`
+	BatchesMerged      *int     `json:"batches_merged,omitempty"`
+	BranchUpdates      int      `json:"branch_updates"`
+	CancelledMainCi    int      `json:"cancelled_main_ci"`
+	EjectedTotal       int      `json:"ejected_total"`
+	EnqueuedTotal      int      `json:"enqueued_total"`
+	LeadTimeSamples    int      `json:"lead_time_samples"`
+	MergeSuccessRate   *float32 `json:"merge_success_rate"`
+	MergedByQueue      int      `json:"merged_by_queue"`
+	MergedExternally   int      `json:"merged_externally"`
+	P50LeadTimeSec     *int     `json:"p50_lead_time_sec"`
+	PrsMergedInBatches *int     `json:"prs_merged_in_batches,omitempty"`
+	RemovedTotal       int      `json:"removed_total"`
 }
 
 // AnalyticsTrendPoint defines model for AnalyticsTrendPoint.
@@ -1326,6 +1334,7 @@ type GlobalPolicy struct {
 	RepoAllowlist           []string                           `json:"repo_allowlist"`
 	RepoDenylist            []string                           `json:"repo_denylist"`
 	RequiredChecksMode      GlobalPolicyRequiredChecksMode     `json:"required_checks_mode"`
+	SpeculativeDepth        *int                               `json:"speculative_depth,omitempty"`
 	SupersededMainWorkflows []string                           `json:"superseded_main_workflows"`
 	UpdateStyle             GlobalPolicyUpdateStyle            `json:"update_style"`
 	Version                 int                                `json:"version"`
@@ -1515,6 +1524,7 @@ type QueueDiagnosticReason string
 type QueueHistoryItem struct {
 	Author            *string        `json:"author,omitempty"`
 	BaseBranch        string         `json:"base_branch"`
+	BatchID           *int           `json:"batch_id,omitempty"`
 	BranchUpdateCount int            `json:"branch_update_count"`
 	CiStartedAt       *time.Time     `json:"ci_started_at,omitempty"`
 	CiTimeSec         *int           `json:"ci_time_sec"`
@@ -1691,6 +1701,7 @@ type RepoOverride struct {
 	PrStatusCommentEnabled  *bool      `json:"pr_status_comment_enabled"`
 	RepoFullName            string     `json:"repo_full_name"`
 	RequiredChecksMode      *string    `json:"required_checks_mode,omitempty"`
+	SpeculativeDepth        *int       `json:"speculative_depth"`
 	SupersededMainWorkflows *[]string  `json:"superseded_main_workflows,omitempty"`
 	UpdateStyle             *string    `json:"update_style,omitempty"`
 	UpdatedAt               *time.Time `json:"updated_at,omitempty"`
@@ -1703,15 +1714,16 @@ type RepoOverrideListResponse struct {
 
 // RepoQueueView defines model for RepoQueueView.
 type RepoQueueView struct {
-	ActiveBatch    *ActiveBatchView `json:"active_batch,omitempty"`
-	ActiveHead     *QueueItem       `json:"active_head,omitempty"`
-	BatchEnabled   *bool            `json:"batch_enabled,omitempty"`
-	DryRun         bool             `json:"dry_run"`
-	EnrollmentMode EnrollmentMode   `json:"enrollment_mode"`
-	Items          []QueueItem      `json:"items"`
-	Paused         bool             `json:"paused"`
-	PoolName       string           `json:"pool_name"`
-	RepoFullName   string           `json:"repo_full_name"`
+	ActiveBatch    *ActiveBatchView   `json:"active_batch,omitempty"`
+	ActiveBatches  *[]ActiveBatchView `json:"active_batches,omitempty"`
+	ActiveHead     *QueueItem         `json:"active_head,omitempty"`
+	BatchEnabled   *bool              `json:"batch_enabled,omitempty"`
+	DryRun         bool               `json:"dry_run"`
+	EnrollmentMode EnrollmentMode     `json:"enrollment_mode"`
+	Items          []QueueItem        `json:"items"`
+	Paused         bool               `json:"paused"`
+	PoolName       string             `json:"pool_name"`
+	RepoFullName   string             `json:"repo_full_name"`
 }
 
 // RepoWebhookEvidence Historical webhook acceptance observed by MergeRail. Check Forge delivery history for the current hook configuration and test delivery.

@@ -58,25 +58,10 @@ func (e *Engine) checkBatchCompatibility(ctx context.Context, owner, repo string
 	return evaluateBatchCompatibility(repoInfo, bps, baseBranch)
 }
 
-func (e *Engine) getBisectCap(fullName, baseBranch string) int {
-	key := strings.ToLower(fullName) + "\x00" + baseBranch
-	e.bisectMu.Lock()
-	defer e.bisectMu.Unlock()
-	return e.bisectCaps[key]
-}
-
-func (e *Engine) setBisectCap(fullName, baseBranch string, capSize int) {
-	key := strings.ToLower(fullName) + "\x00" + baseBranch
-	e.bisectMu.Lock()
-	defer e.bisectMu.Unlock()
-	if capSize <= 0 {
-		delete(e.bisectCaps, key)
-	} else {
-		e.bisectCaps[key] = capSize
-	}
-}
-
-// advanceActiveBatches advances any active speculative batch on this repository.
+// advanceActiveBatches advances any active speculative batches on this repository
+// in two passes: slot 0 first, then re-fetching authoritative state before advancing
+// trailing train slots (TrainPosition > 0) so promoted or cascade-aborted slots are
+// never evaluated against a stale pre-merge snapshot.
 func (e *Engine) advanceActiveBatches(
 	ctx context.Context,
 	owner, repo string,
@@ -91,7 +76,40 @@ func (e *Engine) advanceActiveBatches(
 		return false
 	}
 	for _, batch := range batches {
-		e.advanceSingleBatch(ctx, owner, repo, repoInfo, eff, batch, prByNum, itemByPR)
+		if batch.TrainPosition == 0 {
+			e.advanceSingleBatch(ctx, owner, repo, repoInfo, eff, batch, prByNum, itemByPR)
+		}
+	}
+
+	freshBatches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
+	if err != nil || len(freshBatches) == 0 {
+		return true
+	}
+	freshItems, err := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+	if err == nil {
+		itemByPR = make(map[int]domain.QueueItem, len(freshItems))
+		for _, it := range freshItems {
+			itemByPR[it.PRNumber] = it
+		}
+	}
+	freshByBranch := make(map[string][]domain.QueueBatch)
+	var branchOrder []string
+	for _, b := range freshBatches {
+		if _, seen := freshByBranch[b.BaseBranch]; !seen {
+			branchOrder = append(branchOrder, b.BaseBranch)
+		}
+		freshByBranch[b.BaseBranch] = append(freshByBranch[b.BaseBranch], b)
+	}
+	for _, base := range branchOrder {
+		branchList := freshByBranch[base]
+		for _, batch := range branchList {
+			if batch.TrainPosition <= 0 {
+				continue
+			}
+			if e.advanceTrailingBatch(ctx, owner, repo, eff, batch, branchList, prByNum, itemByPR) {
+				break
+			}
+		}
 	}
 	return true
 }
@@ -463,6 +481,7 @@ func (e *Engine) finalizeBatch(
 			}
 			if len(batch.MemberPRs) == 1 {
 				e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Candidate landed; Gitea auto-detection pending for member PR #%d", prNum))
+				e.scheduleDelayedWake(owner, repo, 3*time.Second)
 				return
 			}
 			if err := e.forge.MarkPullManuallyMerged(ctx, owner, repo, prNum, commitSHA, false); err != nil {
@@ -478,7 +497,6 @@ func (e *Engine) finalizeBatch(
 			}
 		}
 		if tracked && it.BatchID == batch.ID {
-			it.BatchID = 0
 			it.ForceSerial = false
 			it.MergedByQueue = true
 			it.LastError = ""
@@ -510,6 +528,7 @@ func (e *Engine) finalizeBatch(
 		HeadSHA:      mergeSHA,
 		Message:      fmt.Sprintf("Merged Batch #%d (%s) via fast-forward-only (sha=%s)", batch.ID, formatPRList(batch.MemberPRs), shortSHA(mergeSHA)),
 	})
+	e.promoteSpeculativeTrain(ctx, owner, repo, batch.BaseBranch, mergeSHA, itemByPR)
 
 	// If more PRs remain queued, optionally cancel intermediate main CI and immediately wake repo.
 	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, batch.RepoFullName)
@@ -631,6 +650,7 @@ func (e *Engine) abortBatch(
 	reason string,
 	forceSerial bool,
 ) bool {
+	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR, reason)
 	e.cleanupBatchRemote(ctx, owner, repo, batch)
 	return e.finishBatchAbort(ctx, owner, repo, batch, itemByPR, reason, forceSerial)
 }
@@ -680,6 +700,8 @@ func (e *Engine) fallbackBatch(
 	itemByPR map[int]domain.QueueItem,
 	reason, ciURL string,
 ) {
+	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR,
+		fmt.Sprintf("Predecessor Batch #%d failed CI; rebuilding speculative train", batch.ID))
 	e.cleanupBatchRemote(ctx, owner, repo, batch)
 	now := e.now()
 	batch.State = domain.BatchFallback
@@ -777,6 +799,7 @@ func (e *Engine) tryStartBatch(
 	eff domain.EffectivePolicy,
 	reloaded []domain.QueueItem,
 	activeBatches []domain.QueueBatch,
+	prByNum map[int]forge.PullRequest,
 ) bool {
 	if !eff.Enabled || eff.Paused || eff.DryRun || !eff.BatchEnabled || e.gitBuilder == nil {
 		return false
@@ -816,8 +839,8 @@ func (e *Engine) tryStartBatch(
 		}
 	}
 	now := e.now()
-	waitForMembers := time.Duration(eff.BatchMinWaitSec)*time.Second - now.Sub(chosenCandidates[0].EnqueuedAt)
-	if len(chosenCandidates) == 1 && (e.usesVerifiedFastForward(eff) || eff.BatchMinWaitSec == 0 || waitForMembers <= 0) {
+	waitForMembers, shouldWait := e.shouldWaitForBatchMembers(eff, chosenCandidates[0], prByNum, now)
+	if len(chosenCandidates) == 1 && !shouldWait {
 		return false
 	}
 
@@ -853,18 +876,38 @@ func (e *Engine) startCandidate(
 	chosenBase string,
 	single bool,
 ) bool {
+	return e.startCandidateWithOpts(ctx, owner, repo, eff, chosenCandidates, candidateOpts{
+		BaseBranch:  chosenBase,
+		Single:      single,
+		ReserveSlot: !single,
+	})
+}
+
+func (e *Engine) startCandidateWithOpts(
+	ctx context.Context, owner, repo string,
+	eff domain.EffectivePolicy,
+	chosenCandidates []domain.QueueItem,
+	opts candidateOpts,
+) bool {
 	fullName := owner + "/" + repo
+	chosenBase := opts.BaseBranch
 	now := e.now()
-	baseBranchInfo, err := e.forge.GetBranch(ctx, owner, repo, chosenBase)
-	if err != nil {
-		e.logger.Warn("fetch base branch for batch build failed", "repo", fullName, "base", chosenBase, "error", err)
-		return false
+	baseSHA := opts.BaseSHA
+	if baseSHA == "" {
+		baseBranchInfo, err := e.forge.GetBranch(ctx, owner, repo, chosenBase)
+		if err != nil {
+			e.logger.Warn("fetch base branch for batch build failed", "repo", fullName, "base", chosenBase, "error", err)
+			return false
+		}
+		baseSHA = baseBranchInfo.CommitID
 	}
 
 	reservation := domain.QueueBatch{
 		RepoFullName:   fullName,
 		BaseBranch:     chosenBase,
-		BaseSHA:        baseBranchInfo.CommitID,
+		BaseSHA:        baseSHA,
+		ParentBatchID:  opts.ParentBatchID,
+		TrainPosition:  opts.TrainPosition,
 		State:          domain.BatchBuilding,
 		MemberPRs:      extractPRNumbers(chosenCandidates),
 		CreatedAt:      now,
@@ -881,12 +924,12 @@ func (e *Engine) startCandidate(
 		}
 		return true
 	}
-	if single {
+	if !opts.ReserveSlot {
 		if !persist() {
 			return false
 		}
 	} else if !e.reserveRunnerSlot(ctx, fullName, persist) {
-		return true
+		return opts.TrainPosition == 0
 	}
 
 	batchBranch := fmt.Sprintf("%s%d", batchBranchPrefix, batchRow.ID)
@@ -896,7 +939,7 @@ func (e *Engine) startCandidate(
 		return true
 	}
 	commitStyle := eff.EffectiveBatchCommitStyle()
-	if single {
+	if opts.Single || opts.TrainPosition > 0 {
 		commitStyle = "merge"
 	}
 	botLogin := "merge-queue-bot"
@@ -932,17 +975,19 @@ func (e *Engine) startCandidate(
 		return nil
 	}
 	buildRes, err := e.gitBuilder.BuildBatchBranch(ctx, gitops.BuildBatchRequest{
-		Owner:           owner,
-		Repo:            repo,
-		BaseBranch:      chosenBase,
-		BaseSHA:         baseBranchInfo.CommitID,
-		BatchBranch:     batchBranch,
-		CommitStyle:     commitStyle,
-		SingleCandidate: single,
-		AuthorName:      botLogin,
-		AuthorEmail:     botLogin + "@noreply.localhost",
-		Items:           inputs,
-		BeforePush:      persistCandidate,
+		Owner:                  owner,
+		Repo:                   repo,
+		BaseBranch:             chosenBase,
+		BaseRef:                opts.BaseRef,
+		BaseSHA:                baseSHA,
+		BatchBranch:            batchBranch,
+		CommitStyle:            commitStyle,
+		SingleCandidate:        opts.Single || opts.TrainPosition > 0,
+		AllowBaseConflictDefer: opts.AllowBaseConflictDefer,
+		AuthorName:             botLogin,
+		AuthorEmail:            botLogin + "@noreply.localhost",
+		Items:                  inputs,
+		BeforePush:             persistCandidate,
 	})
 	if err != nil {
 		if batchRow.BatchHeadSHA != "" {
@@ -954,7 +999,7 @@ func (e *Engine) startCandidate(
 		return !e.finishBatchAbort(ctx, owner, repo, batchRow, candByPR, err.Error(), false)
 	}
 
-	// Immediately eject ONLY conflicting PRs while keeping healthy PRs in the batch!
+	// Immediately eject ONLY direct base-conflicting PRs; defer inter-PR conflicts safely in queue.
 	for _, conf := range buildRes.Conflicted {
 		if it, ok := candByPR[conf.PRNumber]; ok {
 			_ = e.store.AppendEvent(ctx, domain.AuditEvent{
@@ -968,8 +1013,19 @@ func (e *Engine) startCandidate(
 				fmt.Sprintf("Merge conflict during Batch #%d against `%s`: %s. Please rebase/merge `%s` locally.", batchRow.ID, chosenBase, conf.Reason, chosenBase), "")
 		}
 	}
+	if len(buildRes.Deferred) > 0 {
+		e.recordDeferredMembers(ctx, fullName, chosenBase, baseSHA, batchRow.ID, buildRes.Deferred)
+	}
 
-	if len(buildRes.Included) == 0 || (!single && len(buildRes.Included) < 2) {
+	minIncluded := 2
+	if opts.Single || opts.TrainPosition > 0 {
+		minIncluded = 1
+	}
+	if len(buildRes.Included) < minIncluded {
+		if opts.TrainPosition > 0 {
+			_ = e.finishBatchAbort(ctx, owner, repo, batchRow, candByPR, "not enough non-conflicting PRs for speculative slot", false)
+			return false
+		}
 		return !e.finishBatchAbort(ctx, owner, repo, batchRow, candByPR, "not enough non-conflicting PRs for this candidate", false)
 	}
 
@@ -986,7 +1042,7 @@ func (e *Engine) startCandidate(
 		}
 	}
 	var bodyLines []string
-	bodyLines = append(bodyLines, fmt.Sprintf("Automated speculative merge batch **#%d** targeting `%s` (`%s`).\n", batchRow.ID, chosenBase, shortSHA(baseBranchInfo.CommitID)))
+	bodyLines = append(bodyLines, fmt.Sprintf("Automated speculative merge batch **#%d** targeting `%s` (`%s`).\n", batchRow.ID, chosenBase, shortSHA(baseSHA)))
 	bodyLines = append(bodyLines, "### Included Pull Requests")
 	for _, inc := range buildRes.Included {
 		title := ""
@@ -1025,7 +1081,7 @@ func (e *Engine) startCandidate(
 	for _, prNum := range includedPRs {
 		if it, ok := candByPR[prNum]; ok {
 			it.BatchID = batchRow.ID
-			it.BaseSHA = baseBranchInfo.CommitID
+			it.BaseSHA = baseSHA
 			if it.PromotedAt.IsZero() {
 				it.PromotedAt = startedAt
 			}
@@ -1047,106 +1103,4 @@ func (e *Engine) startCandidate(
 		Message:      fmt.Sprintf("Created Batch #%d (%s) via PR #%d on %s", batchRow.ID, formatPRList(includedPRs), batchPR.Number, batchBranch),
 	})
 	return true
-}
-
-// ManualAbortBatch cancels the active speculative batch on owner/repo and returns members to serial queue.
-func (e *Engine) ManualAbortBatch(ctx context.Context, owner, repo string) error {
-	fullName := owner + "/" + repo
-	mu := e.repoMutex(fullName)
-	mu.Lock()
-	defer mu.Unlock()
-
-	batches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
-	if err != nil {
-		return err
-	}
-	if len(batches) == 0 {
-		return domain.ErrNotFound
-	}
-	items, err := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
-	if err != nil {
-		return err
-	}
-	itemByPR := make(map[int]domain.QueueItem, len(items))
-	for _, it := range items {
-		itemByPR[it.PRNumber] = it
-	}
-	for _, b := range batches {
-		if b.State == domain.BatchBuilding && b.BatchHeadSHA != "" {
-			return fmt.Errorf("%w: batch #%d is awaiting candidate readback", domain.ErrVersionConflict, b.ID)
-		}
-		if b.State == domain.BatchMerging && b.LastError != "" {
-			return fmt.Errorf("%w: batch #%d has a pending merge intent", domain.ErrVersionConflict, b.ID)
-		}
-	}
-	for _, b := range batches {
-		e.abortBatch(ctx, owner, repo, b, itemByPR, fmt.Sprintf("Manually aborted Batch #%d via console; switched members to serial queue", b.ID), true)
-	}
-	return nil
-}
-
-// EnableBatchPrerequisites enables fast-forward-only, manual merge, and autodetect manual merge on owner/repo.
-func (e *Engine) EnableBatchPrerequisites(ctx context.Context, owner, repo string) (forge.Repository, error) {
-	t := true
-	updated, err := e.forge.UpdateRepoSettings(ctx, owner, repo, forge.RepoSettingsPatch{
-		AllowFastForwardOnlyMerge: &t,
-		AllowManualMerge:          &t,
-		AutodetectManualMerge:     &t,
-	})
-	if err != nil {
-		return forge.Repository{}, err
-	}
-	fullName := owner + "/" + repo
-	actorType, actorID, actorName := auth.ActorAuditIdentity(auth.ActorFromContext(ctx))
-	reqID, ip := auth.RequestAuditMeta(ctx)
-	_ = e.store.AppendSecurityAudit(ctx, domain.SecurityAuditLog{
-		Category:   domain.AuditCategoryRepo,
-		Action:     domain.AuditActionRepoBatchPrereqsEnabled,
-		Result:     domain.AuditResultSuccess,
-		ActorType:  actorType,
-		ActorID:    actorID,
-		ActorName:  actorName,
-		TargetType: "repo",
-		TargetID:   fullName,
-		IPAddress:  ip,
-		RequestID:  reqID,
-		Summary:    "Enabled allow_fast_forward_only_merge, allow_manual_merge, and autodetect_manual_merge for batch mode",
-		MetadataJSON: auth.MarshalAuditMetadata(map[string]any{
-			"repo": fullName,
-		}),
-	})
-	return updated, nil
-}
-
-func (e *Engine) ensureLabelID(ctx context.Context, owner, repo, name, color, desc string) int64 {
-	labels, err := e.forge.ListLabels(ctx, owner, repo)
-	if err != nil {
-		return 0
-	}
-	for _, l := range labels {
-		if strings.EqualFold(l.Name, name) {
-			return l.ID
-		}
-	}
-	created, err := e.forge.CreateLabel(ctx, owner, repo, name, color, desc)
-	if err != nil {
-		return 0
-	}
-	return created.ID
-}
-
-func extractPRNumbers(items []domain.QueueItem) []int {
-	out := make([]int, 0, len(items))
-	for _, it := range items {
-		out = append(out, it.PRNumber)
-	}
-	return out
-}
-
-func formatPRList(prs []int) string {
-	parts := make([]string, 0, len(prs))
-	for _, n := range prs {
-		parts = append(parts, fmt.Sprintf("#%d", n))
-	}
-	return strings.Join(parts, ", ")
 }

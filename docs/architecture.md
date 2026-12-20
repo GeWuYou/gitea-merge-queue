@@ -17,21 +17,24 @@ cmd/mergeraild (explicit dependency assembly, zero init() magic)
         ├── internal/domain   (Pure models, queue/batch states, EjectCategory, timing helpers, priority ordering, system settings)
         ├── internal/forge    (ForgeClient port -> internal/forge/gitea REST v1 adapter)
         ├── internal/gitops   (Isolated local git batch builder with GIT_CONFIG_COUNT auth, core.hooksPath=/dev/null, & single-PR conflict ejection)
-        ├── internal/store    (Store port -> internal/store/sqlite WAL + embedded migrations 001..009)
+        ├── internal/store    (Store port -> internal/store/sqlite WAL + embedded migrations 001..012)
         └── internal/resolver (Phase 2 ConflictResolver port -> NoopResolver default)
 ```
 
-## State Machine (Serial & Speculative Batching)
+## State Machine (Serial, Speculative Batching & Speculative Train)
 
-Each `(repo_full_name, base_branch)` pair allows at most **one** active pipeline (either one serial head PR or one speculative batch) enforced by both a per-repository mutex and SQLite partial unique indexes:
+Each `(repo_full_name, base_branch)` pair enforces ordered landing via both a per-repository mutex and SQLite partial unique indexes (`idx_queue_batches_active_pos` keyed by `(repo_full_name, base_branch, train_position)`):
 
 - **Serial mode (default)**: `QUEUED` / `WAITING_DEP` → `CHECKING_HEAD` → `UPDATING` (skipped if `merge_base == base.sha`) → `WAITING_CI` → `MERGING` → `MERGED` (or `EJECTED` on conflict/CI failure/timeout).
 - **Speculative Batching mode (`batch_enabled: true`)**:
-  1. When 2..`batch_max_size` eligible `QUEUED` PRs target the same base branch (or after `batch_min_wait_sec` elapses for a single PR, falling back to serial), `internal/gitops.ExecBuilder` fetches `base` + `refs/pull/<N>/head` into an isolated cache dir (`/data/git-cache`), merges each PR sequentially onto `mq-batch-<id>` (`merge --no-ff` default or `squash`), **ejects only conflicting PRs** without aborting healthy members, and pushes `mq-batch-<id>`.
+  1. When 2..`batch_max_size` eligible `QUEUED` PRs target the same base branch (or after `batch_min_wait_sec` elapses for a single up-to-date PR; behind lone PRs cap wait at 10s), `internal/gitops.ExecBuilder` fetches `base` + `refs/pull/<N>/head` into an isolated cache dir (`/data/git-cache`), merges each PR sequentially onto `mq-batch-<id>` (`merge --no-ff` default or `squash`), **ejects only direct base-conflicting PRs** while **deferring inter-PR conflicts** cleanly in `QUEUED` (`batch_member_deferred`) without false ejection, and pushes `mq-batch-<id>`.
   2. Opens an ephemeral Batch PR (`mq-batch-<id>` → `base`, labeled `mq:batch`, ignored by normal enrollment) so Gitea Actions runs **one** `pull_request` CI pass for the entire batch.
-  3. On green CI, merges the Batch PR via `fast-forward-only` (preserving exact tested SHAs), deletes `mq-batch-<id>`, and closes member PRs via Gitea `autodetect_manual_merge` or `POST /pulls/{pr}/merge` (`Do: "manually-merged"`).
+  3. On green CI, merges the Batch PR via `fast-forward-only` (preserving exact tested SHAs and member `batch_id` history), deletes `mq-batch-<id>`, and closes member PRs via Gitea `autodetect_manual_merge` or `POST /pulls/{pr}/merge` (`do: "manually-merged"`, `merge_commit_id`).
   4. On CI failure/timeout, closes the Batch PR, deletes `mq-batch-<id>`, and falls back to `serial` (N ≤ 3) or `bisect` (N ≥ 4, halving batch size) to isolate the bad PR.
   5. **Safety degradation**: Automatically degrades to serial mode if branch protection enforces `required_approvals > 0` or the repository lacks `allow_fast_forward_only_merge` / `allow_manual_merge` (`autodetect_manual_merge`).
+- **Speculative Train / Pipelining (`speculative_depth: 1..4`)**:
+  - When `batch_enabled: true`, `merge_method: fast-forward-only`, `speculative_depth > 1`, and `autodetect_manual_merge` are active, trailing slots (`train_position >= 1`) speculatively branch from the predecessor's exact projected commit SHA (`refs/pull/<head>/head` or `refs/heads/mq-batch-<parent>`) and run CI in parallel within runner pool `max_active`.
+  - Trailing slots never merge before slot 0. When slot 0 lands via `fast-forward-only` at the exact projected SHA, trailing slots promote (`train_promoted`, decrementing `train_position`) and merge with zero CI re-runs. If slot 0 fails, drifts, or aborts, descendants cascade-abort (`train_cascade_aborted`) and return cleanly to `QUEUED` without false blame or ejection.
 - **Preempted Queued-PR CI Cancellation (`cancel_queued_pr_ci`)**: When an active head or active batch occupies `(repo, base_branch)`, optional policy switch cancels in-flight `pull_request` / `pull_request_sync` Actions runs for waiting `QUEUED`/`WAITING_DEP` PRs (recording `queued_pr_ci_cancelled`) so single-host runners stay focused on the active pipeline.
 
 Runner pools limit admissions across repositories in one scheduler process. A short local critical section checks the current pool and commits the serial promotion or `BUILDING` batch row before Git or Forge calls can start. The scheduler, console and metrics count distinct active repository branches, including a batch under construction. A lower quota applies to new admissions while existing work drains.

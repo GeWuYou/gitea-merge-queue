@@ -194,6 +194,10 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 			c := generated.EjectCategory(cat)
 			ejectCat = &c
 		}
+		var batchID *int
+		if it.BatchID > 0 {
+			batchID = intPtr(int(it.BatchID))
+		}
 		out = append(out, generated.QueueHistoryItem{
 			ID:                int(it.ID),
 			RepoFullName:      it.RepoFullName,
@@ -206,6 +210,7 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 			HTMLURL:           strPtrOrNil(s.rewritePublicURL(it.HTMLURL)),
 			State:             generated.QueueState(it.State),
 			BranchUpdateCount: it.BranchUpdateCount,
+			BatchID:           batchID,
 			MergedByQueue:     it.MergedByQueue,
 			EjectCategory:     ejectCat,
 			LastError:         strPtrOrNil(it.LastError),
@@ -282,29 +287,37 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 	outItems := make([]generated.QueueItem, 0, len(items))
 	var activeHead *generated.QueueItem
 	var activeBatch *generated.ActiveBatchView
+	var activeBatches []generated.ActiveBatchView
 	if batches, bErr := s.store.ListActiveBatchesByRepo(ctx, fullName); bErr == nil && len(batches) > 0 {
-		b := batches[0]
-		members := append([]int(nil), b.MemberPRs...)
-		if members == nil {
-			members = []int{}
+		activeBatches = make([]generated.ActiveBatchView, 0, len(batches))
+		for _, b := range batches {
+			members := append([]int(nil), b.MemberPRs...)
+			if members == nil {
+				members = []int{}
+			}
+			view := generated.ActiveBatchView{
+				ID:             int(b.ID),
+				RepoFullName:   b.RepoFullName,
+				BaseBranch:     b.BaseBranch,
+				BaseSha:        strPtrOrNil(b.BaseSHA),
+				ParentBatchID:  intPtr(int(b.ParentBatchID)),
+				TrainPosition:  intPtr(b.TrainPosition),
+				BatchBranch:    b.BatchBranch,
+				BatchPrNumber:  b.BatchPRNumber,
+				BatchPrURL:     strPtrOrNil(s.rewritePublicURL(b.BatchPRURL)),
+				BatchHeadSha:   b.BatchHeadSHA,
+				State:          generated.ActiveBatchViewState(b.State),
+				MemberPrs:      members,
+				LastCiSummary:  strPtrOrNil(b.LastCISummary),
+				LastCiURL:      strPtrOrNil(s.rewritePublicURL(b.LastCIURL)),
+				CiTimeoutMin:   intPtr(eff.CITimeoutMin),
+				CreatedAt:      b.CreatedAt,
+				StateEnteredAt: b.StateEnteredAt,
+			}
+			activeBatches = append(activeBatches, view)
 		}
-		activeBatch = &generated.ActiveBatchView{
-			ID:             int(b.ID),
-			RepoFullName:   b.RepoFullName,
-			BaseBranch:     b.BaseBranch,
-			BaseSha:        strPtrOrNil(b.BaseSHA),
-			BatchBranch:    b.BatchBranch,
-			BatchPrNumber:  b.BatchPRNumber,
-			BatchPrURL:     strPtrOrNil(s.rewritePublicURL(b.BatchPRURL)),
-			BatchHeadSha:   b.BatchHeadSHA,
-			State:          generated.ActiveBatchViewState(b.State),
-			MemberPrs:      members,
-			LastCiSummary:  strPtrOrNil(b.LastCISummary),
-			LastCiURL:      strPtrOrNil(s.rewritePublicURL(b.LastCIURL)),
-			CiTimeoutMin:   intPtr(eff.CITimeoutMin),
-			CreatedAt:      b.CreatedAt,
-			StateEnteredAt: b.StateEnteredAt,
-		}
+		head := activeBatches[0]
+		activeBatch = &head
 	}
 	for _, it := range items {
 		dto := s.toQueueItemDTO(it, eff.CITimeoutMin)
@@ -315,6 +328,10 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 			outItems = append(outItems, dto)
 		}
 	}
+	var activeBatchesPtr *[]generated.ActiveBatchView
+	if len(activeBatches) > 0 {
+		activeBatchesPtr = &activeBatches
+	}
 	return generated.RepoQueueView{
 		RepoFullName:   fullName,
 		PoolName:       eff.PoolName,
@@ -323,6 +340,7 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 		EnrollmentMode: generated.EnrollmentMode(eff.EffectiveEnrollmentMode()),
 		BatchEnabled:   boolPtr(eff.BatchEnabled),
 		ActiveBatch:    activeBatch,
+		ActiveBatches:  activeBatchesPtr,
 		ActiveHead:     activeHead,
 		Items:          outItems,
 	}

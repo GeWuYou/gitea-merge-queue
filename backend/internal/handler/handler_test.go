@@ -210,6 +210,11 @@ func TestAnalyticsHistoryReconcileRetryAndPrometheusMetrics(t *testing.T) {
 	_ = st.AppendWebhookDelivery(ctx, domain.WebhookDelivery{
 		Event: "pull_request", RepoFullName: "gewuyou/CoreGrid", Outcome: "accepted", Message: "ok", CreatedAt: now.Add(-2 * time.Minute),
 	})
+	_, _ = st.CreateBatch(ctx, domain.QueueBatch{
+		RepoFullName: "gewuyou/CoreGrid", BaseBranch: "main", BaseSHA: "m0", BatchBranch: "mq-batch-1",
+		BatchPRNumber: 901, BatchHeadSHA: "bsha1", State: domain.BatchMerged,
+		MemberPRs: []int{101, 102}, CreatedAt: now.Add(-15 * time.Minute), CompletedAt: now.Add(-12 * time.Minute),
+	})
 
 	// 3. Query populated analytics.
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/analytics?window=24h", nil)
@@ -234,6 +239,12 @@ func TestAnalyticsHistoryReconcileRetryAndPrometheusMetrics(t *testing.T) {
 	}
 	if popResp.Webhook.Received24H != 1 || popResp.Webhook.Accepted24H != 1 {
 		t.Fatalf("unexpected webhook telemetry: %+v", popResp.Webhook)
+	}
+	if popResp.Summary.BatchesCreated == nil || *popResp.Summary.BatchesCreated != 1 ||
+		popResp.Summary.BatchesMerged == nil || *popResp.Summary.BatchesMerged != 1 ||
+		popResp.Summary.PrsMergedInBatches == nil || *popResp.Summary.PrsMergedInBatches != 2 ||
+		popResp.Summary.BatchCiRunsSaved == nil || *popResp.Summary.BatchCiRunsSaved != 1 {
+		t.Fatalf("unexpected batch ROI metrics: %+v", popResp.Summary)
 	}
 
 	// 4. Queue history endpoint with state filter.

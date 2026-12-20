@@ -89,8 +89,7 @@ type Engine struct {
 	repoLocks   map[string]*sync.Mutex
 	admissionMu sync.Mutex
 
-	bisectMu   sync.Mutex
-	bisectCaps map[string]int
+	train *trainState
 
 	cancelledRunsMu sync.Mutex
 	cancelledRuns   map[string]time.Time
@@ -136,7 +135,7 @@ func NewEngine(
 		now:            nowFn,
 		startedAt:      nowFn(),
 		repoLocks:      make(map[string]*sync.Mutex),
-		bisectCaps:     make(map[string]int),
+		train:          newTrainState(),
 		cancelledRuns:  make(map[string]time.Time),
 		retriggerGrace: make(map[string]time.Time),
 		wakeCh:         make(chan string, 256),

@@ -342,3 +342,73 @@ func TestUpsertKnownRepoTrackingChangeIgnoresLastSeenOnlyUpdates(t *testing.T) {
 		t.Fatalf("html_url change: changed=%v err=%v, want true, nil", changed, err)
 	}
 }
+
+func TestSpeculativeTrainBatchPositionsAndListBatchesSince(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "train.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	t0 := time.Now().UTC().Add(-2 * time.Hour)
+	b0, err := st.CreateBatch(ctx, domain.QueueBatch{
+		RepoFullName:  "acme/app",
+		BaseBranch:    "main",
+		BaseSHA:       "main-0",
+		TrainPosition: 0,
+		BatchBranch:   "mq-batch-1",
+		BatchHeadSHA:  "s0",
+		State:         domain.BatchWaitingCI,
+		MemberPRs:     []int{1, 2},
+		CreatedAt:     t0,
+	})
+	if err != nil {
+		t.Fatalf("create train pos 0: %v", err)
+	}
+
+	// Duplicate train_position=0 on same branch must be rejected.
+	if _, err := st.CreateBatch(ctx, domain.QueueBatch{
+		RepoFullName:  "acme/app",
+		BaseBranch:    "main",
+		BaseSHA:       "main-0",
+		TrainPosition: 0,
+		State:         domain.BatchBuilding,
+		MemberPRs:     []int{3},
+	}); !errors.Is(err, domain.ErrActiveHeadExists) {
+		t.Fatalf("expected ErrActiveHeadExists for duplicate train_position=0, got %v", err)
+	}
+
+	// Trailing slot at train_position=1 referencing b0 is allowed simultaneously.
+	b1, err := st.CreateBatch(ctx, domain.QueueBatch{
+		RepoFullName:  "acme/app",
+		BaseBranch:    "main",
+		BaseSHA:       "s0",
+		ParentBatchID: b0.ID,
+		TrainPosition: 1,
+		BatchBranch:   "mq-batch-2",
+		BatchHeadSHA:  "s1",
+		State:         domain.BatchWaitingCI,
+		MemberPRs:     []int{3},
+		CreatedAt:     t0.Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("create train pos 1: %v", err)
+	}
+
+	active, err := st.ListActiveBatchesByRepo(ctx, "acme/app")
+	if err != nil || len(active) != 2 || active[0].ID != b0.ID || active[1].ID != b1.ID || active[1].ParentBatchID != b0.ID || active[1].TrainPosition != 1 {
+		t.Fatalf("unexpected active train order/fields: %+v err=%v", active, err)
+	}
+
+	// ListBatchesSince filters by created_at and repo.
+	since := t0.Add(30 * time.Minute)
+	recent, err := st.ListBatchesSince(ctx, &since, "acme/app")
+	if err != nil || len(recent) != 1 || recent[0].ID != b1.ID {
+		t.Fatalf("expected only b1 since cutoff, got %+v err=%v", recent, err)
+	}
+	other, err := st.ListBatchesSince(ctx, nil, "other/repo")
+	if err != nil || len(other) != 0 {
+		t.Fatalf("expected 0 batches for other/repo, got %+v err=%v", other, err)
+	}
+}

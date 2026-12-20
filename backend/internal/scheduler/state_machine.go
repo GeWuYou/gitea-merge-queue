@@ -231,7 +231,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		if err != nil {
 			return err
 		}
-		if e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches) {
+		if e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches, prByNum) {
 			break
 		}
 		for _, batch := range activeBatches {
@@ -260,6 +260,23 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 		after, err := e.store.GetOpenQueueItem(ctx, fullName, head.PRNumber)
 		if err != nil || (after != nil && after.State.IsActive()) {
 			break
+		}
+	}
+
+	// 5b. Launch speculative trailing train slots (TrainPosition >= 1) when enabled and pool permits.
+	if e.usesSpeculativeTrain(eff) {
+		for range eff.EffectiveSpeculativeDepth() {
+			reloaded, err = e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+			if err != nil {
+				return err
+			}
+			activeBatches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
+			if err != nil {
+				return err
+			}
+			if !e.tryStartSpeculativeTrainSlot(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches) {
+				break
+			}
 		}
 	}
 
@@ -897,6 +914,7 @@ func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff 
 	if !e.transition(ctx, &item, domain.StateMerged, kind, fmt.Sprintf("Merged PR #%d (merge_sha=%s)", item.PRNumber, shortSHA(mergeSHA))) {
 		return
 	}
+	e.promoteSpeculativeTrain(ctx, owner, repo, item.BaseBranch, mergeSHA, nil)
 	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, item.RepoFullName)
 	if err == nil && len(remaining) > 0 {
 		if !eff.DryRun && !e.usesVerifiedFastForward(eff) && eff.CancelSupersededMainCI && mergeSHA != "" {
@@ -931,8 +949,13 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 			e.logger.Warn("post eject comment failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
 		}
 	}
+	wasActiveSerial := item.State.IsActive() && item.BatchID == 0
 	if !e.transition(ctx, &item, domain.StateEjected, domain.QueueEventEjected, reason) {
 		return false
+	}
+	if wasActiveSerial {
+		e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
+			fmt.Sprintf("Predecessor PR #%d ejected; rebuilding speculative train", item.PRNumber))
 	}
 	e.notify(
 		domain.NotifyEventPREjected,
@@ -949,52 +972,6 @@ func (e *Engine) eject(ctx context.Context, owner, repo string, eff domain.Effec
 	e.NotifyRepo(owner, repo)
 	e.NotifyAllActive()
 	return true
-}
-
-func (e *Engine) updateLabelsOnEject(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, prNumber int) {
-	labels, err := e.forge.ListLabels(ctx, owner, repo)
-	if err != nil {
-		return
-	}
-	var queueID, failedID int64
-	for _, l := range labels {
-		if strings.EqualFold(l.Name, eff.Labels.Queue) {
-			queueID = l.ID
-		}
-		if strings.EqualFold(l.Name, eff.Labels.Failed) {
-			failedID = l.ID
-		}
-	}
-	if queueID > 0 {
-		_ = e.forge.RemoveIssueLabel(ctx, owner, repo, prNumber, queueID)
-	}
-	if eff.Labels.Failed != "" {
-		if failedID == 0 {
-			created, cErr := e.forge.CreateLabel(ctx, owner, repo, eff.Labels.Failed, "#d93f0b", "Ejected from merge queue")
-			if cErr == nil {
-				failedID = created.ID
-			}
-		}
-		if failedID > 0 {
-			_ = e.forge.AddIssueLabels(ctx, owner, repo, prNumber, []int64{failedID})
-		}
-	}
-}
-
-func (e *Engine) removeLabelByName(ctx context.Context, owner, repo string, prNumber int, name string) {
-	if strings.TrimSpace(name) == "" {
-		return
-	}
-	labels, err := e.forge.ListLabels(ctx, owner, repo)
-	if err != nil {
-		return
-	}
-	for _, l := range labels {
-		if strings.EqualFold(l.Name, name) && l.ID > 0 {
-			_ = e.forge.RemoveIssueLabel(ctx, owner, repo, prNumber, l.ID)
-			return
-		}
-	}
 }
 
 func (e *Engine) isPREligible(
@@ -1054,24 +1031,16 @@ func (e *Engine) isPREligible(
 	return true, ""
 }
 
-func isWIPTitle(title string) bool {
-	t := strings.ToLower(strings.TrimSpace(title))
-	if t == "" {
-		return false
-	}
-	for _, prefix := range []string{"wip:", "wip ", "[wip]", "draft:", "[draft]"} {
-		if strings.HasPrefix(t, prefix) {
-			return true
-		}
-	}
-	return t == "wip" || t == "draft"
-}
-
 func (e *Engine) removeItem(ctx context.Context, item domain.QueueItem, reason string) {
 	wasActive := item.State.IsActive()
+	wasActiveSerial := wasActive && item.BatchID == 0
 	e.transition(ctx, &item, domain.StateRemoved, domain.QueueEventRemoved, reason)
 	if wasActive {
 		if owner, repo, ok := splitRepoFullName(item.RepoFullName); ok {
+			if wasActiveSerial {
+				e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
+					fmt.Sprintf("Predecessor PR #%d removed; rebuilding speculative train", item.PRNumber))
+			}
 			e.NotifyRepo(owner, repo)
 		}
 		e.NotifyAllActive()
@@ -1120,18 +1089,6 @@ func (e *Engine) allDepsMerged(ctx context.Context, owner, repo string, deps []i
 		}
 		pr, err := e.forge.GetPull(ctx, owner, repo, depNum)
 		if err != nil || !pr.Merged {
-			return false
-		}
-	}
-	return true
-}
-
-func sameIntSlice(a, b []int) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
 			return false
 		}
 	}

@@ -224,6 +224,7 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 		BatchMinWaitSec:         intPtr(p.BatchMinWaitSec),
 		BatchFallbackStrategy:   &fallback,
 		BatchCommitStyle:        &commitStyle,
+		SpeculativeDepth:        intPtr(p.EffectiveSpeculativeDepth()),
 		Labels: generated.LabelConfig{
 			Queue:  p.Labels.Queue,
 			Failed: p.Labels.Failed,
@@ -281,6 +282,10 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 	if dto.BatchCommitStyle != nil && string(*dto.BatchCommitStyle) != "" {
 		batchStyle = string(*dto.BatchCommitStyle)
 	}
+	speculativeDepth := 1
+	if dto.SpeculativeDepth != nil {
+		speculativeDepth = *dto.SpeculativeDepth
+	}
 	return domain.GlobalPolicy{
 		Version:                dto.Version,
 		Enabled:                dto.Enabled,
@@ -306,6 +311,7 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 		BatchMinWaitSec:        batchMinWait,
 		BatchFallbackStrategy:  batchFallback,
 		BatchCommitStyle:       batchStyle,
+		SpeculativeDepth:       speculativeDepth,
 		Labels: domain.LabelConfig{
 			Queue:  dto.Labels.Queue,
 			Failed: dto.Labels.Failed,
@@ -365,6 +371,7 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		BatchMinWaitSec:         ov.BatchMinWaitSec,
 		BatchFallbackStrategy:   strPtrOrNil(ov.BatchFallbackStrategy),
 		BatchCommitStyle:        strPtrOrNil(ov.BatchCommitStyle),
+		SpeculativeDepth:        ov.SpeculativeDepth,
 		UpdatedAt:               &upd,
 	}
 }
@@ -381,6 +388,7 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 		BatchEnabled:           dto.BatchEnabled,
 		BatchMaxSize:           dto.BatchMaxSize,
 		BatchMinWaitSec:        dto.BatchMinWaitSec,
+		SpeculativeDepth:       dto.SpeculativeDepth,
 	}
 	if dto.BatchFallbackStrategy != nil {
 		ov.BatchFallbackStrategy = *dto.BatchFallbackStrategy

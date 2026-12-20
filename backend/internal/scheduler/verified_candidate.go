@@ -176,6 +176,10 @@ func (e *Engine) handleVerifiedPush(
 	} else {
 		e.transition(ctx, &item, reverifyState, domain.QueueEventAuthorPushReverify, "PR head changed; validating the new SHA")
 	}
+	if e.usesVerifiedFastForward(eff) {
+		e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
+			fmt.Sprintf("Predecessor PR #%d head changed; rebuilding speculative train", pr.Number))
+	}
 	e.NotifyRepo(owner, repo)
 }
 

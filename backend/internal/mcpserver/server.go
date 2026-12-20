@@ -380,54 +380,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 	case "mq_list_repo_overrides":
 		data, err = s.client.ListRepoOverrides(ctx)
 	case "mq_set_repo_override":
-		var a struct {
-			Repo                    string    `json:"repo"`
-			Paused                  *bool     `json:"paused"`
-			DryRun                  *bool     `json:"dry_run"`
-			EnrollmentMode          *string   `json:"enrollment_mode"`
-			MergeMethod             *string   `json:"merge_method"`
-			UpdateStyle             *string   `json:"update_style"`
-			DeleteBranchAfterMerge  *string   `json:"delete_branch_after_merge"`
-			RequiredChecksMode      *string   `json:"required_checks_mode"`
-			ExplicitRequiredChecks  *[]string `json:"explicit_required_checks"`
-			OnActivePush            *string   `json:"on_active_push"`
-			CITimeoutMin            *int      `json:"ci_timeout_min"`
-			CancelSupersededMainCI  *bool     `json:"cancel_superseded_main_ci"`
-			CancelQueuedPRCI        *bool     `json:"cancel_queued_pr_ci"`
-			SupersededMainWorkflows *[]string `json:"superseded_main_workflows"`
-			BatchEnabled            *bool     `json:"batch_enabled"`
-			BatchMaxSize            *int      `json:"batch_max_size"`
-			BatchMinWaitSec         *int      `json:"batch_min_wait_sec"`
-			BatchFallbackStrategy   *string   `json:"batch_fallback_strategy"`
-			BatchCommitStyle        *string   `json:"batch_commit_style"`
-		}
-		if err = json.Unmarshal(rawArgs, &a); err == nil {
-			owner, repo, ok := splitRepo(a.Repo)
-			if !ok {
-				err = fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
-			} else {
-				data, err = s.client.PatchRepoOverride(ctx, owner, repo, railclient.RepoOverridePatch{
-					Paused:                  a.Paused,
-					DryRun:                  a.DryRun,
-					EnrollmentMode:          a.EnrollmentMode,
-					MergeMethod:             a.MergeMethod,
-					UpdateStyle:             a.UpdateStyle,
-					DeleteBranchAfterMerge:  a.DeleteBranchAfterMerge,
-					RequiredChecksMode:      a.RequiredChecksMode,
-					ExplicitRequiredChecks:  a.ExplicitRequiredChecks,
-					OnActivePush:            a.OnActivePush,
-					CITimeoutMin:            a.CITimeoutMin,
-					CancelSupersededMainCI:  a.CancelSupersededMainCI,
-					CancelQueuedPRCI:        a.CancelQueuedPRCI,
-					SupersededMainWorkflows: a.SupersededMainWorkflows,
-					BatchEnabled:            a.BatchEnabled,
-					BatchMaxSize:            a.BatchMaxSize,
-					BatchMinWaitSec:         a.BatchMinWaitSec,
-					BatchFallbackStrategy:   a.BatchFallbackStrategy,
-					BatchCommitStyle:        a.BatchCommitStyle,
-				})
-			}
-		}
+		data, err = s.callSetRepoOverride(ctx, rawArgs)
 	case "mq_delete_repo_override":
 		var a struct {
 			Repo string `json:"repo"`
@@ -441,44 +394,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			}
 		}
 	case "mq_patch_policy":
-		var a struct {
-			Enabled                *bool     `json:"enabled"`
-			DryRun                 *bool     `json:"dry_run"`
-			EnrollmentMode         *string   `json:"enrollment_mode"`
-			MergeMethod            *string   `json:"merge_method"`
-			UpdateStyle            *string   `json:"update_style"`
-			DeleteBranchAfterMerge *string   `json:"delete_branch_after_merge"`
-			OnActivePush           *string   `json:"on_active_push"`
-			CancelSupersededMainCI *bool     `json:"cancel_superseded_main_ci"`
-			CancelQueuedPRCI       *bool     `json:"cancel_queued_pr_ci"`
-			BatchEnabled           *bool     `json:"batch_enabled"`
-			BatchMaxSize           *int      `json:"batch_max_size"`
-			BatchMinWaitSec        *int      `json:"batch_min_wait_sec"`
-			BatchFallbackStrategy  *string   `json:"batch_fallback_strategy"`
-			BatchCommitStyle       *string   `json:"batch_commit_style"`
-			RepoAllowlist          *[]string `json:"repo_allowlist"`
-			RepoDenylist           *[]string `json:"repo_denylist"`
-		}
-		if err = json.Unmarshal(rawArgs, &a); err == nil {
-			data, err = s.client.PatchGlobalPolicy(ctx, railclient.PolicyPatch{
-				Enabled:                a.Enabled,
-				DryRun:                 a.DryRun,
-				EnrollmentMode:         a.EnrollmentMode,
-				MergeMethod:            a.MergeMethod,
-				UpdateStyle:            a.UpdateStyle,
-				DeleteBranchAfterMerge: a.DeleteBranchAfterMerge,
-				OnActivePush:           a.OnActivePush,
-				CancelSupersededMainCI: a.CancelSupersededMainCI,
-				CancelQueuedPRCI:       a.CancelQueuedPRCI,
-				BatchEnabled:           a.BatchEnabled,
-				BatchMaxSize:           a.BatchMaxSize,
-				BatchMinWaitSec:        a.BatchMinWaitSec,
-				BatchFallbackStrategy:  a.BatchFallbackStrategy,
-				BatchCommitStyle:       a.BatchCommitStyle,
-				RepoAllowlist:          a.RepoAllowlist,
-				RepoDenylist:           a.RepoDenylist,
-			})
-		}
+		data, err = s.callPatchPolicy(ctx, rawArgs)
 	case "mq_operate_queue":
 		var a struct {
 			Action string `json:"action"`
@@ -717,6 +633,7 @@ func toolDefinitions() []toolDefinition {
 					"batch_min_wait_sec":        map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
 					"batch_fallback_strategy":   map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
 					"batch_commit_style":        map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
+					"speculative_depth":         map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
 				},
 			},
 		},
@@ -740,7 +657,7 @@ func toolDefinitions() []toolDefinition {
 					"enabled":                   map[string]any{"type": "boolean"},
 					"dry_run":                   map[string]any{"type": "boolean"},
 					"enrollment_mode":           map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
-					"merge_method":              map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase"}},
+					"merge_method":              map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
 					"update_style":              map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
 					"delete_branch_after_merge": map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
 					"on_active_push":            map[string]any{"type": "string", "enum": []string{"reverify", "requeue_tail", "eject"}},
@@ -751,6 +668,7 @@ func toolDefinitions() []toolDefinition {
 					"batch_min_wait_sec":        map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
 					"batch_fallback_strategy":   map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
 					"batch_commit_style":        map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
+					"speculative_depth":         map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
 					"repo_allowlist":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"repo_denylist":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				},

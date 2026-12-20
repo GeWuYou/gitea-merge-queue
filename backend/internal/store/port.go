@@ -40,6 +40,7 @@ type QueueDiagnosticSnapshot struct {
 type ActiveQueueSlot struct {
 	RepoFullName string
 	BaseBranch   string
+	BatchID      int64
 }
 
 type Store interface {
@@ -106,6 +107,7 @@ type Store interface {
 	GetActiveBatch(ctx context.Context, repoFullName, baseBranch string) (*domain.QueueBatch, error)
 	ListActiveBatches(ctx context.Context) ([]domain.QueueBatch, error)
 	ListActiveBatchesByRepo(ctx context.Context, repoFullName string) ([]domain.QueueBatch, error)
+	ListBatchesSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueBatch, error)
 
 	// System secrets, users, dual-token sessions, and service API tokens
 	GetOrCreateSystemSecret(ctx context.Context, key string, generator func() (string, error)) (string, error)

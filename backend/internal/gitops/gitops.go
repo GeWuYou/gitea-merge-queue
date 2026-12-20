@@ -24,16 +24,18 @@ type BatchPRInput struct {
 
 // BuildBatchRequest specifies parameters for constructing a speculative batch branch.
 type BuildBatchRequest struct {
-	Owner           string
-	Repo            string
-	BaseBranch      string
-	BaseSHA         string
-	BatchBranch     string
-	SingleCandidate bool   // Push a one-member candidate for serial verification.
-	CommitStyle     string // "merge" (default: git merge --no-ff) or "squash"
-	AuthorName      string
-	AuthorEmail     string
-	Items           []BatchPRInput
+	Owner                  string
+	Repo                   string
+	BaseBranch             string
+	BaseRef                string // Optional remote ref holding BaseSHA (defaults to refs/heads/<BaseBranch>).
+	BaseSHA                string
+	BatchBranch            string
+	SingleCandidate        bool   // Push a one-member candidate for serial or speculative-train verification.
+	AllowBaseConflictDefer bool   // Defer even the first member on conflict (used when BaseSHA is an unmerged predecessor).
+	CommitStyle            string // "merge" (default: git merge --no-ff) or "squash"
+	AuthorName             string
+	AuthorEmail            string
+	Items                  []BatchPRInput
 	// BeforePush records the candidate identity before Git can change the remote.
 	// If it fails, the builder must leave the remote untouched.
 	BeforePush func(BuildBatchResult) error
@@ -46,8 +48,16 @@ type BuiltMember struct {
 	CommitSHA string
 }
 
-// ConflictedMember records a PR ejected locally during batch construction due to a Git conflict.
+// ConflictedMember records a PR ejected locally during batch construction due to a direct conflict with base.
 type ConflictedMember struct {
+	PRNumber int
+	HeadSHA  string
+	Reason   string
+}
+
+// DeferredMember records a PR skipped out of the current batch because it conflicted with an unmerged
+// earlier member or speculative predecessor (rather than directly against the target branch).
+type DeferredMember struct {
 	PRNumber int
 	HeadSHA  string
 	Reason   string
@@ -58,6 +68,7 @@ type BuildBatchResult struct {
 	BatchHeadSHA string
 	Included     []BuiltMember
 	Conflicted   []ConflictedMember
+	Deferred     []DeferredMember
 }
 
 // Builder abstracts Git workspace operations for building speculative batch branches.
@@ -123,7 +134,7 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 	if err != nil {
 		return BuildBatchResult{}, err
 	}
-	if err := b.fetchExactRefs(ctx, repoDir, req.BaseBranch, req.BaseSHA, req.Items); err != nil {
+	if err := b.fetchExactRefs(ctx, repoDir, req.BaseBranch, req.BaseRef, req.BaseSHA, req.Items); err != nil {
 		return BuildBatchResult{}, err
 	}
 
@@ -143,7 +154,23 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 	}
 
 	var result BuildBatchResult
-	style := strings.ToLower(strings.TrimSpace(req.CommitStyle))
+	recordConflict := func(prNum int, headSHA, reason string) {
+		if len(result.Included) == 0 && !req.AllowBaseConflictDefer {
+			result.Conflicted = append(result.Conflicted, ConflictedMember{
+				PRNumber: prNum,
+				HeadSHA:  headSHA,
+				Reason:   reason,
+			})
+			return
+		}
+		result.Deferred = append(result.Deferred, DeferredMember{
+			PRNumber: prNum,
+			HeadSHA:  headSHA,
+			Reason:   reason,
+		})
+	}
+
+	var style = strings.ToLower(strings.TrimSpace(req.CommitStyle))
 	for _, it := range req.Items {
 		resolvedSHA := it.HeadSHA
 
@@ -151,11 +178,7 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 			if out, mErr := b.runGit(ctx, repoDir, false, "merge", "--squash", resolvedSHA); mErr != nil {
 				_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
 				_, _ = b.runGit(ctx, repoDir, false, "clean", "-fd")
-				result.Conflicted = append(result.Conflicted, ConflictedMember{
-					PRNumber: it.PRNumber,
-					HeadSHA:  resolvedSHA,
-					Reason:   summarizeGitConflict(out, mErr),
-				})
+				recordConflict(it.PRNumber, resolvedSHA, summarizeGitConflict(out, mErr))
 				continue
 			}
 			// Check if anything is staged before committing (in case changes are already on base).
@@ -166,11 +189,7 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 				}
 				if _, cErr := b.runGit(ctx, repoDir, false, "commit", "--no-verify", "-m", msg); cErr != nil {
 					_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
-					result.Conflicted = append(result.Conflicted, ConflictedMember{
-						PRNumber: it.PRNumber,
-						HeadSHA:  resolvedSHA,
-						Reason:   fmt.Sprintf("squash commit failed: %v", cErr),
-					})
+					recordConflict(it.PRNumber, resolvedSHA, fmt.Sprintf("squash commit failed: %v", cErr))
 					continue
 				}
 			}
@@ -187,11 +206,7 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 				_, _ = b.runGit(ctx, repoDir, false, "merge", "--abort")
 				_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
 				_, _ = b.runGit(ctx, repoDir, false, "clean", "-fd")
-				result.Conflicted = append(result.Conflicted, ConflictedMember{
-					PRNumber: it.PRNumber,
-					HeadSHA:  resolvedSHA,
-					Reason:   summarizeGitConflict(out, mErr),
-				})
+				recordConflict(it.PRNumber, resolvedSHA, summarizeGitConflict(out, mErr))
 				continue
 			}
 		}
@@ -237,7 +252,7 @@ func (b *ExecBuilder) HasFirstParent(ctx context.Context, owner, repo, baseBranc
 	if err != nil {
 		return false, err
 	}
-	if err := b.fetchExactRefs(ctx, dir, baseBranch, baseSHA, []BatchPRInput{pr}); err != nil {
+	if err := b.fetchExactRefs(ctx, dir, baseBranch, "", baseSHA, []BatchPRInput{pr}); err != nil {
 		return false, err
 	}
 	if strings.EqualFold(baseSHA, pr.HeadSHA) {
@@ -298,9 +313,13 @@ func (b *ExecBuilder) prepareRepo(ctx context.Context, owner, repo string) (stri
 	return repoDir, nil
 }
 
-func (b *ExecBuilder) fetchExactRefs(ctx context.Context, dir, baseBranch, baseSHA string, items []BatchPRInput) error {
+func (b *ExecBuilder) fetchExactRefs(ctx context.Context, dir, baseBranch, baseRef, baseSHA string, items []BatchPRInput) error {
+	refSpecBase := strings.TrimSpace(baseRef)
+	if refSpecBase == "" {
+		refSpecBase = fmt.Sprintf("refs/heads/%s", baseBranch)
+	}
 	args := []string{"fetch", "--no-tags", "--prune", "origin",
-		fmt.Sprintf("+refs/heads/%s:refs/mq/base", baseBranch)}
+		fmt.Sprintf("+%s:refs/mq/base", refSpecBase)}
 	for _, it := range items {
 		args = append(args, fmt.Sprintf("+refs/pull/%d/head:refs/mq/pr-%d", it.PRNumber, it.PRNumber))
 	}
