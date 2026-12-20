@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Lightweight MergeRail commit-msg hook validating Conventional Commits subjects.
+
+msg_file="${1:-}"
+if [[ -z "$msg_file" || ! -f "$msg_file" ]]; then
+  echo "ERROR: commit-msg hook requires a valid message file path." >&2
+  exit 1
+fi
+
+subject=""
+while IFS= read -r line || [[ -n "$line" ]]; do
+  line="${line%$'\r'}"
+  [[ "$line" =~ ^[[:space:]]*# ]] && continue
+  [[ -z "${line// }" ]] && continue
+  subject="$line"
+  break
+done < "$msg_file"
+
+if [[ -z "$subject" ]]; then
+  echo "ERROR: Commit message subject cannot be empty." >&2
+  exit 1
+fi
+
+# Allow standard Git-generated Merge and Revert commit subjects.
+if [[ "$subject" =~ ^(Merge\ |Revert\ ) ]]; then
+  exit 0
+fi
+
+# Enforce 72-character subject line limit.
+if (( ${#subject} > 72 )); then
+  echo "ERROR: Commit subject exceeds 72 characters (${#subject} chars): $subject" >&2
+  exit 1
+fi
+
+# Validate Conventional Commits format matching scripts/calc_next_version.py and AGENTS.md.
+cc_re='^(feat|fix|perf|refactor|security|revert|deps|docs|test|chore|build|ci|style)(\([^()[:space:]][^()]*\))?!?: .+$'
+if [[ ! "$subject" =~ $cc_re ]]; then
+  echo "ERROR: Commit subject does not follow Conventional Commits (<type>(<scope>): <summary>):" >&2
+  echo "  $subject" >&2
+  echo "Allowed types: feat, fix, perf, refactor, security, revert, deps, docs, test, chore, build, ci, style" >&2
+  exit 1
+fi
