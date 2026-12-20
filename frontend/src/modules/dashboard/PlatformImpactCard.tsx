@@ -131,7 +131,7 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
         </div>
       ) : (
         <>
-          <dl className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5 m-0">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
             {metrics.map((m) => {
               const Icon = m.icon
               return (
@@ -139,7 +139,7 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
                   key={m.key}
                   className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3 sm:px-4 sm:py-3.5 flex items-start justify-between gap-2 sm:gap-3 min-w-0 transition-colors hover:bg-[var(--app-surface-hover)]"
                 >
-                  <div className="min-w-0 flex-1">
+                  <dl className="min-w-0 flex-1 m-0">
                     <dt className="text-[11px] sm:text-xs font-medium text-[var(--app-fg-muted)] leading-snug line-clamp-2">
                       {m.label}
                     </dt>
@@ -151,13 +151,13 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
                     >
                       {m.value}
                     </dd>
-                    <div
-                      className="text-[11px] text-[var(--app-fg-faint)] mt-1.5 leading-snug line-clamp-2"
+                    <dd
+                      className="text-[11px] text-[var(--app-fg-faint)] mt-1.5 leading-snug line-clamp-2 m-0"
                       title={m.sub}
                     >
                       {m.sub}
-                    </div>
-                  </div>
+                    </dd>
+                  </dl>
                   <span
                     className={cn(
                       'inline-flex h-7 w-7 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg sm:rounded-xl border',
@@ -170,7 +170,7 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
                 </div>
               )
             })}
-          </dl>
+          </div>
 
           {(generatedTimeText || observingSinceText) && (
             <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--app-fg-faint)]">

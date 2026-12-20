@@ -253,7 +253,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                 <div className="min-w-0 flex-1">
                   <Link
                     to="/"
-                    className="block text-sm font-semibold tracking-tight text-[var(--app-fg)] hover:text-[var(--app-primary-text)] truncate leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
+                    className="flex items-center min-h-6 text-sm font-semibold tracking-tight text-[var(--app-fg)] hover:text-[var(--app-primary-text)] truncate leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
                   >
                     {t.brand}
                   </Link>
@@ -261,7 +261,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
                     type="button"
                     onClick={() => setUpdateModalOpen(true)}
                     aria-label={t.update.title}
-                    className="mt-0.5 inline-flex items-center gap-1.5 max-w-full rounded-md px-1 -ml-1 py-0.5 text-left hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                    className="inline-flex items-center gap-1.5 min-h-6 max-w-full rounded-md px-1 -ml-1 text-left hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                   >
                     <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">{displayVersion}</span>
                     {hasUpdate ? (

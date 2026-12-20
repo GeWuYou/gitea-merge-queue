@@ -42,8 +42,8 @@
 
   /* Light Mode Foreground & Borders */
   --app-fg: #1b2030;
-  --app-fg-muted: #5a6378;
-  --app-fg-faint: #8b94a8;
+  --app-fg-muted: #4b5568;
+  --app-fg-faint: #606b82;
   --app-border: #e3e7f0;
   --app-border-strong: #cbd5e1;
   --app-border-control: #cbd5e1;
@@ -56,7 +56,7 @@
 
   /* Semantic Statuses (Light) */
   --app-success: #14704d;
-  --app-warning: #b45309;
+  --app-warning: #9a4206;
   --app-danger: #c82333;
   --app-info: #2459b8;
   --app-on-primary: #ffffff;
@@ -172,7 +172,7 @@
 
   --app-fg: #edf1fa;
   --app-fg-muted: #a4b0c9;
-  --app-fg-faint: #74829e;
+  --app-fg-faint: #8d9bb6;
   --app-border: #28334d;
   --app-border-strong: #39486b;
   --app-border-control: #475577;

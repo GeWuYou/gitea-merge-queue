@@ -133,7 +133,13 @@ export function AppDataTable<T>({
             ))}
           </div>
 
-          <div className={cn(desktopVisibilityClass, 'overflow-x-auto')}>
+          <div
+            tabIndex={0}
+            className={cn(
+              desktopVisibilityClass,
+              'overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
+            )}
+          >
             <table className={cn('w-full text-left text-sm', tableClassName)}>
               <thead className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-xs text-[var(--app-fg-muted)]">
                 <tr>
