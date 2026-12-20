@@ -19,27 +19,110 @@ jobs:
     name: Governance & Secret Scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Classify changed paths
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+
+          DOCS_RE = re.compile(
+              r"^(docs/|.*\.md$|\.github/(ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE\.md$)|LICENSE$)"
+          )
+          ZERO_SHA = "0" * 40
+
+
+          def git_diff_names(args: list[str]) -> list[str] | None:
+              proc = subprocess.run(
+                  ["git", "diff", "--name-only", *args],
+                  capture_output=True,
+                  text=True,
+              )
+              if proc.returncode != 0:
+                  return None
+              return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+
+          def commit_exists(sha: str) -> bool:
+              if not sha or sha == ZERO_SHA:
+                  return False
+              proc = subprocess.run(
+                  ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+                  capture_output=True,
+              )
+              return proc.returncode == 0
+
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          pr_base = os.environ.get("PR_BASE_SHA", "")
+          push_before = os.environ.get("PUSH_BEFORE_SHA", "")
+          head_sha = os.environ.get("HEAD_SHA", "HEAD")
+
+          changed: list[str] | None = None
+          if event_name == "pull_request" and commit_exists(pr_base):
+              changed = git_diff_names([f"{pr_base}...HEAD"])
+          elif event_name == "push" and commit_exists(push_before):
+              changed = git_diff_names([push_before, head_sha])
+
+          docs_only = bool(changed) and all(DOCS_RE.match(p) for p in changed)
+
+          print(f"event={event_name} changed_files={len(changed) if changed is not None else 'unknown'} docs_only={docs_only}")
+          if changed:
+              for path in changed[:50]:
+                  print(f"  - {path}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"docs_only={'true' if docs_only else 'false'}\n")
+          PY
+
       - name: Run SemVer calculator unit tests
         run: python3 -m unittest scripts/test_calc_next_version.py
+
       - name: Verify embedded webui dist placeholder is clean
         run: |
           test -f backend/internal/webui/dist/index.html
           test ! -d backend/internal/webui/dist/assets
+
+      - name: Lint GitHub Actions workflows with actionlint
+        run: |
+          set -euo pipefail
+          version="1.7.12"
+          sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          tarball="${tmp_dir}/actionlint_${version}_linux_amd64.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz" -o "$tarball"
+          echo "${sha256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" -C "$tmp_dir" actionlint
+          "${tmp_dir}/actionlint" -color
+
       - name: TruffleHog OSS
         if: github.event_name == 'pull_request'
-        uses: trufflesecurity/trufflehog@v3.100.1
+        uses: trufflesecurity/trufflehog@v3.100.2
         with:
           path: .
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
+          extra_args: --results=verified
 
   backend:
-    name: Backend (Go vet, race tests, lint, SemVer tests)
+    name: Backend (OpenAPI, Go vet, race tests, lint)
+    needs: [governance]
+    if: needs.governance.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -49,9 +132,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - name: Run SemVer calculator unit tests
-        run: python3 -m unittest scripts/test_calc_next_version.py
+          cache-dependency-path: |
+            backend/go.sum
+            backend/tools/go.sum
       - name: Preview next calculated SemVer on main
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
@@ -62,6 +145,11 @@ jobs:
             printf '%s\n' "$plan"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify generated OpenAPI Go server and spec are fresh
+        run: |
+          cp openapi/openapi.yaml backend/api/generated/openapi.yaml
+          go -C backend/tools tool oapi-codegen -config ../../openapi/oapi-codegen.yaml -o ../internal/api/generated/api.gen.go ../../openapi/openapi.yaml
+          git diff --exit-code -- backend/internal/api/generated/api.gen.go backend/api/generated/openapi.yaml
       - name: Run go vet and race tests
         working-directory: backend
         run: |
@@ -75,6 +163,8 @@ jobs:
 
   frontend:
     name: Frontend (OpenAPI check, typecheck, tests, build)
+    needs: [governance]
+    if: needs.governance.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -85,6 +175,13 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Verify generated OpenAPI TypeScript types are fresh
@@ -96,29 +193,34 @@ jobs:
         run: bun run check:all
 
   docker:
-    name: Docker multi-stage build verification (server + updater)
+    name: Docker build verification (${{ matrix.target }})
+    needs: [governance]
+    if: needs.governance.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [backend, frontend]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: server
+            dockerfile: Dockerfile
+            tag: mergerail:ci
+            scope: server
+          - target: updater
+            dockerfile: Dockerfile.updater
+            tag: mergerail-updater:ci
+            scope: updater
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
           context: .
-          file: Dockerfile
+          file: ${{ matrix.dockerfile }}
           push: false
-          tags: mergerail:ci
-          cache-from: type=gha,scope=server
-          cache-to: type=gha,mode=max,scope=server
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: Dockerfile.updater
-          push: false
-          tags: mergerail-updater:ci
-          cache-from: type=gha,scope=updater
-          cache-to: type=gha,mode=max,scope=updater
+          tags: ${{ matrix.tag }}
+          cache-from: type=gha,scope=${{ matrix.scope }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.scope }}
 
   required-checks:
     name: CI Result
@@ -130,18 +232,31 @@ jobs:
       - name: Require all upstream CI jobs to succeed
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
+          DOCS_ONLY: ${{ needs.governance.outputs.docs_only }}
         run: |
           python3 - <<'PY'
-          import json, os, sys
+          import json
+          import os
+          import sys
+
           needs = json.loads(os.environ["CI_NEEDS"])
+          governance_ok = needs.get("governance", {}).get("result") == "success"
+          allow_docs_skip = governance_ok and os.environ.get("DOCS_ONLY") == "true"
+          skippable_jobs = {"backend", "frontend", "docker"}
+
           failed = []
           for name, info in sorted(needs.items()):
               result = info.get("result")
-              print(f"- {name}: {result}")
-              if result != "success":
+              if result == "success":
+                  print(f"- {name}: {result}")
+              elif result == "skipped" and allow_docs_skip and name in skippable_jobs:
+                  print(f"- {name}: {result} (allowed: docs-only change)")
+              else:
+                  print(f"- {name}: {result} (FAILED)")
                   failed.append(f"{name}={result}")
+
           if failed:
               print("::error::CI Result failed because required jobs did not succeed: " + ", ".join(failed))
               sys.exit(1)
-          print("All required CI jobs succeeded.")
+          print("All required CI jobs passed.")
           PY

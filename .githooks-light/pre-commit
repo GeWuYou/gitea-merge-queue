@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Lightweight MergeRail pre-commit hook inspecting ONLY the immutable staged index.
+
+# 1. Standard whitespace & conflict marker check on staged changes.
+git diff --cached --check
+
+# 2. Block accidental staging of built embedded WebUI assets.
+leaked_assets="$(git diff --cached --name-only --diff-filter=ACMR -- 'backend/internal/webui/dist/assets/' || true)"
+if [[ -n "$leaked_assets" ]]; then
+  echo "ERROR: Built Vite assets under backend/internal/webui/dist/assets/ must not be committed." >&2
+  echo "Run: git checkout -- backend/internal/webui/dist/index.html && rm -rf backend/internal/webui/dist/assets" >&2
+  printf '%s\n' "$leaked_assets" >&2
+  exit 1
+fi
+
+# 3. Inspect staged text blobs for conflict markers and CRLF line endings.
+conflict_files=()
+crlf_files=()
+
+while IFS=$'\t' read -r added deleted path; do
+  # Binary files report '-' for added/deleted in --numstat.
+  if [[ "$added" == "-" || "$deleted" == "-" || -z "$path" ]]; then
+    continue
+  fi
+
+  # Skip deleted/unmerged entries not present in the index.
+  if ! git cat-file -e ":$path" 2>/dev/null; then
+    continue
+  fi
+
+  # Check for git merge conflict markers in staged text content.
+  # Use process substitution instead of piping to grep -q so early exit on
+  # >64 KB staged blobs cannot trigger SIGPIPE (141) under set -o pipefail.
+  if LC_ALL=C grep -Eq '^(<{7}( .*)?|={7}|>{7}( .*)?)$' < <(git show ":$path"); then
+    conflict_files+=("$path")
+  fi
+
+  # Reject CRLF line endings in staged code/scripts/config/docs.
+  if LC_ALL=C grep -q $'\r' < <(git show ":$path"); then
+    crlf_files+=("$path")
+  fi
+done < <(git diff --cached --numstat --no-renames --diff-filter=ACMR)
+
+failed=0
+if (( ${#conflict_files[@]} > 0 )); then
+  echo "ERROR: Unresolved merge conflict markers found in staged files:" >&2
+  printf '  - %s\n' "${conflict_files[@]}" >&2
+  failed=1
+fi
+
+if (( ${#crlf_files[@]} > 0 )); then
+  echo "ERROR: CRLF line endings found in staged text files (use LF):" >&2
+  printf '  - %s\n' "${crlf_files[@]}" >&2
+  failed=1
+fi
+
+exit "$failed"

@@ -63,8 +63,8 @@ jobs:
             echo "build_time=$build_time"
           } >> "$GITHUB_OUTPUT"
 
-  validate:
-    name: Validate Release Candidate
+  validate-backend:
+    name: Validate Backend & OpenAPI
     needs: [resolve]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -75,20 +75,20 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - run: bun install --frozen-lockfile
+          cache-dependency-path: |
+            backend/go.sum
+            backend/tools/go.sum
       - name: Verify SemVer calculator unit tests
         run: python3 -m unittest scripts/test_calc_next_version.py
-      - name: Verify OpenAPI TypeScript types are up to date
+      - name: Verify embedded webui dist placeholder is clean
         run: |
-          bun run generate:api
-          git diff --exit-code -- frontend/src/api/generated/schema.d.ts
+          test -f backend/internal/webui/dist/index.html
+          test ! -d backend/internal/webui/dist/assets
+      - name: Verify OpenAPI Go server and spec are up to date
+        run: |
+          cp openapi/openapi.yaml backend/api/generated/openapi.yaml
+          go -C backend/tools tool oapi-codegen -config ../../openapi/oapi-codegen.yaml -o ../internal/api/generated/api.gen.go ../../openapi/openapi.yaml
+          git diff --exit-code -- backend/internal/api/generated/api.gen.go backend/api/generated/openapi.yaml
       - name: Test backend
         working-directory: backend
         run: |
@@ -99,20 +99,54 @@ jobs:
         with:
           version: v2.15.0
           working-directory: backend
+
+  validate-frontend:
+    name: Validate & Build Frontend
+    needs: [resolve]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Verify OpenAPI TypeScript types are up to date
+        run: |
+          bun run generate:api
+          git diff --exit-code -- frontend/src/api/generated/schema.d.ts
       - name: Test, govern, and build frontend
         working-directory: frontend
         run: bun run check:all
+      - name: Upload built frontend assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+          if-no-files-found: error
 
-  docker-publish:
-    name: Publish Multi-Arch Images to GHCR
-    needs: [resolve, validate]
+  docker-publish-server:
+    name: Publish Multi-Arch Server Image to GHCR
+    needs: [resolve, validate-backend, validate-frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       server_image: ${{ steps.coords.outputs.server_image }}
       server_digest: ${{ steps.build_server.outputs.digest }}
-      updater_image: ${{ steps.coords.outputs.updater_image }}
-      updater_digest: ${{ steps.build_updater.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -128,20 +162,15 @@ jobs:
           set -euo pipefail
           owner_lc="${OWNER_RAW,,}"
           server_image="ghcr.io/${owner_lc}/mergerail"
-          updater_image="ghcr.io/${owner_lc}/mergerail-updater"
           major_minor="${VERSION%.*}"
           if [[ "$CHANNEL" == "stable" ]]; then
             server_tags="${server_image}:${TAG},${server_image}:${VERSION},${server_image}:${major_minor},${server_image}:latest"
-            updater_tags="${updater_image}:${TAG},${updater_image}:${VERSION},${updater_image}:${major_minor},${updater_image}:latest"
           else
             server_tags="${server_image}:${TAG},${server_image}:beta"
-            updater_tags="${updater_image}:${TAG},${updater_image}:beta"
           fi
           {
             echo "server_image=${server_image}"
-            echo "updater_image=${updater_image}"
             echo "server_tags=${server_tags}"
-            echo "updater_tags=${updater_tags}"
           } >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
@@ -167,6 +196,47 @@ jobs:
           cache-from: type=gha,scope=server
           cache-to: type=gha,mode=max,scope=server
 
+  docker-publish-updater:
+    name: Publish Multi-Arch Updater Image to GHCR
+    needs: [resolve, validate-backend, validate-frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      updater_image: ${{ steps.coords.outputs.updater_image }}
+      updater_digest: ${{ steps.build_updater.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+
+      - id: coords
+        env:
+          OWNER_RAW: ${{ github.repository_owner }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+        run: |
+          set -euo pipefail
+          owner_lc="${OWNER_RAW,,}"
+          updater_image="ghcr.io/${owner_lc}/mergerail-updater"
+          major_minor="${VERSION%.*}"
+          if [[ "$CHANNEL" == "stable" ]]; then
+            updater_tags="${updater_image}:${TAG},${updater_image}:${VERSION},${updater_image}:${major_minor},${updater_image}:latest"
+          else
+            updater_tags="${updater_image}:${TAG},${updater_image}:beta"
+          fi
+          {
+            echo "updater_image=${updater_image}"
+            echo "updater_tags=${updater_tags}"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and push updater sidecar multi-arch image
         id: build_updater
         uses: docker/build-push-action@v7
@@ -182,78 +252,128 @@ jobs:
           cache-from: type=gha,scope=updater
           cache-to: type=gha,mode=max,scope=updater
 
-  release-assets:
-    name: Build Binaries, Release Manifest & GitHub Release
-    needs: [resolve, validate, docker-publish]
+  build-binaries:
+    name: Cross-Compile Static Release Binaries
+    needs: [resolve, validate-backend, validate-frontend]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           ref: ${{ needs.resolve.outputs.tag }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
 
-      - name: Build embedded frontend
+      - name: Clear embedded webui dist placeholder
+        run: rm -rf backend/internal/webui/dist/*
+
+      - name: Download built frontend assets
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: backend/internal/webui/dist
+
+      - name: Verify embedded frontend assets
         run: |
-          bun install --frozen-lockfile
-          cd frontend && bun run build
-          rm -rf ../backend/internal/webui/dist/*
-          cp -r dist/. ../backend/internal/webui/dist/
+          test -f backend/internal/webui/dist/index.html
+          test -d backend/internal/webui/dist/assets
 
-      - name: Cross-compile static binaries
+      - name: Cross-compile static binaries in parallel
         env:
           VERSION: ${{ needs.resolve.outputs.tag }}
           VCS_REF: ${{ github.sha }}
           BUILD_TIME: ${{ needs.resolve.outputs.build_time }}
         run: |
           set -euo pipefail
-          mkdir -p dist-release
+          mkdir -p dist-release .tmp-release-builds
+          pids=()
+
           for target in linux/amd64 linux/arm64 darwin/arm64; do
             GOOS="${target%/*}"
             GOARCH="${target#*/}"
-            out="mergeraild_${VERSION}_${GOOS}_${GOARCH}"
             (
-              cd backend
-              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
-                -o "../dist-release/mergeraild" ./cmd/mergeraild
-            )
-            tar -C dist-release -czf "dist-release/${out}.tar.gz" mergeraild
-            rm -f dist-release/mergeraild
+              set -euo pipefail
+              work_dir=".tmp-release-builds/mergeraild_${GOOS}_${GOARCH}"
+              mkdir -p "$work_dir"
+              (
+                cd backend
+                CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+                  -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+                  -o "../${work_dir}/mergeraild" ./cmd/mergeraild
+              )
+              tar -C "$work_dir" -czf "dist-release/mergeraild_${VERSION}_${GOOS}_${GOARCH}.tar.gz" mergeraild
+            ) &
+            pids+=("$!")
           done
+
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             GOOS="${target%/*}"
             GOARCH="${target#*/}"
-            bin_name="mergerail"
-            if [[ "$GOOS" == "windows" ]]; then
-              bin_name="mergerail.exe"
-            fi
             (
-              cd backend
-              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-                -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
-                -o "../dist-release/${bin_name}" ./cmd/mergerail
-            )
-            if [[ "$GOOS" == "windows" ]]; then
-              python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); z.write(sys.argv[2], "mergerail.exe"); z.close()' \
-                "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.zip" \
-                "dist-release/${bin_name}"
-            else
-              tar -C dist-release -czf "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.tar.gz" "${bin_name}"
-            fi
-            rm -f "dist-release/${bin_name}"
+              set -euo pipefail
+              work_dir=".tmp-release-builds/mergerail_${GOOS}_${GOARCH}"
+              mkdir -p "$work_dir"
+              bin_name="mergerail"
+              if [[ "$GOOS" == "windows" ]]; then
+                bin_name="mergerail.exe"
+              fi
+              (
+                cd backend
+                CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+                  -ldflags="-s -w -X main.version=${VERSION} -X main.gitCommit=${VCS_REF} -X main.buildTime=${BUILD_TIME}" \
+                  -o "../${work_dir}/${bin_name}" ./cmd/mergerail
+              )
+              if [[ "$GOOS" == "windows" ]]; then
+                python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); z.write(sys.argv[2], "mergerail.exe"); z.close()' \
+                  "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.zip" \
+                  "${work_dir}/${bin_name}"
+              else
+                tar -C "$work_dir" -czf "dist-release/mergerail_${VERSION}_${GOOS}_${GOARCH}.tar.gz" "${bin_name}"
+              fi
+            ) &
+            pids+=("$!")
           done
-          (cd dist-release && sha256sum *.tar.gz *.zip > SHA256SUMS.txt)
+
+          failed=0
+          for pid in "${pids[@]}"; do
+            if ! wait "$pid"; then
+              failed=1
+            fi
+          done
+          rm -rf .tmp-release-builds
+          if [[ "$failed" -ne 0 ]]; then
+            echo "::error::One or more cross-compilation targets failed."
+            exit 1
+          fi
+
+          (cd dist-release && LC_ALL=C sha256sum -- *.tar.gz *.zip > SHA256SUMS.txt)
+
+      - name: Upload compiled release binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-release
+          path: dist-release
+          retention-days: 1
+          if-no-files-found: error
+
+  publish-github-release:
+    name: Publish GitHub Release & Manifest
+    needs: [resolve, docker-publish-server, docker-publish-updater, build-binaries]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.resolve.outputs.tag }}
+
+      - name: Download compiled release binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-release
+          path: dist-release
 
       - name: Generate signed release-manifest.json
         env:
@@ -261,10 +381,10 @@ jobs:
           VERSION: ${{ needs.resolve.outputs.version }}
           CHANNEL: ${{ needs.resolve.outputs.channel }}
           BUILD_TIME: ${{ needs.resolve.outputs.build_time }}
-          SERVER_IMAGE: ${{ needs.docker-publish.outputs.server_image }}
-          SERVER_DIGEST: ${{ needs.docker-publish.outputs.server_digest }}
-          UPDATER_IMAGE: ${{ needs.docker-publish.outputs.updater_image }}
-          UPDATER_DIGEST: ${{ needs.docker-publish.outputs.updater_digest }}
+          SERVER_IMAGE: ${{ needs.docker-publish-server.outputs.server_image }}
+          SERVER_DIGEST: ${{ needs.docker-publish-server.outputs.server_digest }}
+          UPDATER_IMAGE: ${{ needs.docker-publish-updater.outputs.updater_image }}
+          UPDATER_DIGEST: ${{ needs.docker-publish-updater.outputs.updater_digest }}
         run: |
           set -euo pipefail
           jq -n \
