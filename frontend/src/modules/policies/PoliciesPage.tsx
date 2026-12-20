@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronDown, ChevronRight, Cpu, FolderCog, Layers, Pencil, Plus, RefreshCw, Save, Sliders, Trash2, Wrench } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Cpu, FolderCog, Layers, Pencil, Plus, RefreshCw, Save, Sliders, Trash2, Wrench } from 'lucide-react'
 import { api, type GlobalPolicy, type RepoOverride, type RunnerPool } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
+import { AppCollapsible } from '@/components/ui/collapsible'
 import { AppSelect, ConfirmDialog, EmptyState, Input, Label, PageHeader, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
+import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -90,6 +92,7 @@ export function PoliciesPage() {
   const [explicitChecksText, setExplicitChecksText] = useState('')
   const [priorityWeightsText, setPriorityWeightsText] = useState('')
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const advancedTriggerRef = useRef<HTMLButtonElement | null>(null)
 
   // Pool editor state
   const [poolName, setPoolName] = useState('')
@@ -678,6 +681,7 @@ export function PoliciesPage() {
                 icon={Wrench}
                 actions={
                   <Button
+                    ref={advancedTriggerRef}
                     type="button"
                     size="sm"
                     variant="outline"
@@ -685,13 +689,12 @@ export function PoliciesPage() {
                     aria-expanded={advancedOpen}
                     onClick={() => setAdvancedOpen((v) => !v)}
                   >
-                    {advancedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    <ChevronDown className={cn('h-3.5 w-3.5 transition-transform duration-[var(--app-motion-ui)] ease-[var(--app-motion-easing)]', advancedOpen && 'rotate-180')} />
                     <span>{advancedOpen ? t.policies.advancedCollapse : t.policies.advancedExpand}</span>
                   </Button>
                 }
               >
-                {advancedOpen && (
-                  <div className="space-y-4" data-testid="advanced-policy-fields">
+                <AppCollapsible open={advancedOpen} triggerRef={advancedTriggerRef} testId="advanced-policy-fields" innerClassName="space-y-4">
                     <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
                       <div className="min-w-0 space-y-1">
                         <div className="text-sm font-medium text-[var(--app-fg)]">
@@ -777,8 +780,7 @@ export function PoliciesPage() {
                         <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.priorityWeightsHint}</p>
                       </div>
                     </div>
-                  </div>
-                )}
+                </AppCollapsible>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-5 border-t border-[var(--app-border)]">
                   <div className="flex flex-wrap items-center gap-2">

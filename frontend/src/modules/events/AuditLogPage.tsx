@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ScrollText } from 'lucide-react'
 import { api, type AuditEvent } from '@/api/client'
 import {
@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { AppSelect, EmptyState, Input, PageHeader } from '@/components/ui/controls'
 import { ALL_EVENT_KINDS, getEventMeta } from '@/lib/eventMeta'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import { formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
+import { cn, formatDateTime, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -56,7 +56,7 @@ export function AuditLogPage() {
   )
 
   const eventsPollMs = useAdaptiveRefetchInterval(8000)
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isPlaceholderData, isError, refetch } = useQuery({
     queryKey: ['events', repoFilter, kindFilter, validPR ?? 0, page, pageSize],
     queryFn: () =>
       api.listEvents({
@@ -66,6 +66,7 @@ export function AuditLogPage() {
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
+    placeholderData: keepPreviousData,
     refetchInterval: eventsPollMs,
   })
 
@@ -207,7 +208,8 @@ export function AuditLogPage() {
           />
         }
       >
-        <AppDataTable
+        <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
+          <AppDataTable
           columns={columns}
           columnSettings={columnSettings}
           rows={events}
@@ -274,6 +276,7 @@ export function AuditLogPage() {
               }),
           }}
         />
+        </div>
       </AppListPanel>
     </div>
   )

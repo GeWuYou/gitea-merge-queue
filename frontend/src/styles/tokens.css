@@ -23,7 +23,15 @@
   --app-radius-surface: 0.75rem;
   --app-radius-lg: 1rem;
   --app-motion-duration: 180ms;
+  --app-motion-fast: 90ms;
+  --app-motion-ui: 160ms;
+  --app-motion-panel: 200ms;
+  --app-motion-emphasis: 250ms;
+  --app-motion-color: 240ms;
   --app-motion-easing: cubic-bezier(0.16, 1, 0.3, 1);
+  --app-motion-easing-exit: cubic-bezier(0.4, 0, 1, 1);
+  --app-motion-press-scale: 0.97;
+  --app-motion-hover-lift: -0.125rem;
 
   /* Light Mode Surfaces (Airy Aruhaia Baseline) */
   --app-bg: #f6f7fb;
