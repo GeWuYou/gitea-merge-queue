@@ -35,6 +35,11 @@ export type LinkRepoResponse = components['schemas']['LinkRepoResponse']
 export type SyncLabelsResponse = components['schemas']['SyncLabelsResponse']
 export type AuditEvent = components['schemas']['AuditEvent']
 export type AuditEventListResponse = components['schemas']['AuditEventListResponse']
+export type SecurityAuditCategory = components['schemas']['SecurityAuditCategory']
+export type SecurityAuditResult = components['schemas']['SecurityAuditResult']
+export type SecurityAuditActorType = components['schemas']['SecurityAuditActorType']
+export type SecurityAuditLog = components['schemas']['SecurityAuditLog']
+export type SecurityAuditListResponse = components['schemas']['SecurityAuditListResponse']
 export type AuthStatusResponse = components['schemas']['AuthStatusResponse']
 export type LoginResponse = components['schemas']['LoginResponse']
 export type UserRole = components['schemas']['UserRole']
@@ -346,6 +351,15 @@ async function request<T>(path: string, init?: RequestInit, allowRefresh = true)
   return parseResponse<T>(res)
 }
 
+function buildQuery(params?: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(params ?? {})) {
+    if (v !== undefined && v !== '') qs.set(k, String(v))
+  }
+  const s = qs.toString()
+  return s ? `?${s}` : ''
+}
+
 export const api = {
   getHealth: () => request<HealthResponse>('/api/v1/health', undefined, false),
   getReady: () => request<ReadyResponse>('/api/v1/ready', undefined, false),
@@ -460,37 +474,21 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  getDiagnosticBrief: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string }) => {
-    const qs = new URLSearchParams()
-    if (params?.window) qs.set('window', params.window)
-    if (params?.repo) qs.set('repo', params.repo)
-    const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return request<DiagnosticBriefResponse>(`/api/v1/diagnostics/brief${suffix}`)
-  },
+  getDiagnosticBrief: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string }) =>
+    request<DiagnosticBriefResponse>(`/api/v1/diagnostics/brief${buildQuery(params)}`),
   getOverview: () => request<OverviewResponse>('/api/v1/overview'),
-  getAnalytics: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string; tzOffsetMin?: number }) => {
-    const qs = new URLSearchParams()
-    if (params?.window) qs.set('window', params.window)
-    if (params?.repo) qs.set('repo', params.repo)
-    if (params?.tzOffsetMin !== undefined) qs.set('tz_offset_min', String(params.tzOffsetMin))
-    const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return request<AnalyticsResponse>(`/api/v1/analytics${suffix}`)
-  },
+  getAnalytics: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string; tzOffsetMin?: number }) =>
+    request<AnalyticsResponse>(
+      `/api/v1/analytics${buildQuery({ window: params?.window, repo: params?.repo, tz_offset_min: params?.tzOffsetMin })}`,
+    ),
   listQueues: () => request<QueueListResponse>('/api/v1/queues'),
   getQueueItemDiagnostics: (owner: string, repo: string, pr: number, attemptId?: number, signal?: AbortSignal) =>
     request<QueueItemDiagnostics>(
       `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/diagnostics${attemptId === undefined ? '' : `?attempt_id=${attemptId}`}`,
       { signal },
     ),
-  listQueueHistory: (params?: { repo?: string; state?: string; limit?: number; offset?: number }) => {
-    const qs = new URLSearchParams()
-    if (params?.repo) qs.set('repo', params.repo)
-    if (params?.state) qs.set('state', params.state)
-    if (params?.limit) qs.set('limit', String(params.limit))
-    if (params?.offset) qs.set('offset', String(params.offset))
-    const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return request<QueueHistoryResponse>(`/api/v1/queues/history${suffix}`)
-  },
+  listQueueHistory: (params?: { repo?: string; state?: string; limit?: number; offset?: number }) =>
+    request<QueueHistoryResponse>(`/api/v1/queues/history${buildQuery(params)}`),
   reconcileAll: () =>
     request<ActionResult>('/api/v1/queues/reconcile-all', {
       method: 'POST',
@@ -583,16 +581,19 @@ export const api = {
       { method: 'POST' },
     ),
 
-  listEvents: (params?: { repo?: string; pr?: number; kind?: string; limit?: number; offset?: number }) => {
-    const qs = new URLSearchParams()
-    if (params?.repo) qs.set('repo', params.repo)
-    if (params?.pr) qs.set('pr', String(params.pr))
-    if (params?.kind) qs.set('kind', params.kind)
-    if (params?.limit) qs.set('limit', String(params.limit))
-    if (params?.offset) qs.set('offset', String(params.offset))
-    const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return request<AuditEventListResponse>(`/api/v1/events${suffix}`)
-  },
+  listEvents: (params?: { repo?: string; pr?: number; kind?: string; since?: string; until?: string; limit?: number; offset?: number }) =>
+    request<AuditEventListResponse>(`/api/v1/events${buildQuery(params)}`),
+  getSecurityAuditLogs: (params?: {
+    category?: SecurityAuditCategory
+    action?: string
+    result?: SecurityAuditResult
+    actor?: string
+    q?: string
+    since?: string
+    until?: string
+    limit?: number
+    offset?: number
+  }) => request<SecurityAuditListResponse>(`/api/v1/audit-logs${buildQuery(params)}`),
 
   getSystemUpdate: () => request<UpdateInfoResponse>('/api/v1/system/update'),
   checkSystemUpdate: () => request<UpdateInfoResponse>('/api/v1/system/update/check', { method: 'POST' }),

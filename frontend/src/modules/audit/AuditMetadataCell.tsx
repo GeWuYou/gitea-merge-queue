@@ -1,0 +1,66 @@
+import { useRef, useState } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { AppCollapsible } from '@/components/ui/collapsible'
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
+
+interface AuditMetadataCellProps {
+  id: number
+  summary: string
+  metadataJson?: string
+}
+
+function parseNonEmptyMetadata(raw?: string): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed === '{}') return null
+  try {
+    const parsed = JSON.parse(trimmed) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length === 0) {
+      return null
+    }
+    return JSON.stringify(parsed, null, 2)
+  } catch {
+    return trimmed
+  }
+}
+
+export function AuditMetadataCell({ id, summary, metadataJson }: AuditMetadataCellProps) {
+  const locale = useUIStore((s) => s.locale)
+  const t = getMessages(locale)
+  const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const formatted = parseNonEmptyMetadata(metadataJson)
+
+  return (
+    <div className="space-y-1.5 min-w-0">
+      <p className="text-sm text-[var(--app-fg)] leading-relaxed break-words">{summary}</p>
+      {formatted && (
+        <div>
+          <button
+            ref={triggerRef}
+            type="button"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-expanded={open}
+            aria-controls={`audit-meta-${id}`}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--app-primary-text)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
+          >
+            {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            <span>{open ? t.audit.hideMetadata : t.audit.showMetadata}</span>
+          </button>
+          <AppCollapsible
+            open={open}
+            triggerRef={triggerRef}
+            id={`audit-meta-${id}`}
+            testId={`audit-meta-collapsible-${id}`}
+            innerClassName="pt-1.5"
+          >
+            <pre className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 p-2.5 font-mono text-[11px] leading-relaxed text-[var(--app-fg-muted)] overflow-x-auto max-w-full whitespace-pre-wrap break-all">
+              {formatted}
+            </pre>
+          </AppCollapsible>
+        </div>
+      )}
+    </div>
+  )
+}

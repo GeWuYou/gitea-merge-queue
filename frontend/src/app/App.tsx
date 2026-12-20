@@ -24,6 +24,9 @@ const ReposPage = lazy(() =>
 const AuditLogPage = lazy(() =>
   import('@/modules/events/AuditLogPage').then((m) => ({ default: m.AuditLogPage })),
 )
+const SecurityAuditPage = lazy(() =>
+  import('@/modules/audit/SecurityAuditPage').then((m) => ({ default: m.SecurityAuditPage })),
+)
 const AccessControlPage = lazy(() =>
   import('@/modules/access/AccessControlPage').then((m) => ({ default: m.AccessControlPage })),
 )
@@ -136,6 +139,7 @@ function AppContent() {
           <Route path="/repos" element={<LazyRoute><ReposPage /></LazyRoute>} />
           <Route path="/events" element={<LazyRoute><AuditLogPage /></LazyRoute>} />
           <Route path="/access" element={<LazyRoute><AccessControlPage /></LazyRoute>} />
+          <Route path="/audit" element={<LazyRoute><SecurityAuditPage /></LazyRoute>} />
           <Route path="/settings" element={<LazyRoute><SettingsPage /></LazyRoute>} />
           <Route path="/auth/cli" element={<LazyRoute><CliAuthorizePage /></LazyRoute>} />
           <Route path="/cli/authorize/:requestId" element={<LazyRoute><CliAuthorizePage /></LazyRoute>} />

@@ -614,6 +614,17 @@ export function SettingsPage() {
                         onChange={(e) => setForm({ ...form, audit_retention_days: Number(e.target.value) })}
                       />
                     </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="settings-sec-audit-retention">{t.settings.maintenance.securityAuditRetentionDays}</Label>
+                      <Input
+                        id="settings-sec-audit-retention"
+                        type="number"
+                        min={7}
+                        max={3650}
+                        value={form.security_audit_retention_days}
+                        onChange={(e) => setForm({ ...form, security_audit_retention_days: Number(e.target.value) })}
+                      />
+                    </div>
                   </div>
                 </DomainCard>
 
