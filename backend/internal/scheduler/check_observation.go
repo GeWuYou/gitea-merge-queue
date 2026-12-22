@@ -27,14 +27,17 @@ func observeChecks(previous domain.CIObservation, evaluation CheckEvaluation, he
 		since = previous.Since
 	}
 	return domain.CIObservation{
-		Reason:        reason,
-		HeadSHA:       headSHA,
-		BaseSHA:       baseSHA,
-		Summary:       evaluation.Summary,
-		SummaryKey:    evaluation.SummaryKey,
-		SummaryParams: domain.CloneMessageParams(evaluation.SummaryParams),
-		URL:           evaluation.URL,
-		Since:         since,
-		ObservedAt:    now,
+		Reason:           reason,
+		HeadSHA:          headSHA,
+		BaseSHA:          baseSHA,
+		Summary:          evaluation.Summary,
+		SummaryKey:       evaluation.SummaryKey,
+		SummaryParams:    domain.CloneMessageParams(evaluation.SummaryParams),
+		URL:              evaluation.URL,
+		FailedJobs:       cloneFailedJobs(evaluation.FailedJobs),
+		WaitingForRunner: evaluation.WaitingForRunner,
+		QueueWaitSec:     evaluation.QueueWaitSec,
+		Since:            since,
+		ObservedAt:       now,
 	}
 }

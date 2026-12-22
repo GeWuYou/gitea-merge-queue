@@ -257,6 +257,25 @@ func (b *mcpBackend) RetryPR(ctx context.Context, owner, repo string, pr int) (g
 	}
 }
 
+func (b *mcpBackend) RerunFailedPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error) {
+	resp, err := b.srv.RerunFailedQueueItem(ctx, generated.RerunFailedQueueItemRequestObject{Owner: owner, Repo: repo, Pr: pr})
+	if err != nil {
+		return generated.ActionResult{}, formatMCPBackendErr(err)
+	}
+	switch r := resp.(type) {
+	case generated.RerunFailedQueueItem200JSONResponse:
+		return generated.ActionResult(r), nil
+	case generated.RerunFailedQueueItem400JSONResponse:
+		return generated.ActionResult{}, fmt.Errorf("400 bad request (%s): %s", r.Code, r.Message)
+	case generated.RerunFailedQueueItem404JSONResponse:
+		return generated.ActionResult{}, fmt.Errorf("404 not found (%s): %s", r.Code, r.Message)
+	case generated.RerunFailedQueueItem409JSONResponse:
+		return generated.ActionResult{}, fmt.Errorf("409 conflict (%s): %s", r.Code, r.Message)
+	default:
+		return generated.ActionResult{}, fmt.Errorf("unexpected response type %T", resp)
+	}
+}
+
 func (b *mcpBackend) PromotePR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error) {
 	resp, err := b.srv.PromoteQueueItem(ctx, generated.PromoteQueueItemRequestObject{Owner: owner, Repo: repo, Pr: pr})
 	if err != nil {

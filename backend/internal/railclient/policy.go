@@ -12,48 +12,58 @@ import (
 
 // PolicyPatch describes partial updates applied to GlobalPolicy via read-modify-write CAS.
 type PolicyPatch struct {
-	Enabled                *bool
-	DryRun                 *bool
-	EnrollmentMode         *string
-	MergeMethod            *string
-	UpdateStyle            *string
-	DeleteBranchAfterMerge *string
-	OnActivePush           *string
-	CancelSupersededMainCI *bool
-	CancelQueuedPRCI       *bool
-	BatchEnabled           *bool
-	BatchMaxSize           *int
-	BatchMinWaitSec        *int
-	BatchFallbackStrategy  *string
-	BatchCommitStyle       *string
-	SpeculativeDepth       *int
-	Naming                 *generated.NamingTemplates
-	RepoAllowlist          *[]string
-	RepoDenylist           *[]string
+	Enabled                   *bool
+	DryRun                    *bool
+	EnrollmentMode            *string
+	MergeMethod               *string
+	UpdateStyle               *string
+	DeleteBranchAfterMerge    *string
+	OnActivePush              *string
+	CIQueueWaitTimeoutMin     *int
+	CIEarlyFailFast           *bool
+	CIFlakyRetryMax           *int
+	CIFlakyRetryMaxFailedJobs *int
+	CIFlakyRetryJobPatterns   *[]string
+	CancelSupersededMainCI    *bool
+	CancelQueuedPRCI          *bool
+	BatchEnabled              *bool
+	BatchMaxSize              *int
+	BatchMinWaitSec           *int
+	BatchFallbackStrategy     *string
+	BatchCommitStyle          *string
+	SpeculativeDepth          *int
+	Naming                    *generated.NamingTemplates
+	RepoAllowlist             *[]string
+	RepoDenylist              *[]string
 }
 
 // RepoOverridePatch describes partial updates applied to a repository policy override.
 type RepoOverridePatch struct {
-	Paused                  *bool
-	DryRun                  *bool
-	EnrollmentMode          *string
-	MergeMethod             *string
-	UpdateStyle             *string
-	DeleteBranchAfterMerge  *string
-	RequiredChecksMode      *string
-	ExplicitRequiredChecks  *[]string
-	OnActivePush            *string
-	CITimeoutMin            *int
-	CancelSupersededMainCI  *bool
-	CancelQueuedPRCI        *bool
-	SupersededMainWorkflows *[]string
-	BatchEnabled            *bool
-	BatchMaxSize            *int
-	BatchMinWaitSec         *int
-	BatchFallbackStrategy   *string
-	BatchCommitStyle        *string
-	SpeculativeDepth        *int
-	Naming                  *generated.NamingTemplates
+	Paused                    *bool
+	DryRun                    *bool
+	EnrollmentMode            *string
+	MergeMethod               *string
+	UpdateStyle               *string
+	DeleteBranchAfterMerge    *string
+	RequiredChecksMode        *string
+	ExplicitRequiredChecks    *[]string
+	OnActivePush              *string
+	CITimeoutMin              *int
+	CIQueueWaitTimeoutMin     *int
+	CIEarlyFailFast           *bool
+	CIFlakyRetryMax           *int
+	CIFlakyRetryMaxFailedJobs *int
+	CIFlakyRetryJobPatterns   *[]string
+	CancelSupersededMainCI    *bool
+	CancelQueuedPRCI          *bool
+	SupersededMainWorkflows   *[]string
+	BatchEnabled              *bool
+	BatchMaxSize              *int
+	BatchMinWaitSec           *int
+	BatchFallbackStrategy     *string
+	BatchCommitStyle          *string
+	SpeculativeDepth          *int
+	Naming                    *generated.NamingTemplates
 }
 
 // PatchGlobalPolicy fetches the current GlobalPolicy, applies non-nil fields from patch,
@@ -108,6 +118,11 @@ func applyGlobalPolicyCorePatch(cur *generated.GlobalPolicy, patch PolicyPatch) 
 		v := *patch.CancelQueuedPRCI
 		cur.CancelQueuedPrCi = &v
 	}
+	copyPtr(&cur.CiQueueWaitTimeoutMin, patch.CIQueueWaitTimeoutMin)
+	copyPtr(&cur.CiEarlyFailFast, patch.CIEarlyFailFast)
+	copyPtr(&cur.CiFlakyRetryMax, patch.CIFlakyRetryMax)
+	copyPtr(&cur.CiFlakyRetryMaxFailedJobs, patch.CIFlakyRetryMaxFailedJobs)
+	copySlicePtr(&cur.CiFlakyRetryJobPatterns, patch.CIFlakyRetryJobPatterns)
 }
 
 func applyGlobalPolicyBatchPatch(cur *generated.GlobalPolicy, patch PolicyPatch) {
@@ -191,6 +206,11 @@ func applyRepoOverrideCorePatch(cur *generated.RepoOverride, patch RepoOverrideP
 	copySlicePtr(&cur.ExplicitRequiredChecks, patch.ExplicitRequiredChecks)
 	copyPtr(&cur.OnActivePush, patch.OnActivePush)
 	copyPtr(&cur.CiTimeoutMin, patch.CITimeoutMin)
+	copyPtr(&cur.CiQueueWaitTimeoutMin, patch.CIQueueWaitTimeoutMin)
+	copyPtr(&cur.CiEarlyFailFast, patch.CIEarlyFailFast)
+	copyPtr(&cur.CiFlakyRetryMax, patch.CIFlakyRetryMax)
+	copyPtr(&cur.CiFlakyRetryMaxFailedJobs, patch.CIFlakyRetryMaxFailedJobs)
+	copySlicePtr(&cur.CiFlakyRetryJobPatterns, patch.CIFlakyRetryJobPatterns)
 	copyPtr(&cur.CancelSupersededMainCi, patch.CancelSupersededMainCI)
 	copyPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
 	copySlicePtr(&cur.SupersededMainWorkflows, patch.SupersededMainWorkflows)

@@ -32,6 +32,8 @@ const QUEUE_EVENT_TONES = {
   conflict_auto_resolve: 'warning',
   conflict_resolved: 'success',
   ci_passed: 'success',
+  ci_flaky_retried: 'warning',
+  ci_early_fail_fast: 'danger',
   merged: 'success',
   merge_reconciled: 'success',
   merged_externally: 'neutral',

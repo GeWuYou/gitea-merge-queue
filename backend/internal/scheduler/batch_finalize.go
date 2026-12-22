@@ -418,6 +418,10 @@ func (e *Engine) fallbackSingleMemberBatch(
 	}
 	if it, ok := itemByPR[batch.MemberPRs[0]]; ok && it.BatchID == batch.ID {
 		it.BatchID = ""
+		if len(batch.CIObservation.FailedJobs) > 0 {
+			it.CIObservation = batch.CIObservation
+			it.CIObservation.HeadSHA = it.HeadSHA
+		}
 		if !e.eject(ctx, owner, repo, eff, it, category, reason, ciURL) {
 			return
 		}
@@ -481,17 +485,6 @@ func (e *Engine) postBatchFallbackComment(
 	if eff.DryRun {
 		return
 	}
-	ref, prs := domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs)
-	header := fmt.Sprintf("⚠️ **MergeRail Candidate %s Failed** (%s)\n\n- **Reason**: %s", ref, prs, reason)
-	footer := "\n\nAutomatically falling back to **individual serial verification** to isolate the failing PR."
-	if isTimeout {
-		header = fmt.Sprintf("⏱️ **MergeRail Candidate %s Timed Out** (%s)\n\n- **Reason**: %s", ref, prs, reason)
-		footer = "\n\nRequeuing members for a fresh batch retry without bisecting."
-	} else if useBisect {
-		footer = fmt.Sprintf("\n\nAutomatically falling back to **smaller bisect sub-batches (size=%d)** to isolate the failing PR.", len(batch.MemberPRs)/2)
-	}
-	if publicCIURL := e.publicForgeURL(ciURL); publicCIURL != "" {
-		header += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
-	}
-	_ = e.forge.CreateIssueComment(ctx, owner, repo, prNum, header+footer)
+	body := formatBatchFallbackComment(batch, isTimeout, useBisect, reason, e.publicForgeURL(ciURL), e.publicForgeURL)
+	_ = e.forge.CreateIssueComment(ctx, owner, repo, prNum, body)
 }

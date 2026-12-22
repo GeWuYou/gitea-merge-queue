@@ -31,6 +31,12 @@ type CheckEvaluation struct {
 	SummaryKey         string
 	SummaryParams      map[string]string
 	URL                string
+	RunID              int64
+	WaitingForRunner   bool
+	QueueWaitSec       int
+	ExecStartedAt      time.Time
+	FailedJobs         []domain.FailedJobSummary
+	EarlyFailFast      bool
 	AwaitingAppearance bool
 	EvidenceIncomplete bool
 }
@@ -138,7 +144,8 @@ func findFailedActionRun(prRuns []forge.ActionRun) (CheckEvaluation, bool) {
 					"path":       r.Path,
 					"conclusion": r.Conclusion,
 				},
-				URL: r.HTMLURL,
+				URL:   r.HTMLURL,
+				RunID: r.ID,
 			}, true
 		}
 	}
@@ -226,7 +233,8 @@ func evaluateRequiredContextChecks(
 					"run":    strconv.FormatInt(r.RunNumber, 10),
 					"status": r.Status,
 				},
-				URL: r.HTMLURL,
+				URL:   r.HTMLURL,
+				RunID: r.ID,
 			}
 		}
 	}
@@ -334,7 +342,8 @@ func evaluateFallbackActionRuns(prRuns []forge.ActionRun) (CheckEvaluation, bool
 					"run":    strconv.FormatInt(r.RunNumber, 10),
 					"status": r.Status,
 				},
-				URL: r.HTMLURL,
+				URL:   r.HTMLURL,
+				RunID: r.ID,
 			}, true, lastURL
 		}
 		if !strings.EqualFold(r.Conclusion, "success") {
@@ -346,7 +355,8 @@ func evaluateFallbackActionRuns(prRuns []forge.ActionRun) (CheckEvaluation, bool
 					"run":        strconv.FormatInt(r.RunNumber, 10),
 					"conclusion": r.Conclusion,
 				},
-				URL: r.HTMLURL,
+				URL:   r.HTMLURL,
+				RunID: r.ID,
 			}, true, lastURL
 		}
 	}

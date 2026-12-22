@@ -321,6 +321,7 @@ func verifyStatusAgainstRuns(
 				SummaryKey:    "ci.required_check_failed",
 				SummaryParams: map[string]string{"check": pattern},
 				URL:           st.TargetURL,
+				RunID:         run.ID,
 			}, "", true, false, nil
 		}
 		if strings.EqualFold(st.Status, "success") && run.Status == "completed" && run.Conclusion == "success" {
@@ -338,6 +339,7 @@ func verifyStatusAgainstRuns(
 			SummaryKey:    "ci.waiting_verified_actions_run",
 			SummaryParams: map[string]string{"check": pattern},
 			URL:           run.HTMLURL,
+			RunID:         run.ID,
 		}, "", true, false, nil
 	}
 	return CheckEvaluation{}, "", false, false, nil

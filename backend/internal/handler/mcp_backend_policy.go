@@ -82,6 +82,11 @@ func applyMCPGlobalPolicyCorePatch(cur *generated.GlobalPolicy, patch railclient
 		cur.CancelSupersededMainCi = *patch.CancelSupersededMainCI
 	}
 	copyMCPPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
+	copyMCPPtr(&cur.CiQueueWaitTimeoutMin, patch.CIQueueWaitTimeoutMin)
+	copyMCPPtr(&cur.CiEarlyFailFast, patch.CIEarlyFailFast)
+	copyMCPPtr(&cur.CiFlakyRetryMax, patch.CIFlakyRetryMax)
+	copyMCPPtr(&cur.CiFlakyRetryMaxFailedJobs, patch.CIFlakyRetryMaxFailedJobs)
+	copyMCPSlicePtr(&cur.CiFlakyRetryJobPatterns, patch.CIFlakyRetryJobPatterns)
 }
 
 func applyMCPGlobalPolicyBatchPatch(cur *generated.GlobalPolicy, patch railclient.PolicyPatch) {
@@ -158,6 +163,11 @@ func applyMCPRepoOverridePatch(cur *generated.RepoOverride, patch railclient.Rep
 	copyMCPSlicePtr(&cur.ExplicitRequiredChecks, patch.ExplicitRequiredChecks)
 	copyMCPPtr(&cur.OnActivePush, patch.OnActivePush)
 	copyMCPPtr(&cur.CiTimeoutMin, patch.CITimeoutMin)
+	copyMCPPtr(&cur.CiQueueWaitTimeoutMin, patch.CIQueueWaitTimeoutMin)
+	copyMCPPtr(&cur.CiEarlyFailFast, patch.CIEarlyFailFast)
+	copyMCPPtr(&cur.CiFlakyRetryMax, patch.CIFlakyRetryMax)
+	copyMCPPtr(&cur.CiFlakyRetryMaxFailedJobs, patch.CIFlakyRetryMaxFailedJobs)
+	copyMCPSlicePtr(&cur.CiFlakyRetryJobPatterns, patch.CIFlakyRetryJobPatterns)
 	copyMCPPtr(&cur.CancelSupersededMainCi, patch.CancelSupersededMainCI)
 	copyMCPPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
 	copyMCPSlicePtr(&cur.SupersededMainWorkflows, patch.SupersededMainWorkflows)

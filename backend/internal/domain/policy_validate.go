@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -37,6 +38,8 @@ func validateGlobalPolicyBounds(p GlobalPolicy) error {
 		{"max_active_push_retries", p.MaxActivePushRetries, 0, 20},
 		{"ci_appear_timeout_sec", p.CIAppearTimeoutSec, 10, 1800},
 		{"ci_timeout_min", p.CITimeoutMin, 1, 360},
+		{"ci_queue_wait_timeout_min", p.CIQueueWaitTimeoutMin, 0, 1440},
+		{"ci_flaky_retry_max", p.CIFlakyRetryMax, 0, 3},
 		{"reconcile_active_sec", p.ReconcileActiveSec, 3, 300},
 		{"reconcile_idle_sec", p.ReconcileIdleSec, 15, 3600},
 		{"batch_min_wait_sec", p.BatchMinWaitSec, 0, 300},
@@ -45,6 +48,14 @@ func validateGlobalPolicyBounds(p GlobalPolicy) error {
 		if err := validateIntRange(b.name, b.val, b.minV, b.maxV); err != nil {
 			return err
 		}
+	}
+	if p.CIFlakyRetryMaxFailedJobs != 0 {
+		if err := validateIntRange("ci_flaky_retry_max_failed_jobs", p.CIFlakyRetryMaxFailedJobs, 1, 5); err != nil {
+			return err
+		}
+	}
+	if err := validateJobPatterns("ci_flaky_retry_job_patterns", p.CIFlakyRetryJobPatterns); err != nil {
+		return err
 	}
 	if p.BatchMaxSize != 0 {
 		if err := validateIntRange("batch_max_size", p.BatchMaxSize, 2, 10); err != nil {
@@ -58,25 +69,30 @@ func validateGlobalPolicyBounds(p GlobalPolicy) error {
 }
 
 func validateRepoOverrideBounds(o RepoOverride) error {
-	if o.CITimeoutMin != nil {
-		if err := validateIntRange("ci_timeout_min", *o.CITimeoutMin, 1, 360); err != nil {
-			return err
+	intChecks := []struct {
+		name      string
+		val       *int
+		minV, max int
+	}{
+		{"ci_timeout_min", o.CITimeoutMin, 1, 360},
+		{"ci_queue_wait_timeout_min", o.CIQueueWaitTimeoutMin, 0, 1440},
+		{"ci_flaky_retry_max", o.CIFlakyRetryMax, 0, 3},
+		{"ci_flaky_retry_max_failed_jobs", o.CIFlakyRetryMaxFailedJobs, 1, 5},
+		{"batch_max_size", o.BatchMaxSize, 2, 10},
+		{"batch_min_wait_sec", o.BatchMinWaitSec, 0, 300},
+	}
+	for _, c := range intChecks {
+		if c.val != nil {
+			if err := validateIntRange(c.name, *c.val, c.minV, c.max); err != nil {
+				return err
+			}
 		}
 	}
-	if o.BatchMaxSize != nil {
-		if err := validateIntRange("batch_max_size", *o.BatchMaxSize, 2, 10); err != nil {
-			return err
-		}
-	}
-	if o.BatchMinWaitSec != nil {
-		if err := validateIntRange("batch_min_wait_sec", *o.BatchMinWaitSec, 0, 300); err != nil {
-			return err
-		}
+	if err := validateJobPatterns("ci_flaky_retry_job_patterns", o.CIFlakyRetryJobPatterns); err != nil {
+		return err
 	}
 	if o.SpeculativeDepth != nil {
-		if err := validateSpeculativeDepthPtr(*o.SpeculativeDepth); err != nil {
-			return err
-		}
+		return validateSpeculativeDepthPtr(*o.SpeculativeDepth)
 	}
 	return nil
 }
@@ -139,6 +155,19 @@ func validateRequiredChecksMode(v string, allowEmpty bool) error {
 	default:
 		return fmt.Errorf("%w: invalid required_checks_mode %q", ErrInvalidPolicy, v)
 	}
+}
+
+func validateJobPatterns(name string, patterns []string) error {
+	for _, raw := range patterns {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			continue
+		}
+		if _, err := path.Match(strings.ToLower(p), ""); err != nil {
+			return fmt.Errorf("%w: invalid %s glob %q: %w", ErrInvalidPolicy, name, raw, err)
+		}
+	}
+	return nil
 }
 
 func validateOnActivePush(v string, allowEmpty bool) error {

@@ -132,10 +132,14 @@ func (s *Server) explainTerminal(item domain.QueueItem, out *generated.QueueItem
 				msgKey = obs.SummaryKey
 				msgParams = domain.CloneMessageParams(obs.SummaryParams)
 				link = s.diagnosticURL(obs.URL)
+				s.attachFailedJobs(obs.FailedJobs, out)
 			} else {
 				msg = "The recorded ejection was classified as " + string(item.EjectCategory) + "."
 				msgKey = "diag.ejection_classified"
 				msgParams = map[string]string{"eject_category": string(item.EjectCategory)}
+				if len(item.CIObservation.FailedJobs) > 0 && strings.EqualFold(item.CIObservation.HeadSHA, item.HeadSHA) {
+					s.attachFailedJobs(item.CIObservation.FailedJobs, out)
+				}
 			}
 		}
 	}
@@ -190,8 +194,30 @@ func (s *Server) explainCI(
 		out.NextAction = generated.InspectCi
 		out.ObservedAt = obs.ObservedAt
 		out.Since = timePtrOrNil(obs.Since)
+		if obs.WaitingForRunner {
+			out.WaitingForRunner = boolPtr(true)
+			out.QueueWaitSec = intPtr(obs.QueueWaitSec)
+		}
+		s.attachFailedJobs(obs.FailedJobs, out)
 		out.Evidence = append(out.Evidence, queueEvidenceLocalized("ci", obs.Summary, obs.SummaryKey, obs.SummaryParams, obs.ObservedAt, s.diagnosticURL(obs.URL)))
 	}
+}
+
+func (s *Server) attachFailedJobs(jobs []domain.FailedJobSummary, out *generated.QueueItemDiagnostics) {
+	if len(jobs) == 0 {
+		return
+	}
+	res := make([]generated.FailedJobSummary, 0, len(jobs))
+	for _, j := range jobs {
+		res = append(res, generated.FailedJobSummary{
+			ID:         j.ID,
+			Name:       j.Name,
+			Conclusion: j.Conclusion,
+			URL:        strPtrOrNil(s.diagnosticURL(j.URL)),
+			LogTail:    strPtrOrNil(j.LogTail),
+		})
+	}
+	out.FailedJobs = &res
 }
 
 func queueEvidenceLocalized(kind generated.QueueDiagnosticEvidenceKind, message, messageKey string, messageParams map[string]string, observedAt time.Time, link string) generated.QueueDiagnosticEvidence {

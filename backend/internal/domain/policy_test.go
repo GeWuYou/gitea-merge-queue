@@ -33,6 +33,11 @@ func TestGlobalPolicyValidationAndOverrides(t *testing.T) {
 		{"batch_commit_style", func(p *GlobalPolicy) { p.BatchCommitStyle = "rebase" }},
 		{"speculative_depth_high", func(p *GlobalPolicy) { p.SpeculativeDepth = 5 }},
 		{"speculative_depth_neg", func(p *GlobalPolicy) { p.SpeculativeDepth = -1 }},
+		{"ci_flaky_retry_max_high", func(p *GlobalPolicy) { p.CIFlakyRetryMax = 4 }},
+		{"ci_flaky_retry_max_neg", func(p *GlobalPolicy) { p.CIFlakyRetryMax = -1 }},
+		{"ci_flaky_retry_max_failed_jobs_high", func(p *GlobalPolicy) { p.CIFlakyRetryMaxFailedJobs = 6 }},
+		{"ci_flaky_retry_job_patterns_bad_glob", func(p *GlobalPolicy) { p.CIFlakyRetryJobPatterns = []string{"[bad"} }},
+		{"ci_queue_wait_timeout_min_high", func(p *GlobalPolicy) { p.CIQueueWaitTimeoutMin = 1441 }},
 		{"empty_queue_label", func(p *GlobalPolicy) { p.Labels.Queue = " " }},
 	}
 	for _, tc := range invalidCases {
@@ -55,30 +60,43 @@ func TestGlobalPolicyValidationAndOverrides(t *testing.T) {
 	if err := (RunnerPool{Name: "p", MaxActive: 0}).Validate(); !errors.Is(err, ErrInvalidPolicy) {
 		t.Fatalf("expected ErrInvalidPolicy for zero max_active, got %v", err)
 	}
+	testRepoOverrideValidationAndApply(t)
+}
 
+func testRepoOverrideValidationAndApply(t *testing.T) {
+	t.Helper()
 	dryRun := false
 	ciMin := 25
 	batchOn := true
 	batchSize := 4
 	batchWait := 30
 	specDepth := 2
+	queueWaitMin := 120
+	earlyFailFast := true
+	flakyMax := 2
+	flakyMaxJobs := 3
 	ovr := RepoOverride{
-		Paused:                 true,
-		DryRun:                 &dryRun,
-		EnrollmentMode:         "auto_ready",
-		MergeMethod:            "squash",
-		UpdateStyle:            "rebase",
-		DeleteBranchAfterMerge: "true",
-		RequiredChecksMode:     "explicit",
-		ExplicitRequiredChecks: []string{"ci/test"},
-		OnActivePush:           "eject",
-		CITimeoutMin:           &ciMin,
-		BatchEnabled:           &batchOn,
-		BatchMaxSize:           &batchSize,
-		BatchMinWaitSec:        &batchWait,
-		BatchFallbackStrategy:  "serial",
-		BatchCommitStyle:       "squash",
-		SpeculativeDepth:       &specDepth,
+		Paused:                    true,
+		DryRun:                    &dryRun,
+		EnrollmentMode:            "auto_ready",
+		MergeMethod:               "squash",
+		UpdateStyle:               "rebase",
+		DeleteBranchAfterMerge:    "true",
+		RequiredChecksMode:        "explicit",
+		ExplicitRequiredChecks:    []string{"ci/test"},
+		OnActivePush:              "eject",
+		CITimeoutMin:              &ciMin,
+		CIQueueWaitTimeoutMin:     &queueWaitMin,
+		CIEarlyFailFast:           &earlyFailFast,
+		CIFlakyRetryMax:           &flakyMax,
+		CIFlakyRetryMaxFailedJobs: &flakyMaxJobs,
+		CIFlakyRetryJobPatterns:   []string{"e2e-*", "flaky/*"},
+		BatchEnabled:              &batchOn,
+		BatchMaxSize:              &batchSize,
+		BatchMinWaitSec:           &batchWait,
+		BatchFallbackStrategy:     "serial",
+		BatchCommitStyle:          "squash",
+		SpeculativeDepth:          &specDepth,
 	}
 	if err := ovr.Validate(); err != nil {
 		t.Fatalf("valid RepoOverride failed: %v", err)
@@ -95,6 +113,9 @@ func TestGlobalPolicyValidationAndOverrides(t *testing.T) {
 	eff := EffectivePolicy{GlobalPolicy: DefaultGlobalPolicy()}.ApplyOverride(&ovr)
 	if !eff.Paused || eff.DryRun || eff.MergeMethod != "squash" || eff.CITimeoutMin != 25 || !eff.BatchEnabled || eff.BatchMaxSize != 4 || eff.BatchCommitStyle != "squash" || eff.SpeculativeDepth != 2 {
 		t.Fatalf("override not applied cleanly: %+v", eff)
+	}
+	if !eff.CIEarlyFailFast || eff.CIQueueWaitTimeoutMin != 120 || eff.CIFlakyRetryMax != 2 || eff.EffectiveCIFlakyRetryMaxFailedJobs() != 3 || len(eff.CIFlakyRetryJobPatterns) != 2 {
+		t.Fatalf("CI resilience override not applied cleanly: %+v", eff)
 	}
 	if eff.EffectiveEnrollmentMode() != "auto_ready" || eff.EffectiveBatchMaxSize() != 4 || eff.EffectiveBatchFallbackStrategy() != "serial" || eff.EffectiveBatchCommitStyle() != "squash" || eff.EffectiveSpeculativeDepth() != 2 {
 		t.Fatalf("unexpected effective helper outputs")

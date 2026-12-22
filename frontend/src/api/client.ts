@@ -220,6 +220,11 @@ export const api = {
     request<ActionResult>(`/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/retry`, {
       method: 'POST',
     }),
+  rerunFailedItem: (owner: string, repo: string, pr: number) =>
+    request<ActionResult>(
+      `/api/v1/queues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/items/${pr}/rerun-failed`,
+      { method: 'POST' },
+    ),
 
   getGlobalPolicy: () => request<GlobalPolicy>('/api/v1/policies/global'),
   updateGlobalPolicy: (policy: GlobalPolicy) =>

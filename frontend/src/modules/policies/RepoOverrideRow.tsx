@@ -67,6 +67,24 @@ export function RepoOverrideRow({
         {ov.ci_timeout_min !== null && ov.ci_timeout_min !== undefined && (
           <Badge variant="neutral">{t.policies.badgeCiTimeout.replace('{value}', String(ov.ci_timeout_min))}</Badge>
         )}
+        {ov.ci_queue_wait_timeout_min !== null && ov.ci_queue_wait_timeout_min !== undefined && (
+          <Badge variant="neutral">
+            {t.policies.badgeCIQueueWaitTimeoutMin.replace('{value}', String(ov.ci_queue_wait_timeout_min))}
+          </Badge>
+        )}
+        {ov.ci_early_fail_fast !== null && ov.ci_early_fail_fast !== undefined && (
+          <Badge variant={ov.ci_early_fail_fast ? 'warning' : 'neutral'}>
+            {t.policies.badgeCIEarlyFailFast.replace(
+              '{value}',
+              ov.ci_early_fail_fast ? t.policies.optionTrue : t.policies.optionFalse,
+            )}
+          </Badge>
+        )}
+        {ov.ci_flaky_retry_max !== null && ov.ci_flaky_retry_max !== undefined && (
+          <Badge variant="info">
+            {t.policies.badgeCIFlakyRetryMax.replace('{value}', String(ov.ci_flaky_retry_max))}
+          </Badge>
+        )}
         {ov.update_style && (
           <Badge variant="neutral">
             {t.policies.badgeUpdateStyle.replace(

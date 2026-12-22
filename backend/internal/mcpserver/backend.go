@@ -36,6 +36,7 @@ type Backend interface {
 	ResumeRepo(ctx context.Context, owner, repo string) (generated.ActionResult, error)
 	AbortRepoBatch(ctx context.Context, owner, repo string) (generated.ActionResult, error)
 	RetryPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
+	RerunFailedPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
 	PromotePR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error)
 	EjectPR(ctx context.Context, owner, repo string, pr int, reason string) (generated.ActionResult, error)
 	SyncRepoLabels(ctx context.Context, owner, repo string) (generated.SyncLabelsResponse, error)

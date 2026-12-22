@@ -36,7 +36,7 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return outputAction(stdout, opts.JSONOut, res)
 	case "reconcile", "pause", "resume", "abort-batch":
 		return runQueuesRepoAction(ctx, cli, opts, args[0], args[1:], stdout)
-	case "retry", "promote", "eject":
+	case "retry", "rerun-failed", "promote", "eject":
 		return runQueuesPRAction(ctx, cli, opts, args[0], args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown queues subcommand %q", args[0])
@@ -190,6 +190,8 @@ func runQueuesPRAction(ctx context.Context, cli *railclient.Client, opts globalO
 	switch action {
 	case "retry":
 		res, err = cli.RetryPR(ctx, owner, repo, pr)
+	case "rerun-failed":
+		res, err = cli.RerunFailedPR(ctx, owner, repo, pr)
 	case "promote":
 		res, err = cli.PromotePR(ctx, owner, repo, pr)
 	case "eject":
@@ -213,6 +215,12 @@ func printQueueItemDiagnostics(w io.Writer, result generated.QueueItemDiagnostic
 	if result.CandidateSha != nil {
 		outf(w, "Candidate: %s\n", *result.CandidateSha)
 	}
+	if result.WaitingForRunner != nil && *result.WaitingForRunner {
+		outf(w, "Waiting for runner: %ds\n", intVal(result.QueueWaitSec))
+	}
+	if result.FailedJobs != nil && len(*result.FailedJobs) > 0 {
+		printFailedJobs(w, *result.FailedJobs)
+	}
 	for _, evidence := range result.Evidence {
 		outf(w, "  %s — %s", evidence.Kind, evidence.Message)
 		if evidence.URL != nil {
@@ -221,4 +229,20 @@ func printQueueItemDiagnostics(w io.Writer, result generated.QueueItemDiagnostic
 		outln(w, "")
 	}
 	outf(w, "Next: %s\n", result.NextAction)
+}
+
+func printFailedJobs(w io.Writer, jobs []generated.FailedJobSummary) {
+	outf(w, "Failed jobs (%d):\n", len(jobs))
+	for _, job := range jobs {
+		outf(w, "  - %s (%s)", job.Name, job.Conclusion)
+		if job.URL != nil && *job.URL != "" {
+			outf(w, " %s", *job.URL)
+		}
+		outln(w, "")
+		if job.LogTail != nil && strings.TrimSpace(*job.LogTail) != "" {
+			for _, line := range strings.Split(*job.LogTail, "\n") {
+				outf(w, "      %s\n", line)
+			}
+		}
+	}
 }

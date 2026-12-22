@@ -16,6 +16,7 @@ export type DiagnosticRecommendation = components['schemas']['DiagnosticRecommen
 export type QueueListResponse = components['schemas']['QueueListResponse']
 export type QueueHistoryResponse = components['schemas']['QueueHistoryResponse']
 export type QueueItemDiagnostics = components['schemas']['QueueItemDiagnostics']
+export type FailedJobSummary = components['schemas']['FailedJobSummary']
 export type QueueHistoryItem = components['schemas']['QueueHistoryItem']
 export type RepoQueueView = components['schemas']['RepoQueueView']
 export type ActiveBatchView = components['schemas']['ActiveBatchView']

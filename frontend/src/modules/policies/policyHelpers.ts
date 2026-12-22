@@ -81,6 +81,11 @@ export interface RepoOverrideDraftInput {
   updateStyle: string
   deleteBranch: string
   ciTimeoutMin: string
+  ciQueueWaitTimeoutMin: string
+  ciEarlyFailFast: TriSelectValue
+  ciFlakyRetryMax: string
+  ciFlakyRetryMaxFailedJobs: string
+  ciFlakyRetryJobPatterns: string
   batchMaxSize: string
   speculativeDepth: string
   dryRun: TriSelectValue
@@ -106,9 +111,12 @@ export function normalizeNamingTemplates(naming?: NamingTemplates): NamingTempla
 }
 
 export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOverride {
-  const parsedCiTimeout = input.ciTimeoutMin.trim() === '' ? null : Number(input.ciTimeoutMin)
-  const parsedBatchMax = input.batchMaxSize.trim() === '' ? null : Number(input.batchMaxSize)
-  const parsedSpecDepth = input.speculativeDepth.trim() === '' ? null : Number(input.speculativeDepth)
+  const parseOptInt = (raw: string): number | null => {
+    if (raw.trim() === '') return null
+    const n = Number(raw)
+    return Number.isFinite(n) ? n : null
+  }
+  const flakyPatterns = csvToList(input.ciFlakyRetryJobPatterns)
   return {
     ...(input.existing ?? {}),
     repo_full_name: input.fullName,
@@ -117,9 +125,14 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     merge_method: input.mergeMethod || undefined,
     update_style: input.updateStyle || undefined,
     delete_branch_after_merge: input.deleteBranch || undefined,
-    ci_timeout_min: parsedCiTimeout !== null && Number.isFinite(parsedCiTimeout) ? parsedCiTimeout : null,
-    batch_max_size: parsedBatchMax !== null && Number.isFinite(parsedBatchMax) ? parsedBatchMax : null,
-    speculative_depth: parsedSpecDepth !== null && Number.isFinite(parsedSpecDepth) ? parsedSpecDepth : null,
+    ci_timeout_min: parseOptInt(input.ciTimeoutMin),
+    ci_queue_wait_timeout_min: parseOptInt(input.ciQueueWaitTimeoutMin),
+    ci_early_fail_fast: selectToTriBool(input.ciEarlyFailFast),
+    ci_flaky_retry_max: parseOptInt(input.ciFlakyRetryMax),
+    ci_flaky_retry_max_failed_jobs: parseOptInt(input.ciFlakyRetryMaxFailedJobs),
+    ci_flaky_retry_job_patterns: flakyPatterns.length > 0 ? flakyPatterns : undefined,
+    batch_max_size: parseOptInt(input.batchMaxSize),
+    speculative_depth: parseOptInt(input.speculativeDepth),
     dry_run: selectToTriBool(input.dryRun),
     cancel_superseded_main_ci: selectToTriBool(input.cancelMain),
     cancel_queued_pr_ci: selectToTriBool(input.cancelQueued),
@@ -135,6 +148,7 @@ export function normalizeGlobalBaseline(syncedGlobal: GlobalPolicy) {
     naming: normalizeNamingTemplates(syncedGlobal.naming),
     hold_labels: syncedGlobal.hold_labels ?? [],
     explicit_required_checks: syncedGlobal.explicit_required_checks ?? [],
+    ci_flaky_retry_job_patterns: syncedGlobal.ci_flaky_retry_job_patterns ?? [],
     priority_weights: Object.fromEntries(
       Object.entries(syncedGlobal.priority_weights ?? {}).sort(([a], [b]) => a.localeCompare(b)),
     ),

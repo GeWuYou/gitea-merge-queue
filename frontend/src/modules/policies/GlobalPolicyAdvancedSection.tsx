@@ -15,10 +15,12 @@ interface GlobalPolicyAdvancedSectionProps {
   isDirty: boolean
   saving: boolean
   explicitChecksText: string
+  flakyJobPatternsText: string
   priorityWeightsText: string
   t: ReturnType<typeof getMessages>
   onChangeForm: (next: GlobalPolicy) => void
   onChangeExplicitChecks: (value: string) => void
+  onChangeFlakyJobPatterns: (value: string) => void
   onChangePriorityWeights: (value: string) => void
 }
 
@@ -28,10 +30,12 @@ export function GlobalPolicyAdvancedSection({
   isDirty,
   saving,
   explicitChecksText,
+  flakyJobPatternsText,
   priorityWeightsText,
   t,
   onChangeForm,
   onChangeExplicitChecks,
+  onChangeFlakyJobPatterns,
   onChangePriorityWeights,
 }: GlobalPolicyAdvancedSectionProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -68,19 +72,84 @@ export function GlobalPolicyAdvancedSection({
         testId="advanced-policy-fields"
         innerClassName="space-y-4"
       >
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
-          <div className="min-w-0 space-y-1">
-            <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.prStatusCommentEnabled}</div>
-            <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
-              {t.policies.prStatusCommentEnabledHint}
-            </p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
+            <div className="min-w-0 space-y-1">
+              <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.prStatusCommentEnabled}</div>
+              <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
+                {t.policies.prStatusCommentEnabledHint}
+              </p>
+            </div>
+            <Switch
+              checked={Boolean(form.pr_status_comment_enabled)}
+              disabled={!canWritePolicies}
+              aria-label={t.policies.prStatusCommentEnabled}
+              onCheckedChange={(v) => onChangeForm({ ...form, pr_status_comment_enabled: v })}
+            />
           </div>
-          <Switch
-            checked={Boolean(form.pr_status_comment_enabled)}
-            disabled={!canWritePolicies}
-            aria-label={t.policies.prStatusCommentEnabled}
-            onCheckedChange={(v) => onChangeForm({ ...form, pr_status_comment_enabled: v })}
-          />
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
+            <div className="min-w-0 space-y-1">
+              <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.ciEarlyFailFast}</div>
+              <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.ciEarlyFailFastHint}</p>
+            </div>
+            <Switch
+              checked={Boolean(form.ci_early_fail_fast)}
+              disabled={!canWritePolicies}
+              aria-label={t.policies.ciEarlyFailFast}
+              onCheckedChange={(v) => onChangeForm({ ...form, ci_early_fail_fast: v })}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-ci-queue-wait-timeout">{t.policies.ciQueueWaitTimeoutMin}</Label>
+            <Input
+              id="policy-ci-queue-wait-timeout"
+              type="number"
+              min={0}
+              max={1440}
+              disabled={!canWritePolicies}
+              value={form.ci_queue_wait_timeout_min ?? 0}
+              onChange={(e) => onChangeForm({ ...form, ci_queue_wait_timeout_min: Number(e.target.value) })}
+            />
+            <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.ciQueueWaitTimeoutMinHint}</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-ci-flaky-retry-max">{t.policies.ciFlakyRetryMax}</Label>
+            <Input
+              id="policy-ci-flaky-retry-max"
+              type="number"
+              min={0}
+              max={3}
+              disabled={!canWritePolicies}
+              value={form.ci_flaky_retry_max ?? 0}
+              onChange={(e) => onChangeForm({ ...form, ci_flaky_retry_max: Number(e.target.value) })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-ci-flaky-retry-max-jobs">{t.policies.ciFlakyRetryMaxFailedJobs}</Label>
+            <Input
+              id="policy-ci-flaky-retry-max-jobs"
+              type="number"
+              min={1}
+              max={5}
+              disabled={!canWritePolicies}
+              value={form.ci_flaky_retry_max_failed_jobs ?? 2}
+              onChange={(e) => onChangeForm({ ...form, ci_flaky_retry_max_failed_jobs: Number(e.target.value) })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-ci-flaky-job-patterns">{t.policies.ciFlakyRetryJobPatterns}</Label>
+            <Input
+              id="policy-ci-flaky-job-patterns"
+              disabled={!canWritePolicies}
+              value={flakyJobPatternsText}
+              onChange={(e) => onChangeFlakyJobPatterns(e.target.value)}
+              placeholder="e2e-*, flaky/*"
+            />
+            <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.ciFlakyRetryJobPatternsHint}</p>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">

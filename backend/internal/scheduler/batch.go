@@ -293,7 +293,7 @@ func (e *Engine) stepBatchWaitingCI(
 	itemByPR map[int]domain.QueueItem,
 ) {
 	now := e.now()
-	if now.Sub(batch.StateEnteredAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
+	if eff.CIQueueWaitTimeoutMin <= 0 && now.Sub(batch.StateEnteredAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
 		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, domain.EjectCITimeout,
 			fmt.Sprintf("Candidate %s CI timed out after %d minutes on commit `%s`.", domain.FormatCandidateRef(batch.ID), eff.CITimeoutMin, shortSHA(batch.BatchHeadSHA)),
 			batch.LastCIURL)
@@ -306,6 +306,11 @@ func (e *Engine) stepBatchWaitingCI(
 		_ = e.store.UpdateBatch(ctx, batch)
 		e.logger.Warn("evaluate batch checks failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
+	}
+	verifiedOnly := e.usesVerifiedFastForward(eff) || len(batch.MemberPRs) == 1
+	eval, retried := e.applyJobResilience(ctx, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, verifiedOnly, batch.StateEnteredAt, eff, eval, now)
+	if retried {
+		batch.StateEnteredAt = now
 	}
 	batch.CIObservation = observeChecks(batch.CIObservation, eval, batch.BatchHeadSHA, batch.BaseSHA, batch.StateEnteredAt, now)
 	batch.LastCISummary = eval.Summary
@@ -320,6 +325,12 @@ func (e *Engine) stepBatchWaitingCI(
 
 	switch eval.Outcome {
 	case ChecksPending:
+		if eff.CIQueueWaitTimeoutMin > 0 {
+			label := fmt.Sprintf("Candidate %s (`%s`)", domain.FormatCandidateRef(batch.ID), shortSHA(batch.BatchHeadSHA))
+			if timedOut, msg := checkSplitCITimeout(eval, batch.StateEnteredAt, now, eff, label); timedOut {
+				e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, domain.EjectCITimeout, msg, batch.LastCIURL)
+			}
+		}
 		return
 	case ChecksFailed:
 		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, domain.EjectCIFailed, eval.Summary, eval.URL)

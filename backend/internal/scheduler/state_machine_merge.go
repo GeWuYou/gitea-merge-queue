@@ -314,6 +314,7 @@ func (e *Engine) ejectWithPreparedError(ctx context.Context, owner, repo string,
 		if publicCIURL := e.publicForgeURL(ciURL); publicCIURL != "" {
 			comment += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
 		}
+		comment += formatFailedJobLogsMarkdown(item.CIObservation.FailedJobs, e.publicForgeURL)
 		if eff.EffectiveEnrollmentMode() == "auto_ready" {
 			comment += fmt.Sprintf("\n\nPush a new commit (or remove the `%s` label) to automatically rejoin the queue.", eff.Labels.Failed)
 		} else {
