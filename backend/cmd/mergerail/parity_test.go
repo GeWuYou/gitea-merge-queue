@@ -167,6 +167,31 @@ func registerCLIParitySystemRoutes(routes map[string]http.HandlerFunc, now time.
 	routes["GET /api/v1/system/update/status"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-42", State: generated.Succeeded, Progress: 100, FromVersion: "v1.0.0", TargetVersion: "v1.3.0", Message: "done"})
 	}
+	routes["GET /api/v1/policies/global"] = func(w http.ResponseWriter, _ *http.Request) {
+		prCmd := true
+		skipCI := false
+		bots := []string{}
+		weights := map[string]int{}
+		_ = json.NewEncoder(w).Encode(generated.GlobalPolicy{
+			Version: 1, Enabled: true, EnrollmentMode: generated.EnrollmentMode("auto_ready"),
+			PrCommandsEnabled: &prCmd, AutoReadySkipFailedCi: &skipCI,
+			BotAuthors: &bots, AuthorPriorityWeights: &weights,
+		})
+	}
+	routes["PUT /api/v1/policies/global"] = func(w http.ResponseWriter, r *http.Request) {
+		var p generated.GlobalPolicy
+		_ = json.NewDecoder(r.Body).Decode(&p)
+		p.Version++
+		_ = json.NewEncoder(w).Encode(p)
+	}
+	routes["GET /api/v1/policies/repos"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.RepoOverrideListResponse{Overrides: []generated.RepoOverride{}})
+	}
+	routes["PUT /api/v1/policies/repos/acme/app"] = func(w http.ResponseWriter, r *http.Request) {
+		var ov generated.RepoOverride
+		_ = json.NewDecoder(r.Body).Decode(&ov)
+		_ = json.NewEncoder(w).Encode(ov)
+	}
 }
 
 func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
@@ -203,6 +228,8 @@ func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
 		{"server-update check", []string{"server-update", "check", "--json"}, `"v1.3.0"`},
 		{"server-update apply", []string{"server-update", "apply", "--target-version", "v1.3.0", "--json"}, `"op-42"`},
 		{"server-update status", []string{"server-update", "status"}, "state=succeeded"},
+		{"policy set hygiene and commands", []string{"policy", "set", "--auto-ready-skip-failed-ci", "true", "--pr-commands-enabled", "false", "--bot-authors", "renovate[bot],dependabot[bot]", "--author-priority-weights", "renovate[bot]=95,release-bot=10", "--json"}, `"auto_ready_skip_failed_ci": true`},
+		{"policy repo set hygiene and commands", []string{"policy", "repo", "set", "acme/app", "--auto-ready-skip-failed-ci", "true", "--pr-commands-enabled", "true", "--bot-authors", "renovate[bot]", "--author-priority-weights", "renovate[bot]=90", "--json"}, `"renovate[bot]": 90`},
 	}
 
 	for _, tc := range cases {

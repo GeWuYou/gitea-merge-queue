@@ -27,6 +27,10 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.passkey_renamed': 'Renamed passkey {id} to "{name}"',
   'audit_summary.pool_deleted': 'Deleted runner pool "{pool}"',
   'audit_summary.pool_updated': 'Saved runner pool "{pool}" (max_active={max_active}, enabled={enabled})',
+  'audit_summary.pr_command_denied':
+    'Denied PR command /mergerail {command} on {repo} #{pr} by {actor} (permission={permission})',
+  'audit_summary.pr_command_executed': 'Executed PR command /mergerail {command} on {repo} #{pr} by {actor}',
+  'audit_summary.pr_command_failed': 'PR command /mergerail {command} on {repo} #{pr} by {actor} failed: {error}',
   'audit_summary.queue_rerun_failed': 'Triggered rerun of failed CI jobs for {repo} #{pr}',
   'audit_summary.repo_linked': 'Linked repository {repo}',
   'audit_summary.repo_override_deleted': 'Deleted repository policy override for {repo}',
@@ -113,6 +117,8 @@ export const RUNTIME_MESSAGES_EN = {
   'event_msg.merge_head_drift': 'Optimistic head_commit_id check rejected stale merge; re-verifying new commit',
   'event_msg.merged': 'Merged PR #{pr} (merge_sha={sha})',
   'event_msg.merged_externally': 'PR was merged outside the merge queue',
+  'event_msg.pr_command_hold': 'Held PR #{pr} with label "{label}" via PR command',
+  'event_msg.pr_command_unhold': 'Removed hold labels from PR #{pr} via PR command',
   'event_msg.promoted_to_head': 'Promoted to active queue head',
   'event_msg.queued_pr_ci_cancelled':
     'Cancelled preempted PR #{pr} CI run #{run} ({path}) while active head/batch holds {base}',

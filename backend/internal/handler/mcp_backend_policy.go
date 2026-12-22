@@ -82,6 +82,10 @@ func applyMCPGlobalPolicyCorePatch(cur *generated.GlobalPolicy, patch railclient
 		cur.CancelSupersededMainCi = *patch.CancelSupersededMainCI
 	}
 	copyMCPPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
+	copyMCPPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
+	copyMCPPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyMCPIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
+	copyMCPSlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copyMCPPtr(&cur.CiQueueWaitTimeoutMin, patch.CIQueueWaitTimeoutMin)
 	copyMCPPtr(&cur.CiEarlyFailFast, patch.CIEarlyFailFast)
 	copyMCPPtr(&cur.CiFlakyRetryMax, patch.CIFlakyRetryMax)
@@ -170,6 +174,10 @@ func applyMCPRepoOverridePatch(cur *generated.RepoOverride, patch railclient.Rep
 	copyMCPSlicePtr(&cur.CiFlakyRetryJobPatterns, patch.CIFlakyRetryJobPatterns)
 	copyMCPPtr(&cur.CancelSupersededMainCi, patch.CancelSupersededMainCI)
 	copyMCPPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
+	copyMCPPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
+	copyMCPPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyMCPIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
+	copyMCPSlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copyMCPSlicePtr(&cur.SupersededMainWorkflows, patch.SupersededMainWorkflows)
 	copyMCPPtr(&cur.BatchEnabled, patch.BatchEnabled)
 	copyMCPPtr(&cur.BatchMaxSize, patch.BatchMaxSize)
@@ -192,6 +200,17 @@ func copyMCPSlicePtr(dst **[]string, src *[]string) {
 		return
 	}
 	cp := append([]string(nil), (*src)...)
+	*dst = &cp
+}
+
+func copyMCPIntMapPtr(dst **map[string]int, src *map[string]int) {
+	if src == nil {
+		return
+	}
+	cp := make(map[string]int, len(*src))
+	for k, v := range *src {
+		cp[k] = v
+	}
 	*dst = &cp
 }
 

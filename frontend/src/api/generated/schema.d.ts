@@ -1707,6 +1707,8 @@ export interface components {
             cancel_superseded_main_ci: boolean;
             cancel_queued_pr_ci?: boolean;
             pr_status_comment_enabled?: boolean;
+            pr_commands_enabled?: boolean;
+            auto_ready_skip_failed_ci?: boolean;
             superseded_main_workflows: string[];
             batch_enabled?: boolean;
             batch_max_size?: number;
@@ -1724,6 +1726,10 @@ export interface components {
             priority_weights: {
                 [key: string]: number;
             };
+            author_priority_weights?: {
+                [key: string]: number;
+            };
+            bot_authors?: string[];
             repo_allowlist: string[];
             repo_denylist: string[];
         };
@@ -1758,6 +1764,12 @@ export interface components {
             cancel_superseded_main_ci?: boolean | null;
             cancel_queued_pr_ci?: boolean | null;
             pr_status_comment_enabled?: boolean | null;
+            pr_commands_enabled?: boolean | null;
+            auto_ready_skip_failed_ci?: boolean | null;
+            author_priority_weights?: {
+                [key: string]: number;
+            } | null;
+            bot_authors?: string[];
             superseded_main_workflows?: string[];
             batch_enabled?: boolean | null;
             batch_max_size?: number | null;

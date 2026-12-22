@@ -66,6 +66,7 @@ const QUEUE_EVENT_TONES = {
   dry_run_check: 'info',
   dry_run_merge_ready: 'warning',
   dry_run_requeued: 'warning',
+  pr_command: 'info',
 } as const satisfies Record<string, EventTone>
 
 export type QueueEventKind = keyof typeof QUEUE_EVENT_TONES

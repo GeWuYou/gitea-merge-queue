@@ -819,6 +819,27 @@ export const en = {
     overrideRunnerBackpressureThreshold: 'Backpressure Threshold',
     badgeRunnerBackpressureEnabled: 'Backpressure: {value}',
     badgeRunnerBackpressureThreshold: 'Wait Cap: {value}',
+    autoReadySkipFailedCI: 'Skip Auto-Enroll on Failed Head CI',
+    autoReadySkipFailedCIHint:
+      'In auto_ready mode, skip enrolling PRs whose head commit CI is already definitively failing until a new commit or manual retry.',
+    prCommandsEnabled: 'PR Comment Slash Commands (/mergerail)',
+    prCommandsEnabledHint:
+      'Allow contributors to query status or run permission-checked queue actions (/mergerail status|retry|promote|hold|unhold|dequeue) via PR comments.',
+    botAuthors: 'Bot Authors (comma-separated logins)',
+    botAuthorsHint:
+      'Matched case-insensitively (e.g. renovate[bot], dependabot[bot]). Deprioritized to weight 90 by default and isolated from human PR batches.',
+    authorPriorityWeights: 'Author Priority Weights (author=integer, 0–1000)',
+    authorPriorityWeightsHint:
+      'Lower numeric weight runs earlier (default 50, bots default 90). Overrides bot default; explicit priority labels still take precedence.',
+    authorPriorityWeightsInvalid: 'Invalid author priority weight format. Use author=integer (0–1000) on each line.',
+    overrideAutoReadySkipFailedCI: 'Skip Failed Head CI',
+    overridePRCommandsEnabled: 'PR Slash Commands',
+    overrideBotAuthors: 'Bot Authors',
+    overrideAuthorPriorityWeights: 'Author Priority Weights',
+    badgeAutoReadySkipFailedCI: 'Skip Failed CI: {value}',
+    badgePRCommandsEnabled: 'PR Commands: {value}',
+    badgeBotAuthors: 'Bots: {count}',
+    badgeAuthorPriorityWeights: 'Author Weights: {count}',
   },
   repos: {
     title: 'Repository Diagnostics',
@@ -1029,6 +1050,7 @@ export const en = {
       dry_run_check: 'Dry-Run Check',
       dry_run_merge_ready: 'Dry-Run Merge Ready',
       dry_run_requeued: 'Dry-Run Requeued',
+      pr_command: 'PR Slash Command',
     },
   },
   audit: {
@@ -1110,6 +1132,7 @@ export const en = {
       'repo.resumed': 'Repo Resumed',
       'repo.batch_prerequisites_enabled': 'Batch Prereqs Enabled',
       'repo.queue_rerun_failed': 'Rerun Failed CI Jobs',
+      'repo.pr_command': 'PR Slash Command',
       'system.settings_updated': 'System Settings Updated',
       'system.backup_created': 'SQLite Backup Created',
       'system.update_applied': 'System Update Applied',

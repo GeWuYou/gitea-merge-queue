@@ -213,6 +213,13 @@ type RunnerInspector interface {
 	ListRepoJobs(ctx context.Context, owner, repo, status string, limit int) ([]ActionQueuedJob, error)
 }
 
+// CommentCommandSupport is an optional forge capability for checking collaborator
+// permissions and reacting to pull request slash command comments.
+type CommentCommandSupport interface {
+	GetCollaboratorPermission(ctx context.Context, owner, repo, username string) (string, error)
+	AddCommentReaction(ctx context.Context, owner, repo string, commentID int64, reaction string) error
+}
+
 // MergeOptions specifies parameters for merging a pull request.
 type MergeOptions struct {
 	Method                 string

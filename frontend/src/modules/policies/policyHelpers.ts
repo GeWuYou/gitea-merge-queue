@@ -38,6 +38,19 @@ export function parsePriorityWeights(raw: string): { ok: true; value: Record<str
   return { ok: true, value: out }
 }
 
+export function parseAuthorPriorityWeights(raw: string): { ok: true; value: Record<string, number> } | { ok: false } {
+  const parsed = parsePriorityWeights(raw)
+  if (!parsed.ok) return parsed
+  const seen = new Set<string>()
+  for (const [k, v] of Object.entries(parsed.value)) {
+    const lower = k.toLowerCase()
+    if (seen.has(lower) || v < 0 || v > 1000) return { ok: false }
+    seen.add(lower)
+  }
+  if (seen.size > 50) return { ok: false }
+  return parsed
+}
+
 export function parsePoliciesTab(raw: string | null): PoliciesTab {
   if (raw === 'pools' || raw === 'repos') return raw
   return 'global'
@@ -95,6 +108,10 @@ export interface RepoOverrideDraftInput {
   cancelQueued: TriSelectValue
   batchEnabled: TriSelectValue
   prStatusComment: TriSelectValue
+  prCommandsEnabled: TriSelectValue
+  autoReadySkipFailedCI: TriSelectValue
+  botAuthors: string
+  authorPriorityWeights?: Record<string, number>
   naming?: NamingTemplates
 }
 
@@ -119,6 +136,8 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     return Number.isFinite(n) ? n : null
   }
   const flakyPatterns = csvToList(input.ciFlakyRetryJobPatterns)
+  const botAuthors = csvToList(input.botAuthors)
+  const hasAuthorWeights = input.authorPriorityWeights && Object.keys(input.authorPriorityWeights).length > 0
   return {
     ...(input.existing ?? {}),
     repo_full_name: input.fullName,
@@ -142,6 +161,10 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     cancel_queued_pr_ci: selectToTriBool(input.cancelQueued),
     batch_enabled: selectToTriBool(input.batchEnabled),
     pr_status_comment_enabled: selectToTriBool(input.prStatusComment),
+    pr_commands_enabled: selectToTriBool(input.prCommandsEnabled),
+    auto_ready_skip_failed_ci: selectToTriBool(input.autoReadySkipFailedCI),
+    bot_authors: botAuthors.length > 0 ? botAuthors : undefined,
+    author_priority_weights: hasAuthorWeights ? input.authorPriorityWeights : null,
     naming: normalizeNamingTemplates(input.naming),
   }
 }
@@ -153,8 +176,12 @@ export function normalizeGlobalBaseline(syncedGlobal: GlobalPolicy) {
     hold_labels: syncedGlobal.hold_labels ?? [],
     explicit_required_checks: syncedGlobal.explicit_required_checks ?? [],
     ci_flaky_retry_job_patterns: syncedGlobal.ci_flaky_retry_job_patterns ?? [],
+    bot_authors: syncedGlobal.bot_authors ?? [],
     priority_weights: Object.fromEntries(
       Object.entries(syncedGlobal.priority_weights ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    ),
+    author_priority_weights: Object.fromEntries(
+      Object.entries(syncedGlobal.author_priority_weights ?? {}).sort(([a], [b]) => a.localeCompare(b)),
     ),
     labels: {
       queue: syncedGlobal.labels.queue.trim(),

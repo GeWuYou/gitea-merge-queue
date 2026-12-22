@@ -26,6 +26,10 @@ type PolicyPatch struct {
 	CIFlakyRetryJobPatterns            *[]string
 	CancelSupersededMainCI             *bool
 	CancelQueuedPRCI                   *bool
+	PRCommandsEnabled                  *bool
+	AutoReadySkipFailedCI              *bool
+	AuthorPriorityWeights              *map[string]int
+	BotAuthors                         *[]string
 	BatchEnabled                       *bool
 	BatchMaxSize                       *int
 	BatchMinWaitSec                    *int
@@ -58,6 +62,10 @@ type RepoOverridePatch struct {
 	CIFlakyRetryJobPatterns            *[]string
 	CancelSupersededMainCI             *bool
 	CancelQueuedPRCI                   *bool
+	PRCommandsEnabled                  *bool
+	AutoReadySkipFailedCI              *bool
+	AuthorPriorityWeights              *map[string]int
+	BotAuthors                         *[]string
 	SupersededMainWorkflows            *[]string
 	BatchEnabled                       *bool
 	BatchMaxSize                       *int
@@ -122,6 +130,10 @@ func applyGlobalPolicyCorePatch(cur *generated.GlobalPolicy, patch PolicyPatch) 
 		v := *patch.CancelQueuedPRCI
 		cur.CancelQueuedPrCi = &v
 	}
+	copyPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
+	copyPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
+	copySlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copyPtr(&cur.CiQueueWaitTimeoutMin, patch.CIQueueWaitTimeoutMin)
 	copyPtr(&cur.CiEarlyFailFast, patch.CIEarlyFailFast)
 	copyPtr(&cur.CiFlakyRetryMax, patch.CIFlakyRetryMax)
@@ -199,6 +211,17 @@ func copySlicePtr(dst **[]string, src *[]string) {
 	*dst = &cp
 }
 
+func copyIntMapPtr(dst **map[string]int, src *map[string]int) {
+	if src == nil {
+		return
+	}
+	cp := make(map[string]int, len(*src))
+	for k, v := range *src {
+		cp[k] = v
+	}
+	*dst = &cp
+}
+
 func applyRepoOverrideCorePatch(cur *generated.RepoOverride, patch RepoOverridePatch) {
 	if patch.Paused != nil {
 		cur.Paused = *patch.Paused
@@ -219,6 +242,10 @@ func applyRepoOverrideCorePatch(cur *generated.RepoOverride, patch RepoOverrideP
 	copySlicePtr(&cur.CiFlakyRetryJobPatterns, patch.CIFlakyRetryJobPatterns)
 	copyPtr(&cur.CancelSupersededMainCi, patch.CancelSupersededMainCI)
 	copyPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
+	copyPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
+	copyPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
+	copySlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copySlicePtr(&cur.SupersededMainWorkflows, patch.SupersededMainWorkflows)
 }
 

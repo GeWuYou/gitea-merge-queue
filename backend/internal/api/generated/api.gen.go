@@ -1614,11 +1614,14 @@ type FrozenIdentifierEntry struct {
 
 // GlobalPolicy defines model for GlobalPolicy.
 type GlobalPolicy struct {
+	AuthorPriorityWeights              *map[string]int                    `json:"author_priority_weights,omitempty"`
+	AutoReadySkipFailedCi              *bool                              `json:"auto_ready_skip_failed_ci,omitempty"`
 	BatchCommitStyle                   *GlobalPolicyBatchCommitStyle      `json:"batch_commit_style,omitempty"`
 	BatchEnabled                       *bool                              `json:"batch_enabled,omitempty"`
 	BatchFallbackStrategy              *GlobalPolicyBatchFallbackStrategy `json:"batch_fallback_strategy,omitempty"`
 	BatchMaxSize                       *int                               `json:"batch_max_size,omitempty"`
 	BatchMinWaitSec                    *int                               `json:"batch_min_wait_sec,omitempty"`
+	BotAuthors                         *[]string                          `json:"bot_authors,omitempty"`
 	CancelQueuedPrCi                   *bool                              `json:"cancel_queued_pr_ci,omitempty"`
 	CancelSupersededMainCi             bool                               `json:"cancel_superseded_main_ci"`
 	CiAppearTimeoutSec                 int                                `json:"ci_appear_timeout_sec"`
@@ -1639,6 +1642,7 @@ type GlobalPolicy struct {
 	MergeMethod                        GlobalPolicyMergeMethod            `json:"merge_method"`
 	Naming                             *NamingTemplates                   `json:"naming,omitempty"`
 	OnActivePush                       GlobalPolicyOnActivePush           `json:"on_active_push"`
+	PrCommandsEnabled                  *bool                              `json:"pr_commands_enabled,omitempty"`
 	PrStatusCommentEnabled             *bool                              `json:"pr_status_comment_enabled,omitempty"`
 	PriorityWeights                    map[string]int                     `json:"priority_weights"`
 	ReconcileActiveSec                 int                                `json:"reconcile_active_sec"`
@@ -2183,11 +2187,14 @@ type RepoDiagnosticsListResponse struct {
 
 // RepoOverride defines model for RepoOverride.
 type RepoOverride struct {
+	AuthorPriorityWeights              *map[string]int  `json:"author_priority_weights"`
+	AutoReadySkipFailedCi              *bool            `json:"auto_ready_skip_failed_ci"`
 	BatchCommitStyle                   *string          `json:"batch_commit_style,omitempty"`
 	BatchEnabled                       *bool            `json:"batch_enabled"`
 	BatchFallbackStrategy              *string          `json:"batch_fallback_strategy,omitempty"`
 	BatchMaxSize                       *int             `json:"batch_max_size"`
 	BatchMinWaitSec                    *int             `json:"batch_min_wait_sec"`
+	BotAuthors                         *[]string        `json:"bot_authors,omitempty"`
 	CancelQueuedPrCi                   *bool            `json:"cancel_queued_pr_ci"`
 	CancelSupersededMainCi             *bool            `json:"cancel_superseded_main_ci"`
 	CiEarlyFailFast                    *bool            `json:"ci_early_fail_fast"`
@@ -2204,6 +2211,7 @@ type RepoOverride struct {
 	Naming                             *NamingTemplates `json:"naming,omitempty"`
 	OnActivePush                       *string          `json:"on_active_push,omitempty"`
 	Paused                             bool             `json:"paused"`
+	PrCommandsEnabled                  *bool            `json:"pr_commands_enabled"`
 	PrStatusCommentEnabled             *bool            `json:"pr_status_comment_enabled"`
 	RepoFullName                       string           `json:"repo_full_name"`
 	RequiredChecksMode                 *string          `json:"required_checks_mode,omitempty"`

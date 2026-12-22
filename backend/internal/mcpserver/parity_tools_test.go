@@ -138,6 +138,24 @@ func registerParityToolsSystemRoutes(routes map[string]http.HandlerFunc) {
 	routes["GET /api/v1/system/update/status"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.Succeeded})
 	}
+	routes["GET /api/v1/policies/global"] = func(w http.ResponseWriter, _ *http.Request) {
+		prCmd := true
+		_ = json.NewEncoder(w).Encode(generated.GlobalPolicy{Version: 1, Enabled: true, PrCommandsEnabled: &prCmd})
+	}
+	routes["PUT /api/v1/policies/global"] = func(w http.ResponseWriter, r *http.Request) {
+		var p generated.GlobalPolicy
+		_ = json.NewDecoder(r.Body).Decode(&p)
+		p.Version++
+		_ = json.NewEncoder(w).Encode(p)
+	}
+	routes["GET /api/v1/policies/repos"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.RepoOverrideListResponse{Overrides: []generated.RepoOverride{}})
+	}
+	routes["PUT /api/v1/policies/repos/acme/app"] = func(w http.ResponseWriter, r *http.Request) {
+		var ov generated.RepoOverride
+		_ = json.NewDecoder(r.Body).Decode(&ov)
+		_ = json.NewEncoder(w).Encode(ov)
+	}
 }
 
 func TestMCPServerParityToolsEndToEnd(t *testing.T) {
@@ -178,6 +196,8 @@ func TestMCPServerParityToolsEndToEnd(t *testing.T) {
 		{"mq_check_server_update", `{}`, `"v1.2.0"`},
 		{"mq_apply_server_update", `{"target_version":"v1.2.0"}`, `"pulling"`},
 		{"mq_get_server_update_status", `{}`, `"succeeded"`},
+		{"mq_patch_policy", `{"auto_ready_skip_failed_ci":true,"pr_commands_enabled":false,"bot_authors":["renovate[bot]"],"author_priority_weights":{"renovate[bot]":95}}`, `"auto_ready_skip_failed_ci": true`},
+		{"mq_set_repo_override", `{"repo":"acme/app","auto_ready_skip_failed_ci":true,"pr_commands_enabled":true,"bot_authors":["dependabot[bot]"],"author_priority_weights":{"dependabot[bot]":90}}`, `"dependabot[bot]": 90`},
 	}
 
 	for _, tc := range calls {
