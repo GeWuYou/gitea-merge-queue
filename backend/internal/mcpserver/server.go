@@ -260,6 +260,7 @@ func (s *Server) coreToolHandlers() map[string]toolHandler {
 		"mq_get_analytics":              s.callGetAnalytics,
 		"mq_list_queues":                s.callListQueues,
 		"mq_get_queue_item_diagnostics": s.callGetQueueItemDiagnostics,
+		"mq_wait_pr":                    s.callWaitPR,
 		"mq_list_queue_history":         s.callListQueueHistory,
 		"mq_list_events":                s.callListEvents,
 		"mq_list_repos":                 func(ctx context.Context, _ json.RawMessage) (any, error) { return s.client.ListRepos(ctx) },

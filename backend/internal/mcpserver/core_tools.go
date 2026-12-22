@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
+	"github.com/GeWuYou/mergerail/internal/railclient"
 )
 
 func diagnosticsAndQueueToolDefinitions() []toolDefinition {
@@ -63,6 +65,19 @@ func diagnosticsAndQueueToolDefinitions() []toolDefinition {
 					"repo":       map[string]any{"type": "string", "description": "Repository as owner/repo"},
 					"pr":         map[string]any{"type": "integer", "minimum": 1},
 					"attempt_id": map[string]any{"type": "string", "format": "uuid", "description": "Exact queue history attempt UUIDv7. Defaults to current or most recent."},
+				},
+			},
+		},
+		{
+			Name:        "mq_wait_pr",
+			Description: "Wait for a pull request in a repository merge queue to reach a terminal state (MERGED, EJECTED, or REMOVED) using server-pushed queue invalidations with fallback polling. Returns a structured snapshot including diagnostics and failed CI job log tails, or terminal=false and timed_out=true when timeout_sec elapses.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"repo", "pr"},
+				"properties": map[string]any{
+					"repo":        map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
+					"pr":          map[string]any{"type": "integer", "minimum": 1, "description": "Pull request number"},
+					"timeout_sec": map[string]any{"type": "integer", "minimum": 1, "maximum": 300, "description": "Maximum seconds to wait before returning current state (default 60, clamped to 1..300)"},
 				},
 			},
 		},
@@ -215,6 +230,44 @@ func (s *Server) callGetQueueItemDiagnostics(ctx context.Context, rawArgs json.R
 		return nil, fmt.Errorf("repo must be owner/repo and pr must be positive")
 	}
 	return s.client.QueueItemDiagnostics(ctx, owner, repo, a.PR, strings.TrimSpace(a.AttemptID))
+}
+
+const (
+	defaultMCPWaitTimeoutSec = 60
+	minMCPWaitTimeoutSec     = 1
+	maxMCPWaitTimeoutSec     = 300
+)
+
+func (s *Server) callWaitPR(ctx context.Context, rawArgs json.RawMessage) (any, error) {
+	var a struct {
+		Repo       string `json:"repo"`
+		PR         int    `json:"pr"`
+		TimeoutSec *int   `json:"timeout_sec"`
+	}
+	if err := json.Unmarshal(rawArgs, &a); err != nil {
+		return nil, err
+	}
+	owner, repo, ok := splitRepo(a.Repo)
+	if !ok || a.PR < 1 {
+		return nil, fmt.Errorf("repo must be owner/repo and pr must be positive")
+	}
+	timeoutSec := defaultMCPWaitTimeoutSec
+	if a.TimeoutSec != nil {
+		timeoutSec = clampMCPWaitTimeoutSec(*a.TimeoutSec)
+	}
+	return s.client.WaitPR(ctx, owner, repo, a.PR, railclient.WaitPROptions{
+		Timeout: time.Duration(timeoutSec) * time.Second,
+	})
+}
+
+func clampMCPWaitTimeoutSec(sec int) int {
+	if sec < minMCPWaitTimeoutSec {
+		return minMCPWaitTimeoutSec
+	}
+	if sec > maxMCPWaitTimeoutSec {
+		return maxMCPWaitTimeoutSec
+	}
+	return sec
 }
 
 func (s *Server) callListQueueHistory(ctx context.Context, rawArgs json.RawMessage) (any, error) {

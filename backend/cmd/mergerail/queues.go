@@ -17,6 +17,9 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	if len(args) == 0 {
 		args = []string{"list"}
 	}
+	if args[0] == "wait" {
+		return runQueuesWait(ctx, opts, args[1:], stdout, stderr)
+	}
 	cli, err := makeClient(opts)
 	if err != nil {
 		return err

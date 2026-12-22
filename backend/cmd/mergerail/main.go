@@ -31,11 +31,30 @@ type globalOpts struct {
 	JSONOut bool
 }
 
+type exitError struct {
+	code int
+	msg  string
+}
+
+func (e *exitError) Error() string {
+	if e.msg != "" {
+		return e.msg
+	}
+	return fmt.Sprintf("exit status %d", e.code)
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		var exitErr *exitError
+		if errors.As(err, &exitErr) {
+			if exitErr.msg != "" {
+				fmt.Fprintf(os.Stderr, "error: %v\n", exitErr.msg)
+			}
+			os.Exit(exitErr.code)
+		}
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
@@ -179,7 +198,7 @@ func runHelp(ctx context.Context, opts globalOpts, args []string, stdout io.Writ
 		outln(stdout, "Usage: mergerail auth <login|status|logout> [flags]\nRun `mergerail auth login --help` for login options.")
 		return nil
 	case "queues":
-		outln(stdout, "Usage: mergerail queues <list|history|diagnose|reconcile-all|reconcile|pause|resume|abort-batch|retry|rerun-failed|promote|eject> [args...]")
+		outln(stdout, "Usage: mergerail queues <list|history|diagnose|wait|reconcile-all|reconcile|pause|resume|abort-batch|retry|rerun-failed|promote|eject> [args...]")
 		return nil
 	case "repos":
 		outln(stdout, "Usage: mergerail repos <list|available|link|unlink|sync-labels|enable-batch-prereqs> [args...]")
@@ -439,7 +458,7 @@ Commands:
   diagnose   Fetch AI-ready diagnostic brief and recommendations
   overview   Show queue overview and runner pool utilization
   analytics  Show merge queue analytics summary and repo breakdown
-  queues     list | history | diagnose | reconcile-all | reconcile | pause | resume | abort-batch | retry | rerun-failed | promote | eject
+  queues     list | history | diagnose | wait | reconcile-all | reconcile | pause | resume | abort-batch | retry | rerun-failed | promote | eject
   repos      list | available | link | unlink | sync-labels | enable-batch-prereqs
   policy     get | set | repo (list | get | set | delete)
   naming     show | preview | set (AI-native reference registry & templates)
