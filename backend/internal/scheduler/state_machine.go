@@ -376,44 +376,6 @@ func (e *Engine) runSpeculativeTrainLoop(
 	return nil
 }
 
-func (e *Engine) cancelPreemptedRepoQueuedCI(ctx context.Context, owner, repo string) {
-	fullName := owner + "/" + repo
-	latest, err := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
-	if err != nil {
-		return
-	}
-	activeByBranch := make(map[string]map[string]bool)
-	activeBatchIDs := make(map[string]bool)
-	if activeBatches, bErr := e.store.ListActiveBatchesByRepo(ctx, fullName); bErr == nil {
-		for _, b := range activeBatches {
-			activeBatchIDs[b.ID] = true
-			recordBranchActiveSHA(activeByBranch, b.BaseBranch, b.BatchHeadSHA)
-		}
-	}
-	queuedByBranch := make(map[string][]domain.QueueItem)
-	for _, it := range latest {
-		if it.State.IsActive() && it.BatchID == "" {
-			recordBranchActiveSHA(activeByBranch, it.BaseBranch, it.HeadSHA)
-		} else if it.State == domain.StateQueued || it.State == domain.StateWaitingDep || (it.State.IsActive() && it.BatchID != "" && activeBatchIDs[it.BatchID]) {
-			queuedByBranch[it.BaseBranch] = append(queuedByBranch[it.BaseBranch], it)
-		}
-	}
-	for branch, activeSHAs := range activeByBranch {
-		if queued := queuedByBranch[branch]; len(queued) > 0 {
-			e.cancelQueuedPRCI(ctx, owner, repo, branch, activeSHAs, queued)
-		}
-	}
-}
-
-func recordBranchActiveSHA(activeByBranch map[string]map[string]bool, baseBranch, sha string) {
-	if activeByBranch[baseBranch] == nil {
-		activeByBranch[baseBranch] = make(map[string]bool)
-	}
-	if sha != "" {
-		activeByBranch[baseBranch][strings.ToLower(sha)] = true
-	}
-}
-
 func (e *Engine) isPREligible(
 	ctx context.Context,
 	owner, repo, defaultBranch string,

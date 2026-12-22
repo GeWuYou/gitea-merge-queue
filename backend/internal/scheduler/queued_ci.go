@@ -93,16 +93,18 @@ func (e *Engine) inRetriggerGrace(repoFullName, headSHA string, now time.Time) b
 	return false
 }
 
-// cancelQueuedPRCI cancels preempted pull_request workflow runs for waiting queued PRs
-// and active batch member PRs whose standalone runs are redundant while an active head
-// or speculative batch holds the same (repo, baseBranch), freeing runner capacity.
-func (e *Engine) cancelQueuedPRCI(
-	ctx context.Context,
-	owner, repo, baseBranch string,
-	activeSHAs map[string]bool,
-	queuedItems []domain.QueueItem,
-) {
-	queuedBySHA := indexQueuedItemsBySHA(baseBranch, activeSHAs, queuedItems)
+// List runs once per repository, only when a branch has preempted work.
+func (e *Engine) cancelPreemptedRepoQueuedCI(ctx context.Context, owner, repo string) {
+	fullName := owner + "/" + repo
+	items, err := e.store.ListOpenQueueItemsByRepo(ctx, fullName)
+	if err != nil || len(items) == 0 {
+		return
+	}
+	batches, err := e.store.ListActiveBatchesByRepo(ctx, fullName)
+	if err != nil {
+		return
+	}
+	queuedBySHA := preemptedItemsBySHA(items, batches)
 	if len(queuedBySHA) == 0 {
 		return
 	}
@@ -112,10 +114,9 @@ func (e *Engine) cancelQueuedPRCI(
 		e.logger.Debug("list action runs for queued PR cancellation failed", "repo", owner+"/"+repo, "error", err)
 		return
 	}
-	fullName := owner + "/" + repo
 	now := e.now()
 	for _, r := range runs {
-		item, ok := e.preemptableQueuedRun(fullName, r, activeSHAs, queuedBySHA, now)
+		item, ok := e.preemptableQueuedRun(fullName, r, queuedBySHA, now)
 		if !ok {
 			continue
 		}
@@ -130,32 +131,48 @@ func (e *Engine) cancelQueuedPRCI(
 			PRNumber:      item.PRNumber,
 			Kind:          string(domain.QueueEventQueuedPRCICancelled),
 			HeadSHA:       r.HeadSHA,
-			Message:       fmt.Sprintf("Cancelled preempted PR #%d CI run #%d (%s) while active head/batch holds %s", item.PRNumber, r.RunNumber, r.Path, baseBranch),
+			Message:       fmt.Sprintf("Cancelled preempted PR #%d CI run #%d (%s) while active head/batch holds %s", item.PRNumber, r.RunNumber, r.Path, item.BaseBranch),
 			MessageKey:    "event_msg.queued_pr_ci_cancelled",
-			MessageParams: map[string]string{"pr": strconv.Itoa(item.PRNumber), "run": strconv.FormatInt(r.RunNumber, 10), "path": r.Path, "base": baseBranch},
+			MessageParams: map[string]string{"pr": strconv.Itoa(item.PRNumber), "run": strconv.FormatInt(r.RunNumber, 10), "path": r.Path, "base": item.BaseBranch},
 		})
 	}
 }
 
-func indexQueuedItemsBySHA(baseBranch string, activeSHAs map[string]bool, queuedItems []domain.QueueItem) map[string]domain.QueueItem {
-	queuedBySHA := make(map[string]domain.QueueItem, len(queuedItems))
-	for _, it := range queuedItems {
-		if it.BaseBranch != baseBranch || it.HeadSHA == "" {
-			continue
-		}
-		shaKey := strings.ToLower(it.HeadSHA)
-		if activeSHAs[shaKey] {
-			continue
-		}
-		queuedBySHA[shaKey] = it
+func preemptedItemsBySHA(items []domain.QueueItem, batches []domain.QueueBatch) map[string]domain.QueueItem {
+	occupied := make(map[string]bool)
+	activeBatches := make(map[string]bool)
+	// Runs can lack a PR ref. Never attribute a shared SHA to one PR by iteration
+	// order, especially if an active head on another branch needs the same CI.
+	uses := make(map[string]int)
+	for _, batch := range batches {
+		occupied[batch.BaseBranch] = true
+		activeBatches[batch.ID] = true
+		uses[strings.ToLower(batch.BatchHeadSHA)]++
 	}
-	return queuedBySHA
+	for _, item := range items {
+		uses[strings.ToLower(item.HeadSHA)]++
+		if item.State.IsActive() && item.BatchID == "" {
+			occupied[item.BaseBranch] = true
+		}
+	}
+
+	queued := make(map[string]domain.QueueItem)
+	for _, item := range items {
+		sha := strings.ToLower(item.HeadSHA)
+		if sha == "" || uses[sha] != 1 || !occupied[item.BaseBranch] {
+			continue
+		}
+		if item.State == domain.StateQueued || item.State == domain.StateWaitingDep ||
+			(item.State.IsActive() && item.BatchID != "" && activeBatches[item.BatchID]) {
+			queued[sha] = item
+		}
+	}
+	return queued
 }
 
 func (e *Engine) preemptableQueuedRun(
 	fullName string,
 	r forge.ActionRun,
-	activeSHAs map[string]bool,
 	queuedBySHA map[string]domain.QueueItem,
 	now time.Time,
 ) (domain.QueueItem, bool) {
@@ -166,7 +183,7 @@ func (e *Engine) preemptableQueuedRun(
 		return domain.QueueItem{}, false
 	}
 	shaKey := strings.ToLower(strings.TrimSpace(r.HeadSHA))
-	if shaKey == "" || activeSHAs[shaKey] || e.recentlyCancelledRun(fullName, r.ID, now) {
+	if shaKey == "" || e.recentlyCancelledRun(fullName, r.ID, now) {
 		return domain.QueueItem{}, false
 	}
 	item, ok := queuedBySHA[shaKey]
