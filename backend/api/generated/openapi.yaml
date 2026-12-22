@@ -3595,6 +3595,10 @@ components:
           type: boolean
         executor_mode:
           $ref: '#/components/schemas/UpdateExecutorMode'
+        executor_version:
+          type: string
+        executor_update_recommended:
+          type: boolean
         can_apply:
           type: boolean
         active_heads:

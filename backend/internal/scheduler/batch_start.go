@@ -35,6 +35,10 @@ func (e *Engine) tryStartBatch(
 	}
 
 	now := e.now()
+	if retryWait := e.batchRetryBackoffRemaining(fullName, chosenBase, now); retryWait > 0 {
+		e.scheduleDelayedWake(owner, repo, retryWait)
+		return true
+	}
 	waitForMembers, shouldWait := e.shouldWaitForBatchMembers(eff, chosenCandidates[0], prByNum, now)
 	if len(chosenCandidates) == 1 && !shouldWait {
 		return false

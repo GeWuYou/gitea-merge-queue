@@ -89,6 +89,8 @@ export const RUNTIME_MESSAGES_EN = {
   'event_msg.batch_member_deferred':
     'Deferred PR #{pr} from {ref} due to conflict with unmerged predecessor ({reason})',
   'event_msg.batch_merged': 'Merged {ref} ({prs}) via fast-forward-only (sha={sha})',
+  'event_msg.batch_timeout_retry':
+    'Candidate {ref} ({prs}) CI timed out ({reason}); requeuing for retry without bisecting',
   'event_msg.behind_base': 'PR is behind {base} ({sha}); updating branch',
   'event_msg.branch_updated': 'Updated PR branch with {base} ({sha}); waiting for CI',
   'event_msg.candidate_ci_cancelled': 'Cancelled obsolete candidate Actions run #{run}',

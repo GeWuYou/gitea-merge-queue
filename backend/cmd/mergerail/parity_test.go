@@ -129,7 +129,16 @@ func registerCLIParitySystemRoutes(routes map[string]http.HandlerFunc, now time.
 		_ = json.NewEncoder(w).Encode(generated.NotifyTestResponse{Ok: true, StatusCode: 200, LatencyMs: 11})
 	}
 	routes["GET /api/v1/system/update"] = func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(generated.UpdateInfoResponse{CurrentVersion: "v1.0.0", GitCommit: "abc", Channel: generated.UpdateInfoResponseChannelStable, ExecutorMode: generated.UpdateExecutorModeSidecar})
+		execVer := "v0.9.0"
+		execDrift := true
+		_ = json.NewEncoder(w).Encode(generated.UpdateInfoResponse{
+			CurrentVersion:            "v1.0.0",
+			GitCommit:                 "abc",
+			Channel:                   generated.UpdateInfoResponseChannelStable,
+			ExecutorMode:              generated.UpdateExecutorModeSidecar,
+			ExecutorVersion:           &execVer,
+			ExecutorUpdateRecommended: &execDrift,
+		})
 	}
 	routes["POST /api/v1/system/update/check"] = func(w http.ResponseWriter, _ *http.Request) {
 		tag := "v1.3.0"
@@ -171,6 +180,7 @@ func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
 		{"settings backup", []string{"settings", "backup"}, "mergerail-backup.db"},
 		{"settings notify-test", []string{"settings", "notify-test", "--json"}, `"status_code": 200`},
 		{"server-update info", []string{"server-update", "info"}, "Server v1.0.0"},
+		{"server-update info sidecar drift", []string{"server-update", "info"}, "executor_version=v0.9.0 [update recommended:"},
 		{"server-update check", []string{"server-update", "check", "--json"}, `"v1.3.0"`},
 		{"server-update apply", []string{"server-update", "apply", "--target-version", "v1.3.0", "--json"}, `"op-42"`},
 		{"server-update status", []string{"server-update", "status"}, "state=succeeded"},

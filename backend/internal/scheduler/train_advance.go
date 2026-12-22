@@ -103,6 +103,9 @@ func (e *Engine) advanceTrailingBatch(
 		e.logger.Warn("fetch base branch for trailing batch failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return false
 	}
+	if isSlot0MergeLanding(batch, branchBatches, baseBranch, itemByPR) {
+		return false
+	}
 	if e.abortIfTrailingPredecessorInvalid(ctx, owner, repo, batch, branchBatches, baseBranch, itemByPR) {
 		return true
 	}
@@ -123,6 +126,9 @@ func (e *Engine) abortIfTrailingPredecessorInvalid(
 	baseBranch forge.Branch,
 	itemByPR map[int]domain.QueueItem,
 ) bool {
+	if isSlot0MergeLanding(batch, branchBatches, baseBranch, itemByPR) {
+		return false
+	}
 	predOK, rootBaseSHA := e.validateTrainPredecessor(batch, branchBatches, itemByPR)
 	if !predOK {
 		e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR,
@@ -133,6 +139,36 @@ func (e *Engine) abortIfTrailingPredecessorInvalid(
 		e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR,
 			fmt.Sprintf("Base branch %s advanced externally to %s; rebuilding speculative train", batch.BaseBranch, shortSHA(baseBranch.CommitID)))
 		return true
+	}
+	return false
+}
+
+// isSlot0MergeLanding reports whether baseBranch has already fast-forwarded to the
+// slot-0 head currently in Merging state while awaiting PR readback / autodetection.
+// During that brief window, trailing speculative slots must stay intact for promotion.
+func isSlot0MergeLanding(
+	batch domain.QueueBatch,
+	branchBatches []domain.QueueBatch,
+	baseBranch forge.Branch,
+	itemByPR map[int]domain.QueueItem,
+) bool {
+	if baseBranch.CommitID == "" {
+		return false
+	}
+	for _, b := range branchBatches {
+		if b.TrainPosition == 0 {
+			return b.State == domain.BatchMerging &&
+				b.BatchHeadSHA != "" &&
+				strings.EqualFold(baseBranch.CommitID, b.BatchHeadSHA)
+		}
+	}
+	for _, it := range itemByPR {
+		if it.BaseBranch == batch.BaseBranch && it.BatchID == "" && it.State == domain.StateMerging {
+			if (it.HeadSHA != "" && strings.EqualFold(baseBranch.CommitID, it.HeadSHA)) ||
+				(batch.BaseSHA != "" && strings.EqualFold(baseBranch.CommitID, batch.BaseSHA)) {
+				return true
+			}
+		}
 	}
 	return false
 }

@@ -144,6 +144,7 @@ var runtimeMessageKeys = []string{
 	"event_msg.batch_member_changed",
 	"event_msg.batch_member_deferred",
 	"event_msg.batch_merged",
+	"event_msg.batch_timeout_retry",
 	"event_msg.behind_base",
 	"event_msg.branch_updated",
 	"event_msg.candidate_ci_cancelled",

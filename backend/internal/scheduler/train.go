@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
@@ -18,12 +19,14 @@ type trainState struct {
 	mu                sync.Mutex
 	bisectCaps        map[string]int
 	deferredConflicts map[string]struct{}
+	retryNotBefore    map[string]time.Time
 }
 
 func newTrainState() *trainState {
 	return &trainState{
 		bisectCaps:        make(map[string]int),
 		deferredConflicts: make(map[string]struct{}),
+		retryNotBefore:    make(map[string]time.Time),
 	}
 }
 
@@ -52,6 +55,38 @@ func (e *Engine) setBisectCap(fullName, baseBranch string, capSize int) {
 	} else {
 		ts.bisectCaps[key] = capSize
 	}
+}
+
+func (e *Engine) setBatchRetryBackoff(fullName, baseBranch string, until time.Time) {
+	ts := e.ensureTrainState()
+	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if ts.retryNotBefore == nil {
+		ts.retryNotBefore = make(map[string]time.Time)
+	}
+	if until.IsZero() {
+		delete(ts.retryNotBefore, key)
+	} else {
+		ts.retryNotBefore[key] = until
+	}
+}
+
+func (e *Engine) batchRetryBackoffRemaining(fullName, baseBranch string, now time.Time) time.Duration {
+	ts := e.ensureTrainState()
+	key := strings.ToLower(fullName) + "\x00" + baseBranch
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	until, ok := ts.retryNotBefore[key]
+	if !ok {
+		return 0
+	}
+	rem := until.Sub(now)
+	if rem <= 0 {
+		delete(ts.retryNotBefore, key)
+		return 0
+	}
+	return rem
 }
 
 func deferredConflictKey(fullName, baseBranch, parentSHA string, prNum int, headSHA string) string {

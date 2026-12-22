@@ -2342,27 +2342,29 @@ type UpdateExecutorMode string
 
 // UpdateInfoResponse defines model for UpdateInfoResponse.
 type UpdateInfoResponse struct {
-	ActiveHeads         int                       `json:"active_heads"`
-	BuildTime           string                    `json:"build_time"`
-	CanApply            bool                      `json:"can_apply"`
-	Channel             UpdateInfoResponseChannel `json:"channel"`
-	CheckEnabled        bool                      `json:"check_enabled"`
-	CheckError          *string                   `json:"check_error,omitempty"`
-	CleanupOldArtifacts bool                      `json:"cleanup_old_artifacts"`
-	CurrentVersion      string                    `json:"current_version"`
-	ExecutorMode        UpdateExecutorMode        `json:"executor_mode"`
-	GitCommit           string                    `json:"git_commit"`
-	ImageDigest         *string                   `json:"image_digest,omitempty"`
-	ImageRef            *string                   `json:"image_ref,omitempty"`
-	LastCheckedAt       *time.Time                `json:"last_checked_at,omitempty"`
-	LatestTag           *string                   `json:"latest_tag,omitempty"`
-	LatestVersion       *string                   `json:"latest_version,omitempty"`
-	ManifestVerified    bool                      `json:"manifest_verified"`
-	Operation           *UpdateOperationStatus    `json:"operation,omitempty"`
-	PublishedAt         *time.Time                `json:"published_at,omitempty"`
-	ReleaseNotes        *string                   `json:"release_notes,omitempty"`
-	ReleaseURL          *string                   `json:"release_url,omitempty"`
-	UpdateAvailable     bool                      `json:"update_available"`
+	ActiveHeads               int                       `json:"active_heads"`
+	BuildTime                 string                    `json:"build_time"`
+	CanApply                  bool                      `json:"can_apply"`
+	Channel                   UpdateInfoResponseChannel `json:"channel"`
+	CheckEnabled              bool                      `json:"check_enabled"`
+	CheckError                *string                   `json:"check_error,omitempty"`
+	CleanupOldArtifacts       bool                      `json:"cleanup_old_artifacts"`
+	CurrentVersion            string                    `json:"current_version"`
+	ExecutorMode              UpdateExecutorMode        `json:"executor_mode"`
+	ExecutorUpdateRecommended *bool                     `json:"executor_update_recommended,omitempty"`
+	ExecutorVersion           *string                   `json:"executor_version,omitempty"`
+	GitCommit                 string                    `json:"git_commit"`
+	ImageDigest               *string                   `json:"image_digest,omitempty"`
+	ImageRef                  *string                   `json:"image_ref,omitempty"`
+	LastCheckedAt             *time.Time                `json:"last_checked_at,omitempty"`
+	LatestTag                 *string                   `json:"latest_tag,omitempty"`
+	LatestVersion             *string                   `json:"latest_version,omitempty"`
+	ManifestVerified          bool                      `json:"manifest_verified"`
+	Operation                 *UpdateOperationStatus    `json:"operation,omitempty"`
+	PublishedAt               *time.Time                `json:"published_at,omitempty"`
+	ReleaseNotes              *string                   `json:"release_notes,omitempty"`
+	ReleaseURL                *string                   `json:"release_url,omitempty"`
+	UpdateAvailable           bool                      `json:"update_available"`
 }
 
 // UpdateInfoResponseChannel defines model for UpdateInfoResponse.Channel.

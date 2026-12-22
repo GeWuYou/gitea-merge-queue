@@ -82,10 +82,12 @@ type Service struct {
 	channel             string
 	cleanupOldArtifacts bool
 	cache               *cachedDiscovery
+	execHealth          *cachedExecutorHealth
 	onUpdateAvailable   func(version, tag, releaseURL string)
 	onStatusChanged     func()
 
-	applyMu sync.Mutex
+	execProbeMu sync.Mutex
+	applyMu     sync.Mutex
 }
 
 // NewService constructs a self-update service.
@@ -197,7 +199,7 @@ func (s *Service) GetInfo(ctx context.Context, activeHeads int) Info {
 			s.refresh(ctx)
 		}
 	}
-	return s.snapshot(activeHeads)
+	return s.snapshot(ctx, activeHeads)
 }
 
 // ForceCheck triggers an upstream check unless the short cooldown is still active.
@@ -216,7 +218,7 @@ func (s *Service) ForceCheck(ctx context.Context, activeHeads int) Info {
 	if refreshed {
 		s.notifyStatusChanged()
 	}
-	return s.snapshot(activeHeads)
+	return s.snapshot(ctx, activeHeads)
 }
 
 // ReadStatus reads the persisted update operation status from StateDir/status.json.
@@ -247,28 +249,7 @@ func (s *Service) ReadStatus() OperationStatus {
 
 // WriteStatus atomically persists operation status to StateDir/status.json.
 func (s *Service) WriteStatus(st OperationStatus) error {
-	if strings.TrimSpace(s.opts.StateDir) == "" {
-		return nil
-	}
-	if err := os.MkdirAll(s.opts.StateDir, 0o750); err != nil {
-		return fmt.Errorf("create update state dir: %w", err)
-	}
-	if st.UpdatedAt.IsZero() {
-		st.UpdatedAt = time.Now().UTC()
-	}
-	raw, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmpPath := filepath.Join(s.opts.StateDir, "status.json.tmp")
-	finalPath := filepath.Join(s.opts.StateDir, "status.json")
-	if err := os.WriteFile(tmpPath, raw, 0o600); err != nil {
-		return fmt.Errorf("write temp update status: %w", err)
-	}
-	if err := os.Rename(tmpPath, finalPath); err != nil {
-		return fmt.Errorf("commit update status: %w", err)
-	}
-	return nil
+	return writeStatusAtomically(s.opts.StateDir, st)
 }
 
 // Apply verifies target release integrity, backs up SQLite, and dispatches an HMAC-signed request to the executor.
@@ -424,7 +405,7 @@ func SignPayload(body []byte, secret string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (s *Service) snapshot(activeHeads int) Info {
+func (s *Service) snapshot(ctx context.Context, activeHeads int) Info {
 	s.mu.RLock()
 	c := s.cache
 	channel := s.channel
@@ -432,17 +413,20 @@ func (s *Service) snapshot(activeHeads int) Info {
 	cleanupOldArtifacts := s.cleanupOldArtifacts
 	s.mu.RUnlock()
 
+	executorVer := s.cachedOrProbeExecutorVersion(ctx)
 	op := s.ReadStatus()
 	info := Info{
-		CurrentVersion:      s.opts.Build.Version,
-		GitCommit:           s.opts.Build.GitCommit,
-		BuildTime:           s.opts.Build.BuildTime,
-		Channel:             channel,
-		CheckEnabled:        checkEnabled,
-		CleanupOldArtifacts: cleanupOldArtifacts,
-		ExecutorMode:        s.opts.ExecutorMode,
-		ActiveHeads:         activeHeads,
-		Operation:           op,
+		CurrentVersion:            s.opts.Build.Version,
+		GitCommit:                 s.opts.Build.GitCommit,
+		BuildTime:                 s.opts.Build.BuildTime,
+		Channel:                   channel,
+		CheckEnabled:              checkEnabled,
+		CleanupOldArtifacts:       cleanupOldArtifacts,
+		ExecutorMode:              s.opts.ExecutorMode,
+		ExecutorVersion:           executorVer,
+		ExecutorUpdateRecommended: executorVer != "" && IsNewer(executorVer, s.opts.Build.Version),
+		ActiveHeads:               activeHeads,
+		Operation:                 op,
 	}
 	if c != nil {
 		t := c.checkedAt

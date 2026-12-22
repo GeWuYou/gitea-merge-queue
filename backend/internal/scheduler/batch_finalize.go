@@ -14,6 +14,11 @@ import (
 	"github.com/GeWuYou/mergerail/internal/gitops"
 )
 
+const (
+	singlePRAutodetectGrace = 15 * time.Second
+	batchTimeoutRetryDelay  = 30 * time.Second
+)
+
 func resolveDeleteBranchSetting(repoInfo forge.Repository, eff domain.EffectivePolicy) bool {
 	deleteBranch := repoInfo.DefaultDeleteBranch
 	switch eff.DeleteBranchAfterMerge {
@@ -81,7 +86,7 @@ func (e *Engine) finalizeBatchMember(
 	}
 	it, tracked := itemByPR[prNum]
 	if !pr.Merged {
-		proceed, ok := e.handleUnmergedBatchMember(ctx, owner, repo, batch, pr, it, tracked, prNum, commitSHA)
+		proceed, ok := e.handleUnmergedBatchMember(ctx, owner, repo, repoInfo, batch, pr, it, tracked, prNum, commitSHA)
 		if !ok || !proceed {
 			return ok
 		}
@@ -104,7 +109,7 @@ func (e *Engine) finalizeBatchMember(
 }
 
 func (e *Engine) handleUnmergedBatchMember(
-	ctx context.Context, owner, repo string,
+	ctx context.Context, owner, repo string, repoInfo forge.Repository,
 	batch domain.QueueBatch, pr forge.PullRequest, it domain.QueueItem,
 	tracked bool, prNum int, commitSHA string,
 ) (proceed bool, ok bool) {
@@ -126,9 +131,13 @@ func (e *Engine) handleUnmergedBatchMember(
 		return false, true
 	}
 	if len(batch.MemberPRs) == 1 {
-		e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Candidate landed; Gitea auto-detection pending for member PR #%d", prNum))
-		e.scheduleDelayedWake(owner, repo, 3*time.Second)
-		return false, false
+		pendingMsg := fmt.Sprintf("Candidate landed; Gitea auto-detection pending for member PR #%d", prNum)
+		alreadyWaiting := batch.LastError == pendingMsg && !batch.UpdatedAt.IsZero()
+		if !alreadyWaiting || !repoInfo.AllowManualMerge || e.now().Sub(batch.UpdatedAt) < singlePRAutodetectGrace {
+			e.recordBatchMergeProblem(ctx, batch, pendingMsg)
+			e.scheduleDelayedWake(owner, repo, 3*time.Second)
+			return false, false
+		}
 	}
 	if err := e.forge.MarkPullManuallyMerged(ctx, owner, repo, prNum, commitSHA, false); err != nil {
 		e.recordBatchMergeProblem(ctx, batch, fmt.Sprintf("Candidate landed; member PR #%d finalization pending: %v", prNum, err))
@@ -156,7 +165,7 @@ func (e *Engine) wakeRemainingAfterBatchMerge(ctx context.Context, owner, repo s
 	if err != nil || len(remaining) == 0 {
 		return
 	}
-	if !e.usesVerifiedFastForward(eff) && len(batch.MemberPRs) != 1 && eff.CancelSupersededMainCI && mergeSHA != "" {
+	if !eff.DryRun && eff.CancelSupersededMainCI && mergeSHA != "" {
 		bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
 		go func() {
 			defer cancel()
@@ -322,10 +331,18 @@ func (e *Engine) fallbackBatch(
 	eff domain.EffectivePolicy,
 	batch domain.QueueBatch,
 	itemByPR map[int]domain.QueueItem,
+	category domain.EjectCategory,
 	reason, ciURL string,
 ) {
-	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR,
-		fmt.Sprintf("Predecessor %s failed CI; rebuilding speculative train", domain.FormatCandidateRef(batch.ID)))
+	if category == "" {
+		category = domain.EjectCIFailed
+	}
+	isTimeout := category == domain.EjectCITimeout
+	descendantReason := fmt.Sprintf("Predecessor %s failed CI; rebuilding speculative train", domain.FormatCandidateRef(batch.ID))
+	if isTimeout {
+		descendantReason = fmt.Sprintf("Predecessor %s CI timed out; rebuilding speculative train", domain.FormatCandidateRef(batch.ID))
+	}
+	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR, descendantReason)
 	e.cleanupBatchRemote(ctx, owner, repo, batch)
 	now := e.now()
 	batch.State = domain.BatchFallback
@@ -333,17 +350,33 @@ func (e *Engine) fallbackBatch(
 	batch.CompletedAt = now
 	batch.UpdatedAt = now
 	if len(batch.MemberPRs) == 1 {
-		e.fallbackSingleMemberBatch(ctx, owner, repo, eff, batch, itemByPR, reason, ciURL)
+		e.fallbackSingleMemberBatch(ctx, owner, repo, eff, batch, itemByPR, category, reason, ciURL)
 		return
 	}
 	strategy := eff.EffectiveBatchFallbackStrategy()
-	useBisect := e.applyFallbackBisectCap(batch, strategy)
-	if !e.requeueFallbackMembers(ctx, owner, repo, eff, batch, itemByPR, strategy, useBisect, reason, ciURL) {
+	useBisect := false
+	if isTimeout {
+		strategy = "retry"
+		e.setBisectCap(batch.RepoFullName, batch.BaseBranch, 0)
+	} else {
+		useBisect = e.applyFallbackBisectCap(batch, strategy)
+	}
+	if !e.requeueFallbackMembers(ctx, owner, repo, eff, batch, itemByPR, category, strategy, useBisect, reason, ciURL) {
 		return
 	}
 	if err := e.store.UpdateBatch(ctx, batch); err != nil {
 		e.logger.Warn("persist candidate fallback failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
+	}
+	ref := domain.FormatCandidateRef(batch.ID)
+	prs := formatPRList(batch.MemberPRs)
+	evMsg := fmt.Sprintf("Candidate %s (%s) failed (%s); falling back to %s", ref, prs, reason, strategy)
+	evKey := "event_msg.batch_fallback"
+	evParams := map[string]string{"ref": ref, "prs": prs, "reason": reason, "strategy": strategy}
+	if isTimeout {
+		evMsg = fmt.Sprintf("Candidate %s (%s) CI timed out (%s); requeuing for retry without bisecting", ref, prs, reason)
+		evKey = "event_msg.batch_timeout_retry"
+		evParams = map[string]string{"ref": ref, "prs": prs, "reason": reason}
 	}
 	_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 		RepoFullName:  batch.RepoFullName,
@@ -352,13 +385,13 @@ func (e *Engine) fallbackBatch(
 		FromState:     string(domain.BatchWaitingCI),
 		ToState:       string(domain.BatchFallback),
 		HeadSHA:       batch.BatchHeadSHA,
-		Message:       fmt.Sprintf("Candidate %s (%s) failed (%s); falling back to %s", domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs), reason, strategy),
-		MessageKey:    "event_msg.batch_fallback",
-		MessageParams: map[string]string{"ref": domain.FormatCandidateRef(batch.ID), "prs": formatPRList(batch.MemberPRs), "reason": reason, "strategy": strategy},
+		Message:       evMsg,
+		MessageKey:    evKey,
+		MessageParams: evParams,
 	})
 	e.notify(
 		domain.NotifyEventBatchFallback,
-		fmt.Sprintf("Candidate %s in %s fell back to %s (%s)", domain.FormatCandidateRef(batch.ID), batch.RepoFullName, strategy, formatPRList(batch.MemberPRs)),
+		fmt.Sprintf("Candidate %s in %s fell back to %s (%s)", ref, batch.RepoFullName, strategy, prs),
 		map[string]any{
 			"repo":       batch.RepoFullName,
 			"batch_id":   batch.ID,
@@ -367,17 +400,25 @@ func (e *Engine) fallbackBatch(
 			"reason":     reason,
 		},
 	)
+	if isTimeout {
+		e.setBatchRetryBackoff(batch.RepoFullName, batch.BaseBranch, now.Add(batchTimeoutRetryDelay))
+		e.scheduleDelayedWake(owner, repo, batchTimeoutRetryDelay)
+		return
+	}
 	e.NotifyRepo(owner, repo)
 }
 
 func (e *Engine) fallbackSingleMemberBatch(
 	ctx context.Context, owner, repo string,
 	eff domain.EffectivePolicy, batch domain.QueueBatch,
-	itemByPR map[int]domain.QueueItem, reason, ciURL string,
+	itemByPR map[int]domain.QueueItem, category domain.EjectCategory, reason, ciURL string,
 ) {
+	if category == "" {
+		category = domain.EjectCIFailed
+	}
 	if it, ok := itemByPR[batch.MemberPRs[0]]; ok && it.BatchID == batch.ID {
 		it.BatchID = ""
-		if !e.eject(ctx, owner, repo, eff, it, domain.EjectCIFailed, reason, ciURL) {
+		if !e.eject(ctx, owner, repo, eff, it, category, reason, ciURL) {
 			return
 		}
 	}
@@ -400,24 +441,34 @@ func (e *Engine) requeueFallbackMembers(
 	ctx context.Context, owner, repo string,
 	eff domain.EffectivePolicy, batch domain.QueueBatch,
 	itemByPR map[int]domain.QueueItem,
+	category domain.EjectCategory,
 	strategy string, useBisect bool, reason, ciURL string,
 ) bool {
+	isTimeout := category == domain.EjectCITimeout
+	ref := domain.FormatCandidateRef(batch.ID)
+	prs := formatPRList(batch.MemberPRs)
 	for _, prNum := range batch.MemberPRs {
 		it, ok := itemByPR[prNum]
 		if !ok || it.BatchID != batch.ID {
 			continue
 		}
 		it.BatchID = ""
-		if !useBisect {
+		if !useBisect && !isTimeout {
 			it.ForceSerial = true
 		}
-		if !e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventBatchFallback,
-			fmt.Sprintf("Candidate %s failed CI; falling back to %s isolation (%s)", domain.FormatCandidateRef(batch.ID), strategy, reason),
-			"event_msg.batch_fallback", map[string]string{"ref": domain.FormatCandidateRef(batch.ID), "prs": formatPRList(batch.MemberPRs), "reason": reason, "strategy": strategy}) {
+		msg := fmt.Sprintf("Candidate %s failed CI; falling back to %s isolation (%s)", ref, strategy, reason)
+		msgKey := "event_msg.batch_fallback"
+		msgParams := map[string]string{"ref": ref, "prs": prs, "reason": reason, "strategy": strategy}
+		if isTimeout {
+			msg = fmt.Sprintf("Candidate %s (%s) CI timed out (%s); requeuing for retry without bisecting", ref, prs, reason)
+			msgKey = "event_msg.batch_timeout_retry"
+			msgParams = map[string]string{"ref": ref, "prs": prs, "reason": reason}
+		}
+		if !e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventBatchFallback, msg, msgKey, msgParams) {
 			return false
 		}
 		itemByPR[prNum] = it
-		e.postBatchFallbackComment(ctx, owner, repo, eff, batch, prNum, useBisect, reason, ciURL)
+		e.postBatchFallbackComment(ctx, owner, repo, eff, batch, prNum, isTimeout, useBisect, reason, ciURL)
 	}
 	return true
 }
@@ -425,19 +476,22 @@ func (e *Engine) requeueFallbackMembers(
 func (e *Engine) postBatchFallbackComment(
 	ctx context.Context, owner, repo string,
 	eff domain.EffectivePolicy, batch domain.QueueBatch,
-	prNum int, useBisect bool, reason, ciURL string,
+	prNum int, isTimeout, useBisect bool, reason, ciURL string,
 ) {
 	if eff.DryRun {
 		return
 	}
-	modeDesc := "individual serial verification"
-	if useBisect {
-		modeDesc = fmt.Sprintf("smaller bisect sub-batches (size=%d)", len(batch.MemberPRs)/2)
+	ref, prs := domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs)
+	header := fmt.Sprintf("⚠️ **MergeRail Candidate %s Failed** (%s)\n\n- **Reason**: %s", ref, prs, reason)
+	footer := "\n\nAutomatically falling back to **individual serial verification** to isolate the failing PR."
+	if isTimeout {
+		header = fmt.Sprintf("⏱️ **MergeRail Candidate %s Timed Out** (%s)\n\n- **Reason**: %s", ref, prs, reason)
+		footer = "\n\nRequeuing members for a fresh batch retry without bisecting."
+	} else if useBisect {
+		footer = fmt.Sprintf("\n\nAutomatically falling back to **smaller bisect sub-batches (size=%d)** to isolate the failing PR.", len(batch.MemberPRs)/2)
 	}
-	comment := fmt.Sprintf("⚠️ **MergeRail Candidate %s Failed** (%s)\n\n- **Reason**: %s", domain.FormatCandidateRef(batch.ID), formatPRList(batch.MemberPRs), reason)
 	if publicCIURL := e.publicForgeURL(ciURL); publicCIURL != "" {
-		comment += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
+		header += fmt.Sprintf("\n- **Checks**: %s", publicCIURL)
 	}
-	comment += fmt.Sprintf("\n\nAutomatically falling back to **%s** to isolate the failing PR.", modeDesc)
-	_ = e.forge.CreateIssueComment(ctx, owner, repo, prNum, comment)
+	_ = e.forge.CreateIssueComment(ctx, owner, repo, prNum, header+footer)
 }

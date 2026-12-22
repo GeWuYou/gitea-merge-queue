@@ -313,6 +313,13 @@ func runServerUpdateStatus(ctx context.Context, cli *railclient.Client, opts glo
 func printServerUpdateInfo(w io.Writer, info generated.UpdateInfoResponse) {
 	outf(w, "Server %s (commit=%s, channel=%s, executor=%s, can_apply=%v)\n",
 		info.CurrentVersion, info.GitCommit, info.Channel, info.ExecutorMode, info.CanApply)
+	if info.ExecutorVersion != nil && *info.ExecutorVersion != "" {
+		drift := ""
+		if info.ExecutorUpdateRecommended != nil && *info.ExecutorUpdateRecommended {
+			drift = " [update recommended: docker compose --profile self-update pull mergerail-updater && docker compose --profile self-update up -d mergerail-updater]"
+		}
+		outf(w, "  executor_version=%s%s\n", *info.ExecutorVersion, drift)
+	}
 	outf(w, "  update_available=%v latest=%s verified=%v active_heads=%d\n",
 		info.UpdateAvailable, strVal(info.LatestTag), info.ManifestVerified, info.ActiveHeads)
 	if info.CheckError != nil && *info.CheckError != "" {

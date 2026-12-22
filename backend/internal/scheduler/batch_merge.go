@@ -71,9 +71,12 @@ func (e *Engine) recheckCandidateBeforeMerge(
 	if batch.LastError != "" {
 		return false
 	}
-	if eval.Outcome == ChecksFailed || eval.Outcome == ChecksMissing {
-		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, eval.Summary, eval.URL)
-	} else {
+	switch eval.Outcome {
+	case ChecksFailed:
+		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, domain.EjectCIFailed, eval.Summary, eval.URL)
+	case ChecksMissing:
+		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, domain.EjectCIMissing, eval.Summary, eval.URL)
+	default:
 		e.waitForCandidateCheck(ctx, batch)
 	}
 	return false
@@ -106,7 +109,7 @@ func (e *Engine) handleBatchMergeError(
 		e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Candidate %s merge conflicted or drifted (%v); rebuilding", domain.FormatCandidateRef(batch.ID), err), false)
 		return
 	}
-	e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, fmt.Sprintf("Candidate %s fast-forward merge rejected by Gitea: %v", domain.FormatCandidateRef(batch.ID), err), batch.LastCIURL)
+	e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, domain.EjectCIFailed, fmt.Sprintf("Candidate %s fast-forward merge rejected by Gitea: %v", domain.FormatCandidateRef(batch.ID), err), batch.LastCIURL)
 }
 
 // Return to the original verification deadline if checks change before any merge write.

@@ -421,3 +421,95 @@ func TestSpeculativeTrain_BatchHeadPromotesTrailingBatchWithZeroReCI(t *testing.
 		t.Fatalf("expected exactly 2 git builds total (zero rebuild after promotion), got %d", len(gb.calls))
 	}
 }
+
+func TestTrainSlot1SurvivesSlot0FastForwardPendingAutodetect(t *testing.T) {
+	ctx := context.Background()
+	eng, ff, _, st := newTestHarness(t, trainTestPolicy(2), []domain.RunnerPool{
+		{Name: "ci", Enabled: true, MaxActive: 2, RepoPatterns: []string{"lab/*"}},
+	})
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	eng.now = func() time.Time { return now }
+
+	gb, slot0, slot1 := setupSinglePRSlot0WithTrailingSlot1(ctx, t, eng, ff, st)
+	setVerifiedRunSuccess(ff, testVerifiedRepo, 31, 301, slot1.BatchPRNumber, slot1.BatchHeadSHA)
+	setVerifiedRunSuccess(ff, testVerifiedRepo, 32, 302, slot0.BatchPRNumber, slot0.BatchHeadSHA)
+
+	// Pass 1: slot 0 fast-forwards main while Gitea autodetect lags (PR #1 still Merged=false).
+	mustReconcileLabGame(ctx, t, eng, "reconcile 3 (slot0 FF lands, autodetect pending)")
+	if gotMain := ff.branches[testVerifiedRepo+":main"]; gotMain != slot0.BatchHeadSHA {
+		t.Fatalf("expected main fast-forwarded to slot0 SHA %s, got %s", slot0.BatchHeadSHA, gotMain)
+	}
+	assertSlot0PendingAndSlot1Intact(ctx, t, st, ff, slot1.ID, "first pass")
+
+	// Pass 2 (5s later, < 15s grace): still waiting on autodetect, still no manual fallback, slot 1 intact.
+	now = now.Add(5 * time.Second)
+	mustReconcileLabGame(ctx, t, eng, "reconcile 4 (5s grace)")
+	assertSlot0PendingAndSlot1Intact(ctx, t, st, ff, slot1.ID, "5s grace")
+
+	// Pass 3 (16s after pending record, >= 15s grace, AllowManualMerge=true):
+	// falls back to MarkPullManuallyMerged, finalizes slot 0, and promotes slot 1 with zero rebuilds.
+	now = now.Add(11 * time.Second)
+	mustReconcileLabGame(ctx, t, eng, "reconcile 5 (grace expired -> manual fallback)")
+	if len(ff.manuallyMerged) != 1 || ff.manuallyMerged[0] != testVerifiedRepo+"#1" {
+		t.Fatalf("expected manual merge fallback for PR #1 after 15s grace, got %v", ff.manuallyMerged)
+	}
+	batches, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+	if err != nil || len(batches) != 1 || batches[0].ID != slot1.ID || batches[0].TrainPosition != 0 || batches[0].ParentBatchID != "" {
+		t.Fatalf("expected slot 1 promoted to pos=0 after slot 0 manual fallback, got %+v err=%v", batches, err)
+	}
+	if len(gb.calls) != 2 {
+		t.Fatalf("expected zero rebuilds for slot 1 (total 2 builds), got %d", len(gb.calls))
+	}
+}
+
+func setupSinglePRSlot0WithTrailingSlot1(
+	ctx context.Context, t *testing.T, eng *Engine, ff *fakeForge, st store.Store,
+) (*fakeGitBuilder, domain.QueueBatch, domain.QueueBatch) {
+	t.Helper()
+	protectVerifiedTestRepo(ff)
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR(testVerifiedRepo, forge.PullRequest{
+		Number: 1, Title: "PR 1", HeadBranch: "f1", HeadSHA: "h1", MergeBase: "old-base", Mergeable: true, Labels: q,
+	})
+	gb := newTrainTestBuilder(ff)
+	gb.firstParent = false
+	eng.WithGitBuilder(gb)
+
+	mustReconcileLabGame(ctx, t, eng, "reconcile 1")
+	batches, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+	if err != nil || len(batches) != 1 || batches[0].TrainPosition != 0 || len(batches[0].MemberPRs) != 1 {
+		t.Fatalf("expected single-PR slot-0 batch, got %+v err=%v", batches, err)
+	}
+	slot0 := batches[0]
+	setVerifiedRunState(ff, testVerifiedRepo, 30, 300, slot0.BatchPRNumber, slot0.BatchHeadSHA, "in_progress", "")
+
+	ff.addPR(testVerifiedRepo, forge.PullRequest{
+		Number: 2, Title: "PR 2", HeadBranch: "f2", HeadSHA: "h2", MergeBase: "old-base", Mergeable: true, Labels: q,
+	})
+	mustReconcileLabGame(ctx, t, eng, "reconcile 2")
+	batches, err = st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+	if err != nil || len(batches) != 2 || batches[1].TrainPosition != 1 || batches[1].ParentBatchID != slot0.ID {
+		t.Fatalf("expected 2 active train batches [pos=0, pos=1], got %+v err=%v", batches, err)
+	}
+	return gb, slot0, batches[1]
+}
+
+func mustReconcileLabGame(ctx context.Context, t *testing.T, eng *Engine, label string) {
+	t.Helper()
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("%s: %v", label, err)
+	}
+}
+
+func assertSlot0PendingAndSlot1Intact(
+	ctx context.Context, t *testing.T, st store.Store, ff *fakeForge, slot1ID, stage string,
+) {
+	t.Helper()
+	if len(ff.manuallyMerged) != 0 {
+		t.Fatalf("%s: single-PR autodetect fallback must not fire yet, got manuallyMerged=%v", stage, ff.manuallyMerged)
+	}
+	batches, err := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+	if err != nil || len(batches) != 2 || batches[0].State != domain.BatchMerging || batches[1].ID != slot1ID || batches[1].TrainPosition != 1 {
+		t.Fatalf("%s: slot 1 must survive slot 0 BatchMerging autodetect lag without abort, got %+v err=%v", stage, batches, err)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
@@ -112,5 +113,102 @@ func TestWebhookForgejoHeaders(t *testing.T) {
 	}
 	if len(recSpy.deliveries) != 1 || recSpy.deliveries[0].Event != "pull_request" || recSpy.deliveries[0].EventType != "pull_request_sync" {
 		t.Fatalf("unexpected Forgejo delivery record: %+v", recSpy.deliveries)
+	}
+}
+
+func TestWebhookRepoFilterIgnoresUnmanagedRepos(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	spy := &spyNotifier{bot: "mergerail-bot"}
+	recSpy := &spyRecorder{}
+	h := NewHandler("secret", spy, httpresponse.NewWriter(nil), nil).
+		WithRecorder(recSpy).
+		WithRepoFilter(func(repo string) bool { return repo == "acme/managed" })
+
+	r := gin.New()
+	r.POST("/webhook", h.Handle)
+
+	// Unmanaged repo -> 200 ignored, no NotifyRepo wakeup.
+	unmanaged := []byte(`{"action":"opened","repository":{"full_name":"acme/unmanaged"},"sender":{"login":"alice"}}`)
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(unmanaged))
+	req.Header.Set("X-Gitea-Event", "pull_request")
+	req.Header.Set("X-Gitea-Signature", sign("secret", unmanaged))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || len(spy.notified) != 0 {
+		t.Fatalf("expected unmanaged repo ignored with 200 and 0 wakeups, got code=%d notified=%v", rec.Code, spy.notified)
+	}
+	if len(recSpy.deliveries) != 1 || recSpy.deliveries[0].Outcome != "ignored" || recSpy.deliveries[0].Message != "repository not managed" {
+		t.Fatalf("unexpected delivery record for unmanaged repo: %+v", recSpy.deliveries)
+	}
+
+	// Managed repo -> 202 accepted and wakes scheduler.
+	managed := []byte(`{"action":"opened","repository":{"full_name":"acme/managed"},"sender":{"login":"alice"}}`)
+	req = httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(managed))
+	req.Header.Set("X-Gitea-Event", "pull_request")
+	req.Header.Set("X-Gitea-Signature", sign("secret", managed))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted || len(spy.notified) != 1 || spy.notified[0] != "acme/managed" {
+		t.Fatalf("expected managed repo accepted, got code=%d notified=%v", rec.Code, spy.notified)
+	}
+}
+
+func TestWebhookStatusBurstCoalescing(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	spy := &spyNotifier{bot: "mergerail-bot"}
+	recSpy := &spyRecorder{}
+	h := NewHandler("secret", spy, httpresponse.NewWriter(nil), nil).
+		WithRecorder(recSpy).
+		WithRepoFilter(func(string) bool { return true })
+	now := time.Date(2026, 12, 22, 13, 0, 0, 0, time.UTC)
+	h.now = func() time.Time { return now }
+
+	r := gin.New()
+	r.POST("/webhook", h.Handle)
+
+	sendStatus := func(sha string) int {
+		body := []byte(`{"sha":"` + sha + `","state":"success","repository":{"full_name":"acme/app"},"sender":{"login":"ci-bot"}}`)
+		req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(body))
+		req.Header.Set("X-Gitea-Event", "status")
+		req.Header.Set("X-Gitea-Signature", sign("secret", body))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	// Burst of 3 status webhooks for the same repo|sha within 500ms: all wake NotifyRepo, only 1 DB delivery recorded.
+	if code := sendStatus("abc123"); code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", code)
+	}
+	now = now.Add(100 * time.Millisecond)
+	if code := sendStatus("ABC123"); code != http.StatusAccepted {
+		t.Fatalf("expected 202 on coalesced burst, got %d", code)
+	}
+	now = now.Add(200 * time.Millisecond)
+	if code := sendStatus("abc123"); code != http.StatusAccepted {
+		t.Fatalf("expected 202 on 3rd burst event, got %d", code)
+	}
+	if len(spy.notified) != 3 {
+		t.Fatalf("expected NotifyRepo called for all 3 status events, got %d", len(spy.notified))
+	}
+	if len(recSpy.deliveries) != 1 {
+		t.Fatalf("expected 3 burst status deliveries coalesced to 1 DB write, got %d", len(recSpy.deliveries))
+	}
+
+	// Different SHA within the same window records immediately.
+	if code := sendStatus("def456"); code != http.StatusAccepted {
+		t.Fatalf("expected 202 for different SHA, got %d", code)
+	}
+	if len(recSpy.deliveries) != 2 {
+		t.Fatalf("expected different SHA to record a new delivery, got %d", len(recSpy.deliveries))
+	}
+
+	// Original SHA after 500ms window elapses records again.
+	now = now.Add(500 * time.Millisecond)
+	if code := sendStatus("abc123"); code != http.StatusAccepted {
+		t.Fatalf("expected 202 after window elapsed, got %d", code)
+	}
+	if len(recSpy.deliveries) != 3 {
+		t.Fatalf("expected delivery recorded after 500ms coalesce window elapsed, got %d", len(recSpy.deliveries))
 	}
 }
