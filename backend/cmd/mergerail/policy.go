@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/railclient"
@@ -56,6 +55,8 @@ func runPolicyGet(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 		intVal(gp.CiQueueWaitTimeoutMin), boolVal(gp.CiEarlyFailFast), intVal(gp.CiFlakyRetryMax), intVal(gp.CiFlakyRetryMaxFailedJobs))
 	outf(stdout, "  runner_backpressure_enabled=%v runner_backpressure_waiting_threshold=%d\n",
 		boolVal(gp.RunnerBackpressureEnabled), intVal(gp.RunnerBackpressureWaitingThreshold))
+	outf(stdout, "  auto_ready_skip_failed_ci=%v pr_commands_enabled=%v bot_authors=%v author_priority_weights=%v\n",
+		boolVal(gp.AutoReadySkipFailedCi), boolValOrDefault(gp.PrCommandsEnabled, true), sliceVal(gp.BotAuthors), intMapVal(gp.AuthorPriorityWeights))
 	outf(stdout, "  repo_allowlist=%v repo_denylist=%v\n", gp.RepoAllowlist, gp.RepoDenylist)
 	return nil
 }
@@ -87,6 +88,10 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	updateStyle := fs.String("update-style", "", "merge|rebase")
 	cancelMain := fs.String("cancel-superseded-main-ci", "", "true|false")
 	cancelQueued := fs.String("cancel-queued-pr-ci", "", "true|false")
+	prCommands := fs.String("pr-commands-enabled", "", "true|false")
+	skipFailedCI := fs.String("auto-ready-skip-failed-ci", "", "true|false")
+	authorWeights := fs.String("author-priority-weights", "", "Comma-separated author=weight pairs (0..1000; lower=higher priority)")
+	botAuthors := fs.String("bot-authors", "", "Comma-separated bot author logins (e.g. renovate[bot],dependabot[bot])")
 	ciQueueWait := fs.Int("ci-queue-wait-timeout-min", -1, "0..1440 (0 uses ci_timeout_min wall-clock)")
 	ciEarlyFailFast := fs.String("ci-early-fail-fast", "", "true|false")
 	ciFlakyMax := fs.Int("ci-flaky-retry-max", -1, "0..3")
@@ -112,6 +117,8 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 		{"--dry-run", *dryRun, &patch.DryRun},
 		{"--cancel-superseded-main-ci", *cancelMain, &patch.CancelSupersededMainCI},
 		{"--cancel-queued-pr-ci", *cancelQueued, &patch.CancelQueuedPRCI},
+		{"--pr-commands-enabled", *prCommands, &patch.PRCommandsEnabled},
+		{"--auto-ready-skip-failed-ci", *skipFailedCI, &patch.AutoReadySkipFailedCI},
 		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
 		{"--runner-backpressure-enabled", *backpressureEnabled, &patch.RunnerBackpressureEnabled},
@@ -133,6 +140,10 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	setPositiveIntPtr(&patch.RunnerBackpressureWaitingThreshold, backpressureThreshold)
 	setCSVSlicePtr(&patch.RepoAllowlist, *allowCSV)
 	setCSVSlicePtr(&patch.RepoDenylist, *denyCSV)
+	setCSVSlicePtr(&patch.BotAuthors, *botAuthors)
+	if err := setAuthorPriorityWeightsPtr(&patch.AuthorPriorityWeights, *authorWeights); err != nil {
+		return railclient.PolicyPatch{}, false, fmt.Errorf("--author-priority-weights: %w", err)
+	}
 	return patch, *asJSON, nil
 }
 
@@ -215,6 +226,8 @@ func runPolicyRepoGet(ctx context.Context, cli *railclient.Client, opts globalOp
 			boolVal(ov.CancelSupersededMainCi), boolVal(ov.CancelQueuedPrCi),
 			boolVal(ov.BatchEnabled), intVal(ov.BatchMaxSize), intVal(ov.BatchMinWaitSec),
 			strVal(ov.BatchFallbackStrategy), strVal(ov.BatchCommitStyle), intVal(ov.SpeculativeDepth))
+		outf(stdout, "  auto_ready_skip_failed_ci=%v pr_commands_enabled=%v bot_authors=%v author_priority_weights=%v\n",
+			boolVal(ov.AutoReadySkipFailedCi), boolVal(ov.PrCommandsEnabled), sliceVal(ov.BotAuthors), intMapVal(ov.AuthorPriorityWeights))
 		return nil
 	}
 	return fmt.Errorf("no repository override found for %s", target)
@@ -265,6 +278,10 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	ciFlakyPatterns := fs.String("ci-flaky-retry-job-patterns", "", "Comma-separated job name glob patterns")
 	cancelMain := fs.String("cancel-superseded-main-ci", "", "true|false")
 	cancelQueued := fs.String("cancel-queued-pr-ci", "", "true|false")
+	prCommands := fs.String("pr-commands-enabled", "", "true|false")
+	skipFailedCI := fs.String("auto-ready-skip-failed-ci", "", "true|false")
+	authorWeights := fs.String("author-priority-weights", "", "Comma-separated author=weight pairs (0..1000; lower=higher priority)")
+	botAuthors := fs.String("bot-authors", "", "Comma-separated bot author logins")
 	mainWorkflows := fs.String("superseded-main-workflows", "", "Comma-separated workflow filenames")
 	batchEnabled := fs.String("batch-enabled", "", "true|false")
 	batchMax := fs.Int("batch-max-size", 0, "2..10")
@@ -278,12 +295,38 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	if err := fs.Parse(args); err != nil {
 		return railclient.RepoOverridePatch{}, false, err
 	}
+	return buildPolicyRepoSetPatch(
+		paused, dryRun, enrollment, mergeMethod, updateStyle, deleteBranch, requiredChecks,
+		explicitChecks, onActivePush, ciTimeout, ciQueueWait, ciEarlyFailFast, ciFlakyMax,
+		ciFlakyMaxJobs, ciFlakyPatterns, cancelMain, cancelQueued, prCommands, skipFailedCI,
+		authorWeights, botAuthors, mainWorkflows, batchEnabled, batchMax, batchWait,
+		batchFallback, batchStyle, specDepth, backpressureEnabled, backpressureThreshold, *asJSON,
+	)
+}
+
+func buildPolicyRepoSetPatch(
+	paused, dryRun, enrollment, mergeMethod, updateStyle, deleteBranch, requiredChecks,
+	explicitChecks, onActivePush *string,
+	ciTimeout, ciQueueWait *int,
+	ciEarlyFailFast *string,
+	ciFlakyMax, ciFlakyMaxJobs *int,
+	ciFlakyPatterns, cancelMain, cancelQueued, prCommands, skipFailedCI,
+	authorWeights, botAuthors, mainWorkflows, batchEnabled *string,
+	batchMax, batchWait *int,
+	batchFallback, batchStyle *string,
+	specDepth *int,
+	backpressureEnabled *string,
+	backpressureThreshold *int,
+	asJSON bool,
+) (railclient.RepoOverridePatch, bool, error) {
 	var patch railclient.RepoOverridePatch
 	if err := parseOptionalBools([]boolFlagSpec{
 		{"--paused", *paused, &patch.Paused},
 		{"--dry-run", *dryRun, &patch.DryRun},
 		{"--cancel-superseded-main-ci", *cancelMain, &patch.CancelSupersededMainCI},
 		{"--cancel-queued-pr-ci", *cancelQueued, &patch.CancelQueuedPRCI},
+		{"--pr-commands-enabled", *prCommands, &patch.PRCommandsEnabled},
+		{"--auto-ready-skip-failed-ci", *skipFailedCI, &patch.AutoReadySkipFailedCI},
 		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
 		{"--runner-backpressure-enabled", *backpressureEnabled, &patch.RunnerBackpressureEnabled},
@@ -309,7 +352,11 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	setNonEmptyStringPtr(&patch.BatchCommitStyle, batchStyle)
 	setPositiveIntPtr(&patch.SpeculativeDepth, specDepth)
 	setPositiveIntPtr(&patch.RunnerBackpressureWaitingThreshold, backpressureThreshold)
-	return patch, *asJSON, nil
+	setCSVSlicePtr(&patch.BotAuthors, *botAuthors)
+	if err := setAuthorPriorityWeightsPtr(&patch.AuthorPriorityWeights, *authorWeights); err != nil {
+		return railclient.RepoOverridePatch{}, false, fmt.Errorf("--author-priority-weights: %w", err)
+	}
+	return patch, asJSON, nil
 }
 
 func runPolicyRepoDelete(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
@@ -333,87 +380,4 @@ func runPolicyRepoDelete(ctx context.Context, cli *railclient.Client, opts globa
 	return outputAction(stdout, *asJSON, res)
 }
 
-type boolFlagSpec struct {
-	name string
-	raw  string
-	dst  **bool
-}
-
-func parseOptionalBools(specs []boolFlagSpec) error {
-	for _, s := range specs {
-		if err := parseOptionalBool(s.raw, s.dst); err != nil {
-			return fmt.Errorf("%s: %w", s.name, err)
-		}
-	}
-	return nil
-}
-
-func setNonEmptyStringPtr(dst **string, src *string) {
-	if *src != "" {
-		*dst = src
-	}
-}
-
-func setPositiveIntPtr(dst **int, src *int) {
-	if *src > 0 {
-		*dst = src
-	}
-}
-
-func setNonNegativeIntPtr(dst **int, src *int) {
-	if *src >= 0 {
-		*dst = src
-	}
-}
-
-func setCSVSlicePtr(dst **[]string, raw string) {
-	if raw != "" {
-		list := splitCSV(raw)
-		*dst = &list
-	}
-}
-
-func parseOptionalBool(raw string, dst **bool) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	v, err := strconv.ParseBool(raw)
-	if err != nil {
-		return err
-	}
-	*dst = &v
-	return nil
-}
-
-func splitCSV(raw string) []string {
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if s := strings.TrimSpace(p); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func boolVal(p *bool) bool {
-	if p == nil {
-		return false
-	}
-	return *p
-}
-
-func intVal(p *int) int {
-	if p == nil {
-		return 0
-	}
-	return *p
-}
-
-func strVal(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
-}
+// Flag parsing helpers live in policy_flags.go.

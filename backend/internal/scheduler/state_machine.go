@@ -97,19 +97,31 @@ func (e *Engine) syncEligiblePRs(
 ) map[int]string {
 	fullName := owner + "/" + repo
 	ineligibleReason := make(map[int]string)
+	var runsCache repoActionRunsCache
 	for _, pr := range openPRs {
 		eligible, reason := e.isPREligible(ctx, owner, repo, defaultBranch, eff, pr)
 		if !eligible {
 			ineligibleReason[pr.Number] = reason
 			continue
 		}
-		weight, prioLabel := eff.ResolvePriority(pr.LabelNames())
+		existing, alreadyTracked := itemByPR[pr.Number]
+		if !alreadyTracked && eff.EffectiveEnrollmentMode() == "auto_ready" && eff.AutoReadySkipFailedCI {
+			if !e.hasManualRetryBypass(fullName, pr.Number, pr.HeadSHA) {
+				if failed, failReason := e.isHeadCIDefinitivelyFailed(ctx, owner, repo, pr, &runsCache); failed {
+					e.logger.Debug("skipping auto-ready PR with failing head CI", "repo", fullName, "pr", pr.Number, "sha", shortSHA(pr.HeadSHA), "reason", failReason)
+					ineligibleReason[pr.Number] = failReason
+					continue
+				}
+			}
+		}
+		weight, prioLabel := eff.ResolvePriorityForPR(pr.LabelNames(), pr.Author)
 		deps := ParseDependsOn(pr.Body, pr.Number)
-		if existing, ok := itemByPR[pr.Number]; ok {
+		if alreadyTracked {
 			e.refreshTrackedQueueItem(ctx, existing, pr, weight, prioLabel, deps, itemByPR)
 			continue
 		}
 		e.enqueueNewPullRequest(ctx, owner, repo, fullName, pr, weight, prioLabel, deps, prByNum, itemByPR)
+		e.clearManualRetryBypass(fullName, pr.Number)
 	}
 	return ineligibleReason
 }

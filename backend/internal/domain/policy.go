@@ -7,8 +7,24 @@ import (
 	"time"
 )
 
-// DefaultPriorityWeight is assigned to PRs without an explicit priority label.
+// DefaultPriorityWeight is assigned to PRs without an explicit priority label or author rule.
 const DefaultPriorityWeight = 50
+
+// DefaultBotPriorityWeight is assigned to configured bot_authors without a higher-precedence label or author weight.
+// Lower weights have higher scheduling priority, so 90 deprioritizes bots below normal PRs (50) and priority/low (80).
+const DefaultBotPriorityWeight = 90
+
+const (
+	// MinAuthorPriorityWeight is the lowest allowed priority weight in author_priority_weights
+	// (manual promote uses -10 so operators can always override configured weights).
+	MinAuthorPriorityWeight = 0
+	// MaxAuthorPriorityWeight is the highest allowed priority weight in author_priority_weights.
+	MaxAuthorPriorityWeight = 1000
+	// MaxPolicyAuthorEntries bounds author_priority_weights and bot_authors list sizes.
+	MaxPolicyAuthorEntries = 50
+	// MaxPolicyAuthorNameLen bounds individual author login strings.
+	MaxPolicyAuthorNameLen = 128
+)
 
 // LabelConfig configures the labels used by the merge queue.
 type LabelConfig struct {
@@ -42,6 +58,8 @@ type GlobalPolicy struct {
 	CancelSupersededMainCI             bool            `json:"cancel_superseded_main_ci" yaml:"cancel_superseded_main_ci"`
 	CancelQueuedPRCI                   bool            `json:"cancel_queued_pr_ci" yaml:"cancel_queued_pr_ci"`
 	PRStatusCommentEnabled             bool            `json:"pr_status_comment_enabled" yaml:"pr_status_comment_enabled"`
+	PRCommandsEnabled                  bool            `json:"pr_commands_enabled" yaml:"pr_commands_enabled"`
+	AutoReadySkipFailedCI              bool            `json:"auto_ready_skip_failed_ci" yaml:"auto_ready_skip_failed_ci"`
 	SupersededMainWorkflow             []string        `json:"superseded_main_workflows" yaml:"superseded_main_workflows"`
 	BatchEnabled                       bool            `json:"batch_enabled" yaml:"batch_enabled"`
 	BatchMaxSize                       int             `json:"batch_max_size" yaml:"batch_max_size"`
@@ -55,6 +73,8 @@ type GlobalPolicy struct {
 	Labels                             LabelConfig     `json:"labels" yaml:"labels"`
 	HoldLabels                         []string        `json:"hold_labels" yaml:"hold_labels"`
 	PriorityWeights                    map[string]int  `json:"priority_weights" yaml:"priority_weights"`
+	AuthorPriorityWeights              map[string]int  `json:"author_priority_weights" yaml:"author_priority_weights"`
+	BotAuthors                         []string        `json:"bot_authors" yaml:"bot_authors"`
 	RepoAllowlist                      []string        `json:"repo_allowlist" yaml:"repo_allowlist"`
 	RepoDenylist                       []string        `json:"repo_denylist" yaml:"repo_denylist"`
 	UpdatedAt                          time.Time       `json:"updated_at,omitempty" yaml:"-"`
@@ -90,6 +110,10 @@ type RepoOverride struct {
 	CancelSupersededMainCI             *bool           `json:"cancel_superseded_main_ci,omitempty" yaml:"cancel_superseded_main_ci,omitempty" toml:"cancel_superseded_main_ci"`
 	CancelQueuedPRCI                   *bool           `json:"cancel_queued_pr_ci,omitempty" yaml:"cancel_queued_pr_ci,omitempty" toml:"cancel_queued_pr_ci"`
 	PRStatusCommentEnabled             *bool           `json:"pr_status_comment_enabled,omitempty" yaml:"pr_status_comment_enabled,omitempty" toml:"pr_status_comment_enabled"`
+	PRCommandsEnabled                  *bool           `json:"pr_commands_enabled,omitempty" yaml:"pr_commands_enabled,omitempty" toml:"pr_commands_enabled"`
+	AutoReadySkipFailedCI              *bool           `json:"auto_ready_skip_failed_ci,omitempty" yaml:"auto_ready_skip_failed_ci,omitempty" toml:"auto_ready_skip_failed_ci"`
+	AuthorPriorityWeights              map[string]int  `json:"author_priority_weights,omitempty" yaml:"author_priority_weights,omitempty" toml:"author_priority_weights"`
+	BotAuthors                         []string        `json:"bot_authors,omitempty" yaml:"bot_authors,omitempty" toml:"bot_authors"`
 	SupersededMainWorkflow             []string        `json:"superseded_main_workflows,omitempty" yaml:"superseded_main_workflows,omitempty" toml:"superseded_main_workflows"`
 	BatchEnabled                       *bool           `json:"batch_enabled,omitempty" yaml:"batch_enabled,omitempty" toml:"batch_enabled"`
 	BatchMaxSize                       *int            `json:"batch_max_size,omitempty" yaml:"batch_max_size,omitempty" toml:"batch_max_size"`
@@ -135,6 +159,8 @@ func DefaultGlobalPolicy() GlobalPolicy {
 		ReconcileIdleSec:                   180,
 		CancelSupersededMainCI:             true,
 		CancelQueuedPRCI:                   false,
+		PRCommandsEnabled:                  true,
+		AutoReadySkipFailedCI:              false,
 		SupersededMainWorkflow:             []string{"ci.yml", "ci.yaml"},
 		BatchEnabled:                       false,
 		BatchMaxSize:                       3,
@@ -157,8 +183,10 @@ func DefaultGlobalPolicy() GlobalPolicy {
 			"chore/infra":     20,
 			"priority/low":    80,
 		},
-		RepoAllowlist: []string{"*"},
-		RepoDenylist:  []string{},
+		AuthorPriorityWeights: map[string]int{},
+		BotAuthors:            []string{},
+		RepoAllowlist:         []string{"*"},
+		RepoDenylist:          []string{},
 	}
 }
 
@@ -261,6 +289,14 @@ func (e *EffectivePolicy) applyCoreOverride(o *RepoOverride) {
 	overridePtr(&e.CancelSupersededMainCI, o.CancelSupersededMainCI)
 	overridePtr(&e.CancelQueuedPRCI, o.CancelQueuedPRCI)
 	overridePtr(&e.PRStatusCommentEnabled, o.PRStatusCommentEnabled)
+	overridePtr(&e.PRCommandsEnabled, o.PRCommandsEnabled)
+	overridePtr(&e.AutoReadySkipFailedCI, o.AutoReadySkipFailedCI)
+	if len(o.AuthorPriorityWeights) > 0 {
+		e.AuthorPriorityWeights = cloneIntMap(o.AuthorPriorityWeights)
+	}
+	if len(o.BotAuthors) > 0 {
+		e.BotAuthors = append([]string(nil), o.BotAuthors...)
+	}
 	if len(o.SupersededMainWorkflow) > 0 {
 		e.SupersededMainWorkflow = append([]string(nil), o.SupersededMainWorkflow...)
 	}

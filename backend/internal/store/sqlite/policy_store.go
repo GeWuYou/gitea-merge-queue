@@ -40,6 +40,12 @@ func (s *Store) GetGlobalPolicy(ctx context.Context) (domain.GlobalPolicy, error
 	if p.HoldLabels == nil {
 		p.HoldLabels = []string{}
 	}
+	if p.BotAuthors == nil {
+		p.BotAuthors = []string{}
+	}
+	if p.AuthorPriorityWeights == nil {
+		p.AuthorPriorityWeights = map[string]int{}
+	}
 	p.Version = version
 	p.UpdatedAt = parseTime(updatedAt)
 	return p, nil

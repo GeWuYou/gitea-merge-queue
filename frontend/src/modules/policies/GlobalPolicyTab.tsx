@@ -16,6 +16,7 @@ import {
   formatPriorityWeights,
   normalizeGlobalBaseline,
   normalizeNamingTemplates,
+  parseAuthorPriorityWeights,
   parsePriorityWeights,
 } from './policyHelpers'
 
@@ -35,6 +36,8 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
   const [explicitChecksText, setExplicitChecksText] = useState('')
   const [flakyJobPatternsText, setFlakyJobPatternsText] = useState('')
   const [priorityWeightsText, setPriorityWeightsText] = useState('')
+  const [botAuthorsText, setBotAuthorsText] = useState('')
+  const [authorPriorityWeightsText, setAuthorPriorityWeightsText] = useState('')
 
   const applyGlobalSnapshot = useCallback((next: GlobalPolicy) => {
     setSyncedGlobal(next)
@@ -46,10 +49,12 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
     setExplicitChecksText((next.explicit_required_checks ?? []).join(', '))
     setFlakyJobPatternsText((next.ci_flaky_retry_job_patterns ?? []).join(', '))
     setPriorityWeightsText(formatPriorityWeights(next.priority_weights))
+    setBotAuthorsText((next.bot_authors ?? []).join(', '))
+    setAuthorPriorityWeightsText(formatPriorityWeights(next.author_priority_weights))
   }, [])
 
   const buildGlobalSnapshot = useCallback(
-    (base: GlobalPolicy, priorityWeights: Record<string, number>) => ({
+    (base: GlobalPolicy, priorityWeights: Record<string, number>, authorPriorityWeights: Record<string, number>) => ({
       ...base,
       naming: normalizeNamingTemplates(base.naming),
       repo_allowlist: csvToList(allowText),
@@ -58,24 +63,27 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       hold_labels: csvToList(holdLabelsText),
       explicit_required_checks: csvToList(explicitChecksText),
       ci_flaky_retry_job_patterns: csvToList(flakyJobPatternsText),
+      bot_authors: csvToList(botAuthorsText),
       priority_weights: priorityWeights,
+      author_priority_weights: authorPriorityWeights,
       labels: {
         queue: base.labels.queue.trim(),
         failed: base.labels.failed.trim(),
         paused: base.labels.paused?.trim() || undefined,
       },
     }),
-    [allowText, denyText, wfText, holdLabelsText, explicitChecksText, flakyJobPatternsText],
+    [allowText, denyText, wfText, holdLabelsText, explicitChecksText, flakyJobPatternsText, botAuthorsText],
   )
 
   const isGlobalDirty = useMemo(() => {
     if (!form || !syncedGlobal) return false
     const parsedWeights = parsePriorityWeights(priorityWeightsText)
-    if (!parsedWeights.ok) return true
-    const currentSnapshot = buildGlobalSnapshot(form, parsedWeights.value)
+    const parsedAuthorWeights = parseAuthorPriorityWeights(authorPriorityWeightsText)
+    if (!parsedWeights.ok || !parsedAuthorWeights.ok) return true
+    const currentSnapshot = buildGlobalSnapshot(form, parsedWeights.value, parsedAuthorWeights.value)
     const baselineSnapshot = normalizeGlobalBaseline(syncedGlobal)
     return JSON.stringify(currentSnapshot) !== JSON.stringify(baselineSnapshot)
-  }, [form, syncedGlobal, buildGlobalSnapshot, priorityWeightsText])
+  }, [form, syncedGlobal, buildGlobalSnapshot, priorityWeightsText, authorPriorityWeightsText])
 
   useEffect(() => {
     if (!globalData || globalData === syncedGlobal) return
@@ -109,7 +117,12 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       showToast('error', t.policies.priorityWeightsInvalid)
       return
     }
-    saveGlobalMut.mutate(buildGlobalSnapshot(form, parsedWeights.value))
+    const parsedAuthorWeights = parseAuthorPriorityWeights(authorPriorityWeightsText)
+    if (!parsedAuthorWeights.ok) {
+      showToast('error', t.policies.authorPriorityWeightsInvalid)
+      return
+    }
+    saveGlobalMut.mutate(buildGlobalSnapshot(form, parsedWeights.value, parsedAuthorWeights.value))
   }
 
   if (!form) return null
@@ -387,11 +400,15 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
         explicitChecksText={explicitChecksText}
         flakyJobPatternsText={flakyJobPatternsText}
         priorityWeightsText={priorityWeightsText}
+        botAuthorsText={botAuthorsText}
+        authorPriorityWeightsText={authorPriorityWeightsText}
         t={t}
         onChangeForm={setForm}
         onChangeExplicitChecks={setExplicitChecksText}
         onChangeFlakyJobPatterns={setFlakyJobPatternsText}
         onChangePriorityWeights={setPriorityWeightsText}
+        onChangeBotAuthors={setBotAuthorsText}
+        onChangeAuthorPriorityWeights={setAuthorPriorityWeightsText}
       />
     </form>
   )

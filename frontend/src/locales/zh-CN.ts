@@ -798,6 +798,26 @@ export const zhCN = {
     overrideRunnerBackpressureThreshold: '背压排队阈值',
     badgeRunnerBackpressureEnabled: '背压保护: {value}',
     badgeRunnerBackpressureThreshold: '排队阈值: {value}',
+    autoReadySkipFailedCI: '自动入队跳过失败 CI',
+    autoReadySkipFailedCIHint:
+      '在 auto_ready 模式下，跳过当前头提交 CI 已明确失败的 PR，待推送新提交或人工重试后再入队。',
+    prCommandsEnabled: 'PR 评论斜杠指令 (/mergerail)',
+    prCommandsEnabledHint:
+      '允许在 PR 评论中执行 /mergerail status|retry|promote|hold|unhold|dequeue（写操作强制校验 write/admin 仓库权限）。',
+    botAuthors: '机器人作者列表（逗号分隔登录名）',
+    botAuthorsHint: '忽略大小写匹配（如 renovate[bot], dependabot[bot]）；默认权重 90 降权且不与人工 PR 混合成批。',
+    authorPriorityWeights: '作者优先级权重（每行 author=整数，0–1000）',
+    authorPriorityWeightsHint:
+      '数值越小优先级越高（默认 50，机器人默认 90）；覆盖机器人默认权重，显式优先级标签仍优先。',
+    authorPriorityWeightsInvalid: '作者优先级权重格式无效，请每行填写 author=整数（0–1000）。',
+    overrideAutoReadySkipFailedCI: '跳过失败 CI 入队',
+    overridePRCommandsEnabled: 'PR 斜杠指令',
+    overrideBotAuthors: '机器人作者',
+    overrideAuthorPriorityWeights: '作者优先级权重',
+    badgeAutoReadySkipFailedCI: '跳过失败CI: {value}',
+    badgePRCommandsEnabled: 'PR指令: {value}',
+    badgeBotAuthors: '机器人: {count}',
+    badgeAuthorPriorityWeights: '作者权重: {count}',
   },
   repos: {
     title: '仓库保护与接入诊断',
@@ -1001,6 +1021,7 @@ export const zhCN = {
       dry_run_check: '演练检查观测',
       dry_run_merge_ready: '演练就绪未合入',
       dry_run_requeued: '演练释放队首',
+      pr_command: 'PR 斜杠指令',
     },
   },
   audit: {
@@ -1080,6 +1101,7 @@ export const zhCN = {
       'repo.resumed': '恢复单仓队列',
       'repo.batch_prerequisites_enabled': '开启 Batch 前置设置',
       'repo.queue_rerun_failed': '重跑失败 CI 任务',
+      'repo.pr_command': 'PR 斜杠指令',
       'system.settings_updated': '系统设置更新',
       'system.backup_created': '创建数据库备份',
       'system.update_applied': '发起系统自动更新',

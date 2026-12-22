@@ -2,11 +2,13 @@
 package webhook
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,9 +29,23 @@ type DeliveryRecorder interface {
 	AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error
 }
 
+// PRCommentEvent captures an inbound pull request comment webhook event.
+type PRCommentEvent struct {
+	Owner     string
+	Repo      string
+	PRNumber  int
+	CommentID int64
+	Author    string
+	Body      string
+}
+
+// CommandHandler processes inbound PR comment slash command events.
+type CommandHandler func(ctx context.Context, ev PRCommentEvent)
+
 type giteaWebhookPayload struct {
 	Action     string `json:"action"`
 	SHA        string `json:"sha"`
+	IsPull     bool   `json:"is_pull"`
 	Repository *struct {
 		FullName string `json:"full_name"`
 		Name     string `json:"name"`
@@ -42,6 +58,18 @@ type giteaWebhookPayload struct {
 		Login    string `json:"login"`
 		Username string `json:"username"`
 	} `json:"sender"`
+	Issue *struct {
+		Number      int             `json:"number"`
+		PullRequest json.RawMessage `json:"pull_request"`
+	} `json:"issue"`
+	Comment *struct {
+		ID   int64  `json:"id"`
+		Body string `json:"body"`
+		User *struct {
+			Login    string `json:"login"`
+			Username string `json:"username"`
+		} `json:"user"`
+	} `json:"comment"`
 }
 
 // EventNotifier dispatches asynchronous outbound operational alerts.
@@ -52,21 +80,26 @@ type EventNotifier interface {
 const (
 	statusBurstCoalesceWindow = 500 * time.Millisecond
 	maxStatusBurstKeys        = 512
+	commentDedupWindow        = 5 * time.Minute
+	maxCommentDedupKeys       = 512
 )
 
 // Handler receives Gitea system/org/repo webhooks with raw-body HMAC-SHA256 verification.
 type Handler struct {
-	secret        string
-	notifier      Notifier
-	recorder      DeliveryRecorder
-	eventNotifier EventNotifier
-	repoFilter    func(repoFullName string) bool
-	writer        *httpresponse.Writer
-	logger        *slog.Logger
+	secret         string
+	notifier       Notifier
+	recorder       DeliveryRecorder
+	eventNotifier  EventNotifier
+	commandHandler CommandHandler
+	repoFilter     func(repoFullName string) bool
+	writer         *httpresponse.Writer
+	logger         *slog.Logger
 
-	now           func() time.Time
-	statusBurstMu sync.Mutex
-	statusBurst   map[string]time.Time
+	now            func() time.Time
+	statusBurstMu  sync.Mutex
+	statusBurst    map[string]time.Time
+	commentDedupMu sync.Mutex
+	commentDedup   map[string]time.Time
 }
 
 // NewHandler creates a Gitea webhook handler.
@@ -75,12 +108,13 @@ func NewHandler(secret string, notifier Notifier, writer *httpresponse.Writer, l
 		logger = slog.Default()
 	}
 	return &Handler{
-		secret:      secret,
-		notifier:    notifier,
-		writer:      writer,
-		logger:      logger,
-		now:         func() time.Time { return time.Now().UTC() },
-		statusBurst: make(map[string]time.Time),
+		secret:       secret,
+		notifier:     notifier,
+		writer:       writer,
+		logger:       logger,
+		now:          func() time.Time { return time.Now().UTC() },
+		statusBurst:  make(map[string]time.Time),
+		commentDedup: make(map[string]time.Time),
 	}
 }
 
@@ -99,6 +133,12 @@ func (h *Handler) WithEventNotifier(n EventNotifier) *Handler {
 // WithRepoFilter attaches an optional repository allowlist filter evaluated before scheduler wakeups.
 func (h *Handler) WithRepoFilter(fn func(repoFullName string) bool) *Handler {
 	h.repoFilter = fn
+	return h
+}
+
+// WithCommandHandler attaches an optional PR comment slash command dispatcher.
+func (h *Handler) WithCommandHandler(fn CommandHandler) *Handler {
+	h.commandHandler = fn
 	return h
 }
 
@@ -128,6 +168,7 @@ func (h *Handler) record(event, eventType, action, repo, outcome, msg string) {
 func (h *Handler) Handle(c *gin.Context) {
 	event := strings.ToLower(firstHeader(c, "X-Forgejo-Event", "X-Gitea-Event"))
 	eventType := strings.ToLower(firstHeader(c, "X-Forgejo-Event-Type", "X-Gitea-Event-Type"))
+	deliveryID := firstHeader(c, "X-Forgejo-Delivery", "X-Gitea-Delivery", "X-GitHub-Delivery")
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 2<<20))
 	if err != nil {
 		h.record(event, eventType, "", "", "bad_request", "unable to read webhook body")
@@ -165,28 +206,59 @@ func (h *Handler) Handle(c *gin.Context) {
 		return
 	}
 
-	if owner != "" && repo != "" {
-		h.notifier.NotifyRepo(owner, repo)
-		if h.shouldCoalesceStatusDelivery(event, repoName, payload.SHA) {
-			h.logger.Debug("webhook status burst coalesced",
-				"event", event,
-				"repo", repoName,
-				"sha", payload.SHA,
-			)
-		} else {
-			h.logger.Info("webhook accepted",
-				"event", event,
-				"event_type", eventType,
-				"action", payload.Action,
-				"repo", repoName,
-			)
-			h.record(event, eventType, payload.Action, repoName, "accepted", "reconciliation queued")
-		}
-	} else {
+	if owner == "" || repo == "" {
 		h.record(event, eventType, payload.Action, "", "ignored", "no repository in payload")
+		c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
+		return
 	}
-
+	if h.dispatchPRCommentIfPresent(c, event, eventType, deliveryID, owner, repo, repoName, payload) {
+		return
+	}
+	h.notifier.NotifyRepo(owner, repo)
+	h.recordAcceptedRepoEvent(event, eventType, payload, repoName)
 	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
+}
+
+func (h *Handler) dispatchPRCommentIfPresent(
+	c *gin.Context,
+	event, eventType, deliveryID, owner, repo, repoName string,
+	payload giteaWebhookPayload,
+) bool {
+	prComment, isComment := extractPRCommentEvent(event, eventType, owner, repo, payload)
+	if !isComment {
+		return false
+	}
+	if h.isDuplicateCommentDelivery(repoName, prComment.CommentID, deliveryID) {
+		h.record(event, eventType, payload.Action, repoName, "ignored", "duplicate comment delivery")
+		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "duplicate comment delivery"})
+		return true
+	}
+	if h.commandHandler != nil {
+		go func(ev PRCommentEvent) {
+			cmdCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			h.commandHandler(cmdCtx, ev)
+		}(prComment)
+	}
+	return false
+}
+
+func (h *Handler) recordAcceptedRepoEvent(event, eventType string, payload giteaWebhookPayload, repoName string) {
+	if h.shouldCoalesceStatusDelivery(event, repoName, payload.SHA) {
+		h.logger.Debug("webhook status burst coalesced",
+			"event", event,
+			"repo", repoName,
+			"sha", payload.SHA,
+		)
+		return
+	}
+	h.logger.Info("webhook accepted",
+		"event", event,
+		"event_type", eventType,
+		"action", payload.Action,
+		"repo", repoName,
+	)
+	h.record(event, eventType, payload.Action, repoName, "accepted", "reconciliation queued")
 }
 
 func (h *Handler) shouldCoalesceStatusDelivery(event, repoName, sha string) bool {
@@ -255,20 +327,115 @@ func extractPayloadRepo(payload giteaWebhookPayload) (string, string, string) {
 // isBotSelfEvent ignores comment or label events authored by the bot itself to prevent self-loops.
 func (h *Handler) isBotSelfEvent(event, eventType string, payload giteaWebhookPayload) bool {
 	botLogin := h.notifier.BotLogin()
-	if botLogin == "" || payload.Sender == nil {
+	if botLogin == "" {
 		return false
 	}
-	sender := payload.Sender.Login
-	if sender == "" {
-		sender = payload.Sender.Username
+	sender := ""
+	if payload.Sender != nil {
+		sender = payload.Sender.Login
+		if sender == "" {
+			sender = payload.Sender.Username
+		}
 	}
-	if !strings.EqualFold(sender, botLogin) {
+	commentAuthor := ""
+	if payload.Comment != nil && payload.Comment.User != nil {
+		commentAuthor = payload.Comment.User.Login
+		if commentAuthor == "" {
+			commentAuthor = payload.Comment.User.Username
+		}
+	}
+	isBot := (sender != "" && strings.EqualFold(sender, botLogin)) ||
+		(commentAuthor != "" && strings.EqualFold(commentAuthor, botLogin))
+	if !isBot {
 		return false
 	}
 	return event == "issue_comment" ||
+		event == "pull_request_comment" ||
+		eventType == "pull_request_comment" ||
 		eventType == "pull_request_label" ||
 		payload.Action == "label_updated" ||
 		payload.Action == "label_cleared"
+}
+
+func extractPRCommentEvent(event, eventType, owner, repo string, payload giteaWebhookPayload) (PRCommentEvent, bool) {
+	isCommentEvent := event == "issue_comment" || event == "pull_request_comment" || eventType == "pull_request_comment"
+	if !isCommentEvent || !strings.EqualFold(strings.TrimSpace(payload.Action), "created") {
+		return PRCommentEvent{}, false
+	}
+	if payload.Issue == nil || payload.Issue.Number <= 0 || payload.Comment == nil {
+		return PRCommentEvent{}, false
+	}
+	if !payload.IsPull && !isNonNullJSON(payload.Issue.PullRequest) {
+		return PRCommentEvent{}, false
+	}
+	author := ""
+	if payload.Comment.User != nil {
+		author = strings.TrimSpace(payload.Comment.User.Login)
+		if author == "" {
+			author = strings.TrimSpace(payload.Comment.User.Username)
+		}
+	}
+	if author == "" && payload.Sender != nil {
+		author = strings.TrimSpace(payload.Sender.Login)
+		if author == "" {
+			author = strings.TrimSpace(payload.Sender.Username)
+		}
+	}
+	return PRCommentEvent{
+		Owner:     owner,
+		Repo:      repo,
+		PRNumber:  payload.Issue.Number,
+		CommentID: payload.Comment.ID,
+		Author:    author,
+		Body:      payload.Comment.Body,
+	}, true
+}
+
+func isNonNullJSON(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+}
+
+func (h *Handler) isDuplicateCommentDelivery(repoName string, commentID int64, deliveryID string) bool {
+	var keys []string
+	if d := strings.TrimSpace(deliveryID); d != "" {
+		keys = append(keys, "delivery:"+strings.ToLower(d))
+	}
+	if commentID > 0 {
+		keys = append(keys, "comment:"+strings.ToLower(repoName)+"|"+strconv.FormatInt(commentID, 10))
+	}
+	if len(keys) == 0 {
+		return false
+	}
+	nowFn := h.now
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	now := nowFn()
+	h.commentDedupMu.Lock()
+	defer h.commentDedupMu.Unlock()
+	if h.commentDedup == nil {
+		h.commentDedup = make(map[string]time.Time)
+	}
+	for _, k := range keys {
+		if ts, ok := h.commentDedup[k]; ok && now.Sub(ts) < commentDedupWindow {
+			return true
+		}
+	}
+	if len(h.commentDedup) >= maxCommentDedupKeys {
+		for k, ts := range h.commentDedup {
+			if now.Sub(ts) >= commentDedupWindow {
+				delete(h.commentDedup, k)
+			}
+		}
+		if len(h.commentDedup) >= maxCommentDedupKeys {
+			clear(h.commentDedup)
+		}
+	}
+	for _, k := range keys {
+		h.commentDedup[k] = now
+	}
+	return false
 }
 
 func firstHeader(c *gin.Context, names ...string) string {

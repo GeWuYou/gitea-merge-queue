@@ -2,17 +2,17 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FolderCog, Save } from 'lucide-react'
 import { api, type RepoOverride } from '@/api/client'
-import type { NamingTemplates } from '@/api/naming'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { AppSelect, ConfirmDialog, EmptyState, Input, Label, Switch } from '@/components/ui/controls'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { buildRepoOverridePayload, normalizeNamingTemplates, triBoolToSelect } from './policyHelpers'
 import { RepoOverrideCIResilienceFields } from './RepoOverrideCIResilienceFields'
+import { RepoOverrideHygieneFields } from './RepoOverrideHygieneFields'
 import { RepoOverrideNamingFields } from './RepoOverrideNamingFields'
 import { RepoOverrideRow } from './RepoOverrideRow'
+import { type TriSelectValue, useRepoOverrideForm } from './useRepoOverrideForm'
 
 export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boolean }) {
   const { locale, showToast } = useUIStore()
@@ -20,62 +20,15 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   const qc = useQueryClient()
 
   const { data: overridesData } = useQuery({ queryKey: ['policy-repos'], queryFn: api.listRepoOverrides })
-
-  const [ovRepo, setOvRepo] = useState('')
-  const [ovEnrollmentMode, setOvEnrollmentMode] = useState('')
-  const [ovMergeMethod, setOvMergeMethod] = useState('')
-  const [ovUpdateStyle, setOvUpdateStyle] = useState('')
-  const [ovDeleteBranch, setOvDeleteBranch] = useState('')
-  const [ovCiTimeoutMin, setOvCiTimeoutMin] = useState('')
-  const [ovCiQueueWaitMin, setOvCiQueueWaitMin] = useState('')
-  const [ovCiEarlyFailFast, setOvCiEarlyFailFast] = useState<'inherit' | 'true' | 'false'>('inherit')
-  const [ovCiFlakyRetryMax, setOvCiFlakyRetryMax] = useState('')
-  const [ovCiFlakyMaxJobs, setOvCiFlakyMaxJobs] = useState('')
-  const [ovCiFlakyPatterns, setOvCiFlakyPatterns] = useState('')
-  const [ovRunnerBPEnabled, setOvRunnerBPEnabled] = useState<'inherit' | 'true' | 'false'>('inherit')
-  const [ovRunnerBPThreshold, setOvRunnerBPThreshold] = useState('')
-  const [ovBatchMaxSize, setOvBatchMaxSize] = useState('')
-  const [ovSpeculativeDepth, setOvSpeculativeDepth] = useState('')
-  const [ovDryRun, setOvDryRun] = useState<'inherit' | 'true' | 'false'>('inherit')
-  const [ovCancelMain, setOvCancelMain] = useState<'inherit' | 'true' | 'false'>('inherit')
-  const [ovCancelQueued, setOvCancelQueued] = useState<'inherit' | 'true' | 'false'>('inherit')
-  const [ovBatchEnabled, setOvBatchEnabled] = useState<'inherit' | 'true' | 'false'>('inherit')
-  const [ovPRStatusComment, setOvPRStatusComment] = useState<'inherit' | 'true' | 'false'>('inherit')
-  const [ovPaused, setOvPaused] = useState(false)
-  const [ovNaming, setOvNaming] = useState<NamingTemplates | undefined>(undefined)
+  const draft = useRepoOverrideForm()
   const [deleteOvTarget, setDeleteOvTarget] = useState<{ owner: string; repo: string } | null>(null)
-
-  function resetOverrideEditor() {
-    setOvRepo('')
-    setOvEnrollmentMode('')
-    setOvMergeMethod('')
-    setOvUpdateStyle('')
-    setOvDeleteBranch('')
-    setOvCiTimeoutMin('')
-    setOvCiQueueWaitMin('')
-    setOvCiEarlyFailFast('inherit')
-    setOvCiFlakyRetryMax('')
-    setOvCiFlakyMaxJobs('')
-    setOvCiFlakyPatterns('')
-    setOvRunnerBPEnabled('inherit')
-    setOvRunnerBPThreshold('')
-    setOvBatchMaxSize('')
-    setOvSpeculativeDepth('')
-    setOvDryRun('inherit')
-    setOvCancelMain('inherit')
-    setOvCancelQueued('inherit')
-    setOvBatchEnabled('inherit')
-    setOvPRStatusComment('inherit')
-    setOvPaused(false)
-    setOvNaming(undefined)
-  }
 
   const saveOverrideMut = useMutation({
     mutationFn: ({ owner, repo, ov }: { owner: string; repo: string; ov: RepoOverride }) =>
       api.upsertRepoOverride(owner, repo, ov),
     onSuccess: () => {
       showToast('success', t.policies.saved)
-      resetOverrideEditor()
+      draft.reset()
       void qc.invalidateQueries({ queryKey: ['policy-repos'] })
       void qc.invalidateQueries({ queryKey: ['queues'] })
       void qc.invalidateQueries({ queryKey: ['naming-catalog'] })
@@ -96,7 +49,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
 
   function handleSaveOverride(e: React.FormEvent) {
     e.preventDefault()
-    const parts = ovRepo.trim().split('/')
+    const parts = draft.repo.trim().split('/')
     const owner = parts[0]?.trim()
     const repo = parts[1]?.trim()
     if (parts.length !== 2 || !owner || !repo) {
@@ -107,73 +60,12 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     const existing = (overridesData?.overrides ?? []).find(
       (item) => item.repo_full_name.toLowerCase() === fullName.toLowerCase(),
     )
-    const ov = buildRepoOverridePayload({
-      fullName,
-      existing,
-      paused: ovPaused,
-      enrollmentMode: ovEnrollmentMode,
-      mergeMethod: ovMergeMethod,
-      updateStyle: ovUpdateStyle,
-      deleteBranch: ovDeleteBranch,
-      ciTimeoutMin: ovCiTimeoutMin,
-      ciQueueWaitTimeoutMin: ovCiQueueWaitMin,
-      ciEarlyFailFast: ovCiEarlyFailFast,
-      ciFlakyRetryMax: ovCiFlakyRetryMax,
-      ciFlakyRetryMaxFailedJobs: ovCiFlakyMaxJobs,
-      ciFlakyRetryJobPatterns: ovCiFlakyPatterns,
-      runnerBackpressureEnabled: ovRunnerBPEnabled,
-      runnerBackpressureThreshold: ovRunnerBPThreshold,
-      batchMaxSize: ovBatchMaxSize,
-      speculativeDepth: ovSpeculativeDepth,
-      dryRun: ovDryRun,
-      cancelMain: ovCancelMain,
-      cancelQueued: ovCancelQueued,
-      batchEnabled: ovBatchEnabled,
-      prStatusComment: ovPRStatusComment,
-      naming: ovNaming,
-    })
-    saveOverrideMut.mutate({ owner, repo, ov })
-  }
-
-  function populateOverrideEditor(ov: RepoOverride) {
-    setOvRepo(ov.repo_full_name)
-    setOvEnrollmentMode(ov.enrollment_mode ?? '')
-    setOvMergeMethod(ov.merge_method ?? '')
-    setOvUpdateStyle(ov.update_style ?? '')
-    setOvDeleteBranch(ov.delete_branch_after_merge ?? '')
-    setOvCiTimeoutMin(ov.ci_timeout_min !== null && ov.ci_timeout_min !== undefined ? String(ov.ci_timeout_min) : '')
-    setOvCiQueueWaitMin(
-      ov.ci_queue_wait_timeout_min !== null && ov.ci_queue_wait_timeout_min !== undefined
-        ? String(ov.ci_queue_wait_timeout_min)
-        : '',
-    )
-    setOvCiEarlyFailFast(triBoolToSelect(ov.ci_early_fail_fast))
-    setOvCiFlakyRetryMax(
-      ov.ci_flaky_retry_max !== null && ov.ci_flaky_retry_max !== undefined ? String(ov.ci_flaky_retry_max) : '',
-    )
-    setOvCiFlakyMaxJobs(
-      ov.ci_flaky_retry_max_failed_jobs !== null && ov.ci_flaky_retry_max_failed_jobs !== undefined
-        ? String(ov.ci_flaky_retry_max_failed_jobs)
-        : '',
-    )
-    setOvCiFlakyPatterns((ov.ci_flaky_retry_job_patterns ?? []).join(', '))
-    setOvRunnerBPEnabled(triBoolToSelect(ov.runner_backpressure_enabled))
-    setOvRunnerBPThreshold(
-      ov.runner_backpressure_waiting_threshold !== null && ov.runner_backpressure_waiting_threshold !== undefined
-        ? String(ov.runner_backpressure_waiting_threshold)
-        : '',
-    )
-    setOvBatchMaxSize(ov.batch_max_size !== null && ov.batch_max_size !== undefined ? String(ov.batch_max_size) : '')
-    setOvSpeculativeDepth(
-      ov.speculative_depth !== null && ov.speculative_depth !== undefined ? String(ov.speculative_depth) : '',
-    )
-    setOvDryRun(triBoolToSelect(ov.dry_run))
-    setOvCancelMain(triBoolToSelect(ov.cancel_superseded_main_ci))
-    setOvCancelQueued(triBoolToSelect(ov.cancel_queued_pr_ci))
-    setOvBatchEnabled(triBoolToSelect(ov.batch_enabled))
-    setOvPRStatusComment(triBoolToSelect(ov.pr_status_comment_enabled))
-    setOvPaused(Boolean(ov.paused))
-    setOvNaming(normalizeNamingTemplates(ov.naming))
+    const built = draft.buildPayload(fullName, existing)
+    if (!built.ok) {
+      showToast('error', t.policies.authorPriorityWeightsInvalid)
+      return
+    }
+    saveOverrideMut.mutate({ owner, repo, ov: built.payload })
   }
 
   return (
@@ -187,8 +79,8 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             <Label htmlFor="ov-repo-input">{t.policies.repoName}</Label>
             <Input
               id="ov-repo-input"
-              value={ovRepo}
-              onChange={(e) => setOvRepo(e.target.value)}
+              value={draft.repo}
+              onChange={(e) => draft.setRepo(e.target.value)}
               placeholder="acme/core-engine"
               required
             />
@@ -197,9 +89,9 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             <Label>{t.policies.enrollmentMode}</Label>
             <AppSelect
               layout="field"
-              value={ovEnrollmentMode}
+              value={draft.enrollmentMode}
               ariaLabel={t.policies.enrollmentMode}
-              onValueChange={setOvEnrollmentMode}
+              onValueChange={draft.setEnrollmentMode}
               options={[
                 { value: '', label: t.policies.inheritGlobal },
                 { value: 'label', label: t.dashboard.enrollmentLabel },
@@ -211,9 +103,9 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             <Label>{t.policies.mergeMethod}</Label>
             <AppSelect
               layout="field"
-              value={ovMergeMethod}
+              value={draft.mergeMethod}
               ariaLabel={t.policies.mergeMethod}
-              onValueChange={setOvMergeMethod}
+              onValueChange={draft.setMergeMethod}
               options={[
                 { value: '', label: t.policies.inheritGlobal },
                 { value: 'auto', label: t.policies.mergeMethodAuto },
@@ -229,9 +121,9 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             <Label>{t.policies.overrideDryRunLabel}</Label>
             <AppSelect
               layout="field"
-              value={ovDryRun}
+              value={draft.dryRun}
               ariaLabel={t.policies.overrideDryRunLabel}
-              onValueChange={(v) => setOvDryRun(v as 'inherit' | 'true' | 'false')}
+              onValueChange={(v) => draft.setDryRun(v as TriSelectValue)}
               options={[
                 { value: 'inherit', label: t.policies.inheritGlobal },
                 { value: 'false', label: t.policies.overrideDryRunLive },
@@ -244,20 +136,26 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
               {
                 key: 'cancel-main',
                 label: t.policies.overrideCancelMainLabel,
-                value: ovCancelMain,
-                onChange: setOvCancelMain,
+                value: draft.cancelMain,
+                onChange: draft.setCancelMain,
               },
               {
                 key: 'cancel-queued',
                 label: t.policies.overrideCancelQueuedLabel,
-                value: ovCancelQueued,
-                onChange: setOvCancelQueued,
+                value: draft.cancelQueued,
+                onChange: draft.setCancelQueued,
               },
               {
                 key: 'batch-enabled',
                 label: t.policies.overrideBatchLabel,
-                value: ovBatchEnabled,
-                onChange: setOvBatchEnabled,
+                value: draft.batchEnabled,
+                onChange: draft.setBatchEnabled,
+              },
+              {
+                key: 'pr-status-comment',
+                label: t.policies.overridePRStatusComment,
+                value: draft.prStatusComment,
+                onChange: draft.setPRStatusComment,
               },
             ] as const
           ).map((field) => (
@@ -267,7 +165,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
                 layout="field"
                 value={field.value}
                 ariaLabel={field.label}
-                onValueChange={(v) => field.onChange(v as 'inherit' | 'true' | 'false')}
+                onValueChange={(v) => field.onChange(v as TriSelectValue)}
                 options={[
                   { value: 'inherit', label: t.policies.inheritGlobal },
                   { value: 'true', label: t.policies.optionTrue },
@@ -280,9 +178,9 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             <Label>{t.policies.overrideUpdateStyle}</Label>
             <AppSelect
               layout="field"
-              value={ovUpdateStyle}
+              value={draft.updateStyle}
               ariaLabel={t.policies.overrideUpdateStyle}
-              onValueChange={setOvUpdateStyle}
+              onValueChange={draft.setUpdateStyle}
               options={[
                 { value: '', label: t.policies.inheritGlobal },
                 { value: 'merge', label: t.policies.updateStyleMerge },
@@ -294,9 +192,9 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             <Label>{t.policies.overrideDeleteBranch}</Label>
             <AppSelect
               layout="field"
-              value={ovDeleteBranch}
+              value={draft.deleteBranch}
               ariaLabel={t.policies.overrideDeleteBranch}
-              onValueChange={setOvDeleteBranch}
+              onValueChange={draft.setDeleteBranch}
               options={[
                 { value: '', label: t.policies.inheritGlobal },
                 { value: 'repo_default', label: t.policies.deleteBranchRepoDefault },
@@ -312,9 +210,9 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
               type="number"
               min={1}
               max={360}
-              value={ovCiTimeoutMin}
+              value={draft.ciTimeoutMin}
               placeholder={t.policies.inheritGlobalPlaceholder}
-              onChange={(e) => setOvCiTimeoutMin(e.target.value)}
+              onChange={(e) => draft.setCiTimeoutMin(e.target.value)}
             />
           </div>
           <div className="space-y-1.5">
@@ -324,9 +222,9 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
               type="number"
               min={2}
               max={10}
-              value={ovBatchMaxSize}
+              value={draft.batchMaxSize}
               placeholder={t.policies.inheritGlobalPlaceholder}
-              onChange={(e) => setOvBatchMaxSize(e.target.value)}
+              onChange={(e) => draft.setBatchMaxSize(e.target.value)}
             />
           </div>
           <div className="space-y-1.5">
@@ -336,57 +234,54 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
               type="number"
               min={1}
               max={4}
-              value={ovSpeculativeDepth}
+              value={draft.speculativeDepth}
               placeholder={t.policies.inheritGlobalPlaceholder}
-              onChange={(e) => setOvSpeculativeDepth(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.policies.overridePRStatusComment}</Label>
-            <AppSelect
-              layout="field"
-              value={ovPRStatusComment}
-              ariaLabel={t.policies.overridePRStatusComment}
-              onValueChange={(v) => setOvPRStatusComment(v as 'inherit' | 'true' | 'false')}
-              options={[
-                { value: 'inherit', label: t.policies.inheritGlobal },
-                { value: 'true', label: t.policies.optionTrue },
-                { value: 'false', label: t.policies.optionFalse },
-              ]}
+              onChange={(e) => draft.setSpeculativeDepth(e.target.value)}
             />
           </div>
           <RepoOverrideCIResilienceFields
-            ciQueueWaitTimeoutMin={ovCiQueueWaitMin}
-            ciEarlyFailFast={ovCiEarlyFailFast}
-            ciFlakyRetryMax={ovCiFlakyRetryMax}
-            ciFlakyRetryMaxFailedJobs={ovCiFlakyMaxJobs}
-            ciFlakyRetryJobPatterns={ovCiFlakyPatterns}
-            runnerBackpressureEnabled={ovRunnerBPEnabled}
-            runnerBackpressureThreshold={ovRunnerBPThreshold}
+            ciQueueWaitTimeoutMin={draft.ciQueueWaitMin}
+            ciEarlyFailFast={draft.ciEarlyFailFast}
+            ciFlakyRetryMax={draft.ciFlakyRetryMax}
+            ciFlakyRetryMaxFailedJobs={draft.ciFlakyMaxJobs}
+            ciFlakyRetryJobPatterns={draft.ciFlakyPatterns}
+            runnerBackpressureEnabled={draft.runnerBPEnabled}
+            runnerBackpressureThreshold={draft.runnerBPThreshold}
             t={t}
-            onChangeQueueWaitTimeoutMin={setOvCiQueueWaitMin}
-            onChangeEarlyFailFast={setOvCiEarlyFailFast}
-            onChangeFlakyRetryMax={setOvCiFlakyRetryMax}
-            onChangeFlakyRetryMaxFailedJobs={setOvCiFlakyMaxJobs}
-            onChangeFlakyRetryJobPatterns={setOvCiFlakyPatterns}
-            onChangeRunnerBackpressureEnabled={setOvRunnerBPEnabled}
-            onChangeRunnerBackpressureThreshold={setOvRunnerBPThreshold}
+            onChangeQueueWaitTimeoutMin={draft.setCiQueueWaitMin}
+            onChangeEarlyFailFast={draft.setCiEarlyFailFast}
+            onChangeFlakyRetryMax={draft.setCiFlakyRetryMax}
+            onChangeFlakyRetryMaxFailedJobs={draft.setCiFlakyMaxJobs}
+            onChangeFlakyRetryJobPatterns={draft.setCiFlakyPatterns}
+            onChangeRunnerBackpressureEnabled={draft.setRunnerBPEnabled}
+            onChangeRunnerBackpressureThreshold={draft.setRunnerBPThreshold}
+          />
+          <RepoOverrideHygieneFields
+            autoReadySkipFailedCI={draft.autoReadySkipFailedCI}
+            prCommandsEnabled={draft.prCommandsEnabled}
+            botAuthors={draft.botAuthors}
+            authorPriorityWeights={draft.authorPriorityWeights}
+            t={t}
+            onChangeAutoReadySkipFailedCI={draft.setAutoReadySkipFailedCI}
+            onChangePRCommandsEnabled={draft.setPRCommandsEnabled}
+            onChangeBotAuthors={draft.setBotAuthors}
+            onChangeAuthorPriorityWeights={draft.setAuthorPriorityWeights}
           />
           <RepoOverrideNamingFields
-            repo={ovRepo}
-            value={ovNaming}
+            repo={draft.repo}
+            value={draft.naming}
             canWrite={canWritePolicies}
             t={t}
             locale={locale}
-            onChange={setOvNaming}
+            onChange={draft.setNaming}
           />
           <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-6 pt-1">
             <label className="inline-flex items-center gap-2.5 text-sm text-[var(--app-fg-muted)] cursor-pointer">
               <Switch
-                checked={ovPaused}
+                checked={draft.paused}
                 disabled={!canWritePolicies}
                 aria-label={t.status.paused}
-                onCheckedChange={setOvPaused}
+                onCheckedChange={draft.setPaused}
               />
               <span>{t.status.paused}</span>
             </label>
@@ -410,7 +305,7 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
               override={ov}
               canWritePolicies={canWritePolicies}
               t={t}
-              onEdit={populateOverrideEditor}
+              onEdit={draft.populate}
               onDelete={setDeleteOvTarget}
             />
           ))}

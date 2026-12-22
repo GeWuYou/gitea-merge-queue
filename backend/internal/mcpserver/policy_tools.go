@@ -67,6 +67,10 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 					"ci_flaky_retry_job_patterns":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"cancel_superseded_main_ci":             map[string]any{"type": "boolean"},
 					"cancel_queued_pr_ci":                   map[string]any{"type": "boolean"},
+					"pr_commands_enabled":                   map[string]any{"type": "boolean"},
+					"auto_ready_skip_failed_ci":             map[string]any{"type": "boolean"},
+					"author_priority_weights":               map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000}},
+					"bot_authors":                           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"superseded_main_workflows":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"batch_enabled":                         map[string]any{"type": "boolean"},
 					"batch_max_size":                        map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
@@ -116,6 +120,10 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 					"ci_flaky_retry_job_patterns":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"cancel_superseded_main_ci":             map[string]any{"type": "boolean"},
 					"cancel_queued_pr_ci":                   map[string]any{"type": "boolean"},
+					"pr_commands_enabled":                   map[string]any{"type": "boolean"},
+					"auto_ready_skip_failed_ci":             map[string]any{"type": "boolean"},
+					"author_priority_weights":               map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000}},
+					"bot_authors":                           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"batch_enabled":                         map[string]any{"type": "boolean"},
 					"batch_max_size":                        map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
 					"batch_min_wait_sec":                    map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
@@ -188,6 +196,10 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		CIFlakyRetryJobPatterns            *[]string                  `json:"ci_flaky_retry_job_patterns"`
 		CancelSupersededMainCI             *bool                      `json:"cancel_superseded_main_ci"`
 		CancelQueuedPRCI                   *bool                      `json:"cancel_queued_pr_ci"`
+		PRCommandsEnabled                  *bool                      `json:"pr_commands_enabled"`
+		AutoReadySkipFailedCI              *bool                      `json:"auto_ready_skip_failed_ci"`
+		AuthorPriorityWeights              *map[string]int            `json:"author_priority_weights"`
+		BotAuthors                         *[]string                  `json:"bot_authors"`
 		SupersededMainWorkflows            *[]string                  `json:"superseded_main_workflows"`
 		BatchEnabled                       *bool                      `json:"batch_enabled"`
 		BatchMaxSize                       *int                       `json:"batch_max_size"`
@@ -224,6 +236,10 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		CIFlakyRetryJobPatterns:            a.CIFlakyRetryJobPatterns,
 		CancelSupersededMainCI:             a.CancelSupersededMainCI,
 		CancelQueuedPRCI:                   a.CancelQueuedPRCI,
+		PRCommandsEnabled:                  a.PRCommandsEnabled,
+		AutoReadySkipFailedCI:              a.AutoReadySkipFailedCI,
+		AuthorPriorityWeights:              a.AuthorPriorityWeights,
+		BotAuthors:                         a.BotAuthors,
 		SupersededMainWorkflows:            a.SupersededMainWorkflows,
 		BatchEnabled:                       a.BatchEnabled,
 		BatchMaxSize:                       a.BatchMaxSize,
@@ -253,6 +269,10 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		CIFlakyRetryJobPatterns            *[]string                  `json:"ci_flaky_retry_job_patterns"`
 		CancelSupersededMainCI             *bool                      `json:"cancel_superseded_main_ci"`
 		CancelQueuedPRCI                   *bool                      `json:"cancel_queued_pr_ci"`
+		PRCommandsEnabled                  *bool                      `json:"pr_commands_enabled"`
+		AutoReadySkipFailedCI              *bool                      `json:"auto_ready_skip_failed_ci"`
+		AuthorPriorityWeights              *map[string]int            `json:"author_priority_weights"`
+		BotAuthors                         *[]string                  `json:"bot_authors"`
 		BatchEnabled                       *bool                      `json:"batch_enabled"`
 		BatchMaxSize                       *int                       `json:"batch_max_size"`
 		BatchMinWaitSec                    *int                       `json:"batch_min_wait_sec"`
@@ -283,6 +303,10 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		CIFlakyRetryJobPatterns:            a.CIFlakyRetryJobPatterns,
 		CancelSupersededMainCI:             a.CancelSupersededMainCI,
 		CancelQueuedPRCI:                   a.CancelQueuedPRCI,
+		PRCommandsEnabled:                  a.PRCommandsEnabled,
+		AutoReadySkipFailedCI:              a.AutoReadySkipFailedCI,
+		AuthorPriorityWeights:              a.AuthorPriorityWeights,
+		BotAuthors:                         a.BotAuthors,
 		BatchEnabled:                       a.BatchEnabled,
 		BatchMaxSize:                       a.BatchMaxSize,
 		BatchMinWaitSec:                    a.BatchMinWaitSec,

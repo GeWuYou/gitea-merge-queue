@@ -212,3 +212,78 @@ func TestWebhookStatusBurstCoalescing(t *testing.T) {
 		t.Fatalf("expected delivery recorded after 500ms coalesce window elapsed, got %d", len(recSpy.deliveries))
 	}
 }
+
+func TestWebhookPRCommentCommandDispatchAndDedup(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	spy := &spyNotifier{bot: "mergerail-bot"}
+	recSpy := &spyRecorder{}
+	cmdCh := make(chan PRCommentEvent, 8)
+	h := NewHandler("secret", spy, httpresponse.NewWriter(nil), nil).
+		WithRecorder(recSpy).
+		WithRepoFilter(func(repo string) bool { return repo == "acme/managed" }).
+		WithCommandHandler(func(_ context.Context, ev PRCommentEvent) {
+			cmdCh <- ev
+		})
+
+	r := gin.New()
+	r.POST("/webhook", h.Handle)
+
+	send := func(event, deliveryID, body string) int {
+		b := []byte(body)
+		req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(b))
+		req.Header.Set("X-Gitea-Event", event)
+		if deliveryID != "" {
+			req.Header.Set("X-Gitea-Delivery", deliveryID)
+		}
+		req.Header.Set("X-Gitea-Signature", sign("secret", b))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	// 1. Managed repo PR comment -> dispatched once.
+	prCommentBody := `{"action":"created","is_pull":true,"repository":{"full_name":"acme/managed"},"sender":{"login":"alice"},"issue":{"number":14,"pull_request":{"merged":false}},"comment":{"id":9001,"body":"/mergerail status","user":{"login":"alice"}}}`
+	if code := send("issue_comment", "deliv-1", prCommentBody); code != http.StatusAccepted {
+		t.Fatalf("expected 202 for managed PR comment, got %d", code)
+	}
+	select {
+	case ev := <-cmdCh:
+		if ev.Owner != "acme" || ev.Repo != "managed" || ev.PRNumber != 14 || ev.CommentID != 9001 || ev.Author != "alice" || ev.Body != "/mergerail status" {
+			t.Fatalf("unexpected PRCommentEvent: %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for PRCommentEvent dispatch")
+	}
+
+	// 2. Duplicate delivery (same comment ID or delivery ID) -> 200 ignored, not dispatched twice.
+	if code := send("issue_comment", "deliv-1", prCommentBody); code != http.StatusOK {
+		t.Fatalf("expected 200 for duplicate delivery, got %d", code)
+	}
+	if code := send("issue_comment", "deliv-2", prCommentBody); code != http.StatusOK {
+		t.Fatalf("expected 200 for duplicate comment id, got %d", code)
+	}
+
+	// 3. Plain issue comment (pull_request null, is_pull false) -> accepted for repo wakeup, no command dispatch.
+	plainIssue := `{"action":"created","is_pull":false,"repository":{"full_name":"acme/managed"},"sender":{"login":"alice"},"issue":{"number":15,"pull_request":null},"comment":{"id":9002,"body":"/mergerail status","user":{"login":"alice"}}}`
+	if code := send("issue_comment", "deliv-3", plainIssue); code != http.StatusAccepted {
+		t.Fatalf("expected 202 for plain issue comment, got %d", code)
+	}
+
+	// 4. Bot self-comment on pull_request_comment -> 200 ignored.
+	botComment := `{"action":"created","is_pull":true,"repository":{"full_name":"acme/managed"},"sender":{"login":"mergerail-bot"},"issue":{"number":14,"pull_request":{}},"comment":{"id":9003,"body":"/mergerail status","user":{"login":"mergerail-bot"}}}`
+	if code := send("pull_request_comment", "deliv-4", botComment); code != http.StatusOK {
+		t.Fatalf("expected 200 ignored for bot self-comment, got %d", code)
+	}
+
+	// 5. Unmanaged repo PR comment -> 200 ignored by repoFilter.
+	unmanaged := `{"action":"created","is_pull":true,"repository":{"full_name":"acme/other"},"sender":{"login":"alice"},"issue":{"number":1,"pull_request":{}},"comment":{"id":9004,"body":"/mergerail status","user":{"login":"alice"}}}`
+	if code := send("issue_comment", "deliv-5", unmanaged); code != http.StatusOK {
+		t.Fatalf("expected 200 ignored for unmanaged repo, got %d", code)
+	}
+
+	select {
+	case extra := <-cmdCh:
+		t.Fatalf("unexpected extra command dispatch: %+v", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+}

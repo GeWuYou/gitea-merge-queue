@@ -196,7 +196,7 @@ func (e *Engine) tryStartSpeculativeSlotForBranch(
 	if !ok {
 		return false
 	}
-	eligible := e.selectEligibleTrainCandidates(owner+"/"+repo, baseBranch, parent.parentSHA, queued, eff.EffectiveBatchMaxSize())
+	eligible := e.selectEligibleTrainCandidates(eff, owner+"/"+repo, baseBranch, parent.parentSHA, queued, eff.EffectiveBatchMaxSize())
 	if len(eligible) == 0 {
 		return false
 	}
@@ -284,7 +284,7 @@ func resolveSpeculativeTrainParent(branchBatches []domain.QueueBatch, serialHead
 	}, true
 }
 
-func (e *Engine) selectEligibleTrainCandidates(fullName, baseBranch, parentSHA string, queued []domain.QueueItem, maxSize int) []domain.QueueItem {
+func (e *Engine) selectEligibleTrainCandidates(eff domain.EffectivePolicy, fullName, baseBranch, parentSHA string, queued []domain.QueueItem, maxSize int) []domain.QueueItem {
 	sort.Slice(queued, func(i, j int) bool { return domain.PriorityLess(queued[i], queued[j]) })
 	eligible := make([]domain.QueueItem, 0, len(queued))
 	for _, cand := range queued {
@@ -292,6 +292,7 @@ func (e *Engine) selectEligibleTrainCandidates(fullName, baseBranch, parentSHA s
 			eligible = append(eligible, cand)
 		}
 	}
+	eligible = isolateBatchCandidatesByAuthorClass(eff, eligible)
 	if len(eligible) > maxSize {
 		eligible = eligible[:maxSize]
 	}

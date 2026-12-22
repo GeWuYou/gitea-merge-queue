@@ -8,6 +8,7 @@ import { AppCollapsible } from '@/components/ui/collapsible'
 import { Input, Label, Switch } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import type { getMessages } from '@/locales'
+import { GlobalPolicyHygieneFields } from './GlobalPolicyHygieneFields'
 
 interface GlobalPolicyAdvancedSectionProps {
   form: GlobalPolicy
@@ -17,11 +18,15 @@ interface GlobalPolicyAdvancedSectionProps {
   explicitChecksText: string
   flakyJobPatternsText: string
   priorityWeightsText: string
+  botAuthorsText: string
+  authorPriorityWeightsText: string
   t: ReturnType<typeof getMessages>
   onChangeForm: (next: GlobalPolicy) => void
   onChangeExplicitChecks: (value: string) => void
   onChangeFlakyJobPatterns: (value: string) => void
   onChangePriorityWeights: (value: string) => void
+  onChangeBotAuthors: (value: string) => void
+  onChangeAuthorPriorityWeights: (value: string) => void
 }
 
 export function GlobalPolicyAdvancedSection({
@@ -32,11 +37,15 @@ export function GlobalPolicyAdvancedSection({
   explicitChecksText,
   flakyJobPatternsText,
   priorityWeightsText,
+  botAuthorsText,
+  authorPriorityWeightsText,
   t,
   onChangeForm,
   onChangeExplicitChecks,
   onChangeFlakyJobPatterns,
   onChangePriorityWeights,
+  onChangeBotAuthors,
+  onChangeAuthorPriorityWeights,
 }: GlobalPolicyAdvancedSectionProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const advancedTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -252,6 +261,17 @@ export function GlobalPolicyAdvancedSection({
             <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.priorityWeightsHint}</p>
           </div>
         </div>
+
+        <GlobalPolicyHygieneFields
+          form={form}
+          canWritePolicies={canWritePolicies}
+          botAuthorsText={botAuthorsText}
+          authorPriorityWeightsText={authorPriorityWeightsText}
+          t={t}
+          onChangeForm={onChangeForm}
+          onChangeBotAuthors={onChangeBotAuthors}
+          onChangeAuthorPriorityWeights={onChangeAuthorPriorityWeights}
+        />
       </AppCollapsible>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-5 border-t border-[var(--app-border)]">

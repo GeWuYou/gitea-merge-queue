@@ -67,6 +67,12 @@ func validateGlobalPolicyBounds(p GlobalPolicy) error {
 			return err
 		}
 	}
+	if err := validateAuthorPriorityWeights("author_priority_weights", p.AuthorPriorityWeights); err != nil {
+		return err
+	}
+	if err := validateBotAuthors("bot_authors", p.BotAuthors); err != nil {
+		return err
+	}
 	if strings.TrimSpace(p.Labels.Queue) == "" || strings.TrimSpace(p.Labels.Failed) == "" {
 		return fmt.Errorf("%w: labels.queue and labels.failed are required", ErrInvalidPolicy)
 	}
@@ -95,6 +101,12 @@ func validateRepoOverrideBounds(o RepoOverride) error {
 		}
 	}
 	if err := validateJobPatterns("ci_flaky_retry_job_patterns", o.CIFlakyRetryJobPatterns); err != nil {
+		return err
+	}
+	if err := validateAuthorPriorityWeights("author_priority_weights", o.AuthorPriorityWeights); err != nil {
+		return err
+	}
+	if err := validateBotAuthors("bot_authors", o.BotAuthors); err != nil {
 		return err
 	}
 	if o.SpeculativeDepth != nil {
@@ -171,6 +183,47 @@ func validateJobPatterns(name string, patterns []string) error {
 		}
 		if _, err := path.Match(strings.ToLower(p), ""); err != nil {
 			return fmt.Errorf("%w: invalid %s glob %q: %w", ErrInvalidPolicy, name, raw, err)
+		}
+	}
+	return nil
+}
+
+func validateAuthorPriorityWeights(name string, weights map[string]int) error {
+	if len(weights) > MaxPolicyAuthorEntries {
+		return fmt.Errorf("%w: %s exceeds maximum %d entries", ErrInvalidPolicy, name, MaxPolicyAuthorEntries)
+	}
+	seen := make(map[string]struct{}, len(weights))
+	for rawKey, weight := range weights {
+		key := strings.TrimSpace(rawKey)
+		if key == "" {
+			return fmt.Errorf("%w: %s contains an empty author key", ErrInvalidPolicy, name)
+		}
+		if len(key) > MaxPolicyAuthorNameLen {
+			return fmt.Errorf("%w: %s author key %q exceeds %d characters", ErrInvalidPolicy, name, key, MaxPolicyAuthorNameLen)
+		}
+		lower := strings.ToLower(key)
+		if _, dup := seen[lower]; dup {
+			return fmt.Errorf("%w: %s contains duplicate case-insensitive author %q", ErrInvalidPolicy, name, key)
+		}
+		seen[lower] = struct{}{}
+		if weight < MinAuthorPriorityWeight || weight > MaxAuthorPriorityWeight {
+			return fmt.Errorf("%w: %s[%q] must be in %d..%d", ErrInvalidPolicy, name, key, MinAuthorPriorityWeight, MaxAuthorPriorityWeight)
+		}
+	}
+	return nil
+}
+
+func validateBotAuthors(name string, authors []string) error {
+	if len(authors) > MaxPolicyAuthorEntries {
+		return fmt.Errorf("%w: %s exceeds maximum %d entries", ErrInvalidPolicy, name, MaxPolicyAuthorEntries)
+	}
+	for _, raw := range authors {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			return fmt.Errorf("%w: %s contains an empty author entry", ErrInvalidPolicy, name)
+		}
+		if len(entry) > MaxPolicyAuthorNameLen {
+			return fmt.Errorf("%w: %s entry %q exceeds %d characters", ErrInvalidPolicy, name, entry, MaxPolicyAuthorNameLen)
 		}
 	}
 	return nil

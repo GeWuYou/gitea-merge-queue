@@ -161,6 +161,7 @@ func (e *Engine) ManualRetry(ctx context.Context, owner, repo string, prNumber i
 			"pr": strconv.Itoa(prNumber),
 		},
 	})
+	e.markManualRetryBypass(fullName, prNumber, pr.HeadSHA)
 	e.NotifyRepo(owner, repo)
 	return nil
 }

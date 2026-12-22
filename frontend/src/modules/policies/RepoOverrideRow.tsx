@@ -138,6 +138,35 @@ export function RepoOverrideRow({
             )}
           </Badge>
         )}
+        {ov.auto_ready_skip_failed_ci !== null && ov.auto_ready_skip_failed_ci !== undefined && (
+          <Badge variant={ov.auto_ready_skip_failed_ci ? 'warning' : 'neutral'}>
+            {t.policies.badgeAutoReadySkipFailedCI.replace(
+              '{value}',
+              ov.auto_ready_skip_failed_ci ? t.policies.optionTrue : t.policies.optionFalse,
+            )}
+          </Badge>
+        )}
+        {ov.pr_commands_enabled !== null && ov.pr_commands_enabled !== undefined && (
+          <Badge variant={ov.pr_commands_enabled ? 'info' : 'neutral'}>
+            {t.policies.badgePRCommandsEnabled.replace(
+              '{value}',
+              ov.pr_commands_enabled ? t.policies.optionTrue : t.policies.optionFalse,
+            )}
+          </Badge>
+        )}
+        {(ov.bot_authors?.length ?? 0) > 0 && (
+          <Badge variant="neutral">
+            {t.policies.badgeBotAuthors.replace('{count}', String(ov.bot_authors?.length ?? 0))}
+          </Badge>
+        )}
+        {ov.author_priority_weights && Object.keys(ov.author_priority_weights).length > 0 && (
+          <Badge variant="neutral">
+            {t.policies.badgeAuthorPriorityWeights.replace(
+              '{count}',
+              String(Object.keys(ov.author_priority_weights).length),
+            )}
+          </Badge>
+        )}
         {countNamingOverrides(ov.naming) > 0 && (
           <Badge variant="primary">
             {t.policies.badgeNaming.replace('{count}', String(countNamingOverrides(ov.naming)))}

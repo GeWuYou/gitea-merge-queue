@@ -62,3 +62,34 @@ func TestRepoConfigPrecedence(t *testing.T) {
 		}
 	})
 }
+
+func TestRepoConfigHygieneAndCommandsTOML(t *testing.T) {
+	ctx := context.Background()
+	c := newRepoConfigCache(time.Minute)
+	tomlSrc := `
+auto_ready_skip_failed_ci = true
+pr_commands_enabled = false
+bot_authors = ["renovate[bot]", "dependabot[bot]"]
+
+[author_priority_weights]
+"renovate[bot]" = 95
+"release-bot" = 10
+`
+	cli := &stubFileClient{files: map[string][]byte{".mergerail.toml": []byte(tomlSrc)}}
+	ov := c.Fetch(ctx, cli, "acme", "app", "main")
+	if ov == nil {
+		t.Fatalf("expected parsed TOML override")
+	}
+	if ov.AutoReadySkipFailedCI == nil || !*ov.AutoReadySkipFailedCI {
+		t.Fatalf("expected auto_ready_skip_failed_ci=true, got %+v", ov.AutoReadySkipFailedCI)
+	}
+	if ov.PRCommandsEnabled == nil || *ov.PRCommandsEnabled {
+		t.Fatalf("expected pr_commands_enabled=false, got %+v", ov.PRCommandsEnabled)
+	}
+	if len(ov.BotAuthors) != 2 || ov.BotAuthors[0] != "renovate[bot]" {
+		t.Fatalf("unexpected bot_authors: %+v", ov.BotAuthors)
+	}
+	if ov.AuthorPriorityWeights["renovate[bot]"] != 95 || ov.AuthorPriorityWeights["release-bot"] != 10 {
+		t.Fatalf("unexpected author_priority_weights: %+v", ov.AuthorPriorityWeights)
+	}
+}

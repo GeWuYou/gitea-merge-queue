@@ -29,7 +29,7 @@ func (e *Engine) tryStartBatch(
 	}
 	fullName := owner + "/" + repo
 
-	chosenBase, chosenCandidates := selectBatchCandidatesByBase(reloaded, activeBatches)
+	chosenBase, chosenCandidates := selectBatchCandidatesByBase(eff, reloaded, activeBatches)
 	if chosenBase == "" {
 		return false
 	}
@@ -70,7 +70,7 @@ func (e *Engine) tryStartBatch(
 	return e.startCandidate(ctx, owner, repo, eff, chosenCandidates, chosenBase, false)
 }
 
-func selectBatchCandidatesByBase(reloaded []domain.QueueItem, activeBatches []domain.QueueBatch) (string, []domain.QueueItem) {
+func selectBatchCandidatesByBase(eff domain.EffectivePolicy, reloaded []domain.QueueItem, activeBatches []domain.QueueBatch) (string, []domain.QueueItem) {
 	// Group QUEUED non-force-serial items by baseBranch, skipping branches with active heads/batches.
 	activeBase := make(map[string]bool)
 	for _, it := range reloaded {
@@ -103,7 +103,7 @@ func selectBatchCandidatesByBase(reloaded []domain.QueueItem, activeBatches []do
 			chosenCandidates = list
 		}
 	}
-	return chosenBase, chosenCandidates
+	return chosenBase, isolateBatchCandidatesByAuthorClass(eff, chosenCandidates)
 }
 
 // startCandidate uses the same build, review, and CI lifecycle for combined and

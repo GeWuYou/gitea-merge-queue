@@ -64,7 +64,20 @@ func assembleHTTP(
 	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
 		WithRecorder(st).
 		WithEventNotifier(notifier).
-		WithRepoFilter(func(r string) bool { return pm == nil || pm.Global().IsRepoAllowed(r) })
+		WithRepoFilter(func(r string) bool { return pm == nil || pm.Global().IsRepoAllowed(r) }).
+		WithCommandHandler(func(ctx context.Context, ev webhook.PRCommentEvent) {
+			if eng == nil {
+				return
+			}
+			eng.HandlePRCommentCommand(ctx, scheduler.PRCommentCommandEvent{
+				Owner:     ev.Owner,
+				Repo:      ev.Repo,
+				PRNumber:  ev.PRNumber,
+				CommentID: ev.CommentID,
+				Author:    ev.Author,
+				Body:      ev.Body,
+			})
+		})
 	var webHandler http.Handler
 	if cfg.WebEnabled {
 		webHandler = webui.NewHandler()

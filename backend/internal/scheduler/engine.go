@@ -83,6 +83,9 @@ type Engine struct {
 	flakyRetriesMu sync.Mutex
 	flakyRetries   map[string]flakyRetryEntry
 
+	manualRetryBypassMu sync.Mutex
+	manualRetryBypass   map[string]string
+
 	runnerOfflineNotifyMu   sync.Mutex
 	lastRunnerOfflineNotify time.Time
 
@@ -113,23 +116,24 @@ func NewEngine(
 	}
 	nowFn := func() time.Time { return time.Now().UTC() }
 	e := &Engine{
-		store:          st,
-		forge:          fc,
-		forgeType:      forge.TypeGitea,
-		policy:         pm,
-		resolver:       res,
-		strategy:       SerialPoolStrategy{},
-		logger:         logger,
-		baseCtx:        context.Background(),
-		now:            nowFn,
-		startedAt:      nowFn(),
-		repoLocks:      make(map[string]*sync.Mutex),
-		train:          newTrainState(),
-		cancelledRuns:  make(map[string]time.Time),
-		retriggerGrace: make(map[string]time.Time),
-		flakyRetries:   make(map[string]flakyRetryEntry),
-		wakeCh:         make(chan string, 256),
-		queued:         make(map[string]struct{}),
+		store:             st,
+		forge:             fc,
+		forgeType:         forge.TypeGitea,
+		policy:            pm,
+		resolver:          res,
+		strategy:          SerialPoolStrategy{},
+		logger:            logger,
+		baseCtx:           context.Background(),
+		now:               nowFn,
+		startedAt:         nowFn(),
+		repoLocks:         make(map[string]*sync.Mutex),
+		train:             newTrainState(),
+		cancelledRuns:     make(map[string]time.Time),
+		retriggerGrace:    make(map[string]time.Time),
+		flakyRetries:      make(map[string]flakyRetryEntry),
+		manualRetryBypass: make(map[string]string),
+		wakeCh:            make(chan string, 256),
+		queued:            make(map[string]struct{}),
 	}
 	if comments, ok := fc.(forge.StatusComments); ok {
 		e.prStatuses = newPRStatusPublisher(comments, nil)

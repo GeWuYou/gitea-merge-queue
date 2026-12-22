@@ -3019,6 +3019,10 @@ components:
           type: boolean
         pr_status_comment_enabled:
           type: boolean
+        pr_commands_enabled:
+          type: boolean
+        auto_ready_skip_failed_ci:
+          type: boolean
         superseded_main_workflows:
           type: array
           items:
@@ -3057,6 +3061,14 @@ components:
           type: object
           additionalProperties:
             type: integer
+        author_priority_weights:
+          type: object
+          additionalProperties:
+            type: integer
+        bot_authors:
+          type: array
+          items:
+            type: string
         repo_allowlist:
           type: array
           items:
@@ -3152,6 +3164,21 @@ components:
         pr_status_comment_enabled:
           type: boolean
           nullable: true
+        pr_commands_enabled:
+          type: boolean
+          nullable: true
+        auto_ready_skip_failed_ci:
+          type: boolean
+          nullable: true
+        author_priority_weights:
+          type: object
+          additionalProperties:
+            type: integer
+          nullable: true
+        bot_authors:
+          type: array
+          items:
+            type: string
         superseded_main_workflows:
           type: array
           items:
