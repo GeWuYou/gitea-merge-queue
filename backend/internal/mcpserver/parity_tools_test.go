@@ -64,6 +64,20 @@ func newParityToolsAPIServer() *httptest.Server {
 		"POST /api/v1/queues/acme/app/items/7/rerun-failed": func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "failed CI jobs rerun triggered"})
 		},
+		"GET /api/v1/queues/acme/app": func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(generated.RepoQueueView{RepoFullName: "acme/app"})
+		},
+		"GET /api/v1/queues/history": func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(generated.QueueHistoryResponse{
+				Items: []generated.QueueHistoryItem{{ID: parityTestAuditID, RepoFullName: "acme/app", PrNumber: 7, State: generated.QueueStateMERGED, MergedByQueue: true}},
+				Total: 1,
+			})
+		},
+		"GET /api/v1/queues/acme/app/items/7/diagnostics": func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(generated.QueueItemDiagnostics{
+				AttemptID: parityTestAuditID, RepoFullName: "acme/app", PrNumber: 7, State: generated.QueueStateMERGED, Reason: generated.QueueDiagnosticReasonMerged, NextAction: generated.None,
+			})
+		},
 		"GET /api/v1/users": func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(generated.UserListResponse{Users: []generated.UserProfile{{ID: parityTestUserID, Username: "bob", Role: generated.UserRoleViewer}}})
 		},
@@ -177,6 +191,7 @@ func TestMCPServerParityToolsEndToEnd(t *testing.T) {
 		{"mq_delete_pool", `{"name":"gpu"}`, `"pool deleted"`},
 		{"mq_reconcile_all", `{}`, `"reconciling all"`},
 		{"mq_operate_queue", `{"action":"rerun_failed","repo":"acme/app","pr":7}`, `"failed CI jobs rerun triggered"`},
+		{"mq_wait_pr", `{"repo":"acme/app","pr":7,"timeout_sec":10}`, `"state": "MERGED"`},
 		{"mq_list_users", `{}`, parityTestUserID},
 		{"mq_update_user", `{"id":"` + parityTestUserID + `","role":"operator","disabled":false}`, `"operator"`},
 		{"mq_list_sessions", `{}`, parityTestSessionID},

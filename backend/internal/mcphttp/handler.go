@@ -130,6 +130,12 @@ func (h *Handler) handleMCPPost(c *gin.Context) {
 		return
 	}
 
+	// Long-running wait tools (e.g. mq_wait_pr up to 300s) can exceed http.Server.WriteTimeout (60s).
+	if isLongRunningMCPToolCall(body) {
+		rc := http.NewResponseController(c.Writer)
+		_ = rc.SetWriteDeadline(time.Now().Add(330 * time.Second))
+	}
+
 	// Unwrap *gin.Context to immutable http.Request.Context and attach the verified Actor.
 	reqCtx := auth.WithActor(c.Request.Context(), actor)
 	respJSON, isNotification, method, negotiatedVersion, parseErr := h.mcpSrv.HandleMessage(reqCtx, body)
@@ -297,6 +303,19 @@ func peekJSONRPCMethod(raw []byte) string {
 		return ""
 	}
 	return envelope.Method
+}
+
+func isLongRunningMCPToolCall(raw []byte) bool {
+	var envelope struct {
+		Method string `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return false
+	}
+	return envelope.Method == "tools/call" && envelope.Params.Name == "mq_wait_pr"
 }
 
 func prefersSSE(accept string) bool {

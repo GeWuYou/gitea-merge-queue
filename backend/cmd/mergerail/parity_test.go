@@ -77,6 +77,29 @@ func registerCLIParityAccessRoutes(t *testing.T, routes map[string]http.HandlerF
 	routes["POST /api/v1/queues/acme/app/items/12/rerun-failed"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "failed CI jobs rerun triggered"})
 	}
+	routes["GET /api/v1/queues/history"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.QueueHistoryResponse{
+			Items: []generated.QueueHistoryItem{{
+				ID:            cliParityEventID,
+				RepoFullName:  "acme/app",
+				PrNumber:      12,
+				Title:         "Parity PR",
+				State:         generated.QueueStateMERGED,
+				MergedByQueue: true,
+			}},
+			Total: 1,
+		})
+	}
+	routes["GET /api/v1/queues/acme/app/items/12/diagnostics"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.QueueItemDiagnostics{
+			AttemptID:    cliParityEventID,
+			RepoFullName: "acme/app",
+			PrNumber:     12,
+			State:        generated.QueueStateMERGED,
+			Reason:       generated.QueueDiagnosticReasonMerged,
+			NextAction:   generated.None,
+		})
+	}
 	routes["GET /api/v1/users"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.UserListResponse{
 			Users: []generated.UserProfile{{ID: cliParityUserID, Username: "alice", Role: generated.UserRoleViewer, Source: "gitea"}},
@@ -213,6 +236,7 @@ func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
 		{"runners list human", []string{"runners", "list"}, "host-a"},
 		{"runners list json", []string{"runners", "list", "--json"}, `"probe_scope": "admin"`},
 		{"queues rerun-failed", []string{"queues", "rerun-failed", "acme/app", "12", "--json"}, `"failed CI jobs rerun triggered"`},
+		{"queues wait", []string{"queues", "wait", "acme/app", "12", "--json"}, `"state": "MERGED"`},
 		{"users list", []string{"users", "list"}, "alice"},
 		{"users update", []string{"users", "update", cliParityUserID, "--role", "operator", "--json"}, `"role": "operator"`},
 		{"sessions list", []string{"sessions", "list"}, cliParitySessionID},
@@ -251,7 +275,7 @@ func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
 		if err := run(context.Background(), []string{"completion", shell}, &stdout, &stderr); err != nil {
 			t.Fatalf("completion %s failed: %v", shell, err)
 		}
-		for _, wantCmd := range []string{"audit", "users", "sessions", "settings", "server-update", "naming", "runners"} {
+		for _, wantCmd := range []string{"audit", "users", "sessions", "settings", "server-update", "naming", "runners", "wait"} {
 			if !strings.Contains(stdout.String(), wantCmd) {
 				t.Fatalf("completion %s missing command %q", shell, wantCmd)
 			}
