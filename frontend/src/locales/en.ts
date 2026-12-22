@@ -1152,6 +1152,11 @@ export const en = {
       updateChannel: 'Release Update Channel',
       channelStable: 'Stable releases only',
       channelPrerelease: 'Include prereleases / beta',
+      sidecarVersion: 'Updater Sidecar Version',
+      sidecarSynced: 'Up to date',
+      sidecarDriftTitle: 'Updater sidecar update recommended',
+      sidecarDriftDesc:
+        'Updater sidecar ({executorVersion}) is older than the running server ({serverVersion}). Pull and recreate the sidecar container to keep self-update behavior aligned:',
       notifyTitle: 'Outbound Webhook Notifications',
       notifyDesc: 'Receive signed JSON HTTP POST alerts on key queue, webhook, and release events.',
       notifyUrl: 'Notification Webhook URL (http:// or https://)',

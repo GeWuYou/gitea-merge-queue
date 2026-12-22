@@ -294,7 +294,7 @@ func (e *Engine) stepBatchWaitingCI(
 ) {
 	now := e.now()
 	if now.Sub(batch.StateEnteredAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
-		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR,
+		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, domain.EjectCITimeout,
 			fmt.Sprintf("Candidate %s CI timed out after %d minutes on commit `%s`.", domain.FormatCandidateRef(batch.ID), eff.CITimeoutMin, shortSHA(batch.BatchHeadSHA)),
 			batch.LastCIURL)
 		return
@@ -321,8 +321,10 @@ func (e *Engine) stepBatchWaitingCI(
 	switch eval.Outcome {
 	case ChecksPending:
 		return
-	case ChecksFailed, ChecksMissing:
-		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, eval.Summary, eval.URL)
+	case ChecksFailed:
+		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, domain.EjectCIFailed, eval.Summary, eval.URL)
+	case ChecksMissing:
+		e.fallbackBatch(ctx, owner, repo, eff, batch, itemByPR, domain.EjectCIMissing, eval.Summary, eval.URL)
 	case ChecksPassed:
 		e.transitionBatchToMerging(ctx, owner, repo, repoInfo, eff, batch, eval.Summary, itemByPR, now)
 	}

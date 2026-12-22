@@ -60,6 +60,21 @@ describe('SettingsPage admin workspace', () => {
       },
       capabilities: ['dashboard.read', 'users.manage'],
     })
+    vi.spyOn(api, 'getSystemUpdate').mockResolvedValue({
+      current_version: 'v0.12.0',
+      git_commit: 'abc1234',
+      build_time: '2026-12-22T00:00:00Z',
+      channel: 'stable',
+      check_enabled: true,
+      cleanup_old_artifacts: true,
+      update_available: false,
+      manifest_verified: true,
+      executor_mode: 'sidecar',
+      executor_version: 'v0.12.0',
+      executor_update_recommended: false,
+      can_apply: false,
+      active_heads: 0,
+    })
   })
 
   afterEach(() => {
@@ -301,5 +316,38 @@ describe('SettingsPage admin workspace', () => {
       expect(screen.queryByTestId('settings-remote-update-banner')).not.toBeInTheDocument()
       expect(screen.queryByTestId('settings-dirty-badge')).not.toBeInTheDocument()
     })
+  })
+
+  it('shows updater sidecar version drift warning when executor_update_recommended is true', async () => {
+    vi.spyOn(api, 'getSystemSettings').mockResolvedValue(makeSettingsResponse())
+    vi.spyOn(api, 'getSystemUpdate').mockResolvedValue({
+      current_version: 'v0.12.0',
+      git_commit: 'abc1234',
+      build_time: '2026-12-22T00:00:00Z',
+      channel: 'stable',
+      check_enabled: true,
+      cleanup_old_artifacts: true,
+      update_available: false,
+      manifest_verified: true,
+      executor_mode: 'sidecar',
+      executor_version: 'v0.10.0',
+      executor_update_recommended: true,
+      can_apply: false,
+      active_heads: 0,
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/settings?section=updates']}>
+        <QueryClientProvider client={client}>
+          <SettingsPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    const banner = await screen.findByTestId('updater-sidecar-drift-warning')
+    expect(banner).toHaveTextContent('v0.10.0')
+    expect(banner).toHaveTextContent('v0.12.0')
+    expect(banner).toHaveTextContent('docker compose --profile self-update pull mergerail-updater')
   })
 })

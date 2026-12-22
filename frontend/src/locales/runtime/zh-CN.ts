@@ -83,6 +83,7 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'event_msg.batch_member_changed': '候选 {ref} 落地前成员 PR 状态或分支发生变化，已重新入队',
   'event_msg.batch_member_deferred': 'PR #{pr} 与候选 {ref} 中未合并前序存在冲突（{reason}），已暂缓并保留在队列',
   'event_msg.batch_merged': '已通过 fast-forward-only 合并 {ref}（{prs}，提交 {sha}）',
+  'event_msg.batch_timeout_retry': '候选 {ref}（{prs}）CI 超时（{reason}），保持批量资格重新入队重试',
   'event_msg.behind_base': 'PR 落后于 {base}（{sha}），正在更新分支',
   'event_msg.branch_updated': '已将 PR 分支同步至 {base}（{sha}），等待 CI',
   'event_msg.candidate_ci_cancelled': '已取消过期的候选 Actions 运行 #{run}',

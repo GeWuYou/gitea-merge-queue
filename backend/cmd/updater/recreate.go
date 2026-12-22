@@ -392,16 +392,43 @@ func (e *Executor) writeStatus(st updater.OperationStatus) {
 	if err != nil {
 		return
 	}
-	tmpPath := filepath.Join(e.stateDir, "status.json.tmp")
-	finalPath := filepath.Join(e.stateDir, "status.json")
-	if err := os.WriteFile(tmpPath, raw, 0o600); err != nil {
+	tmpFile, err := os.CreateTemp(e.stateDir, "status.json.*.tmp")
+	if err != nil {
+		e.logger.Warn("create temp status failed", "error", err)
+		return
+	}
+	tmpPath := tmpFile.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmpFile.Chmod(0o600); err != nil {
+		_ = tmpFile.Close()
+		e.logger.Warn("chmod temp status failed", "error", err)
+		return
+	}
+	if _, err := tmpFile.Write(raw); err != nil {
+		_ = tmpFile.Close()
 		e.logger.Warn("write temp status failed", "error", err)
 		return
 	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		e.logger.Warn("sync temp status failed", "error", err)
+		return
+	}
+	if err := tmpFile.Close(); err != nil {
+		e.logger.Warn("close temp status failed", "error", err)
+		return
+	}
 	syncOwnershipFromParent(parentDir, tmpPath)
+	finalPath := filepath.Join(e.stateDir, "status.json")
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		e.logger.Warn("commit status failed", "error", err)
 		return
 	}
+	cleanupTmp = false
 	syncOwnershipFromParent(parentDir, finalPath)
 }

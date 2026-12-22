@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -28,6 +29,7 @@ type DeliveryRecorder interface {
 
 type giteaWebhookPayload struct {
 	Action     string `json:"action"`
+	SHA        string `json:"sha"`
 	Repository *struct {
 		FullName string `json:"full_name"`
 		Name     string `json:"name"`
@@ -47,14 +49,24 @@ type EventNotifier interface {
 	Notify(event, summary string, details map[string]any)
 }
 
+const (
+	statusBurstCoalesceWindow = 500 * time.Millisecond
+	maxStatusBurstKeys        = 512
+)
+
 // Handler receives Gitea system/org/repo webhooks with raw-body HMAC-SHA256 verification.
 type Handler struct {
 	secret        string
 	notifier      Notifier
 	recorder      DeliveryRecorder
 	eventNotifier EventNotifier
+	repoFilter    func(repoFullName string) bool
 	writer        *httpresponse.Writer
 	logger        *slog.Logger
+
+	now           func() time.Time
+	statusBurstMu sync.Mutex
+	statusBurst   map[string]time.Time
 }
 
 // NewHandler creates a Gitea webhook handler.
@@ -63,10 +75,12 @@ func NewHandler(secret string, notifier Notifier, writer *httpresponse.Writer, l
 		logger = slog.Default()
 	}
 	return &Handler{
-		secret:   secret,
-		notifier: notifier,
-		writer:   writer,
-		logger:   logger,
+		secret:      secret,
+		notifier:    notifier,
+		writer:      writer,
+		logger:      logger,
+		now:         func() time.Time { return time.Now().UTC() },
+		statusBurst: make(map[string]time.Time),
 	}
 }
 
@@ -79,6 +93,12 @@ func (h *Handler) WithRecorder(r DeliveryRecorder) *Handler {
 // WithEventNotifier attaches an optional EventNotifier for webhook signature failure alerts.
 func (h *Handler) WithEventNotifier(n EventNotifier) *Handler {
 	h.eventNotifier = n
+	return h
+}
+
+// WithRepoFilter attaches an optional repository allowlist filter evaluated before scheduler wakeups.
+func (h *Handler) WithRepoFilter(fn func(repoFullName string) bool) *Handler {
+	h.repoFilter = fn
 	return h
 }
 
@@ -134,6 +154,11 @@ func (h *Handler) Handle(c *gin.Context) {
 	}
 
 	owner, repo, repoName := extractPayloadRepo(payload)
+	if owner != "" && repo != "" && h.repoFilter != nil && !h.repoFilter(repoName) {
+		h.record(event, eventType, payload.Action, repoName, "ignored", "repository not managed")
+		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "repository not managed"})
+		return
+	}
 	if h.isBotSelfEvent(event, eventType, payload) {
 		h.record(event, eventType, payload.Action, repoName, "ignored", "ignored bot self-event")
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored bot self-event"})
@@ -141,19 +166,63 @@ func (h *Handler) Handle(c *gin.Context) {
 	}
 
 	if owner != "" && repo != "" {
-		h.logger.Info("webhook accepted",
-			"event", event,
-			"event_type", eventType,
-			"action", payload.Action,
-			"repo", repoName,
-		)
 		h.notifier.NotifyRepo(owner, repo)
-		h.record(event, eventType, payload.Action, repoName, "accepted", "reconciliation queued")
+		if h.shouldCoalesceStatusDelivery(event, repoName, payload.SHA) {
+			h.logger.Debug("webhook status burst coalesced",
+				"event", event,
+				"repo", repoName,
+				"sha", payload.SHA,
+			)
+		} else {
+			h.logger.Info("webhook accepted",
+				"event", event,
+				"event_type", eventType,
+				"action", payload.Action,
+				"repo", repoName,
+			)
+			h.record(event, eventType, payload.Action, repoName, "accepted", "reconciliation queued")
+		}
 	} else {
 		h.record(event, eventType, payload.Action, "", "ignored", "no repository in payload")
 	}
 
 	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
+}
+
+func (h *Handler) shouldCoalesceStatusDelivery(event, repoName, sha string) bool {
+	if event != "status" {
+		return false
+	}
+	sha = strings.TrimSpace(sha)
+	if sha == "" {
+		return false
+	}
+	nowFn := h.now
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	now := nowFn()
+	key := strings.ToLower(repoName) + "|" + strings.ToLower(sha)
+	h.statusBurstMu.Lock()
+	defer h.statusBurstMu.Unlock()
+	if h.statusBurst == nil {
+		h.statusBurst = make(map[string]time.Time)
+	}
+	if last, ok := h.statusBurst[key]; ok && now.Sub(last) < statusBurstCoalesceWindow {
+		return true
+	}
+	if len(h.statusBurst) >= maxStatusBurstKeys {
+		for k, ts := range h.statusBurst {
+			if now.Sub(ts) >= statusBurstCoalesceWindow {
+				delete(h.statusBurst, k)
+			}
+		}
+		if len(h.statusBurst) >= maxStatusBurstKeys {
+			clear(h.statusBurst)
+		}
+	}
+	h.statusBurst[key] = now
+	return false
 }
 
 func (h *Handler) handleInvalidSignature(c *gin.Context, event, eventType string) {

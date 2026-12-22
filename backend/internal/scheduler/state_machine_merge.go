@@ -288,7 +288,7 @@ func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff 
 	e.promoteSpeculativeTrain(ctx, owner, repo, item.BaseBranch, mergeSHA, nil)
 	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, item.RepoFullName)
 	if err == nil && len(remaining) > 0 {
-		if !eff.DryRun && !e.usesVerifiedFastForward(eff) && eff.CancelSupersededMainCI && mergeSHA != "" {
+		if !eff.DryRun && eff.CancelSupersededMainCI && mergeSHA != "" {
 			bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
 			go func() {
 				defer cancel()

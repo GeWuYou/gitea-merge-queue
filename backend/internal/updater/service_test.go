@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -298,5 +300,109 @@ func TestUpdaterStatusChangeAndUpdateAvailableCallbacks(t *testing.T) {
 	}
 	if statusChanges < 3 {
 		t.Fatalf("expected Apply to fire statusChanges for BackingUp + Pulling, got %d", statusChanges)
+	}
+}
+
+func TestWriteStatusConcurrentRace(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "update")
+	svc := NewService(Options{
+		Build:    BuildInfo{Version: "v0.12.0"},
+		StateDir: stateDir,
+	})
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, 16*15)
+	for g := range 16 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := range 15 {
+				st := OperationStatus{
+					OperationID:   "op-race",
+					State:         StatePulling,
+					Progress:      (id + i) % 100,
+					FromVersion:   "v0.12.0",
+					TargetVersion: "v0.13.0",
+					Message:       "concurrent write",
+				}
+				if err := svc.WriteStatus(st); err != nil {
+					errCh <- err
+					return
+				}
+				_ = svc.ReadStatus()
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent WriteStatus failed: %v", err)
+	}
+
+	got := svc.ReadStatus()
+	if got.OperationID != "op-race" || got.State != StatePulling {
+		t.Fatalf("unexpected final status after concurrent writes: %+v", got)
+	}
+	matches, err := filepath.Glob(filepath.Join(stateDir, "status.json.*.tmp"))
+	if err != nil {
+		t.Fatalf("glob temp files: %v", err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("expected zero leftover temp status files, got %v", matches)
+	}
+}
+
+func TestExecutorSidecarVersionProbeCacheAndDrift(t *testing.T) {
+	var hits atomic.Int32
+	sidecarVer := "v0.10.0"
+	var verMu sync.Mutex
+	sidecarSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" {
+			http.NotFound(w, r)
+			return
+		}
+		hits.Add(1)
+		verMu.Lock()
+		v := sidecarVer
+		verMu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": v})
+	}))
+	defer sidecarSrv.Close()
+
+	svc := NewService(Options{
+		Build:        BuildInfo{Version: "v0.12.0"},
+		CheckEnabled: false,
+		ExecutorMode: "sidecar",
+		ExecutorURL:  sidecarSrv.URL + "/apply",
+		StateDir:     t.TempDir(),
+	})
+
+	info1 := svc.GetInfo(context.Background(), 0)
+	if info1.ExecutorVersion != "v0.10.0" || !info1.ExecutorUpdateRecommended {
+		t.Fatalf("expected sidecar drift recommended for v0.10.0 < v0.12.0, got %+v", info1)
+	}
+	// Second immediate call must use 60s in-memory cache without re-probing.
+	info2 := svc.GetInfo(context.Background(), 0)
+	if info2.ExecutorVersion != "v0.10.0" || !info2.ExecutorUpdateRecommended {
+		t.Fatalf("expected cached sidecar drift info, got %+v", info2)
+	}
+	if gotHits := hits.Load(); gotHits != 1 {
+		t.Fatalf("expected exactly 1 /health probe within cache TTL, got %d", gotHits)
+	}
+
+	// Matching version clears update recommendation after cache expiry.
+	verMu.Lock()
+	sidecarVer = "v0.12.0"
+	verMu.Unlock()
+	svc.mu.Lock()
+	svc.execHealth.checkedAt = time.Now().UTC().Add(-2 * time.Minute)
+	svc.mu.Unlock()
+
+	info3 := svc.GetInfo(context.Background(), 0)
+	if info3.ExecutorVersion != "v0.12.0" || info3.ExecutorUpdateRecommended {
+		t.Fatalf("expected no drift recommendation when versions match, got %+v", info3)
+	}
+	if gotHits := hits.Load(); gotHits != 2 {
+		t.Fatalf("expected 2nd /health probe after cache expiry, got %d", gotHits)
 	}
 }

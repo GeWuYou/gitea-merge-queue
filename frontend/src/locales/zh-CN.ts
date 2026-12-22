@@ -1121,6 +1121,11 @@ export const zhCN = {
       updateChannel: '版本更新通道',
       channelStable: '仅稳定版 (Stable)',
       channelPrerelease: '包含预发布版 (Prerelease)',
+      sidecarVersion: '更新器 Sidecar 版本',
+      sidecarSynced: '版本一致',
+      sidecarDriftTitle: '建议同步升级更新器 Sidecar',
+      sidecarDriftDesc:
+        '当前更新器 Sidecar（{executorVersion}）落后于服务端版本（{serverVersion}），建议拉取并重建 Sidecar 容器以保持自更新能力一致：',
       notifyTitle: '出站 Webhook 告警通知',
       notifyDesc: '在关键队列异常、验签错误或发现新版本时异步发送签名 JSON POST 通知。',
       notifyUrl: '通知 Webhook 地址（http:// 或 https://）',

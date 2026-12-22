@@ -140,28 +140,35 @@ func (s *Server) countActiveHeads(ctx context.Context) int {
 
 func toGeneratedUpdateInfo(info updater.Info) generated.UpdateInfoResponse {
 	op := toGeneratedOperationStatus(info.Operation)
+	var execUpdateRecommended *bool
+	if info.ExecutorVersion != "" || info.ExecutorUpdateRecommended {
+		v := info.ExecutorUpdateRecommended
+		execUpdateRecommended = &v
+	}
 	return generated.UpdateInfoResponse{
-		CurrentVersion:      info.CurrentVersion,
-		GitCommit:           info.GitCommit,
-		BuildTime:           info.BuildTime,
-		Channel:             generated.UpdateInfoResponseChannel(info.Channel),
-		CheckEnabled:        info.CheckEnabled,
-		CleanupOldArtifacts: info.CleanupOldArtifacts,
-		UpdateAvailable:     info.UpdateAvailable,
-		LatestVersion:       strPtrOrNil(info.LatestVersion),
-		LatestTag:           strPtrOrNil(info.LatestTag),
-		PublishedAt:         info.PublishedAt,
-		ReleaseURL:          strPtrOrNil(info.ReleaseURL),
-		ReleaseNotes:        strPtrOrNil(info.ReleaseNotes),
-		ImageRef:            strPtrOrNil(info.ImageRef),
-		ImageDigest:         strPtrOrNil(info.ImageDigest),
-		ManifestVerified:    info.ManifestVerified,
-		ExecutorMode:        generated.UpdateExecutorMode(info.ExecutorMode),
-		CanApply:            info.CanApply,
-		ActiveHeads:         info.ActiveHeads,
-		LastCheckedAt:       info.LastCheckedAt,
-		CheckError:          strPtrOrNil(info.CheckError),
-		Operation:           &op,
+		CurrentVersion:            info.CurrentVersion,
+		GitCommit:                 info.GitCommit,
+		BuildTime:                 info.BuildTime,
+		Channel:                   generated.UpdateInfoResponseChannel(info.Channel),
+		CheckEnabled:              info.CheckEnabled,
+		CleanupOldArtifacts:       info.CleanupOldArtifacts,
+		UpdateAvailable:           info.UpdateAvailable,
+		LatestVersion:             strPtrOrNil(info.LatestVersion),
+		LatestTag:                 strPtrOrNil(info.LatestTag),
+		PublishedAt:               info.PublishedAt,
+		ReleaseURL:                strPtrOrNil(info.ReleaseURL),
+		ReleaseNotes:              strPtrOrNil(info.ReleaseNotes),
+		ImageRef:                  strPtrOrNil(info.ImageRef),
+		ImageDigest:               strPtrOrNil(info.ImageDigest),
+		ManifestVerified:          info.ManifestVerified,
+		ExecutorMode:              generated.UpdateExecutorMode(info.ExecutorMode),
+		ExecutorVersion:           strPtrOrNil(info.ExecutorVersion),
+		ExecutorUpdateRecommended: execUpdateRecommended,
+		CanApply:                  info.CanApply,
+		ActiveHeads:               info.ActiveHeads,
+		LastCheckedAt:             info.LastCheckedAt,
+		CheckError:                strPtrOrNil(info.CheckError),
+		Operation:                 &op,
 	}
 }
 

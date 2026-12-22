@@ -94,27 +94,29 @@ type ManifestImage struct {
 
 // Info aggregates current build metadata, upstream release discovery, and operation state.
 type Info struct {
-	CurrentVersion      string
-	GitCommit           string
-	BuildTime           string
-	Channel             string
-	CheckEnabled        bool
-	CleanupOldArtifacts bool
-	UpdateAvailable     bool
-	LatestVersion       string
-	LatestTag           string
-	PublishedAt         *time.Time
-	ReleaseURL          string
-	ReleaseNotes        string
-	ImageRef            string
-	ImageDigest         string
-	ManifestVerified    bool
-	ExecutorMode        string
-	CanApply            bool
-	ActiveHeads         int
-	LastCheckedAt       *time.Time
-	CheckError          string
-	Operation           OperationStatus
+	CurrentVersion            string
+	GitCommit                 string
+	BuildTime                 string
+	Channel                   string
+	CheckEnabled              bool
+	CleanupOldArtifacts       bool
+	UpdateAvailable           bool
+	LatestVersion             string
+	LatestTag                 string
+	PublishedAt               *time.Time
+	ReleaseURL                string
+	ReleaseNotes              string
+	ImageRef                  string
+	ImageDigest               string
+	ManifestVerified          bool
+	ExecutorMode              string
+	ExecutorVersion           string
+	ExecutorUpdateRecommended bool
+	CanApply                  bool
+	ActiveHeads               int
+	LastCheckedAt             *time.Time
+	CheckError                string
+	Operation                 OperationStatus
 }
 
 // ApplyRequest captures caller parameters for triggering an update.

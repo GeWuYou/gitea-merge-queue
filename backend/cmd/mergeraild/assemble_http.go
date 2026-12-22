@@ -60,7 +60,8 @@ func assembleHTTP(
 		})
 	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
 		WithRecorder(st).
-		WithEventNotifier(notifier)
+		WithEventNotifier(notifier).
+		WithRepoFilter(func(r string) bool { return pm == nil || pm.Global().IsRepoAllowed(r) })
 	var webHandler http.Handler
 	if cfg.WebEnabled {
 		webHandler = webui.NewHandler()

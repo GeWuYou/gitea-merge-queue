@@ -836,3 +836,211 @@ func TestEjectCommentRewritesInternalAndRelativeCIURLs(t *testing.T) {
 		t.Fatalf("expected eject comment to contain public URL, got: %s", comments[0])
 	}
 }
+
+func TestBatchTimeout_SingleMemberEjectsAsCITimeout(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.MergeMethod = verifiedMergeMethod
+	gp.BatchEnabled = true
+	gp.BatchMaxSize = 3
+	gp.BatchMinWaitSec = 0
+	gp.CITimeoutMin = 10
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	now := time.Date(2026, 12, 22, 11, 0, 0, 0, time.UTC)
+	eng.now = func() time.Time { return now }
+	protectVerifiedTestRepo(ff)
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR(testVerifiedRepo, forge.PullRequest{
+		Number: 1, Title: "Single behind PR", HeadBranch: "f1", HeadSHA: "h1", MergeBase: "old-base", Mergeable: true, Labels: q,
+	})
+	gb := newStaticBatchBuilder(ff, "single-timeout-sha")
+	gb.firstParent = false
+	eng.WithGitBuilder(gb)
+
+	ctx := context.Background()
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	batches, _ := st.ListActiveBatchesByRepo(ctx, testVerifiedRepo)
+	if len(batches) != 1 || len(batches[0].MemberPRs) != 1 {
+		t.Fatalf("expected single-PR batch, got %+v", batches)
+	}
+
+	now = now.Add(11 * time.Minute)
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("reconcile 2 (timeout): %v", err)
+	}
+	hist, _, err := st.ListTerminalQueueItems(ctx, store.HistoryFilter{RepoFullName: testVerifiedRepo, Limit: 10})
+	if err != nil || len(hist) != 1 {
+		t.Fatalf("expected 1 terminal history item, got %+v err=%v", hist, err)
+	}
+	if hist[0].State != domain.StateEjected || hist[0].EjectCategory != domain.EjectCITimeout {
+		t.Fatalf("expected EjectCategory=%s on single-member batch timeout, got state=%s category=%s", domain.EjectCITimeout, hist[0].State, hist[0].EjectCategory)
+	}
+}
+
+func TestBatchMissingChecks_SingleMemberEjectsAsCIMissing(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.MergeMethod = verifiedMergeMethod
+	gp.BatchEnabled = true
+	gp.BatchMaxSize = 3
+	gp.BatchMinWaitSec = 0
+	gp.CIAppearTimeoutSec = 30
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	now := time.Date(2026, 12, 22, 11, 0, 0, 0, time.UTC)
+	eng.now = func() time.Time { return now }
+	protectVerifiedTestRepo(ff)
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR(testVerifiedRepo, forge.PullRequest{
+		Number: 1, Title: "Single missing checks", HeadBranch: "f1", HeadSHA: "h1", MergeBase: "old-base", Mergeable: true, Labels: q,
+	})
+	gb := newStaticBatchBuilder(ff, "single-missing-sha")
+	gb.firstParent = false
+	eng.WithGitBuilder(gb)
+
+	ctx := context.Background()
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	now = now.Add(45 * time.Second)
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("reconcile 2 (checks missing): %v", err)
+	}
+	hist, _, err := st.ListTerminalQueueItems(ctx, store.HistoryFilter{RepoFullName: testVerifiedRepo, Limit: 10})
+	if err != nil || len(hist) != 1 {
+		t.Fatalf("expected 1 terminal item, got %+v err=%v", hist, err)
+	}
+	if hist[0].State != domain.StateEjected || hist[0].EjectCategory != domain.EjectCIMissing {
+		t.Fatalf("expected EjectCategory=%s on missing checks, got state=%s category=%s", domain.EjectCIMissing, hist[0].State, hist[0].EjectCategory)
+	}
+}
+
+func TestBatchTimeout_MultiMemberRetriesWithoutBisectOrForceSerial(t *testing.T) {
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.BatchEnabled = true
+	gp.BatchMaxSize = 4
+	gp.BatchMinWaitSec = 0
+	gp.BatchFallbackStrategy = "bisect"
+	gp.CITimeoutMin = 15
+	gp.CancelSupersededMainCI = false
+
+	eng, ff, _, st := newTestHarness(t, gp, nil)
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	eng.now = func() time.Time { return now }
+	eng.WithGitBuilder(newStaticBatchBuilder(ff, ""))
+
+	ff.addRepo("acme/app", "main-0")
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	for _, n := range []int{1, 2, 3, 4} {
+		ff.addPR("acme/app", forge.PullRequest{Number: n, HeadSHA: fmt.Sprintf("h%d", n), MergeBase: "main-0", Mergeable: true, Labels: q})
+	}
+
+	ctx := context.Background()
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	batches, _ := st.ListActiveBatchesByRepo(ctx, "acme/app")
+	if len(batches) != 1 || len(batches[0].MemberPRs) != 4 {
+		t.Fatalf("expected 4-PR batch, got %+v", batches)
+	}
+
+	// Simulate runner congestion timeout on the 4-PR batch.
+	now = now.Add(16 * time.Minute)
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 2 (timeout): %v", err)
+	}
+	if capSize := eng.getBisectCap("acme/app", "main"); capSize != 0 {
+		t.Fatalf("timeout must NOT set bisectCap, got %d", capSize)
+	}
+	for _, n := range []int{1, 2, 3, 4} {
+		it, err := st.GetOpenQueueItem(ctx, "acme/app", n)
+		if err != nil || it == nil || it.State != domain.StateQueued || it.ForceSerial || it.BatchID != "" {
+			t.Fatalf("PR #%d must return to QUEUED with ForceSerial=false after timeout, got %+v err=%v", n, it, err)
+		}
+	}
+	events, _, _ := st.ListEvents(ctx, store.EventFilter{RepoFullName: "acme/app", Limit: 20})
+	foundTimeoutKey := false
+	for _, ev := range events {
+		if ev.MessageKey == "event_msg.batch_timeout_retry" {
+			foundTimeoutKey = true
+			break
+		}
+	}
+	if !foundTimeoutKey {
+		t.Fatalf("expected audit event with event_msg.batch_timeout_retry, got %+v", events)
+	}
+
+	// Advance past the 30s timeout retry backoff -> rebuilds a full 4-PR batch (not bisected to 2).
+	now = now.Add(31 * time.Second)
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatalf("reconcile 3 (retry): %v", err)
+	}
+	batches, _ = st.ListActiveBatchesByRepo(ctx, "acme/app")
+	if len(batches) != 1 || len(batches[0].MemberPRs) != 4 {
+		t.Fatalf("expected full 4-PR retry batch without bisect, got %+v", batches)
+	}
+}
+
+func TestFastForward_CancelsSupersededMainCIWhenQueueHasMorePRs(t *testing.T) {
+	ctx := context.Background()
+	gp := domain.DefaultGlobalPolicy()
+	gp.DryRun = false
+	gp.MergeMethod = verifiedMergeMethod
+	gp.BatchEnabled = false
+	gp.CancelSupersededMainCI = true
+	gp.SupersededMainWorkflow = []string{"ci.yml"}
+
+	eng, ff, _, _ := newTestHarness(t, gp, nil)
+	gb := &fakeGitBuilder{firstParent: true}
+	eng.WithGitBuilder(gb)
+	protectVerifiedTestRepo(ff)
+	q := []forge.Label{{ID: 1, Name: "merge-queue"}}
+	ff.addPR(testVerifiedRepo, forge.PullRequest{Number: 1, HeadBranch: "f1", HeadSHA: "ff-h1", MergeBase: "base", Mergeable: true, Labels: q})
+	ff.addPR(testVerifiedRepo, forge.PullRequest{Number: 2, HeadBranch: "f2", HeadSHA: "ff-h2", MergeBase: "base", Mergeable: true, Labels: q})
+
+	setVerifiedRunSuccess(ff, testVerifiedRepo, 70, 700, 1, "ff-h1")
+	ff.mu.Lock()
+	ff.runs[testVerifiedRepo] = append(ff.runs[testVerifiedRepo],
+		forge.ActionRun{ID: 701, RunNumber: 71, Path: "ci.yml@refs/heads/main", Event: "push", HeadBranch: "main", HeadSHA: "ff-h1", Status: "queued"},
+		forge.ActionRun{ID: 702, RunNumber: 72, Path: "release.yml@refs/heads/main", Event: "push", HeadBranch: "main", HeadSHA: "ff-h1", Status: "queued"},
+	)
+	ff.mu.Unlock()
+
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("reconcile 1: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	ff.mu.Lock()
+	cancelled := append([]int64(nil), ff.cancelledIDs...)
+	ff.mu.Unlock()
+	if len(cancelled) != 1 || cancelled[0] != 701 {
+		t.Fatalf("expected superseded main push run 701 cancelled under fast-forward-only, got %v", cancelled)
+	}
+
+	// Now merge the final PR #2 (after rebase onto ff-h1) -> its main push CI must be preserved.
+	ff.mu.Lock()
+	ff.pulls[testVerifiedRepo+"#2"].MergeBase = "ff-h1"
+	ff.runs[testVerifiedRepo] = append(ff.runs[testVerifiedRepo],
+		forge.ActionRun{ID: 703, RunNumber: 73, Path: "ci.yml@refs/heads/main", Event: "push", HeadBranch: "main", HeadSHA: "ff-h2", Status: "queued"},
+	)
+	ff.mu.Unlock()
+	setVerifiedRunSuccess(ff, testVerifiedRepo, 74, 704, 2, "ff-h2")
+	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+		t.Fatalf("reconcile 2: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	ff.mu.Lock()
+	cancelled = append([]int64(nil), ff.cancelledIDs...)
+	ff.mu.Unlock()
+	if len(cancelled) != 1 {
+		t.Fatalf("final PR main push run must NOT be cancelled when queue drains, got %v", cancelled)
+	}
+}

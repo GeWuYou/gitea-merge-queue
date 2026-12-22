@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -537,5 +539,51 @@ func TestExecutorRejectsDisallowedImage(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected disallowed image to fail validation")
+	}
+}
+
+func TestExecutorWriteStatusConcurrentRace(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "update")
+	exec := &Executor{
+		stateDir: stateDir,
+		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	var wg sync.WaitGroup
+	for g := range 16 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := range 15 {
+				exec.writeStatus(updater.OperationStatus{
+					OperationID:   "op-exec-race",
+					State:         updater.StatePulling,
+					Progress:      (id + i) % 100,
+					FromVersion:   "v0.12.0",
+					TargetVersion: "v0.13.0",
+					Message:       "concurrent executor status",
+				})
+			}
+		}(g)
+	}
+	wg.Wait()
+
+	raw, err := os.ReadFile(filepath.Join(stateDir, "status.json"))
+	if err != nil {
+		t.Fatalf("read final status.json: %v", err)
+	}
+	var st updater.OperationStatus
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatalf("final status.json is invalid JSON: %v", err)
+	}
+	if st.OperationID != "op-exec-race" {
+		t.Fatalf("unexpected operation_id: %+v", st)
+	}
+	matches, err := filepath.Glob(filepath.Join(stateDir, "status.json.*.tmp"))
+	if err != nil {
+		t.Fatalf("glob temp files: %v", err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("expected zero leftover temp status files, got %v", matches)
 	}
 }

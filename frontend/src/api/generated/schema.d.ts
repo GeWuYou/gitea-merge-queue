@@ -1924,6 +1924,8 @@ export interface components {
             image_digest?: string;
             manifest_verified: boolean;
             executor_mode: components["schemas"]["UpdateExecutorMode"];
+            executor_version?: string;
+            executor_update_recommended?: boolean;
             can_apply: boolean;
             active_heads: number;
             /** Format: date-time */
