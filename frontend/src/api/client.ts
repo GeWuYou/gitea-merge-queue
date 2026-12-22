@@ -43,6 +43,7 @@ import type {
   RepoOverrideListResponse,
   RunnerPool,
   RunnerPoolListResponse,
+  RunnerTopologyResponse,
   SecurityAuditCategory,
   SecurityAuditListResponse,
   SecurityAuditResult,
@@ -174,6 +175,7 @@ export const api = {
   getDiagnosticBrief: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string }) =>
     request<DiagnosticBriefResponse>(`/api/v1/diagnostics/brief${buildQuery(params)}`),
   getOverview: () => request<OverviewResponse>('/api/v1/overview'),
+  listRunners: () => request<RunnerTopologyResponse>('/api/v1/runners'),
   getAnalytics: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string; tzOffsetMin?: number }) =>
     request<AnalyticsResponse>(
       `/api/v1/analytics${buildQuery({ window: params?.window, repo: params?.repo, tz_offset_min: params?.tzOffsetMin })}`,

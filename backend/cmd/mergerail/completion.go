@@ -60,7 +60,7 @@ _mergerail_completions() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-  local top_cmds="auth diagnose overview analytics queues repos policy naming pools events audit users sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help"
+  local top_cmds="auth diagnose overview analytics queues repos policy naming pools runners events audit users sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help"
 
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${top_cmds} --url --token --json --version -v --help -h" -- "${cur}") )
@@ -87,6 +87,9 @@ _mergerail_completions() {
       ;;
     pools)
       COMPREPLY=( $(compgen -W "list upsert delete" -- "${cur}") )
+      ;;
+    runners)
+      COMPREPLY=( $(compgen -W "list" -- "${cur}") )
       ;;
     naming)
       COMPREPLY=( $(compgen -W "show preview set" -- "${cur}") )
@@ -140,6 +143,7 @@ _mergerail() {
     'policy:Read and update global or per-repo policies'
     'naming:Inspect, preview, and update naming templates'
     'pools:Manage runner concurrency pools'
+    'runners:Inspect live Forge Actions runner topology and job backlogs'
     'events:List queue transition events'
     'audit:List security and administrative audit logs'
     'users:Manage console users and roles'
@@ -178,6 +182,7 @@ _mergerail() {
         policy) _values 'subcommand' get set repo ;;
         naming) _values 'subcommand' show preview set ;;
         pools) _values 'subcommand' list upsert delete ;;
+        runners) _values 'subcommand' list ;;
         audit) _values 'subcommand' list ;;
         users) _values 'subcommand' list update ;;
         sessions) _values 'subcommand' list revoke ;;
@@ -205,7 +210,7 @@ compdef _mergerail mergerail
 
 const fishCompletionScript = `# fish completion for mergerail
 complete -c mergerail -f
-set -l top_cmds auth diagnose overview analytics queues repos policy naming pools events audit users sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help
+set -l top_cmds auth diagnose overview analytics queues repos policy naming pools runners events audit users sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help
 
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "auth" -d "Authenticate CLI"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "diagnose" -d "Fetch AI diagnostic brief"
@@ -216,6 +221,7 @@ complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "repos" 
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "policy" -d "Manage merge policies"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "naming" -d "Manage naming templates"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "pools" -d "Manage runner pools"
+complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "runners" -d "Inspect live Forge runners and job backlogs"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "events" -d "List queue events"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "audit" -d "List security audit logs"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "users" -d "Manage console users"
@@ -236,6 +242,7 @@ complete -c mergerail -n "__fish_seen_subcommand_from repos" -a "list available 
 complete -c mergerail -n "__fish_seen_subcommand_from policy" -a "get set repo"
 complete -c mergerail -n "__fish_seen_subcommand_from naming" -a "show preview set"
 complete -c mergerail -n "__fish_seen_subcommand_from pools" -a "list upsert delete"
+complete -c mergerail -n "__fish_seen_subcommand_from runners" -a "list"
 complete -c mergerail -n "__fish_seen_subcommand_from audit" -a "list"
 complete -c mergerail -n "__fish_seen_subcommand_from users" -a "list update"
 complete -c mergerail -n "__fish_seen_subcommand_from sessions" -a "list revoke"
@@ -255,7 +262,7 @@ const powershellCompletionScript = `# PowerShell completion for mergerail
 Register-ArgumentCompleter -Native -CommandName mergerail -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
     $tokens = $commandAst.CommandElements | ForEach-Object { $_.Extent.Text }
-    $topCmds = @('auth','diagnose','overview','analytics','queues','repos','policy','naming','pools','events','audit','users','sessions','tokens','passkeys','settings','server-update','mcp','update','upgrade','self-update','completion','version','help')
+    $topCmds = @('auth','diagnose','overview','analytics','queues','repos','policy','naming','pools','runners','events','audit','users','sessions','tokens','passkeys','settings','server-update','mcp','update','upgrade','self-update','completion','version','help')
     if ($tokens.Count -le 2) {
         $topCmds | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
             [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
@@ -269,6 +276,7 @@ Register-ArgumentCompleter -Native -CommandName mergerail -ScriptBlock {
         'policy'        = @('get','set','repo')
         'naming'        = @('show','preview','set')
         'pools'         = @('list','upsert','delete')
+        'runners'       = @('list')
         'audit'         = @('list')
         'users'         = @('list','update')
         'sessions'      = @('list','revoke')

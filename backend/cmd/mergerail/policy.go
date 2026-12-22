@@ -54,6 +54,8 @@ func runPolicyGet(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 		gp.CancelSupersededMainCi, boolVal(gp.CancelQueuedPrCi))
 	outf(stdout, "  ci_queue_wait_timeout_min=%d ci_early_fail_fast=%v ci_flaky_retry_max=%d ci_flaky_retry_max_failed_jobs=%d\n",
 		intVal(gp.CiQueueWaitTimeoutMin), boolVal(gp.CiEarlyFailFast), intVal(gp.CiFlakyRetryMax), intVal(gp.CiFlakyRetryMaxFailedJobs))
+	outf(stdout, "  runner_backpressure_enabled=%v runner_backpressure_waiting_threshold=%d\n",
+		boolVal(gp.RunnerBackpressureEnabled), intVal(gp.RunnerBackpressureWaitingThreshold))
 	outf(stdout, "  repo_allowlist=%v repo_denylist=%v\n", gp.RepoAllowlist, gp.RepoDenylist)
 	return nil
 }
@@ -96,6 +98,8 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	batchFallback := fs.String("batch-fallback", "", "bisect|serial")
 	batchStyle := fs.String("batch-commit-style", "", "merge|squash")
 	specDepth := fs.Int("speculative-depth", 0, "1..4 (speculative train depth)")
+	backpressureEnabled := fs.String("runner-backpressure-enabled", "", "true|false")
+	backpressureThreshold := fs.Int("runner-backpressure-waiting-threshold", 0, "1..200 (queued jobs threshold)")
 	allowCSV := fs.String("repo-allowlist", "", "Comma-separated repo patterns (replaces allowlist)")
 	denyCSV := fs.String("repo-denylist", "", "Comma-separated repo patterns (replaces denylist)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
@@ -110,6 +114,7 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 		{"--cancel-queued-pr-ci", *cancelQueued, &patch.CancelQueuedPRCI},
 		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
+		{"--runner-backpressure-enabled", *backpressureEnabled, &patch.RunnerBackpressureEnabled},
 	}); err != nil {
 		return railclient.PolicyPatch{}, false, err
 	}
@@ -125,6 +130,7 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	setNonEmptyStringPtr(&patch.BatchFallbackStrategy, batchFallback)
 	setNonEmptyStringPtr(&patch.BatchCommitStyle, batchStyle)
 	setPositiveIntPtr(&patch.SpeculativeDepth, specDepth)
+	setPositiveIntPtr(&patch.RunnerBackpressureWaitingThreshold, backpressureThreshold)
 	setCSVSlicePtr(&patch.RepoAllowlist, *allowCSV)
 	setCSVSlicePtr(&patch.RepoDenylist, *denyCSV)
 	return patch, *asJSON, nil
@@ -266,6 +272,8 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	batchFallback := fs.String("batch-fallback", "", "bisect|serial")
 	batchStyle := fs.String("batch-commit-style", "", "merge|squash")
 	specDepth := fs.Int("speculative-depth", 0, "1..4 (speculative train depth)")
+	backpressureEnabled := fs.String("runner-backpressure-enabled", "", "true|false")
+	backpressureThreshold := fs.Int("runner-backpressure-waiting-threshold", 0, "1..200 (queued jobs threshold)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(args); err != nil {
 		return railclient.RepoOverridePatch{}, false, err
@@ -278,6 +286,7 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 		{"--cancel-queued-pr-ci", *cancelQueued, &patch.CancelQueuedPRCI},
 		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
+		{"--runner-backpressure-enabled", *backpressureEnabled, &patch.RunnerBackpressureEnabled},
 	}); err != nil {
 		return railclient.RepoOverridePatch{}, false, err
 	}
@@ -299,6 +308,7 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	setNonEmptyStringPtr(&patch.BatchFallbackStrategy, batchFallback)
 	setNonEmptyStringPtr(&patch.BatchCommitStyle, batchStyle)
 	setPositiveIntPtr(&patch.SpeculativeDepth, specDepth)
+	setPositiveIntPtr(&patch.RunnerBackpressureWaitingThreshold, backpressureThreshold)
 	return patch, *asJSON, nil
 }
 

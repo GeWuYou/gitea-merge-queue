@@ -448,6 +448,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cached live Forge Actions runner topology, label backlogs, and repository queue pressure */
+        get: operations["listRunners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics": {
         parameters: {
             query?: never;
@@ -1699,6 +1716,8 @@ export interface components {
             /** @enum {string} */
             batch_commit_style?: "merge" | "squash";
             speculative_depth?: number;
+            runner_backpressure_enabled?: boolean;
+            runner_backpressure_waiting_threshold?: number;
             naming?: components["schemas"]["NamingTemplates"];
             labels: components["schemas"]["LabelConfig"];
             hold_labels: string[];
@@ -1746,6 +1765,8 @@ export interface components {
             batch_fallback_strategy?: string;
             batch_commit_style?: string;
             speculative_depth?: number | null;
+            runner_backpressure_enabled?: boolean | null;
+            runner_backpressure_waiting_threshold?: number | null;
             naming?: components["schemas"]["NamingTemplates"];
             /** Format: date-time */
             updated_at?: string;
@@ -1847,7 +1868,55 @@ export interface components {
             repos: components["schemas"]["RepoDiagnostic"][];
             /** @description Last accepted delivery recorded for the requested repository. Omitted for unfiltered requests or when no retained evidence is available. */
             repo_webhook_evidence?: components["schemas"]["RepoWebhookEvidence"];
+            /** @description Latest cached Forge Actions runner topology and queued job backlog snapshot. */
+            runner_topology?: components["schemas"]["RunnerTopologyResponse"];
             recommendations: components["schemas"]["DiagnosticRecommendation"][];
+        };
+        /** @enum {string} */
+        RunnerProbeScope: "admin" | "org_repo" | "repo_jobs_only" | "unavailable";
+        ForgeRunnerView: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            scope: string;
+            labels: string[];
+            status: string;
+            busy: boolean;
+            online: boolean;
+            stale: boolean;
+            ephemeral: boolean;
+            version?: string;
+            /** Format: date-time */
+            last_online?: string;
+            observed_only: boolean;
+        };
+        RunnerLabelBacklog: {
+            label: string;
+            online_runners: number;
+            busy_runners: number;
+            waiting_jobs: number;
+            running_jobs: number;
+            max_wait_sec: number;
+        };
+        RunnerRepoBacklog: {
+            repo_full_name: string;
+            waiting_jobs: number;
+            running_jobs: number;
+            max_wait_sec: number;
+        };
+        RunnerTopologyResponse: {
+            probe_scope: components["schemas"]["RunnerProbeScope"];
+            /** Format: date-time */
+            observed_at: string;
+            online_count: number;
+            offline_count: number;
+            stale_count: number;
+            waiting_jobs_total: number;
+            running_jobs_total: number;
+            max_wait_sec: number;
+            runners: components["schemas"]["ForgeRunnerView"][];
+            label_backlogs: components["schemas"]["RunnerLabelBacklog"][];
+            repo_backlogs: components["schemas"]["RunnerRepoBacklog"][];
         };
         /** @description Historical webhook acceptance observed by MergeRail. Check Forge delivery history for the current hook configuration and test delivery. */
         RepoWebhookEvidence: {
@@ -1981,7 +2050,7 @@ export interface components {
         /** @enum {string} */
         SystemUpdateChannel: "stable" | "prerelease";
         /** @enum {string} */
-        NotifyEventType: "pr_ejected" | "batch_fallback" | "webhook_signature_error" | "update_available";
+        NotifyEventType: "pr_ejected" | "batch_fallback" | "webhook_signature_error" | "update_available" | "runner_offline";
         SystemSettings: {
             access_token_ttl_min: number;
             refresh_token_ttl_days: number;
@@ -2998,6 +3067,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverviewResponse"];
+                };
+            };
+        };
+    };
+    listRunners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cached runner topology snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerTopologyResponse"];
                 };
             };
         };

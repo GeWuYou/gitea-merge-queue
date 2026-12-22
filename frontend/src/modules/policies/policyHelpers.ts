@@ -86,6 +86,8 @@ export interface RepoOverrideDraftInput {
   ciFlakyRetryMax: string
   ciFlakyRetryMaxFailedJobs: string
   ciFlakyRetryJobPatterns: string
+  runnerBackpressureEnabled: TriSelectValue
+  runnerBackpressureThreshold: string
   batchMaxSize: string
   speculativeDepth: string
   dryRun: TriSelectValue
@@ -131,6 +133,8 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     ci_flaky_retry_max: parseOptInt(input.ciFlakyRetryMax),
     ci_flaky_retry_max_failed_jobs: parseOptInt(input.ciFlakyRetryMaxFailedJobs),
     ci_flaky_retry_job_patterns: flakyPatterns.length > 0 ? flakyPatterns : undefined,
+    runner_backpressure_enabled: selectToTriBool(input.runnerBackpressureEnabled),
+    runner_backpressure_waiting_threshold: parseOptInt(input.runnerBackpressureThreshold),
     batch_max_size: parseOptInt(input.batchMaxSize),
     speculative_depth: parseOptInt(input.speculativeDepth),
     dry_run: selectToTriBool(input.dryRun),

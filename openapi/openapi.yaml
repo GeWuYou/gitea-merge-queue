@@ -608,6 +608,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OverviewResponse'
+  /api/v1/runners:
+    get:
+      tags: [overview]
+      operationId: listRunners
+      summary: Cached live Forge Actions runner topology, label backlogs, and repository queue pressure
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Cached runner topology snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunnerTopologyResponse'
   /api/v1/analytics:
     get:
       tags: [overview]
@@ -3025,6 +3039,12 @@ components:
           type: integer
           minimum: 1
           maximum: 4
+        runner_backpressure_enabled:
+          type: boolean
+        runner_backpressure_waiting_threshold:
+          type: integer
+          minimum: 1
+          maximum: 200
         naming:
           $ref: '#/components/schemas/NamingTemplates'
         labels:
@@ -3153,6 +3173,14 @@ components:
           type: integer
           minimum: 1
           maximum: 4
+          nullable: true
+        runner_backpressure_enabled:
+          type: boolean
+          nullable: true
+        runner_backpressure_waiting_threshold:
+          type: integer
+          minimum: 1
+          maximum: 200
           nullable: true
         naming:
           $ref: '#/components/schemas/NamingTemplates'
@@ -3409,10 +3437,122 @@ components:
         repo_webhook_evidence:
           description: Last accepted delivery recorded for the requested repository. Omitted for unfiltered requests or when no retained evidence is available.
           $ref: '#/components/schemas/RepoWebhookEvidence'
+        runner_topology:
+          description: Latest cached Forge Actions runner topology and queued job backlog snapshot.
+          $ref: '#/components/schemas/RunnerTopologyResponse'
         recommendations:
           type: array
           items:
             $ref: '#/components/schemas/DiagnosticRecommendation'
+    RunnerProbeScope:
+      type: string
+      enum: [admin, org_repo, repo_jobs_only, unavailable]
+    ForgeRunnerView:
+      type: object
+      required: [id, name, scope, labels, status, busy, online, stale, ephemeral, observed_only]
+      properties:
+        id:
+          type: integer
+          format: int64
+          x-identifier-kind: third-party
+          x-identifier-reason: Upstream Forge Actions runner numeric identifier.
+        name:
+          type: string
+        scope:
+          type: string
+        labels:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+        busy:
+          type: boolean
+        online:
+          type: boolean
+        stale:
+          type: boolean
+        ephemeral:
+          type: boolean
+        version:
+          type: string
+        last_online:
+          type: string
+          format: date-time
+        observed_only:
+          type: boolean
+    RunnerLabelBacklog:
+      type: object
+      required: [label, online_runners, busy_runners, waiting_jobs, running_jobs, max_wait_sec]
+      properties:
+        label:
+          type: string
+        online_runners:
+          type: integer
+        busy_runners:
+          type: integer
+        waiting_jobs:
+          type: integer
+        running_jobs:
+          type: integer
+        max_wait_sec:
+          type: integer
+    RunnerRepoBacklog:
+      type: object
+      required: [repo_full_name, waiting_jobs, running_jobs, max_wait_sec]
+      properties:
+        repo_full_name:
+          type: string
+        waiting_jobs:
+          type: integer
+        running_jobs:
+          type: integer
+        max_wait_sec:
+          type: integer
+    RunnerTopologyResponse:
+      type: object
+      required:
+        - probe_scope
+        - observed_at
+        - online_count
+        - offline_count
+        - stale_count
+        - waiting_jobs_total
+        - running_jobs_total
+        - max_wait_sec
+        - runners
+        - label_backlogs
+        - repo_backlogs
+      properties:
+        probe_scope:
+          $ref: '#/components/schemas/RunnerProbeScope'
+        observed_at:
+          type: string
+          format: date-time
+        online_count:
+          type: integer
+        offline_count:
+          type: integer
+        stale_count:
+          type: integer
+        waiting_jobs_total:
+          type: integer
+        running_jobs_total:
+          type: integer
+        max_wait_sec:
+          type: integer
+        runners:
+          type: array
+          items:
+            $ref: '#/components/schemas/ForgeRunnerView'
+        label_backlogs:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunnerLabelBacklog'
+        repo_backlogs:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunnerRepoBacklog'
     RepoWebhookEvidence:
       type: object
       description: Historical webhook acceptance observed by MergeRail. Check Forge delivery history for the current hook configuration and test delivery.
@@ -3728,7 +3868,7 @@ components:
       enum: [stable, prerelease]
     NotifyEventType:
       type: string
-      enum: [pr_ejected, batch_fallback, webhook_signature_error, update_available]
+      enum: [pr_ejected, batch_fallback, webhook_signature_error, update_available, runner_offline]
     SystemSettings:
       type: object
       required:

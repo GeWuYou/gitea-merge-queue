@@ -28,6 +28,11 @@ func diagnosticsAndQueueToolDefinitions() []toolDefinition {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
+			Name:        "mq_list_runners",
+			Description: "Inspect cached live Forge Actions runner topology, stale offline runner count, per-label capacity/backlog, and per-repo waiting/running job pressure.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
 			Name:        "mq_get_analytics",
 			Description: "Fetch merge queue analytics including merge success rate, automation rate, lead/wait/CI latencies, trends, ejection breakdown, and webhook telemetry.",
 			InputSchema: map[string]any{

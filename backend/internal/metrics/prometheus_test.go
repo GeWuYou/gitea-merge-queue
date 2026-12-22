@@ -15,6 +15,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/forge"
 	"github.com/GeWuYou/mergerail/internal/metrics"
 	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/runnermon"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/store/sqlite"
 	"github.com/gin-gonic/gin"
@@ -24,6 +25,14 @@ type noopForge struct{ forge.Client }
 
 func (noopForge) GetCurrentUser(context.Context) (forge.User, error) {
 	return forge.User{Login: "merge-bot"}, nil
+}
+
+type staticRunnerSnapshot struct {
+	snap runnermon.Snapshot
+}
+
+func (s staticRunnerSnapshot) Snapshot() runnermon.Snapshot {
+	return s.snap
 }
 
 func TestPrometheusExportsActiveBatchesAndPureQueueEventsAndEjectedByCategory(t *testing.T) {
@@ -117,6 +126,54 @@ func TestPrometheusExportsActiveBatchesAndPureQueueEventsAndEjectedByCategory(t 
 	for _, forbidden := range []string{"auth_login", "auth.admin_token_login", "_system"} {
 		if strings.Contains(body, forbidden) {
 			t.Fatalf("security audit noise %q leaked into /metrics:\n%s", forbidden, body)
+		}
+	}
+}
+
+func TestPrometheusExportsForgeRunnerMetrics(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "metrics-runners.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	fc := noopForge{}
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := scheduler.NewEngine(st, fc, pm, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r := gin.New()
+	r.GET("/metrics", metrics.NewHandler("v1.0.0-test", "gitea", st, pm, eng, staticRunnerSnapshot{
+		snap: runnermon.Snapshot{
+			ProbeScope:       runnermon.ScopeAdmin,
+			OnlineCount:      3,
+			OfflineCount:     2,
+			StaleCount:       1,
+			WaitingJobsTotal: 5,
+			RunningJobsTotal: 2,
+			MaxWaitSec:       185,
+		},
+	}))
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"mergerail_forge_runners_online 3",
+		"mergerail_forge_runners_offline 2",
+		"mergerail_forge_runners_stale 1",
+		"mergerail_forge_jobs_waiting 5",
+		"mergerail_forge_jobs_running 2",
+		"mergerail_forge_jobs_max_wait_seconds 185",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("expected %q in /metrics output:\n%s", want, body)
 		}
 	}
 }

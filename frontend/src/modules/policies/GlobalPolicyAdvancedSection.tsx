@@ -99,6 +99,38 @@ export function GlobalPolicyAdvancedSection({
               onCheckedChange={(v) => onChangeForm({ ...form, ci_early_fail_fast: v })}
             />
           </div>
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0 md:col-span-2">
+            <div className="min-w-0 space-y-1">
+              <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.runnerBackpressureEnabled}</div>
+              <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
+                {t.policies.runnerBackpressureEnabledHint}
+              </p>
+            </div>
+            <Switch
+              checked={Boolean(form.runner_backpressure_enabled)}
+              disabled={!canWritePolicies}
+              aria-label={t.policies.runnerBackpressureEnabled}
+              onCheckedChange={(v) => onChangeForm({ ...form, runner_backpressure_enabled: v })}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-runner-backpressure-threshold">
+              {t.policies.runnerBackpressureWaitingThreshold}
+            </Label>
+            <Input
+              id="policy-runner-backpressure-threshold"
+              type="number"
+              min={1}
+              max={200}
+              disabled={!canWritePolicies}
+              value={form.runner_backpressure_waiting_threshold ?? 4}
+              onChange={(e) => onChangeForm({ ...form, runner_backpressure_waiting_threshold: Number(e.target.value) })}
+            />
+            <p className="text-xs text-[var(--app-fg-muted)]">{t.policies.runnerBackpressureWaitingThresholdHint}</p>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">

@@ -87,7 +87,7 @@ func main() {
 	notifier.Start(ctx)
 	defer notifier.Close()
 
-	pm, eng, err := assembleQueue(ctx, cfg, observedStore, fc, settingsMgr, notifier, logger)
+	pm, eng, runnerMon, err := assembleQueue(ctx, cfg, observedStore, fc, settingsMgr, notifier, logger)
 	if err != nil {
 		logger.Error("initialize queue engine failed", "error", err)
 		os.Exit(1)
@@ -96,8 +96,9 @@ func main() {
 		rtBroker.Publish(realtime.TopicPolicies, realtime.TopicOverview, realtime.TopicRepos, realtime.TopicQueues)
 	})
 	eng.Start(ctx)
+	runnerMon.Start(ctx)
 
-	httpSrv := assembleHTTP(cfg, observedStore, pm, eng, settingsMgr, notifier, rtBroker, errWriter, logger)
+	httpSrv := assembleHTTP(cfg, observedStore, pm, eng, runnerMon, settingsMgr, notifier, rtBroker, errWriter, logger)
 	runHTTPServer(ctx, httpSrv, cfg, rtBroker, logger)
 }
 

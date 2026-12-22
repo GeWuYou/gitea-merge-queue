@@ -126,6 +126,20 @@ function createFetchMock() {
           },
         ],
       }
+    } else if (url.includes('/runners')) {
+      body = {
+        probe_scope: 'admin',
+        observed_at: new Date().toISOString(),
+        online_count: 1,
+        offline_count: 0,
+        stale_count: 0,
+        waiting_jobs_total: 0,
+        running_jobs_total: 0,
+        max_wait_sec: 0,
+        runners: [],
+        label_backlogs: [],
+        repo_backlogs: [],
+      }
     } else if (url.includes('/analytics')) {
       body = mockAnalytics
     } else if (url.includes('/queues/history')) {

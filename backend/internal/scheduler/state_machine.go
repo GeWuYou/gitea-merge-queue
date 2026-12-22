@@ -3,7 +3,6 @@ package scheduler
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -312,16 +311,13 @@ func (e *Engine) runPromotionLoop(
 		if err != nil {
 			return err
 		}
+		if e.shouldPauseQueuedAdmission(eff, fullName, reloaded) {
+			break
+		}
 		if e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches, prByNum) {
 			break
 		}
-		for _, batch := range activeBatches {
-			// An interrupted terminal transition may have detached some members
-			// already. The active batch still owns its branch until it is closed.
-			reloaded = slices.DeleteFunc(reloaded, func(item domain.QueueItem) bool {
-				return item.State == domain.StateQueued && item.BaseBranch == batch.BaseBranch
-			})
-		}
+		reloaded = excludeBatchOwnedQueuedItems(reloaded, activeBatches)
 		decision := e.strategy.SelectNext(eff, reloaded)
 		if decision.Promote == nil {
 			break

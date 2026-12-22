@@ -62,6 +62,11 @@ func validateGlobalPolicyBounds(p GlobalPolicy) error {
 			return err
 		}
 	}
+	if p.RunnerBackpressureWaitingThreshold != 0 {
+		if err := validateIntRange("runner_backpressure_waiting_threshold", p.RunnerBackpressureWaitingThreshold, 1, 200); err != nil {
+			return err
+		}
+	}
 	if strings.TrimSpace(p.Labels.Queue) == "" || strings.TrimSpace(p.Labels.Failed) == "" {
 		return fmt.Errorf("%w: labels.queue and labels.failed are required", ErrInvalidPolicy)
 	}
@@ -80,6 +85,7 @@ func validateRepoOverrideBounds(o RepoOverride) error {
 		{"ci_flaky_retry_max_failed_jobs", o.CIFlakyRetryMaxFailedJobs, 1, 5},
 		{"batch_max_size", o.BatchMaxSize, 2, 10},
 		{"batch_min_wait_sec", o.BatchMinWaitSec, 0, 300},
+		{"runner_backpressure_waiting_threshold", o.RunnerBackpressureWaitingThreshold, 1, 200},
 	}
 	for _, c := range intChecks {
 		if c.val != nil {

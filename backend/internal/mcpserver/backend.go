@@ -11,6 +11,7 @@ import (
 type Backend interface {
 	DiagnosticBrief(ctx context.Context, window, repo string) (generated.DiagnosticBriefResponse, error)
 	Overview(ctx context.Context) (generated.OverviewResponse, error)
+	ListRunners(ctx context.Context) (generated.RunnerTopologyResponse, error)
 	Analytics(ctx context.Context, window, repo string) (generated.AnalyticsResponse, error)
 	GetRepoQueue(ctx context.Context, owner, repo string) (generated.RepoQueueView, error)
 	ListQueues(ctx context.Context) (generated.QueueListResponse, error)

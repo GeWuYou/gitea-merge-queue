@@ -58,6 +58,7 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 
 	gp := s.policy.Global()
 	now := time.Now().UTC()
+	runnerTopo := s.currentRunnerTopologyDTO()
 
 	return generated.GetDiagnosticBrief200JSONResponse{
 		GeneratedAt:         now,
@@ -71,9 +72,10 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 		LiveQueues:          queues,
 		Repos:               repoDTOs,
 		RepoWebhookEvidence: buildWebhookEvidenceDTO(acceptedWebhook, now),
+		RunnerTopology:      &runnerTopo,
 		AnalyticsSummary:    analyticsResp.Summary,
 		EjectionReasons:     analyticsResp.EjectionReasons,
-		Recommendations:     buildDiagnosticRecommendations(gp, analyticsResp, diags),
+		Recommendations:     buildDiagnosticRecommendations(gp, analyticsResp, diags, runnerTopo),
 	}, nil
 }
 
@@ -148,6 +150,7 @@ func buildDiagnosticRecommendations(
 	gp domain.GlobalPolicy,
 	analytics generated.AnalyticsResponse,
 	diags []scheduler.RepoDiagnostic,
+	runnerTopo generated.RunnerTopologyResponse,
 ) []generated.DiagnosticRecommendation {
 	recs := make([]generated.DiagnosticRecommendation, 0)
 
@@ -194,6 +197,7 @@ func buildDiagnosticRecommendations(
 	}
 
 	recs = appendRepoDiagnosticRecommendations(recs, gp, diags)
+	recs = appendRunnerDiagnosticRecommendations(recs, gp, runnerTopo)
 
 	if gp.BatchEnabled && analytics.Summary.MergedByQueue >= 10 && intValPtr(analytics.Summary.BatchesMerged) == 0 {
 		recs = append(recs, generated.DiagnosticRecommendation{

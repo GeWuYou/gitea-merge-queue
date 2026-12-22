@@ -128,6 +128,8 @@ func dispatchCommand(ctx context.Context, opts globalOpts, cmd string, subArgs [
 		return runNaming(ctx, opts, subArgs, stdout, stderr)
 	case "pools":
 		return runPools(ctx, opts, subArgs, stdout, stderr)
+	case "runners":
+		return runRunners(ctx, opts, subArgs, stdout, stderr)
 	case "events":
 		return runEvents(ctx, opts, subArgs, stdout, stderr)
 	case "audit":
@@ -190,6 +192,9 @@ func runHelp(ctx context.Context, opts globalOpts, args []string, stdout io.Writ
 		return nil
 	case "pools":
 		outln(stdout, "Usage: mergerail pools <list|upsert|delete> [args...]")
+		return nil
+	case "runners":
+		outln(stdout, "Usage: mergerail runners list [--json]")
 		return nil
 	case "audit":
 		outln(stdout, "Usage: mergerail audit list [--category --action --result --actor --q --cursor --limit --offset] [--json]")
@@ -439,6 +444,7 @@ Commands:
   policy     get | set | repo (list | get | set | delete)
   naming     show | preview | set (AI-native reference registry & templates)
   pools          list | upsert | delete
+  runners        list (live Forge runner topology and job backlog)
   events         list queue transition events (supports --cursor)
   audit          list security & administrative audit logs (supports --cursor)
   users          list | update

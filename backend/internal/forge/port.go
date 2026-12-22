@@ -174,6 +174,45 @@ type ActionJobDiagnostics interface {
 	GetActionJobLog(ctx context.Context, owner, repo string, jobID int64) (string, error)
 }
 
+// ActionRunner captures metadata and live status for a Forge Actions runner.
+type ActionRunner struct {
+	ID           int64
+	Name         string
+	Scope        string
+	Labels       []string
+	Status       string
+	Busy         bool
+	Online       bool
+	Ephemeral    bool
+	Version      string
+	LastOnline   time.Time
+	ObservedOnly bool
+}
+
+// ActionQueuedJob captures a queued, in-progress, or recent Actions workflow job.
+type ActionQueuedJob struct {
+	ID           int64
+	RepoFullName string
+	RunID        int64
+	Name         string
+	Status       string
+	Labels       []string
+	RunnerID     int64
+	RunnerName   string
+	CreatedAt    time.Time
+	StartedAt    time.Time
+}
+
+// RunnerInspector is an optional forge capability for inspecting live Actions runners
+// and queued or in-progress workflow jobs.
+type RunnerInspector interface {
+	ListAdminRunners(ctx context.Context) ([]ActionRunner, error)
+	ListOrgRunners(ctx context.Context, org string) ([]ActionRunner, error)
+	ListRepoRunners(ctx context.Context, owner, repo string) ([]ActionRunner, error)
+	ListAdminJobs(ctx context.Context, status string, limit int) ([]ActionQueuedJob, error)
+	ListRepoJobs(ctx context.Context, owner, repo, status string, limit int) ([]ActionQueuedJob, error)
+}
+
 // MergeOptions specifies parameters for merging a pull request.
 type MergeOptions struct {
 	Method                 string

@@ -9,12 +9,16 @@ interface RepoOverrideCIResilienceFieldsProps {
   ciFlakyRetryMax: string
   ciFlakyRetryMaxFailedJobs: string
   ciFlakyRetryJobPatterns: string
+  runnerBackpressureEnabled: TriSelectValue
+  runnerBackpressureThreshold: string
   t: ReturnType<typeof getMessages>
   onChangeQueueWaitTimeoutMin: (v: string) => void
   onChangeEarlyFailFast: (v: TriSelectValue) => void
   onChangeFlakyRetryMax: (v: string) => void
   onChangeFlakyRetryMaxFailedJobs: (v: string) => void
   onChangeFlakyRetryJobPatterns: (v: string) => void
+  onChangeRunnerBackpressureEnabled: (v: TriSelectValue) => void
+  onChangeRunnerBackpressureThreshold: (v: string) => void
 }
 
 export function RepoOverrideCIResilienceFields({
@@ -23,12 +27,16 @@ export function RepoOverrideCIResilienceFields({
   ciFlakyRetryMax,
   ciFlakyRetryMaxFailedJobs,
   ciFlakyRetryJobPatterns,
+  runnerBackpressureEnabled,
+  runnerBackpressureThreshold,
   t,
   onChangeQueueWaitTimeoutMin,
   onChangeEarlyFailFast,
   onChangeFlakyRetryMax,
   onChangeFlakyRetryMaxFailedJobs,
   onChangeFlakyRetryJobPatterns,
+  onChangeRunnerBackpressureEnabled,
+  onChangeRunnerBackpressureThreshold,
 }: RepoOverrideCIResilienceFieldsProps) {
   return (
     <>
@@ -89,6 +97,32 @@ export function RepoOverrideCIResilienceFields({
           value={ciFlakyRetryJobPatterns}
           placeholder={t.policies.inheritGlobalPlaceholder}
           onChange={(e) => onChangeFlakyRetryJobPatterns(e.target.value)}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label>{t.policies.overrideRunnerBackpressureEnabled}</Label>
+        <AppSelect
+          layout="field"
+          value={runnerBackpressureEnabled}
+          ariaLabel={t.policies.overrideRunnerBackpressureEnabled}
+          onValueChange={(v) => onChangeRunnerBackpressureEnabled(v as TriSelectValue)}
+          options={[
+            { value: 'inherit', label: t.policies.inheritGlobal },
+            { value: 'true', label: t.policies.optionTrue },
+            { value: 'false', label: t.policies.optionFalse },
+          ]}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="ov-runner-bp-threshold">{t.policies.overrideRunnerBackpressureThreshold}</Label>
+        <Input
+          id="ov-runner-bp-threshold"
+          type="number"
+          min={1}
+          max={200}
+          value={runnerBackpressureThreshold}
+          placeholder={t.policies.inheritGlobalPlaceholder}
+          onChange={(e) => onChangeRunnerBackpressureThreshold(e.target.value)}
         />
       </div>
     </>

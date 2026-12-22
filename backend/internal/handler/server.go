@@ -42,6 +42,7 @@ type Server struct {
 	store           store.Store
 	policy          *policy.Manager
 	engine          *scheduler.Engine
+	runnerMon       scheduler.RunnerSnapshotProvider
 	updater         *updater.Service
 	authSvc         *auth.Service
 	settings        *settings.Manager
@@ -115,6 +116,12 @@ func (s *Server) WithNotifier(n *notify.WebhookNotifier) *Server {
 // WithRealtimeBroker injects the in-process SSE topic invalidation broker.
 func (s *Server) WithRealtimeBroker(b *realtime.Broker) *Server {
 	s.realtime = b
+	return s
+}
+
+// WithRunnerMonitor injects the cached live Forge runner topology monitor.
+func (s *Server) WithRunnerMonitor(m scheduler.RunnerSnapshotProvider) *Server {
+	s.runnerMon = m
 	return s
 }
 

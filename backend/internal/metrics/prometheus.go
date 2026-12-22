@@ -11,13 +11,25 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/policy"
+	"github.com/GeWuYou/mergerail/internal/runnermon"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
+// RunnerSnapshotProvider supplies cached Forge runner topology snapshots without outbound HTTP.
+type RunnerSnapshotProvider interface {
+	Snapshot() runnermon.Snapshot
+}
+
 // NewHandler serves a zero-dependency Prometheus / OpenMetrics 0.0.4 text endpoint backed by SQLite and engine state.
-func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, eng *scheduler.Engine) gin.HandlerFunc {
+func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, eng *scheduler.Engine, runnerMon ...RunnerSnapshotProvider) gin.HandlerFunc {
+	var rm RunnerSnapshotProvider
+	if len(runnerMon) > 0 && runnerMon[0] != nil {
+		rm = runnerMon[0]
+	} else if eng != nil && eng.RunnerMonitor() != nil {
+		rm = eng.RunnerMonitor()
+	}
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 		gp := pm.Global()
@@ -65,6 +77,11 @@ func NewHandler(version, forgeType string, st store.Store, pm *policy.Manager, e
 			unprotectedRepos: rt.UnprotectedRepos,
 		})
 		writePoolMetrics(&b, pools, openItems, activeBatches)
+		if rm != nil {
+			writeRunnerMetrics(&b, rm.Snapshot())
+		} else {
+			writeRunnerMetrics(&b, runnermon.Snapshot{})
+		}
 		writeEventMetrics(&b, eventsByKind, repoKindCounts)
 		writeOutcomeAndLeadMetrics(&b, ejectByCat, whByOutcome, completed30d)
 		writeRuntimeMetrics(&b)
@@ -271,6 +288,32 @@ func writeOutcomeAndLeadMetrics(b *strings.Builder, ejectByCat map[domain.EjectC
 	fmt.Fprintf(b, "# HELP mergerail_lead_time_seconds_p50 Median (P50) end-to-end merge lead time in seconds (30d).\n")
 	fmt.Fprintf(b, "# TYPE mergerail_lead_time_seconds_p50 gauge\n")
 	fmt.Fprintf(b, "mergerail_lead_time_seconds_p50 %d\n", p50)
+}
+
+func writeRunnerMetrics(b *strings.Builder, s runnermon.Snapshot) {
+	fmt.Fprintf(b, "# HELP mergerail_forge_runners_online Cached count of online Forge Actions runners (direct or job-observed).\n")
+	fmt.Fprintf(b, "# TYPE mergerail_forge_runners_online gauge\n")
+	fmt.Fprintf(b, "mergerail_forge_runners_online %d\n", s.OnlineCount)
+
+	fmt.Fprintf(b, "# HELP mergerail_forge_runners_offline Cached count of offline Forge Actions runners.\n")
+	fmt.Fprintf(b, "# TYPE mergerail_forge_runners_offline gauge\n")
+	fmt.Fprintf(b, "mergerail_forge_runners_offline %d\n", s.OfflineCount)
+
+	fmt.Fprintf(b, "# HELP mergerail_forge_runners_stale Cached count of offline Forge Actions runners inactive for >24h.\n")
+	fmt.Fprintf(b, "# TYPE mergerail_forge_runners_stale gauge\n")
+	fmt.Fprintf(b, "mergerail_forge_runners_stale %d\n", s.StaleCount)
+
+	fmt.Fprintf(b, "# HELP mergerail_forge_jobs_waiting Cached count of queued/waiting Forge Actions jobs.\n")
+	fmt.Fprintf(b, "# TYPE mergerail_forge_jobs_waiting gauge\n")
+	fmt.Fprintf(b, "mergerail_forge_jobs_waiting %d\n", s.WaitingJobsTotal)
+
+	fmt.Fprintf(b, "# HELP mergerail_forge_jobs_running Cached count of in-progress Forge Actions jobs.\n")
+	fmt.Fprintf(b, "# TYPE mergerail_forge_jobs_running gauge\n")
+	fmt.Fprintf(b, "mergerail_forge_jobs_running %d\n", s.RunningJobsTotal)
+
+	fmt.Fprintf(b, "# HELP mergerail_forge_jobs_max_wait_seconds Oldest waiting Forge Actions job age in seconds.\n")
+	fmt.Fprintf(b, "# TYPE mergerail_forge_jobs_max_wait_seconds gauge\n")
+	fmt.Fprintf(b, "mergerail_forge_jobs_max_wait_seconds %d\n", s.MaxWaitSec)
 }
 
 func writeRuntimeMetrics(b *strings.Builder) {

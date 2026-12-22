@@ -32,6 +32,8 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   const [ovCiFlakyRetryMax, setOvCiFlakyRetryMax] = useState('')
   const [ovCiFlakyMaxJobs, setOvCiFlakyMaxJobs] = useState('')
   const [ovCiFlakyPatterns, setOvCiFlakyPatterns] = useState('')
+  const [ovRunnerBPEnabled, setOvRunnerBPEnabled] = useState<'inherit' | 'true' | 'false'>('inherit')
+  const [ovRunnerBPThreshold, setOvRunnerBPThreshold] = useState('')
   const [ovBatchMaxSize, setOvBatchMaxSize] = useState('')
   const [ovSpeculativeDepth, setOvSpeculativeDepth] = useState('')
   const [ovDryRun, setOvDryRun] = useState<'inherit' | 'true' | 'false'>('inherit')
@@ -55,6 +57,8 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     setOvCiFlakyRetryMax('')
     setOvCiFlakyMaxJobs('')
     setOvCiFlakyPatterns('')
+    setOvRunnerBPEnabled('inherit')
+    setOvRunnerBPThreshold('')
     setOvBatchMaxSize('')
     setOvSpeculativeDepth('')
     setOvDryRun('inherit')
@@ -117,6 +121,8 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       ciFlakyRetryMax: ovCiFlakyRetryMax,
       ciFlakyRetryMaxFailedJobs: ovCiFlakyMaxJobs,
       ciFlakyRetryJobPatterns: ovCiFlakyPatterns,
+      runnerBackpressureEnabled: ovRunnerBPEnabled,
+      runnerBackpressureThreshold: ovRunnerBPThreshold,
       batchMaxSize: ovBatchMaxSize,
       speculativeDepth: ovSpeculativeDepth,
       dryRun: ovDryRun,
@@ -151,6 +157,12 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
         : '',
     )
     setOvCiFlakyPatterns((ov.ci_flaky_retry_job_patterns ?? []).join(', '))
+    setOvRunnerBPEnabled(triBoolToSelect(ov.runner_backpressure_enabled))
+    setOvRunnerBPThreshold(
+      ov.runner_backpressure_waiting_threshold !== null && ov.runner_backpressure_waiting_threshold !== undefined
+        ? String(ov.runner_backpressure_waiting_threshold)
+        : '',
+    )
     setOvBatchMaxSize(ov.batch_max_size !== null && ov.batch_max_size !== undefined ? String(ov.batch_max_size) : '')
     setOvSpeculativeDepth(
       ov.speculative_depth !== null && ov.speculative_depth !== undefined ? String(ov.speculative_depth) : '',
@@ -349,12 +361,16 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
             ciFlakyRetryMax={ovCiFlakyRetryMax}
             ciFlakyRetryMaxFailedJobs={ovCiFlakyMaxJobs}
             ciFlakyRetryJobPatterns={ovCiFlakyPatterns}
+            runnerBackpressureEnabled={ovRunnerBPEnabled}
+            runnerBackpressureThreshold={ovRunnerBPThreshold}
             t={t}
             onChangeQueueWaitTimeoutMin={setOvCiQueueWaitMin}
             onChangeEarlyFailFast={setOvCiEarlyFailFast}
             onChangeFlakyRetryMax={setOvCiFlakyRetryMax}
             onChangeFlakyRetryMaxFailedJobs={setOvCiFlakyMaxJobs}
             onChangeFlakyRetryJobPatterns={setOvCiFlakyPatterns}
+            onChangeRunnerBackpressureEnabled={setOvRunnerBPEnabled}
+            onChangeRunnerBackpressureThreshold={setOvRunnerBPThreshold}
           />
           <RepoOverrideNamingFields
             repo={ovRepo}

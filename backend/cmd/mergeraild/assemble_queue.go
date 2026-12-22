@@ -10,6 +10,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/notify"
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/resolver"
+	"github.com/GeWuYou/mergerail/internal/runnermon"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/GeWuYou/mergerail/internal/store"
@@ -38,14 +39,14 @@ func assembleQueue(
 	settingsMgr *settings.Manager,
 	notifier *notify.WebhookNotifier,
 	logger *slog.Logger,
-) (*policy.Manager, *scheduler.Engine, error) {
+) (*policy.Manager, *scheduler.Engine, *runnermon.Monitor, error) {
 	bootstrap, err := config.LoadBootstrapPolicy(cfg.BootstrapConfig)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	pm, err := policy.NewManager(ctx, st, fc, bootstrap)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	eng := scheduler.NewEngine(st, fc, pm, resolver.NoopResolver{}, logger).
 		WithForgeType(cfg.ForgeType).
@@ -54,5 +55,13 @@ func assembleQueue(
 		WithSettingsProvider(settingsMgr).
 		WithNotifier(notifier).
 		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.ForgeURL, cfg.ForgeToken))
-	return pm, eng, nil
+	runnerMon := runnermon.New(runnermon.Options{
+		ForgeClient:  fc,
+		BotUser:      eng.BotUser,
+		KnownRepos:   st.ListKnownRepos,
+		GlobalPolicy: pm.Global,
+		Logger:       logger,
+	})
+	eng.WithRunnerMonitor(runnerMon)
+	return pm, eng, runnerMon, nil
 }
