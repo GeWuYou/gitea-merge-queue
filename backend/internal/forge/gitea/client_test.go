@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
@@ -187,5 +190,122 @@ func TestClient_MarkPullManuallyMerged(t *testing.T) {
 	}
 	if err := c.MarkPullManuallyMerged(ctx, "acme", "app", 17, "deadbeef", false); !errors.Is(err, domain.ErrPermissionDenied) {
 		t.Fatalf("expected ErrPermissionDenied on 403, got %v", err)
+	}
+}
+
+func newActionJobDiagTestServer(rerunCalled *bool) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/acme/app/actions/runs/77/jobs":
+			var jobs []map[string]any
+			switch r.URL.Query().Get("page") {
+			case "1":
+				for i := 1; i <= 50; i++ {
+					jobs = append(jobs, map[string]any{
+						"id":           i,
+						"name":         fmt.Sprintf("job-%d", i),
+						"status":       "completed",
+						"conclusion":   "success",
+						"html_url":     fmt.Sprintf("https://forge.example/acme/app/actions/runs/77/jobs/%d", i),
+						"labels":       []string{"ubuntu-latest"},
+						"runner_id":    9,
+						"runner_name":  "runner-a",
+						"created_at":   "2026-12-20T10:00:00Z",
+						"started_at":   "2026-12-20T10:01:00Z",
+						"completed_at": "2026-12-20T10:02:00Z",
+					})
+				}
+			case "2":
+				jobs = append(jobs, map[string]any{
+					"id":         51,
+					"name":       "e2e-smoke",
+					"status":     "completed",
+					"conclusion": "failure",
+					"html_url":   "https://forge.example/acme/app/actions/runs/77/jobs/51",
+					"labels":     []string{"linux-x64"},
+					"created_at": "2026-12-20T10:00:00Z",
+					"started_at": "0001-01-01T00:00:00Z",
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"jobs": jobs})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/acme/app/actions/runs/77/rerun-failed-jobs":
+			*rerunCalled = true
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/acme/app/actions/jobs/51/logs":
+			var b strings.Builder
+			for i := 1; i <= 60; i++ {
+				_, _ = fmt.Fprintf(&b, "\x1b[31mstep %02d\x1b[0m: normal output\n\n", i)
+			}
+			b.WriteString("Authorization: Bearer super_secret_jwt_123\n")
+			b.WriteString("Using token abcdef1234567890 and ghp_secretTokenValue99 and mrk_localKey123\n")
+			b.WriteString("password=topsecret123 secret:mysecretvalue\n")
+			_, _ = w.Write([]byte(b.String()))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+}
+
+func TestClientActionJobDiagnosticsAndPagination(t *testing.T) {
+	rerunCalled := false
+	srv := newActionJobDiagTestServer(&rerunCalled)
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "test-pat", srv.Client())
+	ctx := context.Background()
+
+	jobs, err := c.ListActionRunJobs(ctx, "acme", "app", 77)
+	if err != nil {
+		t.Fatalf("ListActionRunJobs failed: %v", err)
+	}
+	if len(jobs) != 51 {
+		t.Fatalf("expected 51 paginated jobs, got %d", len(jobs))
+	}
+	if jobs[0].RunnerID != 9 || jobs[0].RunnerName != "runner-a" || jobs[0].HTMLURL == "" || len(jobs[0].Labels) != 1 {
+		t.Fatalf("unexpected first job metadata: %+v", jobs[0])
+	}
+	wantStart := time.Date(2026, 12, 20, 10, 1, 0, 0, time.UTC)
+	if !jobs[0].StartedAt.Equal(wantStart) {
+		t.Fatalf("expected StartedAt=%v, got %v", wantStart, jobs[0].StartedAt)
+	}
+	if !jobs[50].StartedAt.IsZero() {
+		t.Fatalf("expected zero StartedAt for placeholder timestamp, got %v", jobs[50].StartedAt)
+	}
+
+	if err := c.RerunFailedActionJobs(ctx, "acme", "app", 77); err != nil {
+		t.Fatalf("RerunFailedActionJobs failed: %v", err)
+	}
+	if !rerunCalled {
+		t.Fatal("expected rerun-failed-jobs endpoint to be called")
+	}
+
+	logTail, err := c.GetActionJobLog(ctx, "acme", "app", 51)
+	if err != nil {
+		t.Fatalf("GetActionJobLog failed: %v", err)
+	}
+	if strings.Contains(logTail, "\x1b[") {
+		t.Fatalf("ANSI escape codes should be stripped: %q", logTail)
+	}
+	lines := strings.Split(logTail, "\n")
+	if len(lines) != maxActionJobLogLines {
+		t.Fatalf("expected %d tail lines, got %d", maxActionJobLogLines, len(lines))
+	}
+	for _, secret := range []string{"super_secret_jwt_123", "abcdef1234567890", "ghp_secretTokenValue99", "mrk_localKey123", "topsecret123", "mysecretvalue"} {
+		if strings.Contains(logTail, secret) {
+			t.Fatalf("expected secret %q to be redacted in log tail: %q", secret, logTail)
+		}
+	}
+	if !strings.Contains(logTail, "Bearer [REDACTED]") || !strings.Contains(logTail, "ghp_[REDACTED]") || !strings.Contains(logTail, "mrk_[REDACTED]") {
+		t.Fatalf("expected redaction placeholders in log tail: %q", logTail)
+	}
+
+	// Verify 3072-byte tail cap on huge lines.
+	huge := strings.Repeat("x", 5000) + "\nFINAL_ERR_MARKER"
+	capped := sanitizeActionJobLogTail(huge)
+	if len(capped) > maxActionJobLogBytes {
+		t.Fatalf("expected capped log <= %d bytes, got %d", maxActionJobLogBytes, len(capped))
+	}
+	if !strings.HasSuffix(capped, "FINAL_ERR_MARKER") {
+		t.Fatalf("expected tail cap to keep final error marker, got suffix %q", capped[max(0, len(capped)-32):])
 	}
 }

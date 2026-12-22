@@ -49,27 +49,32 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 				"type":     "object",
 				"required": []string{"repo"},
 				"properties": map[string]any{
-					"repo":                      map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
-					"paused":                    map[string]any{"type": "boolean"},
-					"dry_run":                   map[string]any{"type": "boolean"},
-					"enrollment_mode":           map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
-					"merge_method":              map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
-					"update_style":              map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
-					"delete_branch_after_merge": map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
-					"required_checks_mode":      map[string]any{"type": "string", "enum": []string{"branch_protection", "explicit", "any_success"}},
-					"explicit_required_checks":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"on_active_push":            map[string]any{"type": "string", "enum": []string{"reverify", "requeue_tail", "eject"}},
-					"ci_timeout_min":            map[string]any{"type": "integer", "minimum": 1, "maximum": 360},
-					"cancel_superseded_main_ci": map[string]any{"type": "boolean"},
-					"cancel_queued_pr_ci":       map[string]any{"type": "boolean"},
-					"superseded_main_workflows": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"batch_enabled":             map[string]any{"type": "boolean"},
-					"batch_max_size":            map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
-					"batch_min_wait_sec":        map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
-					"batch_fallback_strategy":   map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
-					"batch_commit_style":        map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
-					"speculative_depth":         map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
-					"naming":                    namingSchema,
+					"repo":                           map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
+					"paused":                         map[string]any{"type": "boolean"},
+					"dry_run":                        map[string]any{"type": "boolean"},
+					"enrollment_mode":                map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
+					"merge_method":                   map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
+					"update_style":                   map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
+					"delete_branch_after_merge":      map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
+					"required_checks_mode":           map[string]any{"type": "string", "enum": []string{"branch_protection", "explicit", "any_success"}},
+					"explicit_required_checks":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"on_active_push":                 map[string]any{"type": "string", "enum": []string{"reverify", "requeue_tail", "eject"}},
+					"ci_timeout_min":                 map[string]any{"type": "integer", "minimum": 1, "maximum": 360},
+					"ci_queue_wait_timeout_min":      map[string]any{"type": "integer", "minimum": 0, "maximum": 1440},
+					"ci_early_fail_fast":             map[string]any{"type": "boolean"},
+					"ci_flaky_retry_max":             map[string]any{"type": "integer", "minimum": 0, "maximum": 3},
+					"ci_flaky_retry_max_failed_jobs": map[string]any{"type": "integer", "minimum": 1, "maximum": 5},
+					"ci_flaky_retry_job_patterns":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"cancel_superseded_main_ci":      map[string]any{"type": "boolean"},
+					"cancel_queued_pr_ci":            map[string]any{"type": "boolean"},
+					"superseded_main_workflows":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"batch_enabled":                  map[string]any{"type": "boolean"},
+					"batch_max_size":                 map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
+					"batch_min_wait_sec":             map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
+					"batch_fallback_strategy":        map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
+					"batch_commit_style":             map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
+					"speculative_depth":              map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
+					"naming":                         namingSchema,
 				},
 			},
 		},
@@ -95,24 +100,29 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"enabled":                   map[string]any{"type": "boolean"},
-					"dry_run":                   map[string]any{"type": "boolean"},
-					"enrollment_mode":           map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
-					"merge_method":              map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
-					"update_style":              map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
-					"delete_branch_after_merge": map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
-					"on_active_push":            map[string]any{"type": "string", "enum": []string{"reverify", "requeue_tail", "eject"}},
-					"cancel_superseded_main_ci": map[string]any{"type": "boolean"},
-					"cancel_queued_pr_ci":       map[string]any{"type": "boolean"},
-					"batch_enabled":             map[string]any{"type": "boolean"},
-					"batch_max_size":            map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
-					"batch_min_wait_sec":        map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
-					"batch_fallback_strategy":   map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
-					"batch_commit_style":        map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
-					"speculative_depth":         map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
-					"naming":                    namingSchema,
-					"repo_allowlist":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"repo_denylist":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"enabled":                        map[string]any{"type": "boolean"},
+					"dry_run":                        map[string]any{"type": "boolean"},
+					"enrollment_mode":                map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
+					"merge_method":                   map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
+					"update_style":                   map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
+					"delete_branch_after_merge":      map[string]any{"type": "string", "enum": []string{"repo_default", "true", "false"}},
+					"on_active_push":                 map[string]any{"type": "string", "enum": []string{"reverify", "requeue_tail", "eject"}},
+					"ci_queue_wait_timeout_min":      map[string]any{"type": "integer", "minimum": 0, "maximum": 1440},
+					"ci_early_fail_fast":             map[string]any{"type": "boolean"},
+					"ci_flaky_retry_max":             map[string]any{"type": "integer", "minimum": 0, "maximum": 3},
+					"ci_flaky_retry_max_failed_jobs": map[string]any{"type": "integer", "minimum": 1, "maximum": 5},
+					"ci_flaky_retry_job_patterns":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"cancel_superseded_main_ci":      map[string]any{"type": "boolean"},
+					"cancel_queued_pr_ci":            map[string]any{"type": "boolean"},
+					"batch_enabled":                  map[string]any{"type": "boolean"},
+					"batch_max_size":                 map[string]any{"type": "integer", "minimum": 2, "maximum": 10},
+					"batch_min_wait_sec":             map[string]any{"type": "integer", "minimum": 0, "maximum": 300},
+					"batch_fallback_strategy":        map[string]any{"type": "string", "enum": []string{"bisect", "serial"}},
+					"batch_commit_style":             map[string]any{"type": "string", "enum": []string{"merge", "squash"}},
+					"speculative_depth":              map[string]any{"type": "integer", "minimum": 1, "maximum": 4},
+					"naming":                         namingSchema,
+					"repo_allowlist":                 map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"repo_denylist":                  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				},
 			},
 		},
@@ -156,27 +166,32 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 
 func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
-		Repo                    string                     `json:"repo"`
-		Paused                  *bool                      `json:"paused"`
-		DryRun                  *bool                      `json:"dry_run"`
-		EnrollmentMode          *string                    `json:"enrollment_mode"`
-		MergeMethod             *string                    `json:"merge_method"`
-		UpdateStyle             *string                    `json:"update_style"`
-		DeleteBranchAfterMerge  *string                    `json:"delete_branch_after_merge"`
-		RequiredChecksMode      *string                    `json:"required_checks_mode"`
-		ExplicitRequiredChecks  *[]string                  `json:"explicit_required_checks"`
-		OnActivePush            *string                    `json:"on_active_push"`
-		CITimeoutMin            *int                       `json:"ci_timeout_min"`
-		CancelSupersededMainCI  *bool                      `json:"cancel_superseded_main_ci"`
-		CancelQueuedPRCI        *bool                      `json:"cancel_queued_pr_ci"`
-		SupersededMainWorkflows *[]string                  `json:"superseded_main_workflows"`
-		BatchEnabled            *bool                      `json:"batch_enabled"`
-		BatchMaxSize            *int                       `json:"batch_max_size"`
-		BatchMinWaitSec         *int                       `json:"batch_min_wait_sec"`
-		BatchFallbackStrategy   *string                    `json:"batch_fallback_strategy"`
-		BatchCommitStyle        *string                    `json:"batch_commit_style"`
-		SpeculativeDepth        *int                       `json:"speculative_depth"`
-		Naming                  *generated.NamingTemplates `json:"naming"`
+		Repo                      string                     `json:"repo"`
+		Paused                    *bool                      `json:"paused"`
+		DryRun                    *bool                      `json:"dry_run"`
+		EnrollmentMode            *string                    `json:"enrollment_mode"`
+		MergeMethod               *string                    `json:"merge_method"`
+		UpdateStyle               *string                    `json:"update_style"`
+		DeleteBranchAfterMerge    *string                    `json:"delete_branch_after_merge"`
+		RequiredChecksMode        *string                    `json:"required_checks_mode"`
+		ExplicitRequiredChecks    *[]string                  `json:"explicit_required_checks"`
+		OnActivePush              *string                    `json:"on_active_push"`
+		CITimeoutMin              *int                       `json:"ci_timeout_min"`
+		CIQueueWaitTimeoutMin     *int                       `json:"ci_queue_wait_timeout_min"`
+		CIEarlyFailFast           *bool                      `json:"ci_early_fail_fast"`
+		CIFlakyRetryMax           *int                       `json:"ci_flaky_retry_max"`
+		CIFlakyRetryMaxFailedJobs *int                       `json:"ci_flaky_retry_max_failed_jobs"`
+		CIFlakyRetryJobPatterns   *[]string                  `json:"ci_flaky_retry_job_patterns"`
+		CancelSupersededMainCI    *bool                      `json:"cancel_superseded_main_ci"`
+		CancelQueuedPRCI          *bool                      `json:"cancel_queued_pr_ci"`
+		SupersededMainWorkflows   *[]string                  `json:"superseded_main_workflows"`
+		BatchEnabled              *bool                      `json:"batch_enabled"`
+		BatchMaxSize              *int                       `json:"batch_max_size"`
+		BatchMinWaitSec           *int                       `json:"batch_min_wait_sec"`
+		BatchFallbackStrategy     *string                    `json:"batch_fallback_strategy"`
+		BatchCommitStyle          *string                    `json:"batch_commit_style"`
+		SpeculativeDepth          *int                       `json:"speculative_depth"`
+		Naming                    *generated.NamingTemplates `json:"naming"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
@@ -186,72 +201,87 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		return nil, fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
 	}
 	return s.client.PatchRepoOverride(ctx, owner, repo, railclient.RepoOverridePatch{
-		Paused:                  a.Paused,
-		DryRun:                  a.DryRun,
-		EnrollmentMode:          a.EnrollmentMode,
-		MergeMethod:             a.MergeMethod,
-		UpdateStyle:             a.UpdateStyle,
-		DeleteBranchAfterMerge:  a.DeleteBranchAfterMerge,
-		RequiredChecksMode:      a.RequiredChecksMode,
-		ExplicitRequiredChecks:  a.ExplicitRequiredChecks,
-		OnActivePush:            a.OnActivePush,
-		CITimeoutMin:            a.CITimeoutMin,
-		CancelSupersededMainCI:  a.CancelSupersededMainCI,
-		CancelQueuedPRCI:        a.CancelQueuedPRCI,
-		SupersededMainWorkflows: a.SupersededMainWorkflows,
-		BatchEnabled:            a.BatchEnabled,
-		BatchMaxSize:            a.BatchMaxSize,
-		BatchMinWaitSec:         a.BatchMinWaitSec,
-		BatchFallbackStrategy:   a.BatchFallbackStrategy,
-		BatchCommitStyle:        a.BatchCommitStyle,
-		SpeculativeDepth:        a.SpeculativeDepth,
-		Naming:                  a.Naming,
+		Paused:                    a.Paused,
+		DryRun:                    a.DryRun,
+		EnrollmentMode:            a.EnrollmentMode,
+		MergeMethod:               a.MergeMethod,
+		UpdateStyle:               a.UpdateStyle,
+		DeleteBranchAfterMerge:    a.DeleteBranchAfterMerge,
+		RequiredChecksMode:        a.RequiredChecksMode,
+		ExplicitRequiredChecks:    a.ExplicitRequiredChecks,
+		OnActivePush:              a.OnActivePush,
+		CITimeoutMin:              a.CITimeoutMin,
+		CIQueueWaitTimeoutMin:     a.CIQueueWaitTimeoutMin,
+		CIEarlyFailFast:           a.CIEarlyFailFast,
+		CIFlakyRetryMax:           a.CIFlakyRetryMax,
+		CIFlakyRetryMaxFailedJobs: a.CIFlakyRetryMaxFailedJobs,
+		CIFlakyRetryJobPatterns:   a.CIFlakyRetryJobPatterns,
+		CancelSupersededMainCI:    a.CancelSupersededMainCI,
+		CancelQueuedPRCI:          a.CancelQueuedPRCI,
+		SupersededMainWorkflows:   a.SupersededMainWorkflows,
+		BatchEnabled:              a.BatchEnabled,
+		BatchMaxSize:              a.BatchMaxSize,
+		BatchMinWaitSec:           a.BatchMinWaitSec,
+		BatchFallbackStrategy:     a.BatchFallbackStrategy,
+		BatchCommitStyle:          a.BatchCommitStyle,
+		SpeculativeDepth:          a.SpeculativeDepth,
+		Naming:                    a.Naming,
 	})
 }
 
 func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
-		Enabled                *bool                      `json:"enabled"`
-		DryRun                 *bool                      `json:"dry_run"`
-		EnrollmentMode         *string                    `json:"enrollment_mode"`
-		MergeMethod            *string                    `json:"merge_method"`
-		UpdateStyle            *string                    `json:"update_style"`
-		DeleteBranchAfterMerge *string                    `json:"delete_branch_after_merge"`
-		OnActivePush           *string                    `json:"on_active_push"`
-		CancelSupersededMainCI *bool                      `json:"cancel_superseded_main_ci"`
-		CancelQueuedPRCI       *bool                      `json:"cancel_queued_pr_ci"`
-		BatchEnabled           *bool                      `json:"batch_enabled"`
-		BatchMaxSize           *int                       `json:"batch_max_size"`
-		BatchMinWaitSec        *int                       `json:"batch_min_wait_sec"`
-		BatchFallbackStrategy  *string                    `json:"batch_fallback_strategy"`
-		BatchCommitStyle       *string                    `json:"batch_commit_style"`
-		SpeculativeDepth       *int                       `json:"speculative_depth"`
-		Naming                 *generated.NamingTemplates `json:"naming"`
-		RepoAllowlist          *[]string                  `json:"repo_allowlist"`
-		RepoDenylist           *[]string                  `json:"repo_denylist"`
+		Enabled                   *bool                      `json:"enabled"`
+		DryRun                    *bool                      `json:"dry_run"`
+		EnrollmentMode            *string                    `json:"enrollment_mode"`
+		MergeMethod               *string                    `json:"merge_method"`
+		UpdateStyle               *string                    `json:"update_style"`
+		DeleteBranchAfterMerge    *string                    `json:"delete_branch_after_merge"`
+		OnActivePush              *string                    `json:"on_active_push"`
+		CIQueueWaitTimeoutMin     *int                       `json:"ci_queue_wait_timeout_min"`
+		CIEarlyFailFast           *bool                      `json:"ci_early_fail_fast"`
+		CIFlakyRetryMax           *int                       `json:"ci_flaky_retry_max"`
+		CIFlakyRetryMaxFailedJobs *int                       `json:"ci_flaky_retry_max_failed_jobs"`
+		CIFlakyRetryJobPatterns   *[]string                  `json:"ci_flaky_retry_job_patterns"`
+		CancelSupersededMainCI    *bool                      `json:"cancel_superseded_main_ci"`
+		CancelQueuedPRCI          *bool                      `json:"cancel_queued_pr_ci"`
+		BatchEnabled              *bool                      `json:"batch_enabled"`
+		BatchMaxSize              *int                       `json:"batch_max_size"`
+		BatchMinWaitSec           *int                       `json:"batch_min_wait_sec"`
+		BatchFallbackStrategy     *string                    `json:"batch_fallback_strategy"`
+		BatchCommitStyle          *string                    `json:"batch_commit_style"`
+		SpeculativeDepth          *int                       `json:"speculative_depth"`
+		Naming                    *generated.NamingTemplates `json:"naming"`
+		RepoAllowlist             *[]string                  `json:"repo_allowlist"`
+		RepoDenylist              *[]string                  `json:"repo_denylist"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
 	}
 	return s.client.PatchGlobalPolicy(ctx, railclient.PolicyPatch{
-		Enabled:                a.Enabled,
-		DryRun:                 a.DryRun,
-		EnrollmentMode:         a.EnrollmentMode,
-		MergeMethod:            a.MergeMethod,
-		UpdateStyle:            a.UpdateStyle,
-		DeleteBranchAfterMerge: a.DeleteBranchAfterMerge,
-		OnActivePush:           a.OnActivePush,
-		CancelSupersededMainCI: a.CancelSupersededMainCI,
-		CancelQueuedPRCI:       a.CancelQueuedPRCI,
-		BatchEnabled:           a.BatchEnabled,
-		BatchMaxSize:           a.BatchMaxSize,
-		BatchMinWaitSec:        a.BatchMinWaitSec,
-		BatchFallbackStrategy:  a.BatchFallbackStrategy,
-		BatchCommitStyle:       a.BatchCommitStyle,
-		SpeculativeDepth:       a.SpeculativeDepth,
-		Naming:                 a.Naming,
-		RepoAllowlist:          a.RepoAllowlist,
-		RepoDenylist:           a.RepoDenylist,
+		Enabled:                   a.Enabled,
+		DryRun:                    a.DryRun,
+		EnrollmentMode:            a.EnrollmentMode,
+		MergeMethod:               a.MergeMethod,
+		UpdateStyle:               a.UpdateStyle,
+		DeleteBranchAfterMerge:    a.DeleteBranchAfterMerge,
+		OnActivePush:              a.OnActivePush,
+		CIQueueWaitTimeoutMin:     a.CIQueueWaitTimeoutMin,
+		CIEarlyFailFast:           a.CIEarlyFailFast,
+		CIFlakyRetryMax:           a.CIFlakyRetryMax,
+		CIFlakyRetryMaxFailedJobs: a.CIFlakyRetryMaxFailedJobs,
+		CIFlakyRetryJobPatterns:   a.CIFlakyRetryJobPatterns,
+		CancelSupersededMainCI:    a.CancelSupersededMainCI,
+		CancelQueuedPRCI:          a.CancelQueuedPRCI,
+		BatchEnabled:              a.BatchEnabled,
+		BatchMaxSize:              a.BatchMaxSize,
+		BatchMinWaitSec:           a.BatchMinWaitSec,
+		BatchFallbackStrategy:     a.BatchFallbackStrategy,
+		BatchCommitStyle:          a.BatchCommitStyle,
+		SpeculativeDepth:          a.SpeculativeDepth,
+		Naming:                    a.Naming,
+		RepoAllowlist:             a.RepoAllowlist,
+		RepoDenylist:              a.RepoDenylist,
 	})
 }
 

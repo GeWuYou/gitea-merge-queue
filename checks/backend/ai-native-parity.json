@@ -161,6 +161,10 @@
       "cli": "passkeys rename",
       "mcp": "mq_rename_passkey"
     },
+    "rerunFailedQueueItem": {
+      "cli": "queues rerun-failed",
+      "mcp": "mq_operate_queue"
+    },
     "resumeRepo": {
       "cli": "queues resume",
       "mcp": "mq_operate_queue"

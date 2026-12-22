@@ -42,6 +42,7 @@ const SECURITY_AUDIT_ACTION_META = {
   'repo.paused': { category: 'repo', tone: 'warning' },
   'repo.resumed': { category: 'repo', tone: 'success' },
   'repo.batch_prerequisites_enabled': { category: 'repo', tone: 'info' },
+  'repo.queue_rerun_failed': { category: 'repo', tone: 'info' },
   'system.settings_updated': { category: 'system', tone: 'info' },
   'system.backup_created': { category: 'system', tone: 'success' },
   'system.update_applied': { category: 'system', tone: 'warning' },

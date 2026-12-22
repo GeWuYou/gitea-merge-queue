@@ -49,11 +49,16 @@ func TestRepoConfigPrecedence(t *testing.T) {
 	t.Run("falls back to gitea path", func(t *testing.T) {
 		c := newRepoConfigCache(time.Minute)
 		cli := &stubFileClient{files: map[string][]byte{
-			".gitea/merge-queue.toml": []byte("merge_method = \"merge\"\n"),
+			".gitea/merge-queue.toml": []byte("merge_method = \"merge\"\nci_early_fail_fast = true\nci_flaky_retry_max = 2\nci_flaky_retry_max_failed_jobs = 3\nci_flaky_retry_job_patterns = [\"e2e-*\"]\nci_queue_wait_timeout_min = 90\n"),
 		}}
 		ov := c.Fetch(ctx, cli, "acme", "app", "main")
 		if ov == nil || ov.MergeMethod != "merge" {
 			t.Fatalf("expected merge from .gitea/merge-queue.toml, got %+v", ov)
+		}
+		if ov.CIEarlyFailFast == nil || !*ov.CIEarlyFailFast || ov.CIFlakyRetryMax == nil || *ov.CIFlakyRetryMax != 2 ||
+			ov.CIFlakyRetryMaxFailedJobs == nil || *ov.CIFlakyRetryMaxFailedJobs != 3 ||
+			ov.CIQueueWaitTimeoutMin == nil || *ov.CIQueueWaitTimeoutMin != 90 || len(ov.CIFlakyRetryJobPatterns) != 1 {
+			t.Fatalf("expected CI resilience TOML overlay fields to parse, got %+v", ov)
 		}
 	})
 }

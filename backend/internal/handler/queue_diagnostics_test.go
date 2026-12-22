@@ -220,3 +220,50 @@ func assertQueueHistoricalAttemptDiagnostics(t *testing.T, h queueDiagnosticsHar
 		t.Fatalf("missing credentials returned %d", got.Code)
 	}
 }
+
+func TestQueueItemDiagnosticsSurfacesRunnerWaitAndFailedJobs(t *testing.T) {
+	h := newQueueDiagnosticsHarness(t)
+	h.save(t, 20, domain.StateWaitingCI, func(item *domain.QueueItem) {
+		item.CIObservation = domain.CIObservation{
+			Reason:           "checks_running",
+			HeadSHA:          "head-20",
+			BaseSHA:          "base",
+			Summary:          "Waiting for CI runner (180s)",
+			WaitingForRunner: true,
+			QueueWaitSec:     180,
+			Since:            h.entered,
+			ObservedAt:       h.fresh,
+		}
+	})
+	waiting := h.check(t, 20, "", generated.QueueDiagnosticReasonChecksRunning)
+	if waiting.WaitingForRunner == nil || !*waiting.WaitingForRunner || waiting.QueueWaitSec == nil || *waiting.QueueWaitSec != 180 {
+		t.Fatalf("expected waiting_for_runner=true queue_wait_sec=180, got %+v", waiting)
+	}
+
+	ejected := h.save(t, 21, domain.StateEjected, func(item *domain.QueueItem) {
+		item.CompletedAt = h.fresh
+		item.EjectCategory = domain.EjectCIFailed
+		item.CIObservation = domain.CIObservation{
+			Reason:  "ci_failed",
+			HeadSHA: "head-21",
+			BaseSHA: "base",
+			Summary: "Job unit-test failed",
+			FailedJobs: []domain.FailedJobSummary{{
+				ID:         901,
+				Name:       "unit-test",
+				Conclusion: "failure",
+				URL:        "https://forge.test/acme/widget/actions/runs/5/jobs/901",
+				LogTail:    "FAIL TestExample",
+			}},
+			Since:      h.entered,
+			ObservedAt: h.fresh,
+		}
+	})
+	failed := h.check(t, 21, ejected.ID, generated.QueueDiagnosticReasonCiFailed)
+	if failed.FailedJobs == nil || len(*failed.FailedJobs) != 1 || (*failed.FailedJobs)[0].Name != "unit-test" {
+		t.Fatalf("expected failed_jobs surfaced in diagnostics, got %+v", failed.FailedJobs)
+	}
+	if (*failed.FailedJobs)[0].LogTail == nil || *(*failed.FailedJobs)[0].LogTail != "FAIL TestExample" {
+		t.Fatalf("expected failed job log_tail surfaced, got %+v", (*failed.FailedJobs)[0])
+	}
+}

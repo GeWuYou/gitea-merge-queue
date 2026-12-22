@@ -177,7 +177,7 @@ func runHelp(ctx context.Context, opts globalOpts, args []string, stdout io.Writ
 		outln(stdout, "Usage: mergerail auth <login|status|logout> [flags]\nRun `mergerail auth login --help` for login options.")
 		return nil
 	case "queues":
-		outln(stdout, "Usage: mergerail queues <list|history|diagnose|reconcile-all|reconcile|pause|resume|abort-batch|retry|promote|eject> [args...]")
+		outln(stdout, "Usage: mergerail queues <list|history|diagnose|reconcile-all|reconcile|pause|resume|abort-batch|retry|rerun-failed|promote|eject> [args...]")
 		return nil
 	case "repos":
 		outln(stdout, "Usage: mergerail repos <list|available|link|unlink|sync-labels|enable-batch-prereqs> [args...]")
@@ -434,7 +434,7 @@ Commands:
   diagnose   Fetch AI-ready diagnostic brief and recommendations
   overview   Show queue overview and runner pool utilization
   analytics  Show merge queue analytics summary and repo breakdown
-  queues     list | history | diagnose | reconcile-all | reconcile | pause | resume | abort-batch | retry | promote | eject
+  queues     list | history | diagnose | reconcile-all | reconcile | pause | resume | abort-batch | retry | rerun-failed | promote | eject
   repos      list | available | link | unlink | sync-labels | enable-batch-prereqs
   policy     get | set | repo (list | get | set | delete)
   naming     show | preview | set (AI-native reference registry & templates)

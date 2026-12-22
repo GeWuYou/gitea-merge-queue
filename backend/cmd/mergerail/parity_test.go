@@ -61,6 +61,9 @@ func registerCLIParityAccessRoutes(t *testing.T, routes map[string]http.HandlerF
 	routes["GET /api/v1/queues/acme/app"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.RepoQueueView{RepoFullName: "acme/app", PoolName: "default", EnrollmentMode: "label"})
 	}
+	routes["POST /api/v1/queues/acme/app/items/12/rerun-failed"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "failed CI jobs rerun triggered"})
+	}
 	routes["GET /api/v1/users"] = func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(generated.UserListResponse{
 			Users: []generated.UserProfile{{ID: cliParityUserID, Username: "alice", Role: generated.UserRoleViewer, Source: "gitea"}},
@@ -169,6 +172,7 @@ func TestCLIParityCommandsJSONAndHuman(t *testing.T) {
 		{"audit list human", []string{"audit", "list", "--category", "access", "--cursor", "au_0"}, "role changed"},
 		{"audit list json", []string{"audit", "list", "--category", "access", "--cursor", "au_0", "--json"}, cliParityAuditID},
 		{"queues list single repo", []string{"queues", "list", "--repo", "acme/app", "--json"}, `"repo_full_name": "acme/app"`},
+		{"queues rerun-failed", []string{"queues", "rerun-failed", "acme/app", "12", "--json"}, `"failed CI jobs rerun triggered"`},
 		{"users list", []string{"users", "list"}, "alice"},
 		{"users update", []string{"users", "update", cliParityUserID, "--role", "operator", "--json"}, `"role": "operator"`},
 		{"sessions list", []string{"sessions", "list"}, cliParitySessionID},

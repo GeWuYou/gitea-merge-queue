@@ -10,6 +10,7 @@ import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { buildRepoOverridePayload, normalizeNamingTemplates, triBoolToSelect } from './policyHelpers'
+import { RepoOverrideCIResilienceFields } from './RepoOverrideCIResilienceFields'
 import { RepoOverrideNamingFields } from './RepoOverrideNamingFields'
 import { RepoOverrideRow } from './RepoOverrideRow'
 
@@ -26,6 +27,11 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
   const [ovUpdateStyle, setOvUpdateStyle] = useState('')
   const [ovDeleteBranch, setOvDeleteBranch] = useState('')
   const [ovCiTimeoutMin, setOvCiTimeoutMin] = useState('')
+  const [ovCiQueueWaitMin, setOvCiQueueWaitMin] = useState('')
+  const [ovCiEarlyFailFast, setOvCiEarlyFailFast] = useState<'inherit' | 'true' | 'false'>('inherit')
+  const [ovCiFlakyRetryMax, setOvCiFlakyRetryMax] = useState('')
+  const [ovCiFlakyMaxJobs, setOvCiFlakyMaxJobs] = useState('')
+  const [ovCiFlakyPatterns, setOvCiFlakyPatterns] = useState('')
   const [ovBatchMaxSize, setOvBatchMaxSize] = useState('')
   const [ovSpeculativeDepth, setOvSpeculativeDepth] = useState('')
   const [ovDryRun, setOvDryRun] = useState<'inherit' | 'true' | 'false'>('inherit')
@@ -44,6 +50,11 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     setOvUpdateStyle('')
     setOvDeleteBranch('')
     setOvCiTimeoutMin('')
+    setOvCiQueueWaitMin('')
+    setOvCiEarlyFailFast('inherit')
+    setOvCiFlakyRetryMax('')
+    setOvCiFlakyMaxJobs('')
+    setOvCiFlakyPatterns('')
     setOvBatchMaxSize('')
     setOvSpeculativeDepth('')
     setOvDryRun('inherit')
@@ -101,6 +112,11 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
       updateStyle: ovUpdateStyle,
       deleteBranch: ovDeleteBranch,
       ciTimeoutMin: ovCiTimeoutMin,
+      ciQueueWaitTimeoutMin: ovCiQueueWaitMin,
+      ciEarlyFailFast: ovCiEarlyFailFast,
+      ciFlakyRetryMax: ovCiFlakyRetryMax,
+      ciFlakyRetryMaxFailedJobs: ovCiFlakyMaxJobs,
+      ciFlakyRetryJobPatterns: ovCiFlakyPatterns,
       batchMaxSize: ovBatchMaxSize,
       speculativeDepth: ovSpeculativeDepth,
       dryRun: ovDryRun,
@@ -120,6 +136,21 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
     setOvUpdateStyle(ov.update_style ?? '')
     setOvDeleteBranch(ov.delete_branch_after_merge ?? '')
     setOvCiTimeoutMin(ov.ci_timeout_min !== null && ov.ci_timeout_min !== undefined ? String(ov.ci_timeout_min) : '')
+    setOvCiQueueWaitMin(
+      ov.ci_queue_wait_timeout_min !== null && ov.ci_queue_wait_timeout_min !== undefined
+        ? String(ov.ci_queue_wait_timeout_min)
+        : '',
+    )
+    setOvCiEarlyFailFast(triBoolToSelect(ov.ci_early_fail_fast))
+    setOvCiFlakyRetryMax(
+      ov.ci_flaky_retry_max !== null && ov.ci_flaky_retry_max !== undefined ? String(ov.ci_flaky_retry_max) : '',
+    )
+    setOvCiFlakyMaxJobs(
+      ov.ci_flaky_retry_max_failed_jobs !== null && ov.ci_flaky_retry_max_failed_jobs !== undefined
+        ? String(ov.ci_flaky_retry_max_failed_jobs)
+        : '',
+    )
+    setOvCiFlakyPatterns((ov.ci_flaky_retry_job_patterns ?? []).join(', '))
     setOvBatchMaxSize(ov.batch_max_size !== null && ov.batch_max_size !== undefined ? String(ov.batch_max_size) : '')
     setOvSpeculativeDepth(
       ov.speculative_depth !== null && ov.speculative_depth !== undefined ? String(ov.speculative_depth) : '',
@@ -312,6 +343,19 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
               ]}
             />
           </div>
+          <RepoOverrideCIResilienceFields
+            ciQueueWaitTimeoutMin={ovCiQueueWaitMin}
+            ciEarlyFailFast={ovCiEarlyFailFast}
+            ciFlakyRetryMax={ovCiFlakyRetryMax}
+            ciFlakyRetryMaxFailedJobs={ovCiFlakyMaxJobs}
+            ciFlakyRetryJobPatterns={ovCiFlakyPatterns}
+            t={t}
+            onChangeQueueWaitTimeoutMin={setOvCiQueueWaitMin}
+            onChangeEarlyFailFast={setOvCiEarlyFailFast}
+            onChangeFlakyRetryMax={setOvCiFlakyRetryMax}
+            onChangeFlakyRetryMaxFailedJobs={setOvCiFlakyMaxJobs}
+            onChangeFlakyRetryJobPatterns={setOvCiFlakyPatterns}
+          />
           <RepoOverrideNamingFields
             repo={ovRepo}
             value={ovNaming}

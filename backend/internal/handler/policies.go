@@ -214,6 +214,10 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 	if holds == nil {
 		holds = []string{}
 	}
+	flakyPatterns := append([]string(nil), p.CIFlakyRetryJobPatterns...)
+	if flakyPatterns == nil {
+		flakyPatterns = []string{}
+	}
 	weights := make(map[string]int, len(p.PriorityWeights))
 	for k, v := range p.PriorityWeights {
 		weights[k] = v
@@ -221,32 +225,37 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 	fallback := generated.GlobalPolicyBatchFallbackStrategy(p.EffectiveBatchFallbackStrategy())
 	commitStyle := generated.GlobalPolicyBatchCommitStyle(p.EffectiveBatchCommitStyle())
 	return generated.GlobalPolicy{
-		Version:                 p.Version,
-		Enabled:                 p.Enabled,
-		DryRun:                  p.DryRun,
-		EnrollmentMode:          generated.EnrollmentMode(p.EffectiveEnrollmentMode()),
-		MergeMethod:             generated.GlobalPolicyMergeMethod(p.MergeMethod),
-		UpdateStyle:             generated.GlobalPolicyUpdateStyle(p.UpdateStyle),
-		DeleteBranchAfterMerge:  generated.GlobalPolicyDeleteBranchAfterMerge(p.DeleteBranchAfterMerge),
-		RequiredChecksMode:      generated.GlobalPolicyRequiredChecksMode(p.RequiredChecksMode),
-		ExplicitRequiredChecks:  &explicit,
-		OnActivePush:            generated.GlobalPolicyOnActivePush(p.OnActivePush),
-		MaxActivePushRetries:    p.MaxActivePushRetries,
-		CiAppearTimeoutSec:      p.CIAppearTimeoutSec,
-		CiTimeoutMin:            p.CITimeoutMin,
-		ReconcileActiveSec:      p.ReconcileActiveSec,
-		ReconcileIdleSec:        p.ReconcileIdleSec,
-		CancelSupersededMainCi:  p.CancelSupersededMainCI,
-		CancelQueuedPrCi:        boolPtr(p.CancelQueuedPRCI),
-		PrStatusCommentEnabled:  boolPtr(p.PRStatusCommentEnabled),
-		SupersededMainWorkflows: wfs,
-		BatchEnabled:            boolPtr(p.BatchEnabled),
-		BatchMaxSize:            intPtr(p.EffectiveBatchMaxSize()),
-		BatchMinWaitSec:         intPtr(p.BatchMinWaitSec),
-		BatchFallbackStrategy:   &fallback,
-		BatchCommitStyle:        &commitStyle,
-		SpeculativeDepth:        intPtr(p.EffectiveSpeculativeDepth()),
-		Naming:                  toNamingTemplatesDTO(p.Naming),
+		Version:                   p.Version,
+		Enabled:                   p.Enabled,
+		DryRun:                    p.DryRun,
+		EnrollmentMode:            generated.EnrollmentMode(p.EffectiveEnrollmentMode()),
+		MergeMethod:               generated.GlobalPolicyMergeMethod(p.MergeMethod),
+		UpdateStyle:               generated.GlobalPolicyUpdateStyle(p.UpdateStyle),
+		DeleteBranchAfterMerge:    generated.GlobalPolicyDeleteBranchAfterMerge(p.DeleteBranchAfterMerge),
+		RequiredChecksMode:        generated.GlobalPolicyRequiredChecksMode(p.RequiredChecksMode),
+		ExplicitRequiredChecks:    &explicit,
+		OnActivePush:              generated.GlobalPolicyOnActivePush(p.OnActivePush),
+		MaxActivePushRetries:      p.MaxActivePushRetries,
+		CiAppearTimeoutSec:        p.CIAppearTimeoutSec,
+		CiTimeoutMin:              p.CITimeoutMin,
+		CiQueueWaitTimeoutMin:     intPtr(p.CIQueueWaitTimeoutMin),
+		CiEarlyFailFast:           boolPtr(p.CIEarlyFailFast),
+		CiFlakyRetryMax:           intPtr(p.CIFlakyRetryMax),
+		CiFlakyRetryMaxFailedJobs: intPtr(p.EffectiveCIFlakyRetryMaxFailedJobs()),
+		CiFlakyRetryJobPatterns:   &flakyPatterns,
+		ReconcileActiveSec:        p.ReconcileActiveSec,
+		ReconcileIdleSec:          p.ReconcileIdleSec,
+		CancelSupersededMainCi:    p.CancelSupersededMainCI,
+		CancelQueuedPrCi:          boolPtr(p.CancelQueuedPRCI),
+		PrStatusCommentEnabled:    boolPtr(p.PRStatusCommentEnabled),
+		SupersededMainWorkflows:   wfs,
+		BatchEnabled:              boolPtr(p.BatchEnabled),
+		BatchMaxSize:              intPtr(p.EffectiveBatchMaxSize()),
+		BatchMinWaitSec:           intPtr(p.BatchMinWaitSec),
+		BatchFallbackStrategy:     &fallback,
+		BatchCommitStyle:          &commitStyle,
+		SpeculativeDepth:          intPtr(p.EffectiveSpeculativeDepth()),
+		Naming:                    toNamingTemplatesDTO(p.Naming),
 		Labels: generated.LabelConfig{
 			Queue:  p.Labels.Queue,
 			Failed: p.Labels.Failed,
@@ -276,26 +285,6 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 	if enrollmentMode == "" {
 		enrollmentMode = "label"
 	}
-	cancelQueuedPRCI := false
-	if dto.CancelQueuedPrCi != nil {
-		cancelQueuedPRCI = *dto.CancelQueuedPrCi
-	}
-	prStatusCommentEnabled := false
-	if dto.PrStatusCommentEnabled != nil {
-		prStatusCommentEnabled = *dto.PrStatusCommentEnabled
-	}
-	batchEnabled := false
-	if dto.BatchEnabled != nil {
-		batchEnabled = *dto.BatchEnabled
-	}
-	batchMaxSize := 3
-	if dto.BatchMaxSize != nil {
-		batchMaxSize = *dto.BatchMaxSize
-	}
-	batchMinWait := 15
-	if dto.BatchMinWaitSec != nil {
-		batchMinWait = *dto.BatchMinWaitSec
-	}
 	batchFallback := "bisect"
 	if dto.BatchFallbackStrategy != nil && string(*dto.BatchFallbackStrategy) != "" {
 		batchFallback = string(*dto.BatchFallbackStrategy)
@@ -304,37 +293,42 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 	if dto.BatchCommitStyle != nil && string(*dto.BatchCommitStyle) != "" {
 		batchStyle = string(*dto.BatchCommitStyle)
 	}
-	speculativeDepth := 1
-	if dto.SpeculativeDepth != nil {
-		speculativeDepth = *dto.SpeculativeDepth
+	var ciFlakyPatterns []string
+	if dto.CiFlakyRetryJobPatterns != nil {
+		ciFlakyPatterns = append([]string(nil), (*dto.CiFlakyRetryJobPatterns)...)
 	}
 	return domain.GlobalPolicy{
-		Version:                dto.Version,
-		Enabled:                dto.Enabled,
-		DryRun:                 dto.DryRun,
-		EnrollmentMode:         enrollmentMode,
-		MergeMethod:            string(dto.MergeMethod),
-		UpdateStyle:            string(dto.UpdateStyle),
-		DeleteBranchAfterMerge: string(dto.DeleteBranchAfterMerge),
-		RequiredChecksMode:     string(dto.RequiredChecksMode),
-		ExplicitRequiredChecks: explicit,
-		OnActivePush:           string(dto.OnActivePush),
-		MaxActivePushRetries:   dto.MaxActivePushRetries,
-		CIAppearTimeoutSec:     dto.CiAppearTimeoutSec,
-		CITimeoutMin:           dto.CiTimeoutMin,
-		ReconcileActiveSec:     dto.ReconcileActiveSec,
-		ReconcileIdleSec:       dto.ReconcileIdleSec,
-		CancelSupersededMainCI: dto.CancelSupersededMainCi,
-		CancelQueuedPRCI:       cancelQueuedPRCI,
-		PRStatusCommentEnabled: prStatusCommentEnabled,
-		SupersededMainWorkflow: append([]string(nil), dto.SupersededMainWorkflows...),
-		BatchEnabled:           batchEnabled,
-		BatchMaxSize:           batchMaxSize,
-		BatchMinWaitSec:        batchMinWait,
-		BatchFallbackStrategy:  batchFallback,
-		BatchCommitStyle:       batchStyle,
-		SpeculativeDepth:       speculativeDepth,
-		Naming:                 fromNamingTemplatesDTO(dto.Naming),
+		Version:                   dto.Version,
+		Enabled:                   dto.Enabled,
+		DryRun:                    dto.DryRun,
+		EnrollmentMode:            enrollmentMode,
+		MergeMethod:               string(dto.MergeMethod),
+		UpdateStyle:               string(dto.UpdateStyle),
+		DeleteBranchAfterMerge:    string(dto.DeleteBranchAfterMerge),
+		RequiredChecksMode:        string(dto.RequiredChecksMode),
+		ExplicitRequiredChecks:    explicit,
+		OnActivePush:              string(dto.OnActivePush),
+		MaxActivePushRetries:      dto.MaxActivePushRetries,
+		CIAppearTimeoutSec:        dto.CiAppearTimeoutSec,
+		CITimeoutMin:              dto.CiTimeoutMin,
+		CIQueueWaitTimeoutMin:     derefInt(dto.CiQueueWaitTimeoutMin, 0),
+		CIEarlyFailFast:           derefBool(dto.CiEarlyFailFast, false),
+		CIFlakyRetryMax:           derefInt(dto.CiFlakyRetryMax, 0),
+		CIFlakyRetryMaxFailedJobs: derefInt(dto.CiFlakyRetryMaxFailedJobs, 2),
+		CIFlakyRetryJobPatterns:   ciFlakyPatterns,
+		ReconcileActiveSec:        dto.ReconcileActiveSec,
+		ReconcileIdleSec:          dto.ReconcileIdleSec,
+		CancelSupersededMainCI:    dto.CancelSupersededMainCi,
+		CancelQueuedPRCI:          derefBool(dto.CancelQueuedPrCi, false),
+		PRStatusCommentEnabled:    derefBool(dto.PrStatusCommentEnabled, false),
+		SupersededMainWorkflow:    append([]string(nil), dto.SupersededMainWorkflows...),
+		BatchEnabled:              derefBool(dto.BatchEnabled, false),
+		BatchMaxSize:              derefInt(dto.BatchMaxSize, 3),
+		BatchMinWaitSec:           derefInt(dto.BatchMinWaitSec, 15),
+		BatchFallbackStrategy:     batchFallback,
+		BatchCommitStyle:          batchStyle,
+		SpeculativeDepth:          derefInt(dto.SpeculativeDepth, 1),
+		Naming:                    fromNamingTemplatesDTO(dto.Naming),
 		Labels: domain.LabelConfig{
 			Queue:  dto.Labels.Queue,
 			Failed: dto.Labels.Failed,
@@ -363,7 +357,7 @@ func toRunnerPoolDTO(p domain.RunnerPool) generated.RunnerPool {
 }
 
 func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
-	var explicit, wfs *[]string
+	var explicit, wfs, flakyPatterns *[]string
 	if len(ov.ExplicitRequiredChecks) > 0 {
 		cp := append([]string(nil), ov.ExplicitRequiredChecks...)
 		explicit = &cp
@@ -372,47 +366,60 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		cp := append([]string(nil), ov.SupersededMainWorkflow...)
 		wfs = &cp
 	}
+	if len(ov.CIFlakyRetryJobPatterns) > 0 {
+		cp := append([]string(nil), ov.CIFlakyRetryJobPatterns...)
+		flakyPatterns = &cp
+	}
 	upd := ov.UpdatedAt
 	return generated.RepoOverride{
-		RepoFullName:            ov.RepoFullName,
-		Paused:                  ov.Paused,
-		DryRun:                  ov.DryRun,
-		EnrollmentMode:          strPtrOrNil(ov.EnrollmentMode),
-		MergeMethod:             strPtrOrNil(ov.MergeMethod),
-		UpdateStyle:             strPtrOrNil(ov.UpdateStyle),
-		DeleteBranchAfterMerge:  strPtrOrNil(ov.DeleteBranchAfterMerge),
-		RequiredChecksMode:      strPtrOrNil(ov.RequiredChecksMode),
-		ExplicitRequiredChecks:  explicit,
-		OnActivePush:            strPtrOrNil(ov.OnActivePush),
-		CiTimeoutMin:            ov.CITimeoutMin,
-		CancelSupersededMainCi:  ov.CancelSupersededMainCI,
-		CancelQueuedPrCi:        ov.CancelQueuedPRCI,
-		PrStatusCommentEnabled:  ov.PRStatusCommentEnabled,
-		SupersededMainWorkflows: wfs,
-		BatchEnabled:            ov.BatchEnabled,
-		BatchMaxSize:            ov.BatchMaxSize,
-		BatchMinWaitSec:         ov.BatchMinWaitSec,
-		BatchFallbackStrategy:   strPtrOrNil(ov.BatchFallbackStrategy),
-		BatchCommitStyle:        strPtrOrNil(ov.BatchCommitStyle),
-		SpeculativeDepth:        ov.SpeculativeDepth,
-		Naming:                  toNamingTemplatesDTO(ov.Naming),
-		UpdatedAt:               &upd,
+		RepoFullName:              ov.RepoFullName,
+		Paused:                    ov.Paused,
+		DryRun:                    ov.DryRun,
+		EnrollmentMode:            strPtrOrNil(ov.EnrollmentMode),
+		MergeMethod:               strPtrOrNil(ov.MergeMethod),
+		UpdateStyle:               strPtrOrNil(ov.UpdateStyle),
+		DeleteBranchAfterMerge:    strPtrOrNil(ov.DeleteBranchAfterMerge),
+		RequiredChecksMode:        strPtrOrNil(ov.RequiredChecksMode),
+		ExplicitRequiredChecks:    explicit,
+		OnActivePush:              strPtrOrNil(ov.OnActivePush),
+		CiTimeoutMin:              ov.CITimeoutMin,
+		CiQueueWaitTimeoutMin:     ov.CIQueueWaitTimeoutMin,
+		CiEarlyFailFast:           ov.CIEarlyFailFast,
+		CiFlakyRetryMax:           ov.CIFlakyRetryMax,
+		CiFlakyRetryMaxFailedJobs: ov.CIFlakyRetryMaxFailedJobs,
+		CiFlakyRetryJobPatterns:   flakyPatterns,
+		CancelSupersededMainCi:    ov.CancelSupersededMainCI,
+		CancelQueuedPrCi:          ov.CancelQueuedPRCI,
+		PrStatusCommentEnabled:    ov.PRStatusCommentEnabled,
+		SupersededMainWorkflows:   wfs,
+		BatchEnabled:              ov.BatchEnabled,
+		BatchMaxSize:              ov.BatchMaxSize,
+		BatchMinWaitSec:           ov.BatchMinWaitSec,
+		BatchFallbackStrategy:     strPtrOrNil(ov.BatchFallbackStrategy),
+		BatchCommitStyle:          strPtrOrNil(ov.BatchCommitStyle),
+		SpeculativeDepth:          ov.SpeculativeDepth,
+		Naming:                    toNamingTemplatesDTO(ov.Naming),
+		UpdatedAt:                 &upd,
 	}
 }
 
 func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.RepoOverride {
 	ov := domain.RepoOverride{
-		RepoFullName:           fullName,
-		Paused:                 dto.Paused,
-		DryRun:                 dto.DryRun,
-		CITimeoutMin:           dto.CiTimeoutMin,
-		CancelSupersededMainCI: dto.CancelSupersededMainCi,
-		CancelQueuedPRCI:       dto.CancelQueuedPrCi,
-		PRStatusCommentEnabled: dto.PrStatusCommentEnabled,
-		BatchEnabled:           dto.BatchEnabled,
-		BatchMaxSize:           dto.BatchMaxSize,
-		BatchMinWaitSec:        dto.BatchMinWaitSec,
-		SpeculativeDepth:       dto.SpeculativeDepth,
+		RepoFullName:              fullName,
+		Paused:                    dto.Paused,
+		DryRun:                    dto.DryRun,
+		CITimeoutMin:              dto.CiTimeoutMin,
+		CIQueueWaitTimeoutMin:     dto.CiQueueWaitTimeoutMin,
+		CIEarlyFailFast:           dto.CiEarlyFailFast,
+		CIFlakyRetryMax:           dto.CiFlakyRetryMax,
+		CIFlakyRetryMaxFailedJobs: dto.CiFlakyRetryMaxFailedJobs,
+		CancelSupersededMainCI:    dto.CancelSupersededMainCi,
+		CancelQueuedPRCI:          dto.CancelQueuedPrCi,
+		PRStatusCommentEnabled:    dto.PrStatusCommentEnabled,
+		BatchEnabled:              dto.BatchEnabled,
+		BatchMaxSize:              dto.BatchMaxSize,
+		BatchMinWaitSec:           dto.BatchMinWaitSec,
+		SpeculativeDepth:          dto.SpeculativeDepth,
 	}
 	if dto.BatchFallbackStrategy != nil {
 		ov.BatchFallbackStrategy = *dto.BatchFallbackStrategy
@@ -444,6 +451,23 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 	if dto.SupersededMainWorkflows != nil {
 		ov.SupersededMainWorkflow = append([]string(nil), (*dto.SupersededMainWorkflows)...)
 	}
+	if dto.CiFlakyRetryJobPatterns != nil {
+		ov.CIFlakyRetryJobPatterns = append([]string(nil), (*dto.CiFlakyRetryJobPatterns)...)
+	}
 	ov.Naming = fromNamingTemplatesDTO(dto.Naming)
 	return ov
+}
+
+func derefInt(p *int, def int) int {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+func derefBool(p *bool, def bool) bool {
+	if p == nil {
+		return def
+	}
+	return *p
 }

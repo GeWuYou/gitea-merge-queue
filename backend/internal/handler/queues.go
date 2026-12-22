@@ -2,7 +2,9 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
@@ -295,6 +297,59 @@ func (s *Server) RetryQueueItem(ctx context.Context, request generated.RetryQueu
 	return generated.RetryQueueItem200JSONResponse{
 		Ok:      true,
 		Message: "pull request retried and scheduled for reconciliation",
+	}, nil
+}
+
+// RerunFailedQueueItem triggers a rerun of failed CI Actions jobs for an active queue item or its active batch.
+func (s *Server) RerunFailedQueueItem(ctx context.Context, request generated.RerunFailedQueueItemRequestObject) (generated.RerunFailedQueueItemResponseObject, error) {
+	actor, err := s.authorize(ctx, auth.CapQueuesOperate)
+	if err != nil {
+		return nil, err
+	}
+	err = s.engine.ManualRerunFailed(requestContext(ctx), request.Owner, request.Repo, request.Pr)
+	if err != nil {
+		reqID := diagnostics.RequestID(ctx)
+		switch {
+		case isErr(err, domain.ErrNotFound):
+			httpresponse.RecordRejection(ctx, "not_found", err)
+			return generated.RerunFailedQueueItem404JSONResponse{
+				Code:      "not_found",
+				Message:   "active queue item not found",
+				RequestID: strPtrOrNil(reqID),
+			}, nil
+		case isErr(err, domain.ErrVersionConflict):
+			httpresponse.RecordRejection(ctx, "rerun_failed_unavailable", err)
+			return generated.RerunFailedQueueItem409JSONResponse{
+				Code:      "rerun_failed_unavailable",
+				Message:   err.Error(),
+				RequestID: strPtrOrNil(reqID),
+			}, nil
+		case isErr(err, domain.ErrInvalidPolicy):
+			httpresponse.RecordRejection(ctx, "invalid_request", err)
+			return generated.RerunFailedQueueItem400JSONResponse{
+				Code:      "invalid_request",
+				Message:   err.Error(),
+				RequestID: strPtrOrNil(reqID),
+			}, nil
+		default:
+			return nil, err
+		}
+	}
+	fullName := request.Owner + "/" + request.Repo
+	prStr := strconv.Itoa(request.Pr)
+	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
+		Category:      domain.AuditCategoryRepo,
+		Action:        domain.AuditActionQueueRerunFailed,
+		TargetType:    "pull_request",
+		TargetID:      fmt.Sprintf("%s#%d", fullName, request.Pr),
+		Summary:       fmt.Sprintf("Triggered rerun of failed CI jobs for %s #%d", fullName, request.Pr),
+		SummaryKey:    "audit_summary.queue_rerun_failed",
+		SummaryParams: map[string]string{"repo": fullName, "pr": prStr},
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"repo": fullName, "pr_number": request.Pr}),
+	})
+	return generated.RerunFailedQueueItem200JSONResponse{
+		Ok:      true,
+		Message: "failed CI jobs rerun triggered",
 	}, nil
 }
 

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/forge"
 )
@@ -66,25 +68,66 @@ func (c *Client) ListActionRuns(ctx context.Context, owner, repo string, limit i
 	return out, nil
 }
 
-// ListActionRunJobs lists the jobs belonging to a workflow run.
+// ListActionRunJobs lists the jobs belonging to a workflow run (paginated up to 100 jobs).
 func (c *Client) ListActionRunJobs(ctx context.Context, owner, repo string, runID int64) ([]forge.ActionJob, error) {
-	var raw struct {
-		Jobs []struct {
-			ID         int64  `json:"id"`
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-		} `json:"jobs"`
-	}
-	p := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/jobs?limit=50", url.PathEscape(owner), url.PathEscape(repo), runID)
-	if err := c.doJSON(ctx, http.MethodGet, p, nil, &raw); err != nil {
-		return nil, err
-	}
-	out := make([]forge.ActionJob, 0, len(raw.Jobs))
-	for _, job := range raw.Jobs {
-		out = append(out, forge.ActionJob{ID: job.ID, Name: job.Name, Status: job.Status, Conclusion: job.Conclusion})
+	const limit = 50
+	out := make([]forge.ActionJob, 0)
+	for page := 1; page <= 2; page++ {
+		var raw struct {
+			Jobs []struct {
+				ID          int64    `json:"id"`
+				Name        string   `json:"name"`
+				Status      string   `json:"status"`
+				Conclusion  string   `json:"conclusion"`
+				HTMLURL     string   `json:"html_url"`
+				Labels      []string `json:"labels"`
+				RunnerID    int64    `json:"runner_id"`
+				RunnerName  string   `json:"runner_name"`
+				CreatedAt   string   `json:"created_at"`
+				StartedAt   string   `json:"started_at"`
+				CompletedAt string   `json:"completed_at"`
+			} `json:"jobs"`
+		}
+		p := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/jobs?limit=%d&page=%d",
+			url.PathEscape(owner), url.PathEscape(repo), runID, limit, page)
+		if err := c.doJSON(ctx, http.MethodGet, p, nil, &raw); err != nil {
+			return nil, err
+		}
+		for _, job := range raw.Jobs {
+			labels := append([]string(nil), job.Labels...)
+			out = append(out, forge.ActionJob{
+				ID:          job.ID,
+				Name:        job.Name,
+				Status:      job.Status,
+				Conclusion:  job.Conclusion,
+				HTMLURL:     job.HTMLURL,
+				Labels:      labels,
+				RunnerID:    job.RunnerID,
+				RunnerName:  job.RunnerName,
+				CreatedAt:   parseOptionalRFC3339(job.CreatedAt),
+				StartedAt:   parseOptionalRFC3339(job.StartedAt),
+				CompletedAt: parseOptionalRFC3339(job.CompletedAt),
+			})
+		}
+		if len(raw.Jobs) < limit {
+			break
+		}
 	}
 	return out, nil
+}
+
+func parseOptionalRFC3339(raw string) time.Time {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.HasPrefix(s, "0001-01-01") {
+		return time.Time{}
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.UTC()
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UTC()
+	}
+	return time.Time{}
 }
 
 // CancelActionRun cancels an active Gitea Actions workflow run.

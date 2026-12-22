@@ -73,7 +73,7 @@ _mergerail_completions() {
       COMPREPLY=( $(compgen -W "login status logout" -- "${cur}") )
       ;;
     queues)
-      COMPREPLY=( $(compgen -W "list history diagnose reconcile-all reconcile pause resume abort-batch retry promote eject" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "list history diagnose reconcile-all reconcile pause resume abort-batch retry rerun-failed promote eject" -- "${cur}") )
       ;;
     repos)
       COMPREPLY=( $(compgen -W "list available link unlink sync-labels enable-batch-prereqs" -- "${cur}") )
@@ -173,7 +173,7 @@ _mergerail() {
     args)
       case "$line[1]" in
         auth) _values 'subcommand' login status logout ;;
-        queues) _values 'subcommand' list history diagnose reconcile-all reconcile pause resume abort-batch retry promote eject ;;
+        queues) _values 'subcommand' list history diagnose reconcile-all reconcile pause resume abort-batch retry rerun-failed promote eject ;;
         repos) _values 'subcommand' list available link unlink sync-labels enable-batch-prereqs ;;
         policy) _values 'subcommand' get set repo ;;
         naming) _values 'subcommand' show preview set ;;
@@ -231,7 +231,7 @@ complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "version
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "help" -d "Show help"
 
 complete -c mergerail -n "__fish_seen_subcommand_from auth" -a "login status logout"
-complete -c mergerail -n "__fish_seen_subcommand_from queues" -a "list history diagnose reconcile-all reconcile pause resume abort-batch retry promote eject"
+complete -c mergerail -n "__fish_seen_subcommand_from queues" -a "list history diagnose reconcile-all reconcile pause resume abort-batch retry rerun-failed promote eject"
 complete -c mergerail -n "__fish_seen_subcommand_from repos" -a "list available link unlink sync-labels enable-batch-prereqs"
 complete -c mergerail -n "__fish_seen_subcommand_from policy" -a "get set repo"
 complete -c mergerail -n "__fish_seen_subcommand_from naming" -a "show preview set"
@@ -264,7 +264,7 @@ Register-ArgumentCompleter -Native -CommandName mergerail -ScriptBlock {
     }
     $subMap = @{
         'auth'       = @('login','status','logout')
-        'queues'     = @('list','history','diagnose','reconcile-all','reconcile','pause','resume','abort-batch','retry','promote','eject')
+        'queues'     = @('list','history','diagnose','reconcile-all','reconcile','pause','resume','abort-batch','retry','rerun-failed','promote','eject')
         'repos'      = @('list','available','link','unlink','sync-labels','enable-batch-prereqs')
         'policy'        = @('get','set','repo')
         'naming'        = @('show','preview','set')

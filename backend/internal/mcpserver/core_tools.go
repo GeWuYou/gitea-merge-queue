@@ -139,17 +139,17 @@ func repoAndOperateToolDefinitions() []toolDefinition {
 		},
 		{
 			Name:        "mq_operate_queue",
-			Description: "Perform a queue or repository operation: reconcile, pause, resume, abort_batch, retry, promote, eject, sync_labels, or enable_batch_prereqs.",
+			Description: "Perform a queue or repository operation: reconcile, pause, resume, abort_batch, retry, rerun_failed, promote, eject, sync_labels, or enable_batch_prereqs.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"action", "repo"},
 				"properties": map[string]any{
 					"action": map[string]any{
 						"type": "string",
-						"enum": []string{"reconcile", "pause", "resume", "abort_batch", "retry", "promote", "eject", "sync_labels", "enable_batch_prereqs"},
+						"enum": []string{"reconcile", "pause", "resume", "abort_batch", "retry", "rerun_failed", "promote", "eject", "sync_labels", "enable_batch_prereqs"},
 					},
 					"repo":   map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
-					"pr":     map[string]any{"type": "integer", "description": "PR number (required for retry, promote, eject)"},
+					"pr":     map[string]any{"type": "integer", "description": "PR number (required for retry, rerun_failed, promote, eject)"},
 					"reason": map[string]any{"type": "string", "description": "Optional reason for eject"},
 				},
 			},
@@ -338,6 +338,8 @@ func (s *Server) callOperateQueue(ctx context.Context, rawArgs json.RawMessage) 
 		return s.client.AbortRepoBatch(ctx, owner, repo)
 	case "retry":
 		return s.callOperateQueuePR(ctx, owner, repo, a.PR, "retry", a.Reason)
+	case "rerun_failed":
+		return s.callOperateQueuePR(ctx, owner, repo, a.PR, "rerun_failed", a.Reason)
 	case "promote":
 		return s.callOperateQueuePR(ctx, owner, repo, a.PR, "promote", a.Reason)
 	case "eject":
@@ -358,6 +360,8 @@ func (s *Server) callOperateQueuePR(ctx context.Context, owner, repo string, pr 
 	switch action {
 	case "retry":
 		return s.client.RetryPR(ctx, owner, repo, pr)
+	case "rerun_failed":
+		return s.client.RerunFailedPR(ctx, owner, repo, pr)
 	case "promote":
 		return s.client.PromotePR(ctx, owner, repo, pr)
 	default:

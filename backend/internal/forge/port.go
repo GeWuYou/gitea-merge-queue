@@ -4,6 +4,7 @@ package forge
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // ErrCommentCreateUnconfirmed means the Forge may have accepted the write.
@@ -153,10 +154,24 @@ type ActionRun struct {
 
 // ActionJob represents a job returned by the Gitea Actions API.
 type ActionJob struct {
-	ID         int64
-	Name       string
-	Status     string
-	Conclusion string
+	ID          int64
+	Name        string
+	Status      string
+	Conclusion  string
+	HTMLURL     string
+	Labels      []string
+	RunnerID    int64
+	RunnerName  string
+	CreatedAt   time.Time
+	StartedAt   time.Time
+	CompletedAt time.Time
+}
+
+// ActionJobDiagnostics is an optional forge capability for rerunning failed
+// workflow jobs and fetching bounded, sanitized job log tails.
+type ActionJobDiagnostics interface {
+	RerunFailedActionJobs(ctx context.Context, owner, repo string, runID int64) error
+	GetActionJobLog(ctx context.Context, owner, repo string, jobID int64) (string, error)
 }
 
 // MergeOptions specifies parameters for merging a pull request.

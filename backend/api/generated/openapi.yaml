@@ -887,6 +887,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/queues/{owner}/{repo}/items/{pr}/rerun-failed:
+    post:
+      tags: [queues]
+      operationId: rerunFailedQueueItem
+      summary: Trigger rerun of failed CI Actions jobs for an active queue item or its active batch
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OwnerParam'
+        - $ref: '#/components/parameters/RepoParam'
+        - $ref: '#/components/parameters/PRParam'
+      responses:
+        '200':
+          description: Failed CI jobs rerun triggered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '400':
+          description: Invalid rerun-failed request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Active queue item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: No completed failed Actions run available or forge unsupported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/policies/global:
     get:
       tags: [policies]
@@ -2237,6 +2273,23 @@ components:
           type: integer
         max_active:
           type: integer
+    FailedJobSummary:
+      type: object
+      required: [id, name, conclusion]
+      properties:
+        id:
+          type: integer
+          format: int64
+          x-identifier-kind: third-party
+          x-identifier-reason: Upstream Forge Actions job numeric identifier.
+        name:
+          type: string
+        conclusion:
+          type: string
+        url:
+          type: string
+        log_tail:
+          type: string
     QueueItemDiagnostics:
       type: object
       required: [attempt_id, repo_full_name, pr_number, state, reason, observed_at, evidence, next_action]
@@ -2273,6 +2326,14 @@ components:
           description: Dependencies recorded for this attempt. Some may already be merged.
         pool:
           $ref: '#/components/schemas/QueueDiagnosticPool'
+        waiting_for_runner:
+          type: boolean
+        queue_wait_sec:
+          type: integer
+        failed_jobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/FailedJobSummary'
         evidence:
           type: array
           items:
@@ -2916,6 +2977,24 @@ components:
           type: integer
         ci_timeout_min:
           type: integer
+        ci_queue_wait_timeout_min:
+          type: integer
+          minimum: 0
+          maximum: 1440
+        ci_early_fail_fast:
+          type: boolean
+        ci_flaky_retry_max:
+          type: integer
+          minimum: 0
+          maximum: 3
+        ci_flaky_retry_max_failed_jobs:
+          type: integer
+          minimum: 1
+          maximum: 5
+        ci_flaky_retry_job_patterns:
+          type: array
+          items:
+            type: string
         reconcile_active_sec:
           type: integer
         reconcile_idle_sec:
@@ -3022,6 +3101,28 @@ components:
         ci_timeout_min:
           type: integer
           nullable: true
+        ci_queue_wait_timeout_min:
+          type: integer
+          minimum: 0
+          maximum: 1440
+          nullable: true
+        ci_early_fail_fast:
+          type: boolean
+          nullable: true
+        ci_flaky_retry_max:
+          type: integer
+          minimum: 0
+          maximum: 3
+          nullable: true
+        ci_flaky_retry_max_failed_jobs:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+        ci_flaky_retry_job_patterns:
+          type: array
+          items:
+            type: string
         cancel_superseded_main_ci:
           type: boolean
           nullable: true

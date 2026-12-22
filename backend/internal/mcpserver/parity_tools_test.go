@@ -51,6 +51,9 @@ func newParityToolsAPIServer() *httptest.Server {
 			w.WriteHeader(http.StatusAccepted)
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "reconciling all"})
 		},
+		"POST /api/v1/queues/acme/app/items/7/rerun-failed": func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "failed CI jobs rerun triggered"})
+		},
 		"GET /api/v1/users": func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(generated.UserListResponse{Users: []generated.UserProfile{{ID: parityTestUserID, Username: "bob", Role: generated.UserRoleViewer}}})
 		},
@@ -82,38 +85,8 @@ func newParityToolsAPIServer() *httptest.Server {
 		"DELETE /api/v1/auth/passkeys/" + parityTestPasskeyID: func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(generated.ActionResult{Ok: true, Message: "passkey deleted"})
 		},
-		"GET /api/v1/system/settings": func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(generated.SystemSettingsResponse{Version: 4, ForgeType: "gitea", Settings: generated.SystemSettings{LogLevel: generated.SystemLogLevelInfo}})
-		},
-		"PUT /api/v1/system/settings": func(w http.ResponseWriter, r *http.Request) {
-			var req generated.SystemSettingsUpdateRequest
-			_ = json.NewDecoder(r.Body).Decode(&req)
-			_ = json.NewEncoder(w).Encode(generated.SystemSettingsResponse{Version: 5, Settings: generated.SystemSettings{LogLevel: req.Settings.LogLevel}})
-		},
-		"POST /api/v1/system/settings/probe-forge": func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(generated.ForgeProbeResponse{Ok: true, ForgeType: "gitea", LatencyMs: 5})
-		},
-		"POST /api/v1/system/settings/backup": func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(generated.SystemBackupResponse{Filename: "bkp.db", SizeBytes: 1024})
-		},
-		"POST /api/v1/system/settings/notify/test": func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(generated.NotifyTestResponse{Ok: true, StatusCode: 200})
-		},
-		"GET /api/v1/system/update": func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(generated.UpdateInfoResponse{CurrentVersion: "v1.0.0"})
-		},
-		"POST /api/v1/system/update/check": func(w http.ResponseWriter, _ *http.Request) {
-			tag := "v1.2.0"
-			_ = json.NewEncoder(w).Encode(generated.UpdateInfoResponse{CurrentVersion: "v1.0.0", LatestTag: &tag})
-		},
-		"POST /api/v1/system/update/apply": func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusAccepted)
-			_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.Pulling})
-		},
-		"GET /api/v1/system/update/status": func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.Succeeded})
-		},
 	}
+	registerParityToolsSystemRoutes(routes)
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h, ok := routes[r.Method+" "+r.URL.Path]; ok {
 			h(w, r)
@@ -121,6 +94,40 @@ func newParityToolsAPIServer() *httptest.Server {
 		}
 		http.NotFound(w, r)
 	}))
+}
+
+func registerParityToolsSystemRoutes(routes map[string]http.HandlerFunc) {
+	routes["GET /api/v1/system/settings"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.SystemSettingsResponse{Version: 4, ForgeType: "gitea", Settings: generated.SystemSettings{LogLevel: generated.SystemLogLevelInfo}})
+	}
+	routes["PUT /api/v1/system/settings"] = func(w http.ResponseWriter, r *http.Request) {
+		var req generated.SystemSettingsUpdateRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_ = json.NewEncoder(w).Encode(generated.SystemSettingsResponse{Version: 5, Settings: generated.SystemSettings{LogLevel: req.Settings.LogLevel}})
+	}
+	routes["POST /api/v1/system/settings/probe-forge"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.ForgeProbeResponse{Ok: true, ForgeType: "gitea", LatencyMs: 5})
+	}
+	routes["POST /api/v1/system/settings/backup"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.SystemBackupResponse{Filename: "bkp.db", SizeBytes: 1024})
+	}
+	routes["POST /api/v1/system/settings/notify/test"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.NotifyTestResponse{Ok: true, StatusCode: 200})
+	}
+	routes["GET /api/v1/system/update"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.UpdateInfoResponse{CurrentVersion: "v1.0.0"})
+	}
+	routes["POST /api/v1/system/update/check"] = func(w http.ResponseWriter, _ *http.Request) {
+		tag := "v1.2.0"
+		_ = json.NewEncoder(w).Encode(generated.UpdateInfoResponse{CurrentVersion: "v1.0.0", LatestTag: &tag})
+	}
+	routes["POST /api/v1/system/update/apply"] = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.Pulling})
+	}
+	routes["GET /api/v1/system/update/status"] = func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.Succeeded})
+	}
 }
 
 func TestMCPServerParityToolsEndToEnd(t *testing.T) {
@@ -140,6 +147,7 @@ func TestMCPServerParityToolsEndToEnd(t *testing.T) {
 		{"mq_upsert_pool", `{"name":"gpu","max_active":3,"repo_patterns":["acme/*"]}`, `"max_active": 3`},
 		{"mq_delete_pool", `{"name":"gpu"}`, `"pool deleted"`},
 		{"mq_reconcile_all", `{}`, `"reconciling all"`},
+		{"mq_operate_queue", `{"action":"rerun_failed","repo":"acme/app","pr":7}`, `"failed CI jobs rerun triggered"`},
 		{"mq_list_users", `{}`, parityTestUserID},
 		{"mq_update_user", `{"id":"` + parityTestUserID + `","role":"operator","disabled":false}`, `"operator"`},
 		{"mq_list_sessions", `{}`, parityTestSessionID},

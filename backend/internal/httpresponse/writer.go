@@ -52,6 +52,7 @@ func AllErrorCodes() []string {
 		"not_ready",
 		"pr_not_open",
 		"rate_limited",
+		"rerun_failed_unavailable",
 		"stream_capacity_exceeded",
 		"stream_unavailable",
 		"streaming_unsupported",

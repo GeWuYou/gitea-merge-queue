@@ -191,6 +191,14 @@ func (c *Client) RetryPR(ctx context.Context, owner, repo string, pr int) (gener
 	return out, err
 }
 
+// RerunFailedPR triggers a rerun of failed CI Actions jobs for an active queue item or its active batch.
+func (c *Client) RerunFailedPR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error) {
+	var out generated.ActionResult
+	p := fmt.Sprintf("/api/v1/queues/%s/%s/items/%d/rerun-failed", url.PathEscape(owner), url.PathEscape(repo), pr)
+	err := c.doJSON(ctx, http.MethodPost, p, nil, &out)
+	return out, err
+}
+
 // PromotePR moves a queued pull request to the front of its repository queue.
 func (c *Client) PromotePR(ctx context.Context, owner, repo string, pr int) (generated.ActionResult, error) {
 	var out generated.ActionResult

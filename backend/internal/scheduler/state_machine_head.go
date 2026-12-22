@@ -287,7 +287,7 @@ func (e *Engine) stepWaitingCI(
 	if e.usesVerifiedFastForward(eff) && !item.CIStartedAt.IsZero() {
 		observedAt = item.CIStartedAt
 	}
-	if now.Sub(observedAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
+	if eff.CIQueueWaitTimeoutMin <= 0 && now.Sub(observedAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
 		e.eject(ctx, owner, repo, eff, item, domain.EjectCITimeout,
 			fmt.Sprintf("CI checks timed out after %d minutes for commit `%s`.", eff.CITimeoutMin, shortSHA(item.HeadSHA)),
 			item.LastCIURL)
@@ -301,6 +301,12 @@ func (e *Engine) stepWaitingCI(
 		e.logger.Warn("evaluate checks failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
 		return
 	}
+	eval, retried := e.applyJobResilience(ctx, owner, repo, pr.BaseBranch, item.HeadSHA, pr.Number, e.usesVerifiedFastForward(eff) && !eff.DryRun, observedAt, eff, eval, now)
+	if retried {
+		item.StateEnteredAt = now
+		item.CIStartedAt = now
+		observedAt = now
+	}
 	item.CIObservation = observeChecks(item.CIObservation, eval, item.HeadSHA, item.BaseSHA, item.StateEnteredAt, now)
 	item.LastCISummary = eval.Summary
 	item.LastCISummaryKey = eval.SummaryKey
@@ -313,6 +319,11 @@ func (e *Engine) stepWaitingCI(
 
 	switch eval.Outcome {
 	case ChecksPending:
+		if eff.CIQueueWaitTimeoutMin > 0 {
+			if timedOut, msg := checkSplitCITimeout(eval, observedAt, now, eff, fmt.Sprintf("PR #%d (`%s`)", item.PRNumber, shortSHA(item.HeadSHA))); timedOut {
+				e.eject(ctx, owner, repo, eff, item, domain.EjectCITimeout, msg, item.LastCIURL)
+			}
+		}
 		return
 	case ChecksFailed:
 		if e.inRetriggerGrace(item.RepoFullName, item.HeadSHA, now) && strings.Contains(strings.ToLower(eval.Summary), "cancelled") {

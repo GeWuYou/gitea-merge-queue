@@ -52,6 +52,8 @@ func runPolicyGet(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 		boolVal(gp.BatchEnabled), intVal(gp.BatchMaxSize), intVal(gp.BatchMinWaitSec), max(1, intVal(gp.SpeculativeDepth)))
 	outf(stdout, "  cancel_superseded_main_ci=%v cancel_queued_pr_ci=%v\n",
 		gp.CancelSupersededMainCi, boolVal(gp.CancelQueuedPrCi))
+	outf(stdout, "  ci_queue_wait_timeout_min=%d ci_early_fail_fast=%v ci_flaky_retry_max=%d ci_flaky_retry_max_failed_jobs=%d\n",
+		intVal(gp.CiQueueWaitTimeoutMin), boolVal(gp.CiEarlyFailFast), intVal(gp.CiFlakyRetryMax), intVal(gp.CiFlakyRetryMaxFailedJobs))
 	outf(stdout, "  repo_allowlist=%v repo_denylist=%v\n", gp.RepoAllowlist, gp.RepoDenylist)
 	return nil
 }
@@ -83,6 +85,11 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	updateStyle := fs.String("update-style", "", "merge|rebase")
 	cancelMain := fs.String("cancel-superseded-main-ci", "", "true|false")
 	cancelQueued := fs.String("cancel-queued-pr-ci", "", "true|false")
+	ciQueueWait := fs.Int("ci-queue-wait-timeout-min", -1, "0..1440 (0 uses ci_timeout_min wall-clock)")
+	ciEarlyFailFast := fs.String("ci-early-fail-fast", "", "true|false")
+	ciFlakyMax := fs.Int("ci-flaky-retry-max", -1, "0..3")
+	ciFlakyMaxJobs := fs.Int("ci-flaky-retry-max-failed-jobs", 0, "1..5")
+	ciFlakyPatterns := fs.String("ci-flaky-retry-job-patterns", "", "Comma-separated job name glob patterns")
 	batchEnabled := fs.String("batch-enabled", "", "true|false")
 	batchMax := fs.Int("batch-max-size", 0, "2..10")
 	batchWait := fs.Int("batch-min-wait", -1, "0..300")
@@ -101,6 +108,7 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 		{"--dry-run", *dryRun, &patch.DryRun},
 		{"--cancel-superseded-main-ci", *cancelMain, &patch.CancelSupersededMainCI},
 		{"--cancel-queued-pr-ci", *cancelQueued, &patch.CancelQueuedPRCI},
+		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
 	}); err != nil {
 		return railclient.PolicyPatch{}, false, err
@@ -108,6 +116,10 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	setNonEmptyStringPtr(&patch.EnrollmentMode, enrollment)
 	setNonEmptyStringPtr(&patch.MergeMethod, mergeMethod)
 	setNonEmptyStringPtr(&patch.UpdateStyle, updateStyle)
+	setNonNegativeIntPtr(&patch.CIQueueWaitTimeoutMin, ciQueueWait)
+	setNonNegativeIntPtr(&patch.CIFlakyRetryMax, ciFlakyMax)
+	setPositiveIntPtr(&patch.CIFlakyRetryMaxFailedJobs, ciFlakyMaxJobs)
+	setCSVSlicePtr(&patch.CIFlakyRetryJobPatterns, *ciFlakyPatterns)
 	setPositiveIntPtr(&patch.BatchMaxSize, batchMax)
 	setNonNegativeIntPtr(&patch.BatchMinWaitSec, batchWait)
 	setNonEmptyStringPtr(&patch.BatchFallbackStrategy, batchFallback)
@@ -192,8 +204,9 @@ func runPolicyRepoGet(ctx context.Context, cli *railclient.Client, opts globalOp
 		outf(stdout, "  paused=%v dry_run=%v enrollment=%s merge_method=%s update_style=%s delete_branch=%s\n",
 			ov.Paused, boolVal(ov.DryRun), strVal(ov.EnrollmentMode), strVal(ov.MergeMethod),
 			strVal(ov.UpdateStyle), strVal(ov.DeleteBranchAfterMerge))
-		outf(stdout, "  ci_timeout_min=%d cancel_main_ci=%v cancel_queued_pr_ci=%v batch=%v max=%d min_wait=%d fallback=%s style=%s speculative_depth=%d\n",
-			intVal(ov.CiTimeoutMin), boolVal(ov.CancelSupersededMainCi), boolVal(ov.CancelQueuedPrCi),
+		outf(stdout, "  ci_timeout_min=%d ci_queue_wait_timeout_min=%d ci_early_fail_fast=%v ci_flaky_retry_max=%d cancel_main_ci=%v cancel_queued_pr_ci=%v batch=%v max=%d min_wait=%d fallback=%s style=%s speculative_depth=%d\n",
+			intVal(ov.CiTimeoutMin), intVal(ov.CiQueueWaitTimeoutMin), boolVal(ov.CiEarlyFailFast), intVal(ov.CiFlakyRetryMax),
+			boolVal(ov.CancelSupersededMainCi), boolVal(ov.CancelQueuedPrCi),
 			boolVal(ov.BatchEnabled), intVal(ov.BatchMaxSize), intVal(ov.BatchMinWaitSec),
 			strVal(ov.BatchFallbackStrategy), strVal(ov.BatchCommitStyle), intVal(ov.SpeculativeDepth))
 		return nil
@@ -239,6 +252,11 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	explicitChecks := fs.String("explicit-checks", "", "Comma-separated required check contexts")
 	onActivePush := fs.String("on-active-push", "", "reverify|requeue_tail|eject")
 	ciTimeout := fs.Int("ci-timeout-min", 0, "CI watchdog timeout in minutes (1..360)")
+	ciQueueWait := fs.Int("ci-queue-wait-timeout-min", -1, "0..1440 (0 uses ci_timeout_min wall-clock)")
+	ciEarlyFailFast := fs.String("ci-early-fail-fast", "", "true|false")
+	ciFlakyMax := fs.Int("ci-flaky-retry-max", -1, "0..3")
+	ciFlakyMaxJobs := fs.Int("ci-flaky-retry-max-failed-jobs", 0, "1..5")
+	ciFlakyPatterns := fs.String("ci-flaky-retry-job-patterns", "", "Comma-separated job name glob patterns")
 	cancelMain := fs.String("cancel-superseded-main-ci", "", "true|false")
 	cancelQueued := fs.String("cancel-queued-pr-ci", "", "true|false")
 	mainWorkflows := fs.String("superseded-main-workflows", "", "Comma-separated workflow filenames")
@@ -258,6 +276,7 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 		{"--dry-run", *dryRun, &patch.DryRun},
 		{"--cancel-superseded-main-ci", *cancelMain, &patch.CancelSupersededMainCI},
 		{"--cancel-queued-pr-ci", *cancelQueued, &patch.CancelQueuedPRCI},
+		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
 	}); err != nil {
 		return railclient.RepoOverridePatch{}, false, err
@@ -270,6 +289,10 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	setCSVSlicePtr(&patch.ExplicitRequiredChecks, *explicitChecks)
 	setNonEmptyStringPtr(&patch.OnActivePush, onActivePush)
 	setPositiveIntPtr(&patch.CITimeoutMin, ciTimeout)
+	setNonNegativeIntPtr(&patch.CIQueueWaitTimeoutMin, ciQueueWait)
+	setNonNegativeIntPtr(&patch.CIFlakyRetryMax, ciFlakyMax)
+	setPositiveIntPtr(&patch.CIFlakyRetryMaxFailedJobs, ciFlakyMaxJobs)
+	setCSVSlicePtr(&patch.CIFlakyRetryJobPatterns, *ciFlakyPatterns)
 	setCSVSlicePtr(&patch.SupersededMainWorkflows, *mainWorkflows)
 	setPositiveIntPtr(&patch.BatchMaxSize, batchMax)
 	setNonNegativeIntPtr(&patch.BatchMinWaitSec, batchWait)

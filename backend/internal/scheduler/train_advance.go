@@ -216,6 +216,10 @@ func (e *Engine) stepTrailingBatchWaitingCI(
 		e.logger.Warn("evaluate trailing batch checks failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return false
 	}
+	eval, retried := e.applyJobResilience(ctx, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, true, batch.StateEnteredAt, eff, eval, now)
+	if retried {
+		batch.StateEnteredAt = now
+	}
 	if eval.Outcome == ChecksPassed {
 		eval.Summary = fmt.Sprintf("[Train #%d] CI passed; waiting for predecessor", batch.TrainPosition)
 		eval.SummaryKey = "ci.train_waiting_predecessor"
@@ -236,9 +240,9 @@ func (e *Engine) stepTrailingBatchWaitingCI(
 	case ChecksPassed:
 		return false
 	case ChecksPending:
-		if now.Sub(batch.StateEnteredAt) >= time.Duration(eff.CITimeoutMin)*time.Minute {
-			e.abortFailedTrailingBatch(ctx, owner, repo, batch, itemByPR,
-				fmt.Sprintf("Speculative %s CI timed out after %d minutes; requeuing until predecessor completes", domain.FormatCandidateRef(batch.ID), eff.CITimeoutMin))
+		label := fmt.Sprintf("Speculative %s", domain.FormatCandidateRef(batch.ID))
+		if timedOut, msg := checkSplitCITimeout(eval, batch.StateEnteredAt, now, eff, label); timedOut {
+			e.abortFailedTrailingBatch(ctx, owner, repo, batch, itemByPR, msg+" Requeuing until predecessor completes")
 			return true
 		}
 	case ChecksFailed, ChecksMissing:

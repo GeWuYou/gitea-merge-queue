@@ -73,6 +73,9 @@ type Engine struct {
 	retriggerGraceMu sync.Mutex
 	retriggerGrace   map[string]time.Time
 
+	flakyRetriesMu sync.Mutex
+	flakyRetries   map[string]flakyRetryEntry
+
 	wakeCh chan string
 	wakeMu sync.Mutex
 	queued map[string]struct{}
@@ -114,6 +117,7 @@ func NewEngine(
 		train:          newTrainState(),
 		cancelledRuns:  make(map[string]time.Time),
 		retriggerGrace: make(map[string]time.Time),
+		flakyRetries:   make(map[string]flakyRetryEntry),
 		wakeCh:         make(chan string, 256),
 		queued:         make(map[string]struct{}),
 	}

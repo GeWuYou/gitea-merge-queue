@@ -652,6 +652,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/queues/{owner}/{repo}/items/{pr}/rerun-failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger rerun of failed CI Actions jobs for an active queue item or its active batch */
+        post: operations["rerunFailedQueueItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/policies/global": {
         parameters: {
             query?: never;
@@ -1366,6 +1383,14 @@ export interface components {
             active: number;
             max_active: number;
         };
+        FailedJobSummary: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            conclusion: string;
+            url?: string;
+            log_tail?: string;
+        };
         QueueItemDiagnostics: {
             attempt_id: components["schemas"]["ResourceID"];
             repo_full_name: string;
@@ -1389,6 +1414,9 @@ export interface components {
             /** @description Dependencies recorded for this attempt. Some may already be merged. */
             dependencies?: number[];
             pool?: components["schemas"]["QueueDiagnosticPool"];
+            waiting_for_runner?: boolean;
+            queue_wait_sec?: number;
+            failed_jobs?: components["schemas"]["FailedJobSummary"][];
             evidence: components["schemas"]["QueueDiagnosticEvidence"][];
             next_action: components["schemas"]["QueueDiagnosticAction"];
         };
@@ -1652,6 +1680,11 @@ export interface components {
             max_active_push_retries: number;
             ci_appear_timeout_sec: number;
             ci_timeout_min: number;
+            ci_queue_wait_timeout_min?: number;
+            ci_early_fail_fast?: boolean;
+            ci_flaky_retry_max?: number;
+            ci_flaky_retry_max_failed_jobs?: number;
+            ci_flaky_retry_job_patterns?: string[];
             reconcile_active_sec: number;
             reconcile_idle_sec: number;
             cancel_superseded_main_ci: boolean;
@@ -1698,6 +1731,11 @@ export interface components {
             explicit_required_checks?: string[];
             on_active_push?: string;
             ci_timeout_min?: number | null;
+            ci_queue_wait_timeout_min?: number | null;
+            ci_early_fail_fast?: boolean | null;
+            ci_flaky_retry_max?: number | null;
+            ci_flaky_retry_max_failed_jobs?: number | null;
+            ci_flaky_retry_job_patterns?: string[];
             cancel_superseded_main_ci?: boolean | null;
             cancel_queued_pr_ci?: boolean | null;
             pr_status_comment_enabled?: boolean | null;
@@ -3274,6 +3312,57 @@ export interface operations {
                 };
             };
             /** @description PR is already queued or not open */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rerunFailedQueueItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: components["parameters"]["OwnerParam"];
+                repo: components["parameters"]["RepoParam"];
+                pr: components["parameters"]["PRParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failed CI jobs rerun triggered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Invalid rerun-failed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Active queue item not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No completed failed Actions run available or forge unsupported */
             409: {
                 headers: {
                     [name: string]: unknown;

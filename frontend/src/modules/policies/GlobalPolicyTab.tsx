@@ -33,6 +33,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
   const [wfText, setWfText] = useState('')
   const [holdLabelsText, setHoldLabelsText] = useState('')
   const [explicitChecksText, setExplicitChecksText] = useState('')
+  const [flakyJobPatternsText, setFlakyJobPatternsText] = useState('')
   const [priorityWeightsText, setPriorityWeightsText] = useState('')
 
   const applyGlobalSnapshot = useCallback((next: GlobalPolicy) => {
@@ -43,6 +44,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
     setWfText(next.superseded_main_workflows.join(', '))
     setHoldLabelsText((next.hold_labels ?? []).join(', '))
     setExplicitChecksText((next.explicit_required_checks ?? []).join(', '))
+    setFlakyJobPatternsText((next.ci_flaky_retry_job_patterns ?? []).join(', '))
     setPriorityWeightsText(formatPriorityWeights(next.priority_weights))
   }, [])
 
@@ -55,6 +57,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       superseded_main_workflows: csvToList(wfText),
       hold_labels: csvToList(holdLabelsText),
       explicit_required_checks: csvToList(explicitChecksText),
+      ci_flaky_retry_job_patterns: csvToList(flakyJobPatternsText),
       priority_weights: priorityWeights,
       labels: {
         queue: base.labels.queue.trim(),
@@ -62,7 +65,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
         paused: base.labels.paused?.trim() || undefined,
       },
     }),
-    [allowText, denyText, wfText, holdLabelsText, explicitChecksText],
+    [allowText, denyText, wfText, holdLabelsText, explicitChecksText, flakyJobPatternsText],
   )
 
   const isGlobalDirty = useMemo(() => {
@@ -382,10 +385,12 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
         isDirty={isGlobalDirty}
         saving={saveGlobalMut.isPending}
         explicitChecksText={explicitChecksText}
+        flakyJobPatternsText={flakyJobPatternsText}
         priorityWeightsText={priorityWeightsText}
         t={t}
         onChangeForm={setForm}
         onChangeExplicitChecks={setExplicitChecksText}
+        onChangeFlakyJobPatterns={setFlakyJobPatternsText}
         onChangePriorityWeights={setPriorityWeightsText}
       />
     </form>
