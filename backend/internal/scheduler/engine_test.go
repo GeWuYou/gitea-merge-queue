@@ -29,7 +29,8 @@ type fakeForge struct {
 	pulls           map[string]*forge.PullRequest
 	protections     map[string][]forge.BranchProtection
 	statuses        map[string]forge.CombinedStatus // repo:sha -> status
-	runs            map[string][]forge.ActionRun    // repo -> runs
+	runListCalls    int
+	runs            map[string][]forge.ActionRun // repo -> runs
 	labels          map[string][]forge.Label
 	comments        []string
 	cancelledIDs    []int64
@@ -246,6 +247,7 @@ func (f *fakeForge) GetCombinedStatus(_ context.Context, owner, repo, sha string
 func (f *fakeForge) ListActionRuns(_ context.Context, owner, repo string, _ int) ([]forge.ActionRun, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.runListCalls++
 	return append([]forge.ActionRun(nil), f.runs[f.key(owner, repo)]...), nil
 }
 
