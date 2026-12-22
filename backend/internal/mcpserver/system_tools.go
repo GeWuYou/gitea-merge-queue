@@ -41,7 +41,7 @@ func systemToolDefinitions() []toolDefinition {
 						"type": "array",
 						"items": map[string]any{
 							"type": "string",
-							"enum": []string{"pr_ejected", "batch_fallback", "webhook_signature_error", "update_available"},
+							"enum": []string{"pr_ejected", "batch_fallback", "webhook_signature_error", "update_available", "runner_offline"},
 						},
 					},
 				},

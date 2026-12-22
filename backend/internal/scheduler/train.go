@@ -161,6 +161,10 @@ func (e *Engine) tryStartSpeculativeTrainSlot(
 	if !e.usesSpeculativeTrain(eff) || !repoInfo.AutodetectManualMerge {
 		return false
 	}
+	fullName := owner + "/" + repo
+	if e.shouldPauseForOfflineRunners(eff, fullName) || e.isSpeculativeBackpressured(eff, fullName) {
+		return false
+	}
 	byBaseQueued := groupNonSerialQueuedByBase(reloaded)
 	if len(byBaseQueued) == 0 {
 		return false

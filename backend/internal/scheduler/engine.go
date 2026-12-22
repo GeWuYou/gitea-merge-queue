@@ -14,6 +14,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/gitops"
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/resolver"
+	"github.com/GeWuYou/mergerail/internal/runnermon"
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
@@ -35,6 +36,11 @@ type SettingsProvider interface {
 	Current() domain.SystemSettings
 }
 
+// RunnerSnapshotProvider supplies cached live Forge runner topology snapshots without outbound HTTP.
+type RunnerSnapshotProvider interface {
+	Snapshot() runnermon.Snapshot
+}
+
 // Engine coordinates webhook wakeups, background reconciliation, per-repo locks, and pool scheduling.
 type Engine struct {
 	store          store.Store
@@ -48,6 +54,7 @@ type Engine struct {
 	prStatuses     *prStatusPublisher
 	notifier       EventNotifier
 	settings       SettingsProvider
+	runnerMon      RunnerSnapshotProvider
 	strategy       SchedulingStrategy
 	logger         *slog.Logger
 
@@ -75,6 +82,9 @@ type Engine struct {
 
 	flakyRetriesMu sync.Mutex
 	flakyRetries   map[string]flakyRetryEntry
+
+	runnerOfflineNotifyMu   sync.Mutex
+	lastRunnerOfflineNotify time.Time
 
 	wakeCh chan string
 	wakeMu sync.Mutex
@@ -140,6 +150,17 @@ func (e *Engine) WithNotifier(n EventNotifier) *Engine {
 func (e *Engine) WithSettingsProvider(p SettingsProvider) *Engine {
 	e.settings = p
 	return e
+}
+
+// WithRunnerMonitor attaches a cached live runner topology monitor for adaptive backpressure.
+func (e *Engine) WithRunnerMonitor(m RunnerSnapshotProvider) *Engine {
+	e.runnerMon = m
+	return e
+}
+
+// RunnerMonitor returns the attached runner topology monitor, if configured.
+func (e *Engine) RunnerMonitor() RunnerSnapshotProvider {
+	return e.runnerMon
 }
 
 // WithOnReconciled registers an optional callback invoked after a repository reconciliation

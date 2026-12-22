@@ -12,58 +12,62 @@ import (
 
 // PolicyPatch describes partial updates applied to GlobalPolicy via read-modify-write CAS.
 type PolicyPatch struct {
-	Enabled                   *bool
-	DryRun                    *bool
-	EnrollmentMode            *string
-	MergeMethod               *string
-	UpdateStyle               *string
-	DeleteBranchAfterMerge    *string
-	OnActivePush              *string
-	CIQueueWaitTimeoutMin     *int
-	CIEarlyFailFast           *bool
-	CIFlakyRetryMax           *int
-	CIFlakyRetryMaxFailedJobs *int
-	CIFlakyRetryJobPatterns   *[]string
-	CancelSupersededMainCI    *bool
-	CancelQueuedPRCI          *bool
-	BatchEnabled              *bool
-	BatchMaxSize              *int
-	BatchMinWaitSec           *int
-	BatchFallbackStrategy     *string
-	BatchCommitStyle          *string
-	SpeculativeDepth          *int
-	Naming                    *generated.NamingTemplates
-	RepoAllowlist             *[]string
-	RepoDenylist              *[]string
+	Enabled                            *bool
+	DryRun                             *bool
+	EnrollmentMode                     *string
+	MergeMethod                        *string
+	UpdateStyle                        *string
+	DeleteBranchAfterMerge             *string
+	OnActivePush                       *string
+	CIQueueWaitTimeoutMin              *int
+	CIEarlyFailFast                    *bool
+	CIFlakyRetryMax                    *int
+	CIFlakyRetryMaxFailedJobs          *int
+	CIFlakyRetryJobPatterns            *[]string
+	CancelSupersededMainCI             *bool
+	CancelQueuedPRCI                   *bool
+	BatchEnabled                       *bool
+	BatchMaxSize                       *int
+	BatchMinWaitSec                    *int
+	BatchFallbackStrategy              *string
+	BatchCommitStyle                   *string
+	SpeculativeDepth                   *int
+	RunnerBackpressureEnabled          *bool
+	RunnerBackpressureWaitingThreshold *int
+	Naming                             *generated.NamingTemplates
+	RepoAllowlist                      *[]string
+	RepoDenylist                       *[]string
 }
 
 // RepoOverridePatch describes partial updates applied to a repository policy override.
 type RepoOverridePatch struct {
-	Paused                    *bool
-	DryRun                    *bool
-	EnrollmentMode            *string
-	MergeMethod               *string
-	UpdateStyle               *string
-	DeleteBranchAfterMerge    *string
-	RequiredChecksMode        *string
-	ExplicitRequiredChecks    *[]string
-	OnActivePush              *string
-	CITimeoutMin              *int
-	CIQueueWaitTimeoutMin     *int
-	CIEarlyFailFast           *bool
-	CIFlakyRetryMax           *int
-	CIFlakyRetryMaxFailedJobs *int
-	CIFlakyRetryJobPatterns   *[]string
-	CancelSupersededMainCI    *bool
-	CancelQueuedPRCI          *bool
-	SupersededMainWorkflows   *[]string
-	BatchEnabled              *bool
-	BatchMaxSize              *int
-	BatchMinWaitSec           *int
-	BatchFallbackStrategy     *string
-	BatchCommitStyle          *string
-	SpeculativeDepth          *int
-	Naming                    *generated.NamingTemplates
+	Paused                             *bool
+	DryRun                             *bool
+	EnrollmentMode                     *string
+	MergeMethod                        *string
+	UpdateStyle                        *string
+	DeleteBranchAfterMerge             *string
+	RequiredChecksMode                 *string
+	ExplicitRequiredChecks             *[]string
+	OnActivePush                       *string
+	CITimeoutMin                       *int
+	CIQueueWaitTimeoutMin              *int
+	CIEarlyFailFast                    *bool
+	CIFlakyRetryMax                    *int
+	CIFlakyRetryMaxFailedJobs          *int
+	CIFlakyRetryJobPatterns            *[]string
+	CancelSupersededMainCI             *bool
+	CancelQueuedPRCI                   *bool
+	SupersededMainWorkflows            *[]string
+	BatchEnabled                       *bool
+	BatchMaxSize                       *int
+	BatchMinWaitSec                    *int
+	BatchFallbackStrategy              *string
+	BatchCommitStyle                   *string
+	SpeculativeDepth                   *int
+	RunnerBackpressureEnabled          *bool
+	RunnerBackpressureWaitingThreshold *int
+	Naming                             *generated.NamingTemplates
 }
 
 // PatchGlobalPolicy fetches the current GlobalPolicy, applies non-nil fields from patch,
@@ -150,6 +154,8 @@ func applyGlobalPolicyBatchPatch(cur *generated.GlobalPolicy, patch PolicyPatch)
 		v := *patch.SpeculativeDepth
 		cur.SpeculativeDepth = &v
 	}
+	copyPtr(&cur.RunnerBackpressureEnabled, patch.RunnerBackpressureEnabled)
+	copyPtr(&cur.RunnerBackpressureWaitingThreshold, patch.RunnerBackpressureWaitingThreshold)
 	mergeNamingTemplatesDTO(&cur.Naming, patch.Naming)
 	if patch.RepoAllowlist != nil {
 		cur.RepoAllowlist = append([]string(nil), (*patch.RepoAllowlist)...)
@@ -223,5 +229,7 @@ func applyRepoOverrideBatchPatch(cur *generated.RepoOverride, patch RepoOverride
 	copyPtr(&cur.BatchFallbackStrategy, patch.BatchFallbackStrategy)
 	copyPtr(&cur.BatchCommitStyle, patch.BatchCommitStyle)
 	copyPtr(&cur.SpeculativeDepth, patch.SpeculativeDepth)
+	copyPtr(&cur.RunnerBackpressureEnabled, patch.RunnerBackpressureEnabled)
+	copyPtr(&cur.RunnerBackpressureWaitingThreshold, patch.RunnerBackpressureWaitingThreshold)
 	mergeNamingTemplatesDTO(&cur.Naming, patch.Naming)
 }

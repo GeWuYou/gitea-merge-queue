@@ -125,6 +125,10 @@
       "cli": "pools list",
       "mcp": "mq_list_pools"
     },
+    "listRunners": {
+      "cli": "runners list",
+      "mcp": "mq_list_runners"
+    },
     "listSecurityAuditLogs": {
       "cli": "audit list",
       "mcp": "mq_list_audit_logs"

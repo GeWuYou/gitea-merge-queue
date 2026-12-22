@@ -83,6 +83,13 @@ func (c *Client) Overview(ctx context.Context) (generated.OverviewResponse, erro
 	return out, err
 }
 
+// ListRunners returns the cached live Forge Actions runner topology and job backlog snapshot.
+func (c *Client) ListRunners(ctx context.Context) (generated.RunnerTopologyResponse, error) {
+	var out generated.RunnerTopologyResponse
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/runners", nil, &out)
+	return out, err
+}
+
 // Analytics returns queue throughput, latency, and outcome analytics.
 func (c *Client) Analytics(ctx context.Context, window, repo string) (generated.AnalyticsResponse, error) {
 	q := url.Values{}

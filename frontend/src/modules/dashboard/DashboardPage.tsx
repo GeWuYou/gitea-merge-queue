@@ -13,6 +13,7 @@ import { EnginePulseCard } from './EnginePulseCard'
 import { LiveQueuePreviewCard } from './LiveQueuePreviewCard'
 import { PlatformImpactCard } from './PlatformImpactCard'
 import { RepoImpactCard } from './RepoImpactCard'
+import { RunnerPulseCard } from './RunnerPulseCard'
 import { ThroughputTrendCard } from './ThroughputTrendCard'
 import { getEventMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
@@ -75,11 +76,17 @@ export function DashboardPage() {
     queryFn: api.getSystemUpdate,
     staleTime: 60_000,
   })
+  const { data: runnersData, isLoading: loadingRunners } = useQuery({
+    queryKey: ['runners'],
+    queryFn: api.listRunners,
+    refetchInterval: analyticsPollMs,
+  })
 
   const refreshAll = () => {
     void qc.invalidateQueries({ queryKey: ['overview'] })
     void qc.invalidateQueries({ queryKey: ['analytics'] })
     void qc.invalidateQueries({ queryKey: ['queues'] })
+    void qc.invalidateQueries({ queryKey: ['runners'] })
     void qc.invalidateQueries({ queryKey: ['dashboard-recent-events'] })
   }
 
@@ -342,6 +349,8 @@ export function DashboardPage() {
               })}
             </div>
           </DomainCard>
+
+          <RunnerPulseCard topology={runnersData} isLoading={loadingRunners} />
 
           <EnginePulseCard
             overview={overview}

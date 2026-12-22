@@ -23,6 +23,7 @@ const (
 	NotifyEventBatchFallback         = "batch_fallback"
 	NotifyEventWebhookSignatureError = "webhook_signature_error"
 	NotifyEventUpdateAvailable       = "update_available"
+	NotifyEventRunnerOffline         = "runner_offline"
 )
 
 // SystemSettings holds instance-wide dynamic runtime settings persisted in SQLite.
@@ -78,6 +79,7 @@ func DefaultSystemSettings() SystemSettings {
 			NotifyEventBatchFallback,
 			NotifyEventWebhookSignatureError,
 			NotifyEventUpdateAvailable,
+			NotifyEventRunnerOffline,
 		},
 	}
 }
@@ -192,7 +194,7 @@ func validateNotifySettings(norm SystemSettings) error {
 	}
 	for _, ev := range norm.NotifyEvents {
 		switch ev {
-		case NotifyEventPREjected, NotifyEventBatchFallback, NotifyEventWebhookSignatureError, NotifyEventUpdateAvailable:
+		case NotifyEventPREjected, NotifyEventBatchFallback, NotifyEventWebhookSignatureError, NotifyEventUpdateAvailable, NotifyEventRunnerOffline:
 		default:
 			return fmt.Errorf("%w: unsupported notify_events value %q", ErrInvalidPolicy, ev)
 		}

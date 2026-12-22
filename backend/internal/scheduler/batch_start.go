@@ -33,6 +33,9 @@ func (e *Engine) tryStartBatch(
 	if chosenBase == "" {
 		return false
 	}
+	if e.shouldPauseForOfflineRunners(eff, fullName) {
+		return true
+	}
 
 	now := e.now()
 	if retryWait := e.batchRetryBackoffRemaining(fullName, chosenBase, now); retryWait > 0 {

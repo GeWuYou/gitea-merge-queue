@@ -113,6 +113,23 @@ export function RepoOverrideRow({
             {t.policies.badgeSpeculativeDepth.replace('{value}', String(ov.speculative_depth))}
           </Badge>
         )}
+        {ov.runner_backpressure_enabled !== null && ov.runner_backpressure_enabled !== undefined && (
+          <Badge variant={ov.runner_backpressure_enabled ? 'warning' : 'neutral'}>
+            {t.policies.badgeRunnerBackpressureEnabled.replace(
+              '{value}',
+              ov.runner_backpressure_enabled ? t.policies.optionTrue : t.policies.optionFalse,
+            )}
+          </Badge>
+        )}
+        {ov.runner_backpressure_waiting_threshold !== null &&
+          ov.runner_backpressure_waiting_threshold !== undefined && (
+            <Badge variant="neutral">
+              {t.policies.badgeRunnerBackpressureThreshold.replace(
+                '{value}',
+                String(ov.runner_backpressure_waiting_threshold),
+              )}
+            </Badge>
+          )}
         {ov.pr_status_comment_enabled !== null && ov.pr_status_comment_enabled !== undefined && (
           <Badge variant={ov.pr_status_comment_enabled ? 'info' : 'neutral'}>
             {t.policies.badgePRStatusComment.replace(

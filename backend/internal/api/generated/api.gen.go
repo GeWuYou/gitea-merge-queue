@@ -579,6 +579,7 @@ func (e NamingSource) Valid() bool {
 const (
 	BatchFallback         NotifyEventType = "batch_fallback"
 	PrEjected             NotifyEventType = "pr_ejected"
+	RunnerOffline         NotifyEventType = "runner_offline"
 	UpdateAvailable       NotifyEventType = "update_available"
 	WebhookSignatureError NotifyEventType = "webhook_signature_error"
 )
@@ -589,6 +590,8 @@ func (e NotifyEventType) Valid() bool {
 	case BatchFallback:
 		return true
 	case PrEjected:
+		return true
+	case RunnerOffline:
 		return true
 	case UpdateAvailable:
 		return true
@@ -758,6 +761,30 @@ func (e RegistryStatus) Valid() bool {
 	case Frozen:
 		return true
 	case Reserved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerProbeScope.
+const (
+	RunnerProbeScopeAdmin        RunnerProbeScope = "admin"
+	RunnerProbeScopeOrgRepo      RunnerProbeScope = "org_repo"
+	RunnerProbeScopeRepoJobsOnly RunnerProbeScope = "repo_jobs_only"
+	RunnerProbeScopeUnavailable  RunnerProbeScope = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the RunnerProbeScope enum.
+func (e RunnerProbeScope) Valid() bool {
+	switch e {
+	case RunnerProbeScopeAdmin:
+		return true
+	case RunnerProbeScopeOrgRepo:
+		return true
+	case RunnerProbeScopeRepoJobsOnly:
+		return true
+	case RunnerProbeScopeUnavailable:
 		return true
 	default:
 		return false
@@ -1470,10 +1497,11 @@ type DiagnosticBriefResponse struct {
 	Recommendations  []DiagnosticRecommendation `json:"recommendations"`
 
 	// RepoWebhookEvidence Historical webhook acceptance observed by MergeRail. Check Forge delivery history for the current hook configuration and test delivery.
-	RepoWebhookEvidence *RepoWebhookEvidence `json:"repo_webhook_evidence,omitempty"`
-	Repos               []RepoDiagnostic     `json:"repos"`
-	Version             string               `json:"version"`
-	Window              string               `json:"window"`
+	RepoWebhookEvidence *RepoWebhookEvidence    `json:"repo_webhook_evidence,omitempty"`
+	Repos               []RepoDiagnostic        `json:"repos"`
+	RunnerTopology      *RunnerTopologyResponse `json:"runner_topology,omitempty"`
+	Version             string                  `json:"version"`
+	Window              string                  `json:"window"`
 }
 
 // DiagnosticID Canonical lowercase RFC 9562 UUIDv7 diagnostic and request correlation identifier.
@@ -1561,6 +1589,22 @@ type ForgeProbeResponse struct {
 	Ok        bool    `json:"ok"`
 }
 
+// ForgeRunnerView defines model for ForgeRunnerView.
+type ForgeRunnerView struct {
+	Busy         bool       `json:"busy"`
+	Ephemeral    bool       `json:"ephemeral"`
+	ID           int64      `json:"id"`
+	Labels       []string   `json:"labels"`
+	LastOnline   *time.Time `json:"last_online,omitempty"`
+	Name         string     `json:"name"`
+	ObservedOnly bool       `json:"observed_only"`
+	Online       bool       `json:"online"`
+	Scope        string     `json:"scope"`
+	Stale        bool       `json:"stale"`
+	Status       string     `json:"status"`
+	Version      *string    `json:"version,omitempty"`
+}
+
 // FrozenIdentifierEntry defines model for FrozenIdentifierEntry.
 type FrozenIdentifierEntry struct {
 	Description string `json:"description"`
@@ -1570,42 +1614,44 @@ type FrozenIdentifierEntry struct {
 
 // GlobalPolicy defines model for GlobalPolicy.
 type GlobalPolicy struct {
-	BatchCommitStyle          *GlobalPolicyBatchCommitStyle      `json:"batch_commit_style,omitempty"`
-	BatchEnabled              *bool                              `json:"batch_enabled,omitempty"`
-	BatchFallbackStrategy     *GlobalPolicyBatchFallbackStrategy `json:"batch_fallback_strategy,omitempty"`
-	BatchMaxSize              *int                               `json:"batch_max_size,omitempty"`
-	BatchMinWaitSec           *int                               `json:"batch_min_wait_sec,omitempty"`
-	CancelQueuedPrCi          *bool                              `json:"cancel_queued_pr_ci,omitempty"`
-	CancelSupersededMainCi    bool                               `json:"cancel_superseded_main_ci"`
-	CiAppearTimeoutSec        int                                `json:"ci_appear_timeout_sec"`
-	CiEarlyFailFast           *bool                              `json:"ci_early_fail_fast,omitempty"`
-	CiFlakyRetryJobPatterns   *[]string                          `json:"ci_flaky_retry_job_patterns,omitempty"`
-	CiFlakyRetryMax           *int                               `json:"ci_flaky_retry_max,omitempty"`
-	CiFlakyRetryMaxFailedJobs *int                               `json:"ci_flaky_retry_max_failed_jobs,omitempty"`
-	CiQueueWaitTimeoutMin     *int                               `json:"ci_queue_wait_timeout_min,omitempty"`
-	CiTimeoutMin              int                                `json:"ci_timeout_min"`
-	DeleteBranchAfterMerge    GlobalPolicyDeleteBranchAfterMerge `json:"delete_branch_after_merge"`
-	DryRun                    bool                               `json:"dry_run"`
-	Enabled                   bool                               `json:"enabled"`
-	EnrollmentMode            EnrollmentMode                     `json:"enrollment_mode"`
-	ExplicitRequiredChecks    *[]string                          `json:"explicit_required_checks,omitempty"`
-	HoldLabels                []string                           `json:"hold_labels"`
-	Labels                    LabelConfig                        `json:"labels"`
-	MaxActivePushRetries      int                                `json:"max_active_push_retries"`
-	MergeMethod               GlobalPolicyMergeMethod            `json:"merge_method"`
-	Naming                    *NamingTemplates                   `json:"naming,omitempty"`
-	OnActivePush              GlobalPolicyOnActivePush           `json:"on_active_push"`
-	PrStatusCommentEnabled    *bool                              `json:"pr_status_comment_enabled,omitempty"`
-	PriorityWeights           map[string]int                     `json:"priority_weights"`
-	ReconcileActiveSec        int                                `json:"reconcile_active_sec"`
-	ReconcileIdleSec          int                                `json:"reconcile_idle_sec"`
-	RepoAllowlist             []string                           `json:"repo_allowlist"`
-	RepoDenylist              []string                           `json:"repo_denylist"`
-	RequiredChecksMode        GlobalPolicyRequiredChecksMode     `json:"required_checks_mode"`
-	SpeculativeDepth          *int                               `json:"speculative_depth,omitempty"`
-	SupersededMainWorkflows   []string                           `json:"superseded_main_workflows"`
-	UpdateStyle               GlobalPolicyUpdateStyle            `json:"update_style"`
-	Version                   int                                `json:"version"`
+	BatchCommitStyle                   *GlobalPolicyBatchCommitStyle      `json:"batch_commit_style,omitempty"`
+	BatchEnabled                       *bool                              `json:"batch_enabled,omitempty"`
+	BatchFallbackStrategy              *GlobalPolicyBatchFallbackStrategy `json:"batch_fallback_strategy,omitempty"`
+	BatchMaxSize                       *int                               `json:"batch_max_size,omitempty"`
+	BatchMinWaitSec                    *int                               `json:"batch_min_wait_sec,omitempty"`
+	CancelQueuedPrCi                   *bool                              `json:"cancel_queued_pr_ci,omitempty"`
+	CancelSupersededMainCi             bool                               `json:"cancel_superseded_main_ci"`
+	CiAppearTimeoutSec                 int                                `json:"ci_appear_timeout_sec"`
+	CiEarlyFailFast                    *bool                              `json:"ci_early_fail_fast,omitempty"`
+	CiFlakyRetryJobPatterns            *[]string                          `json:"ci_flaky_retry_job_patterns,omitempty"`
+	CiFlakyRetryMax                    *int                               `json:"ci_flaky_retry_max,omitempty"`
+	CiFlakyRetryMaxFailedJobs          *int                               `json:"ci_flaky_retry_max_failed_jobs,omitempty"`
+	CiQueueWaitTimeoutMin              *int                               `json:"ci_queue_wait_timeout_min,omitempty"`
+	CiTimeoutMin                       int                                `json:"ci_timeout_min"`
+	DeleteBranchAfterMerge             GlobalPolicyDeleteBranchAfterMerge `json:"delete_branch_after_merge"`
+	DryRun                             bool                               `json:"dry_run"`
+	Enabled                            bool                               `json:"enabled"`
+	EnrollmentMode                     EnrollmentMode                     `json:"enrollment_mode"`
+	ExplicitRequiredChecks             *[]string                          `json:"explicit_required_checks,omitempty"`
+	HoldLabels                         []string                           `json:"hold_labels"`
+	Labels                             LabelConfig                        `json:"labels"`
+	MaxActivePushRetries               int                                `json:"max_active_push_retries"`
+	MergeMethod                        GlobalPolicyMergeMethod            `json:"merge_method"`
+	Naming                             *NamingTemplates                   `json:"naming,omitempty"`
+	OnActivePush                       GlobalPolicyOnActivePush           `json:"on_active_push"`
+	PrStatusCommentEnabled             *bool                              `json:"pr_status_comment_enabled,omitempty"`
+	PriorityWeights                    map[string]int                     `json:"priority_weights"`
+	ReconcileActiveSec                 int                                `json:"reconcile_active_sec"`
+	ReconcileIdleSec                   int                                `json:"reconcile_idle_sec"`
+	RepoAllowlist                      []string                           `json:"repo_allowlist"`
+	RepoDenylist                       []string                           `json:"repo_denylist"`
+	RequiredChecksMode                 GlobalPolicyRequiredChecksMode     `json:"required_checks_mode"`
+	RunnerBackpressureEnabled          *bool                              `json:"runner_backpressure_enabled,omitempty"`
+	RunnerBackpressureWaitingThreshold *int                               `json:"runner_backpressure_waiting_threshold,omitempty"`
+	SpeculativeDepth                   *int                               `json:"speculative_depth,omitempty"`
+	SupersededMainWorkflows            []string                           `json:"superseded_main_workflows"`
+	UpdateStyle                        GlobalPolicyUpdateStyle            `json:"update_style"`
+	Version                            int                                `json:"version"`
 }
 
 // GlobalPolicyBatchCommitStyle defines model for GlobalPolicy.BatchCommitStyle.
@@ -2137,34 +2183,36 @@ type RepoDiagnosticsListResponse struct {
 
 // RepoOverride defines model for RepoOverride.
 type RepoOverride struct {
-	BatchCommitStyle          *string          `json:"batch_commit_style,omitempty"`
-	BatchEnabled              *bool            `json:"batch_enabled"`
-	BatchFallbackStrategy     *string          `json:"batch_fallback_strategy,omitempty"`
-	BatchMaxSize              *int             `json:"batch_max_size"`
-	BatchMinWaitSec           *int             `json:"batch_min_wait_sec"`
-	CancelQueuedPrCi          *bool            `json:"cancel_queued_pr_ci"`
-	CancelSupersededMainCi    *bool            `json:"cancel_superseded_main_ci"`
-	CiEarlyFailFast           *bool            `json:"ci_early_fail_fast"`
-	CiFlakyRetryJobPatterns   *[]string        `json:"ci_flaky_retry_job_patterns,omitempty"`
-	CiFlakyRetryMax           *int             `json:"ci_flaky_retry_max"`
-	CiFlakyRetryMaxFailedJobs *int             `json:"ci_flaky_retry_max_failed_jobs"`
-	CiQueueWaitTimeoutMin     *int             `json:"ci_queue_wait_timeout_min"`
-	CiTimeoutMin              *int             `json:"ci_timeout_min"`
-	DeleteBranchAfterMerge    *string          `json:"delete_branch_after_merge,omitempty"`
-	DryRun                    *bool            `json:"dry_run"`
-	EnrollmentMode            *string          `json:"enrollment_mode,omitempty"`
-	ExplicitRequiredChecks    *[]string        `json:"explicit_required_checks,omitempty"`
-	MergeMethod               *string          `json:"merge_method,omitempty"`
-	Naming                    *NamingTemplates `json:"naming,omitempty"`
-	OnActivePush              *string          `json:"on_active_push,omitempty"`
-	Paused                    bool             `json:"paused"`
-	PrStatusCommentEnabled    *bool            `json:"pr_status_comment_enabled"`
-	RepoFullName              string           `json:"repo_full_name"`
-	RequiredChecksMode        *string          `json:"required_checks_mode,omitempty"`
-	SpeculativeDepth          *int             `json:"speculative_depth"`
-	SupersededMainWorkflows   *[]string        `json:"superseded_main_workflows,omitempty"`
-	UpdateStyle               *string          `json:"update_style,omitempty"`
-	UpdatedAt                 *time.Time       `json:"updated_at,omitempty"`
+	BatchCommitStyle                   *string          `json:"batch_commit_style,omitempty"`
+	BatchEnabled                       *bool            `json:"batch_enabled"`
+	BatchFallbackStrategy              *string          `json:"batch_fallback_strategy,omitempty"`
+	BatchMaxSize                       *int             `json:"batch_max_size"`
+	BatchMinWaitSec                    *int             `json:"batch_min_wait_sec"`
+	CancelQueuedPrCi                   *bool            `json:"cancel_queued_pr_ci"`
+	CancelSupersededMainCi             *bool            `json:"cancel_superseded_main_ci"`
+	CiEarlyFailFast                    *bool            `json:"ci_early_fail_fast"`
+	CiFlakyRetryJobPatterns            *[]string        `json:"ci_flaky_retry_job_patterns,omitempty"`
+	CiFlakyRetryMax                    *int             `json:"ci_flaky_retry_max"`
+	CiFlakyRetryMaxFailedJobs          *int             `json:"ci_flaky_retry_max_failed_jobs"`
+	CiQueueWaitTimeoutMin              *int             `json:"ci_queue_wait_timeout_min"`
+	CiTimeoutMin                       *int             `json:"ci_timeout_min"`
+	DeleteBranchAfterMerge             *string          `json:"delete_branch_after_merge,omitempty"`
+	DryRun                             *bool            `json:"dry_run"`
+	EnrollmentMode                     *string          `json:"enrollment_mode,omitempty"`
+	ExplicitRequiredChecks             *[]string        `json:"explicit_required_checks,omitempty"`
+	MergeMethod                        *string          `json:"merge_method,omitempty"`
+	Naming                             *NamingTemplates `json:"naming,omitempty"`
+	OnActivePush                       *string          `json:"on_active_push,omitempty"`
+	Paused                             bool             `json:"paused"`
+	PrStatusCommentEnabled             *bool            `json:"pr_status_comment_enabled"`
+	RepoFullName                       string           `json:"repo_full_name"`
+	RequiredChecksMode                 *string          `json:"required_checks_mode,omitempty"`
+	RunnerBackpressureEnabled          *bool            `json:"runner_backpressure_enabled"`
+	RunnerBackpressureWaitingThreshold *int             `json:"runner_backpressure_waiting_threshold"`
+	SpeculativeDepth                   *int             `json:"speculative_depth"`
+	SupersededMainWorkflows            *[]string        `json:"superseded_main_workflows,omitempty"`
+	UpdateStyle                        *string          `json:"update_style,omitempty"`
+	UpdatedAt                          *time.Time       `json:"updated_at,omitempty"`
 }
 
 // RepoOverrideListResponse defines model for RepoOverrideListResponse.
@@ -2211,6 +2259,16 @@ type ResolvedNamingSlot struct {
 // ResourceID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
 type ResourceID = string
 
+// RunnerLabelBacklog defines model for RunnerLabelBacklog.
+type RunnerLabelBacklog struct {
+	BusyRunners   int    `json:"busy_runners"`
+	Label         string `json:"label"`
+	MaxWaitSec    int    `json:"max_wait_sec"`
+	OnlineRunners int    `json:"online_runners"`
+	RunningJobs   int    `json:"running_jobs"`
+	WaitingJobs   int    `json:"waiting_jobs"`
+}
+
 // RunnerPool defines model for RunnerPool.
 type RunnerPool struct {
 	Enabled      bool       `json:"enabled"`
@@ -2223,6 +2281,32 @@ type RunnerPool struct {
 // RunnerPoolListResponse defines model for RunnerPoolListResponse.
 type RunnerPoolListResponse struct {
 	Pools []RunnerPool `json:"pools"`
+}
+
+// RunnerProbeScope defines model for RunnerProbeScope.
+type RunnerProbeScope string
+
+// RunnerRepoBacklog defines model for RunnerRepoBacklog.
+type RunnerRepoBacklog struct {
+	MaxWaitSec   int    `json:"max_wait_sec"`
+	RepoFullName string `json:"repo_full_name"`
+	RunningJobs  int    `json:"running_jobs"`
+	WaitingJobs  int    `json:"waiting_jobs"`
+}
+
+// RunnerTopologyResponse defines model for RunnerTopologyResponse.
+type RunnerTopologyResponse struct {
+	LabelBacklogs    []RunnerLabelBacklog `json:"label_backlogs"`
+	MaxWaitSec       int                  `json:"max_wait_sec"`
+	ObservedAt       time.Time            `json:"observed_at"`
+	OfflineCount     int                  `json:"offline_count"`
+	OnlineCount      int                  `json:"online_count"`
+	ProbeScope       RunnerProbeScope     `json:"probe_scope"`
+	RepoBacklogs     []RunnerRepoBacklog  `json:"repo_backlogs"`
+	Runners          []ForgeRunnerView    `json:"runners"`
+	RunningJobsTotal int                  `json:"running_jobs_total"`
+	StaleCount       int                  `json:"stale_count"`
+	WaitingJobsTotal int                  `json:"waiting_jobs_total"`
 }
 
 // SecurityAuditActorType defines model for SecurityAuditActorType.
@@ -2805,6 +2889,9 @@ type ServerInterface interface {
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// ListRunners Cached live Forge Actions runner topology, label backlogs, and repository queue pressure
+	// (GET /api/v1/runners)
+	ListRunners(c *gin.Context)
 	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
 	// (GET /api/v1/system/settings)
 	GetSystemSettings(c *gin.Context)
@@ -4403,6 +4490,19 @@ func (siw *ServerInterfaceWrapper) SyncRepoLabels(c *gin.Context) {
 	siw.Handler.SyncRepoLabels(c, owner, repo)
 }
 
+// ListRunners operation middleware
+func (siw *ServerInterfaceWrapper) ListRunners(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListRunners(c)
+}
+
 // GetSystemSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetSystemSettings(c *gin.Context) {
 
@@ -4613,6 +4713,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/users", wrapper.ListUsers)
 	router.PATCH(options.BaseURL+"/api/v1/users/:id", wrapper.UpdateUser)
 	router.GET(options.BaseURL+"/api/v1/overview", wrapper.GetOverview)
+	router.GET(options.BaseURL+"/api/v1/runners", wrapper.ListRunners)
 	router.GET(options.BaseURL+"/api/v1/analytics", wrapper.GetAnalytics)
 	router.GET(options.BaseURL+"/api/v1/queues", wrapper.ListQueues)
 	router.GET(options.BaseURL+"/api/v1/queues/history", wrapper.ListQueueHistory)
@@ -6451,6 +6552,27 @@ func (response SyncRepoLabels200JSONResponse) VisitSyncRepoLabelsResponse(w http
 	return err
 }
 
+type ListRunnersRequestObject struct {
+}
+
+type ListRunnersResponseObject interface {
+	VisitListRunnersResponse(w http.ResponseWriter) error
+}
+
+type ListRunners200JSONResponse RunnerTopologyResponse
+
+func (response ListRunners200JSONResponse) VisitListRunnersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSystemSettingsRequestObject struct {
 }
 
@@ -7036,6 +7158,9 @@ type StrictServerInterface interface {
 	// SyncRepoLabels Ensure standard merge queue labels exist on the repository
 	// (POST /api/v1/repos/{owner}/{repo}/sync-labels)
 	SyncRepoLabels(ctx context.Context, request SyncRepoLabelsRequestObject) (SyncRepoLabelsResponseObject, error)
+	// ListRunners Cached live Forge Actions runner topology, label backlogs, and repository queue pressure
+	// (GET /api/v1/runners)
+	ListRunners(ctx context.Context, request ListRunnersRequestObject) (ListRunnersResponseObject, error)
 	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
 	// (GET /api/v1/system/settings)
 	GetSystemSettings(ctx context.Context, request GetSystemSettingsRequestObject) (GetSystemSettingsResponseObject, error)
@@ -8962,6 +9087,30 @@ func (sh *strictHandler) SyncRepoLabels(ctx *gin.Context, owner OwnerParam, repo
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(SyncRepoLabelsResponseObject); ok {
 		if err := validResponse.VisitSyncRepoLabelsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRunners operation middleware
+func (sh *strictHandler) ListRunners(ctx *gin.Context) {
+	var request ListRunnersRequestObject
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ListRunners(ctx, request.(ListRunnersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRunners")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListRunnersResponseObject); ok {
+		if err := validResponse.VisitListRunnersResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

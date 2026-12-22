@@ -12,6 +12,7 @@ export const ALL_NOTIFY_EVENTS: readonly NotifyEventType[] = [
   'batch_fallback',
   'webhook_signature_error',
   'update_available',
+  'runner_offline',
 ]
 
 export function SettingsNotifySection({

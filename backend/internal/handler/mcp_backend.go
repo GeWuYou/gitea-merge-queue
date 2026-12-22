@@ -51,6 +51,17 @@ func (b *mcpBackend) Overview(ctx context.Context) (generated.OverviewResponse, 
 	return generated.OverviewResponse{}, fmt.Errorf("unexpected response type %T", resp)
 }
 
+func (b *mcpBackend) ListRunners(ctx context.Context) (generated.RunnerTopologyResponse, error) {
+	resp, err := b.srv.ListRunners(ctx, generated.ListRunnersRequestObject{})
+	if err != nil {
+		return generated.RunnerTopologyResponse{}, formatMCPBackendErr(err)
+	}
+	if ok, isOK := resp.(generated.ListRunners200JSONResponse); isOK {
+		return generated.RunnerTopologyResponse(ok), nil
+	}
+	return generated.RunnerTopologyResponse{}, fmt.Errorf("unexpected response type %T", resp)
+}
+
 func (b *mcpBackend) Analytics(ctx context.Context, window, repo string) (generated.AnalyticsResponse, error) {
 	var params generated.GetAnalyticsParams
 	if w := strings.TrimSpace(window); w != "" {

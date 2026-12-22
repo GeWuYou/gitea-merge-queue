@@ -86,6 +86,9 @@ func assertMCPBackendPoolsAndReconcile(actCtx context.Context, t *testing.T, bac
 	if res, err := backend.ReconcileAll(actCtx); err != nil || !res.Ok {
 		t.Fatalf("ReconcileAll: %+v err=%v", res, err)
 	}
+	if topo, err := backend.ListRunners(actCtx); err != nil || topo.ProbeScope == "" {
+		t.Fatalf("ListRunners: %+v err=%v", topo, err)
+	}
 }
 
 func assertMCPBackendAccessMethods(actCtx context.Context, t *testing.T, backend mcpserver.Backend) {

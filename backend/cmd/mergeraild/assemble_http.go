@@ -19,6 +19,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/realtime"
 	"github.com/GeWuYou/mergerail/internal/router"
+	"github.com/GeWuYou/mergerail/internal/runnermon"
 	"github.com/GeWuYou/mergerail/internal/scheduler"
 	"github.com/GeWuYou/mergerail/internal/settings"
 	"github.com/GeWuYou/mergerail/internal/store"
@@ -32,6 +33,7 @@ func assembleHTTP(
 	st store.Store,
 	pm *policy.Manager,
 	eng *scheduler.Engine,
+	runnerMon *runnermon.Monitor,
 	settingsMgr *settings.Manager,
 	notifier *notify.WebhookNotifier,
 	rtBroker *realtime.Broker,
@@ -51,6 +53,7 @@ func assembleHTTP(
 		WithSettingsManager(settingsMgr).
 		WithNotifier(notifier).
 		WithRealtimeBroker(rtBroker).
+		WithRunnerMonitor(runnerMon).
 		WithRuntimeInfo(handler.RuntimeInfo{
 			PublicURL:        cfg.PublicURL,
 			ForgeURL:         cfg.ForgeURL,
@@ -66,7 +69,7 @@ func assembleHTTP(
 	if cfg.WebEnabled {
 		webHandler = webui.NewHandler()
 	}
-	metricsHandler := metrics.NewHandler(version, cfg.ForgeType, st, pm, eng)
+	metricsHandler := metrics.NewHandler(version, cfg.ForgeType, st, pm, eng, runnerMon)
 	mcpSrv := mcpserver.New(handler.NewMCPBackend(apiSrv), version)
 	mcpHandler := mcphttp.NewHandler(mcpSrv, apiSrv.AuthService(), logger)
 	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{

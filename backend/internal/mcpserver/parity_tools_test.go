@@ -39,6 +39,16 @@ func newParityToolsAPIServer() *httptest.Server {
 		"GET /api/v1/policies/pools": func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(generated.RunnerPoolListResponse{Pools: []generated.RunnerPool{{Name: "gpu", MaxActive: 2, Enabled: true}}})
 		},
+		"GET /api/v1/runners": func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(generated.RunnerTopologyResponse{
+				ProbeScope:       generated.RunnerProbeScopeAdmin,
+				OnlineCount:      2,
+				WaitingJobsTotal: 1,
+				Runners:          []generated.ForgeRunnerView{{ID: 1, Name: "linux-1", Scope: "admin", Labels: []string{"ci-general"}, Status: "online", Online: true}},
+				LabelBacklogs:    []generated.RunnerLabelBacklog{{Label: "ci-general", OnlineRunners: 2, WaitingJobs: 1}},
+				RepoBacklogs:     []generated.RunnerRepoBacklog{{RepoFullName: "acme/app", WaitingJobs: 1}},
+			})
+		},
 		"PUT /api/v1/policies/pools/gpu": func(w http.ResponseWriter, r *http.Request) {
 			var p generated.RunnerPool
 			_ = json.NewDecoder(r.Body).Decode(&p)
@@ -144,6 +154,7 @@ func TestMCPServerParityToolsEndToEnd(t *testing.T) {
 		{"mq_list_events", `{"cursor":"ev_cur","limit":10}`, `"total": 3`},
 		{"mq_list_audit_logs", `{"cursor":"au_cur","limit":10}`, parityTestAuditID},
 		{"mq_list_pools", `{}`, `"gpu"`},
+		{"mq_list_runners", `{}`, `"linux-1"`},
 		{"mq_upsert_pool", `{"name":"gpu","max_active":3,"repo_patterns":["acme/*"]}`, `"max_active": 3`},
 		{"mq_delete_pool", `{"name":"gpu"}`, `"pool deleted"`},
 		{"mq_reconcile_all", `{}`, `"reconciling all"`},

@@ -1,3 +1,18 @@
 {
-  "allow": []
+  "allow": [
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/system/settings",
+      "operation": "GET",
+      "reason": "Additive outbound notification event `runner_offline` added to NotifyEventType for adaptive runner backpressure.",
+      "tracking": "Phase C2 runner topology monitor & adaptive backpressure"
+    },
+    {
+      "id": "response-property-enum-value-added",
+      "path": "/api/v1/system/settings",
+      "operation": "PUT",
+      "reason": "Additive outbound notification event `runner_offline` added to NotifyEventType for adaptive runner backpressure.",
+      "tracking": "Phase C2 runner topology monitor & adaptive backpressure"
+    }
+  ]
 }
