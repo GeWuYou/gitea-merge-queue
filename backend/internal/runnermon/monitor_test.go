@@ -112,6 +112,7 @@ func TestMonitorNonAdminDegradesToRepoJobsOnlyObservedRunners(t *testing.T) {
 				"": {
 					{ID: 200, RepoFullName: "acme/app", Status: "completed", Labels: []string{"docker"}, RunnerID: 7, RunnerName: "worker-7", StartedAt: now.Add(-2 * time.Hour)},
 					{ID: 199, RepoFullName: "acme/app", Status: "completed", Labels: []string{"arm64"}, RunnerID: 8, RunnerName: "worker-8", StartedAt: now.Add(-3 * time.Hour)},
+					{ID: 198, RepoFullName: "acme/app", Status: "completed", Labels: []string{"ci-heavy"}, RunnerID: 9, RunnerName: "worker-quiet", StartedAt: now.Add(-36 * time.Hour)},
 				},
 			},
 		},
@@ -132,11 +133,14 @@ func TestMonitorNonAdminDegradesToRepoJobsOnlyObservedRunners(t *testing.T) {
 	if snap.ProbeScope != ScopeRepoJobsOnly {
 		t.Fatalf("expected scope repo_jobs_only, got %q", snap.ProbeScope)
 	}
-	if snap.OnlineCount != 2 || snap.StaleCount != 0 || len(snap.Runners) != 2 {
-		t.Fatalf("expected 2 observed online runners with 0 stale, got %+v", snap)
+	if snap.OnlineCount != 2 || snap.OfflineCount != 0 || snap.StaleCount != 0 || len(snap.Runners) != 3 {
+		t.Fatalf("expected 2 observed online + 1 unverified idle with 0 offline/stale, got %+v", snap)
 	}
 	if !snap.Runners[0].ObservedOnly || !snap.Runners[0].Busy || snap.Runners[0].ID != 7 {
 		t.Fatalf("expected busy observed runner 7 first, got %+v", snap.Runners[0])
+	}
+	if snap.Runners[2].ID != 9 || snap.Runners[2].Online || snap.Runners[2].Status != "unverified" {
+		t.Fatalf("expected quiet >24h observed runner 9 marked unverified (not offline), got %+v", snap.Runners[2])
 	}
 	if len(snap.Runners[0].Labels) != 2 {
 		t.Fatalf("expected merged labels [docker linux], got %v", snap.Runners[0].Labels)

@@ -61,7 +61,7 @@ func EvaluateChecks(
 	if err != nil {
 		return CheckEvaluation{}, fmt.Errorf("get combined status: %w", err)
 	}
-	runs, actionsErr := client.ListActionRuns(ctx, owner, repo, 30)
+	runs, actionsErr := listActionRunsCached(ctx, client, owner, repo, 30)
 	if actionsErr != nil {
 		// Actions may be disabled on some repos; commit statuses still apply.
 		runs = nil

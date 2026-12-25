@@ -309,3 +309,81 @@ func TestClientActionJobDiagnosticsAndPagination(t *testing.T) {
 		t.Fatalf("expected tail cap to keep final error marker, got suffix %q", capped[max(0, len(capped)-32):])
 	}
 }
+
+func TestParseOptionalRFC3339TreatsEpochAsZero(t *testing.T) {
+	for _, raw := range []string{"", "0001-01-01T00:00:00Z", "1970-01-01T00:00:00Z", "1970-01-01T00:00:00+00:00", "1969-12-31T23:59:59Z"} {
+		if got := parseOptionalRFC3339(raw); !got.IsZero() {
+			t.Fatalf("expected zero time for sentinel %q, got %v", raw, got)
+		}
+	}
+	valid := parseOptionalRFC3339("2026-12-23T14:00:49Z")
+	if valid.IsZero() || valid.Year() != 2026 {
+		t.Fatalf("expected valid 2026 timestamp, got %v", valid)
+	}
+}
+
+func TestListActionRunJobsDeduplicatesHistoricalAttempts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/repos/acme/app/actions/runs/88/jobs" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		jobs := []map[string]any{
+			{"id": 100, "name": "Browser acceptance (admin)", "status": "completed", "conclusion": "failure", "started_at": "2026-12-23T14:00:00Z", "completed_at": "2026-12-23T14:10:00Z"},
+			{"id": 101, "name": "Browser acceptance (layout)", "status": "queued", "conclusion": "", "started_at": "1970-01-01T00:00:00Z"},
+			{"id": 200, "name": "Browser acceptance (admin)", "status": "in_progress", "conclusion": "", "started_at": "2026-12-23T18:00:00Z"},
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"jobs": jobs})
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "test-pat", srv.Client())
+	jobs, err := c.ListActionRunJobs(context.Background(), "acme", "app", 88)
+	if err != nil {
+		t.Fatalf("ListActionRunJobs failed: %v", err)
+	}
+	if len(jobs) != 2 {
+		t.Fatalf("expected 2 deduplicated jobs, got %d: %+v", len(jobs), jobs)
+	}
+	if jobs[0].ID != 101 || !jobs[0].StartedAt.IsZero() {
+		t.Fatalf("expected queued job 101 with zero StartedAt for 1970 epoch, got %+v", jobs[0])
+	}
+	if jobs[1].ID != 200 || jobs[1].Status != "in_progress" {
+		t.Fatalf("expected latest attempt job 200 kept, got %+v", jobs[1])
+	}
+}
+
+func TestGetActionJobLogStripsPostCheckoutAndReadsLargeTail(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		var b strings.Builder
+		for i := 0; i < 6000; i++ {
+			_, _ = fmt.Fprintf(&b, "2026-12-25T10:40:00Z Compiling object %05d with lots of verbose output padding line\n", i)
+		}
+		b.WriteString("2026-12-25T10:47:40Z Running unit tests...\n")
+		b.WriteString("2026-12-25T10:47:41Z FAIL: DungeonRunSession_MaxLinesExceeded (got 1420, max 1400)\n")
+		b.WriteString("2026-12-25T10:47:42Z ##[error]Process completed with exit code 1.\n")
+		b.WriteString("2026-12-25T10:47:45Z Run Preserve tests and diagnostics\n")
+		b.WriteString("2026-12-25T10:47:46Z File upload process has finished. Finalizing the artifact upload\n")
+		b.WriteString("2026-12-25T10:47:47Z Artifact has been finalized. All files have been successfully uploaded!\n")
+		b.WriteString("2026-12-25T10:47:47Z Run Post Checkout\n")
+		b.WriteString("2026-12-25T10:47:48Z Post job cleanup.\n")
+		b.WriteString("2026-12-25T10:47:48Z [command]/usr/bin/git config --local --unset-all http.extraheader\n")
+		b.WriteString("2026-12-25T10:47:48Z Success - Post Checkout\n")
+		b.WriteString("2026-12-25T10:47:48Z Cleaning up container for job Build, rules and native smoke\n")
+		b.WriteString("2026-12-25T10:47:48Z Job failed\n")
+		_, _ = w.Write([]byte(b.String()))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "test-pat", srv.Client())
+	tail, err := c.GetActionJobLog(context.Background(), "acme", "app", 99)
+	if err != nil {
+		t.Fatalf("GetActionJobLog failed: %v", err)
+	}
+	if !strings.Contains(tail, "DungeonRunSession_MaxLinesExceeded") {
+		t.Fatalf("expected real failure message preserved from >300 KiB log, got:\n%s", tail)
+	}
+	if strings.Contains(tail, "Post Checkout") || strings.Contains(tail, "Artifact has been finalized") {
+		t.Fatalf("expected trailing upload-artifact and Post Checkout noise stripped, got:\n%s", tail)
+	}
+}

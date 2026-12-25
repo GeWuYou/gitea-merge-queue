@@ -58,7 +58,7 @@ type repoActionRunsCache struct {
 func (c *repoActionRunsCache) get(ctx context.Context, fc forge.Client, owner, repo string) ([]forge.ActionRun, error) {
 	if !c.loaded {
 		c.loaded = true
-		c.runs, c.err = fc.ListActionRuns(ctx, owner, repo, 30)
+		c.runs, c.err = listActionRunsCached(ctx, fc, owner, repo, 30)
 	}
 	return c.runs, c.err
 }

@@ -482,6 +482,7 @@ export const zhCN = {
     runnerPulseBusy: '繁忙',
     runnerPulseIdle: '空闲',
     runnerPulseOffline: '离线',
+    runnerPulseUnverified: '空闲（未验心跳）',
     runnerPulseStale: '陈旧离线',
     runnerPulseObservedTag: '观测',
     runnerPulseObservedAt: '观测于',

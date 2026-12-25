@@ -149,7 +149,7 @@ func (e *Engine) applyJobResilience(
 		return eval, false
 	}
 
-	runs, err := e.forge.ListActionRuns(ctx, owner, repo, 50)
+	runs, err := listActionRunsCached(ctx, e.forge, owner, repo, 50)
 	if err != nil || len(runs) == 0 {
 		return eval, false
 	}
@@ -260,6 +260,8 @@ func (e *Engine) triggerEarlyFailFast(
 	summaries := summarizeFailedJobs(ctx, e.forge, owner, repo, failedJobs)
 	if err := e.forge.CancelActionRun(ctx, owner, repo, run.ID); err != nil {
 		e.logger.Warn("early fail-fast cancel run failed", "repo", fullName, "pr", prNumber, "run_id", run.ID, "error", err)
+	} else {
+		invalidateActionRunsCache(ctx)
 	}
 	jobNames := failedJobNamesCSV(failedJobs)
 	runNum := strconv.FormatInt(run.RunNumber, 10)
@@ -319,6 +321,7 @@ func (e *Engine) applyFailedJobResilience(
 		if diag, ok := e.forge.(forge.ActionJobDiagnostics); ok {
 			err := diag.RerunFailedActionJobs(ctx, owner, repo, targetRun.ID)
 			if err == nil {
+				invalidateActionRunsCache(ctx)
 				nextAttempt := retries + 1
 				e.recordFlakyRetryAttempt(fullName, headSHA, targetRun.ID, nextAttempt, now)
 				e.markRetriggerGrace(fullName, headSHA, now)

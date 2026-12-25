@@ -94,7 +94,7 @@ func finalizeObservedRunners(now time.Time, byID map[int64]*observedRunnerAcc) [
 		if online {
 			entry.runner.Status = "online"
 		} else {
-			entry.runner.Status = "offline"
+			entry.runner.Status = "unverified"
 		}
 		out = append(out, entry.runner)
 	}
@@ -127,7 +127,7 @@ func accumulateRunners(snap *Snapshot, runners []RunnerView, labelMap map[string
 	for _, r := range runners {
 		if r.Online {
 			snap.OnlineCount++
-		} else {
+		} else if !r.ObservedOnly {
 			snap.OfflineCount++
 		}
 		if r.Stale {

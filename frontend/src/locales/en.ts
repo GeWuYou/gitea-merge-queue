@@ -496,6 +496,7 @@ export const en = {
     runnerPulseBusy: 'Busy',
     runnerPulseIdle: 'Idle',
     runnerPulseOffline: 'Offline',
+    runnerPulseUnverified: 'Idle (unverified)',
     runnerPulseStale: 'Stale',
     runnerPulseObservedTag: 'Observed',
     runnerPulseObservedAt: 'Observed',
