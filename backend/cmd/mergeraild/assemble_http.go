@@ -87,7 +87,10 @@ func assembleHTTP(
 	if cfg.WebEnabled {
 		webHandler = webui.NewHandler()
 	}
-	metricsHandler := metrics.NewHandler(version, cfg.ForgeType, st, pm, eng, runnerMon)
+	metricsHandler := metrics.NewHandlerWithOptions(version, cfg.ForgeType, st, pm, eng, metrics.Options{
+		RunnerMonitor: runnerMon,
+		SSEStats:      rtBroker,
+	})
 	mcpSrv := mcpserver.New(handler.NewMCPBackend(apiSrv), version)
 	mcpHandler := mcphttp.NewHandler(mcpSrv, apiSrv.AuthService(), logger)
 	ginEngine := router.New(apiSrv, wh, errWriter, router.Options{

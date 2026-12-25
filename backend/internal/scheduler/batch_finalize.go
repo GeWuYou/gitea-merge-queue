@@ -39,7 +39,7 @@ func (e *Engine) finalizeBatch(
 	mergeSHA := batch.BatchHeadSHA
 	now := e.now()
 	for _, prNum := range batch.MemberPRs {
-		if !e.finalizeBatchMember(ctx, owner, repo, repoInfo, batch, itemByPR, prNum, mergeSHA, deleteBranch) {
+		if !e.finalizeBatchMember(ctx, owner, repo, repoInfo, eff, batch, itemByPR, prNum, mergeSHA, deleteBranch) {
 			return
 		}
 	}
@@ -72,7 +72,7 @@ func (e *Engine) finalizeBatch(
 
 func (e *Engine) finalizeBatchMember(
 	ctx context.Context, owner, repo string, repoInfo forge.Repository,
-	batch domain.QueueBatch, itemByPR map[int]domain.QueueItem,
+	eff domain.EffectivePolicy, batch domain.QueueBatch, itemByPR map[int]domain.QueueItem,
 	prNum int, mergeSHA string, deleteBranch bool,
 ) bool {
 	commitSHA := batch.MemberCommits[prNum]
@@ -86,7 +86,7 @@ func (e *Engine) finalizeBatchMember(
 	}
 	it, tracked := itemByPR[prNum]
 	if !pr.Merged {
-		proceed, ok := e.handleUnmergedBatchMember(ctx, owner, repo, repoInfo, batch, pr, it, tracked, prNum, commitSHA)
+		proceed, ok := e.handleUnmergedBatchMember(ctx, owner, repo, repoInfo, eff, batch, pr, it, tracked, prNum, commitSHA)
 		if !ok || !proceed {
 			return ok
 		}
@@ -110,7 +110,7 @@ func (e *Engine) finalizeBatchMember(
 
 func (e *Engine) handleUnmergedBatchMember(
 	ctx context.Context, owner, repo string, repoInfo forge.Repository,
-	batch domain.QueueBatch, pr forge.PullRequest, it domain.QueueItem,
+	eff domain.EffectivePolicy, batch domain.QueueBatch, pr forge.PullRequest, it domain.QueueItem,
 	tracked bool, prNum int, commitSHA string,
 ) (proceed bool, ok bool) {
 	// Never close an unmerged PR whose head or target changed while the
@@ -130,7 +130,8 @@ func (e *Engine) handleUnmergedBatchMember(
 		}
 		return false, true
 	}
-	if len(batch.MemberPRs) == 1 {
+	skipAutodetect := eff.EffectiveBatchCommitStyle() == "squash" && repoInfo.AllowManualMerge
+	if len(batch.MemberPRs) == 1 && !skipAutodetect {
 		pendingMsg := fmt.Sprintf("Candidate landed; Gitea auto-detection pending for member PR #%d", prNum)
 		alreadyWaiting := batch.LastError == pendingMsg && !batch.UpdatedAt.IsZero()
 		if !alreadyWaiting || !repoInfo.AllowManualMerge || e.now().Sub(batch.UpdatedAt) < singlePRAutodetectGrace {
@@ -200,20 +201,20 @@ func batchMemberBranchToDelete(pr forge.PullRequest, fallbackBranch, repoFullNam
 
 func (e *Engine) abortChangedBatchMember(
 	ctx context.Context, owner, repo string, eff domain.EffectivePolicy,
-	batch domain.QueueBatch, items map[int]domain.QueueItem, item domain.QueueItem, pr forge.PullRequest,
+	batch domain.QueueBatch, items map[int]domain.QueueItem, _ domain.QueueItem, pr forge.PullRequest,
 ) {
 	reason := fmt.Sprintf("Member PR #%d changed to %s; invalidating %s", pr.Number, shortSHA(pr.HeadSHA), domain.FormatCandidateRef(batch.ID))
-	if len(batch.MemberPRs) == 1 {
-		if e.abortBatch(ctx, owner, repo, batch, items, reason, false) {
-			e.handleVerifiedPush(ctx, owner, repo, eff, items[pr.Number], pr, domain.StateQueued)
-		}
+	if !e.abortBatch(ctx, owner, repo, batch, items, reason, false) {
 		return
 	}
-	item.HeadSHA = pr.HeadSHA
-	item.UpdatedAt = e.now()
-	_ = e.store.UpdateQueueItem(ctx, item)
-	items[pr.Number] = item
-	e.abortBatch(ctx, owner, repo, batch, items, reason, false)
+	if updated, ok := items[pr.Number]; ok {
+		next, kept := e.applyActivePushPolicy(ctx, owner, repo, eff, updated, pr, domain.StateQueued)
+		if kept {
+			items[pr.Number] = next
+		} else {
+			delete(items, pr.Number)
+		}
+	}
 }
 
 func (e *Engine) removeVerifiedCandidateBranch(ctx context.Context, owner, repo string, batch domain.QueueBatch) error {

@@ -233,8 +233,19 @@ func (m *Manager) SetRepoPaused(ctx context.Context, repoFullName string, paused
 		ov = *existing
 	}
 	ov.Paused = paused
+	p := paused
+	ov.PausedOverride = &p
 	_, err = m.UpsertRepoOverride(ctx, ov)
 	return err
+}
+
+// RepoConfigError returns the latest cached parse/validation error for an in-repo
+// TOML config (e.g., .mergerail.toml), or empty string if none is recorded.
+func (m *Manager) RepoConfigError(owner, repo, defaultBranch string) string {
+	if defaultBranch == "" {
+		defaultBranch = "main"
+	}
+	return m.repoCache.ConfigError(owner, repo, defaultBranch)
 }
 
 // ResolvePool finds the highest-priority enabled runner pool matching repoFullName.

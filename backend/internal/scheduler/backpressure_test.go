@@ -189,3 +189,41 @@ func TestRunnerBackpressure_ZeroOnlineRunnersPausesAdmissionAndDebouncesAlert(t 
 		t.Fatalf("expected PR #1 admitted under repo_jobs_only scope, got %+v", itAfter)
 	}
 }
+
+func TestRunnerBackpressure_AccountsForSiblingRepoInSamePool(t *testing.T) {
+	gp := trainTestPolicy(2)
+	gp.RunnerBackpressureEnabled = true
+	gp.RunnerBackpressureWaitingThreshold = 3
+
+	eng, _, _, _ := newTestHarness(t, gp, []domain.RunnerPool{
+		{Name: "ci", Enabled: true, MaxActive: 2, RepoPatterns: []string{"lab/*"}},
+		{Name: "other", Enabled: true, MaxActive: 2, RepoPatterns: []string{"other/*"}},
+	})
+	mon := &stubRunnerMonitor{snap: runnermon.Snapshot{
+		ProbeScope:       runnermon.ScopeRepoJobsOnly,
+		OnlineCount:      1,
+		WaitingJobsTotal: 4,
+		RepoBacklogs: []runnermon.RepoBacklog{
+			{RepoFullName: "lab/sibling", WaitingJobs: 4, RunningJobs: 1},
+		},
+	}}
+	eng.WithRunnerMonitor(mon)
+
+	eff := domain.EffectivePolicy{GlobalPolicy: gp}
+	if !eng.isSpeculativeBackpressured(eff, "lab/game") {
+		t.Fatal("expected sibling-repo waiting jobs in the same shared pool to trigger backpressure")
+	}
+
+	// Waiting jobs in an unrelated pool must NOT backpressure lab/game.
+	mon.Set(runnermon.Snapshot{
+		ProbeScope:       runnermon.ScopeRepoJobsOnly,
+		OnlineCount:      1,
+		WaitingJobsTotal: 5,
+		RepoBacklogs: []runnermon.RepoBacklog{
+			{RepoFullName: "other/service", WaitingJobs: 5, RunningJobs: 1},
+		},
+	})
+	if eng.isSpeculativeBackpressured(eff, "lab/game") {
+		t.Fatal("unrelated pool backlog must not backpressure lab/game")
+	}
+}

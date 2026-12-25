@@ -160,7 +160,14 @@ func (e *Engine) tryStartSpeculativeTrainSlot(
 	reloaded []domain.QueueItem,
 	activeBatches []domain.QueueBatch,
 ) bool {
-	if !e.usesSpeculativeTrain(eff) || !repoInfo.AutodetectManualMerge {
+	if !e.usesSpeculativeTrain(eff) {
+		return false
+	}
+	if eff.EffectiveBatchCommitStyle() == "squash" {
+		if !repoInfo.AllowManualMerge {
+			return false
+		}
+	} else if !repoInfo.AutodetectManualMerge {
 		return false
 	}
 	fullName := owner + "/" + repo
@@ -174,9 +181,26 @@ func (e *Engine) tryStartSpeculativeTrainSlot(
 	batchesByBase := groupActiveBatchesByBase(activeBatches)
 	serialHeadByBase := indexActiveSerialHeadsByBase(reloaded)
 
-	started := false
+	baseBranches := make([]string, 0, len(byBaseQueued))
 	for baseBranch, queued := range byBaseQueued {
-		if e.tryStartSpeculativeSlotForBranch(ctx, owner, repo, repoInfo, eff, baseBranch, queued, batchesByBase[baseBranch], serialHeadByBase[baseBranch]) {
+		sort.Slice(queued, func(i, j int) bool { return domain.PriorityLess(queued[i], queued[j]) })
+		byBaseQueued[baseBranch] = queued
+		baseBranches = append(baseBranches, baseBranch)
+	}
+	sort.Slice(baseBranches, func(i, j int) bool {
+		a, b := byBaseQueued[baseBranches[i]][0], byBaseQueued[baseBranches[j]][0]
+		if domain.PriorityLess(a, b) {
+			return true
+		}
+		if domain.PriorityLess(b, a) {
+			return false
+		}
+		return baseBranches[i] < baseBranches[j]
+	})
+
+	started := false
+	for _, baseBranch := range baseBranches {
+		if e.tryStartSpeculativeSlotForBranch(ctx, owner, repo, repoInfo, eff, baseBranch, byBaseQueued[baseBranch], batchesByBase[baseBranch], serialHeadByBase[baseBranch]) {
 			started = true
 		}
 	}
@@ -202,7 +226,7 @@ func (e *Engine) tryStartSpeculativeSlotForBranch(
 	if len(eligible) == 0 {
 		return false
 	}
-	compatible, _, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, baseBranch)
+	compatible, _, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, baseBranch, eff.EffectiveBatchCommitStyle())
 	if !compatible {
 		return false
 	}
@@ -213,6 +237,7 @@ func (e *Engine) tryStartSpeculativeSlotForBranch(
 		ParentBatchID:          parent.parentBatchID,
 		TrainPosition:          parent.nextPos,
 		Single:                 len(eligible) == 1,
+		AllowManualMerge:       repoInfo.AllowManualMerge,
 		AllowBaseConflictDefer: true,
 		ReserveSlot:            true,
 	})
@@ -386,9 +411,9 @@ func (e *Engine) cascadeAbortBatchAndDescendants(
 	batch domain.QueueBatch,
 	itemByPR map[int]domain.QueueItem,
 	reason string,
-) {
+) bool {
 	e.abortSpeculativeDescendants(ctx, owner, repo, batch.BaseBranch, batch.TrainPosition, itemByPR, reason)
-	e.abortBatch(ctx, owner, repo, batch, itemByPR, reason, false)
+	return e.abortBatch(ctx, owner, repo, batch, itemByPR, reason, false)
 }
 
 // abortSpeculativeDescendants aborts all active batches strictly behind fromPosition

@@ -103,6 +103,7 @@ func (e *Engine) checkSerialPreMergeDrift(
 		}
 	}
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
+		item.ConflictCheckCount = 0
 		e.transitionLocalized(ctx, item, domain.StateUpdating, domain.QueueEventBaseDriftedBeforeMerge,
 			fmt.Sprintf("Base branch %s advanced before merge; re-syncing", pr.BaseBranch),
 			"event_msg.base_drifted_before_merge", map[string]string{"base": pr.BaseBranch})

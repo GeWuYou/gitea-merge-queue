@@ -195,13 +195,71 @@ type WALCheckpointer interface {
 
 // DBSizeCapResult summarizes a database size-cap enforcement pass.
 type DBSizeCapResult struct {
-	TotalBytesBefore int64
-	TotalBytesAfter  int64
-	PrunedWebhooks   int64
-	PrunedAudits     int64
-	PrunedItems      int64
-	PrunedBatches    int64
-	Vacuumed         bool
+	TotalBytesBefore     int64
+	TotalBytesAfter      int64
+	PrunedWebhooks       int64
+	PrunedAudits         int64
+	PrunedSecurityAudits int64
+	PrunedAuthSessions   int64
+	PrunedItems          int64
+	PrunedBatches        int64
+	Vacuumed             bool
+}
+
+// CompletedDurationSample holds minimal timestamp fields needed for latency metrics
+// without deserializing full queue_items rows and JSON blobs.
+type CompletedDurationSample struct {
+	State         domain.QueueState
+	MergedByQueue bool
+	EnqueuedAt    time.Time
+	PromotedAt    time.Time
+	CIStartedAt   time.Time
+	CompletedAt   time.Time
+}
+
+// LeadTimeSec returns total elapsed seconds from enqueue to completion when available.
+func (s CompletedDurationSample) LeadTimeSec() *int {
+	if s.CompletedAt.IsZero() || s.EnqueuedAt.IsZero() || s.CompletedAt.Before(s.EnqueuedAt) {
+		return nil
+	}
+	v := int(s.CompletedAt.Sub(s.EnqueuedAt).Seconds())
+	return &v
+}
+
+// WaitTimeSec returns elapsed seconds spent waiting in queue before promotion when available.
+func (s CompletedDurationSample) WaitTimeSec() *int {
+	if s.PromotedAt.IsZero() || s.EnqueuedAt.IsZero() || s.PromotedAt.Before(s.EnqueuedAt) {
+		return nil
+	}
+	v := int(s.PromotedAt.Sub(s.EnqueuedAt).Seconds())
+	return &v
+}
+
+// CITimeSec returns elapsed seconds spent in CI verification through completion when available.
+func (s CompletedDurationSample) CITimeSec() *int {
+	if s.CompletedAt.IsZero() || s.CIStartedAt.IsZero() || s.CompletedAt.Before(s.CIStartedAt) {
+		return nil
+	}
+	v := int(s.CompletedAt.Sub(s.CIStartedAt).Seconds())
+	return &v
+}
+
+// MetricsReader is optionally implemented by Store adapters to serve lightweight
+// timestamp-only duration samples for Prometheus scraping.
+type MetricsReader interface {
+	ListCompletedDurationsSince(ctx context.Context, since *time.Time, repoFullName string) ([]CompletedDurationSample, error)
+}
+
+// StorageStats reports SQLite main database and WAL file sizes in bytes.
+type StorageStats struct {
+	DBBytes  int64
+	WALBytes int64
+}
+
+// StorageStatsProvider is optionally implemented by Store adapters to report
+// database and WAL file sizes for operational monitoring.
+type StorageStatsProvider interface {
+	StorageStats(ctx context.Context) (StorageStats, error)
 }
 
 // HistoryMaintainer is optionally implemented by Store adapters to prune aged terminal queue history,

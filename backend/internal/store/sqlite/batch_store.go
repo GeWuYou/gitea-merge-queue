@@ -90,7 +90,7 @@ func (s *Store) GetActiveBatch(ctx context.Context, repoFullName, baseBranch str
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+batchSelectCols+`
 		FROM queue_batches
-		WHERE lower(repo_full_name) = lower(?) AND base_branch = ? AND state IN `+activeBatchStatesSQL+`
+		WHERE repo_full_name = ? COLLATE NOCASE AND base_branch = ? AND state IN `+activeBatchStatesSQL+`
 		ORDER BY train_position ASC, id ASC
 		LIMIT 1`, repoFullName, baseBranch)
 	if err != nil {
@@ -123,7 +123,7 @@ func (s *Store) ListActiveBatchesByRepo(ctx context.Context, repoFullName string
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+batchSelectCols+`
 		FROM queue_batches
-		WHERE lower(repo_full_name) = lower(?) AND state IN `+activeBatchStatesSQL+`
+		WHERE repo_full_name = ? COLLATE NOCASE AND state IN `+activeBatchStatesSQL+`
 		ORDER BY train_position ASC, id ASC`, repoFullName)
 	if err != nil {
 		return nil, err
@@ -143,7 +143,7 @@ func (s *Store) ListBatchesSince(ctx context.Context, since *time.Time, repoFull
 		SELECT `+batchSelectCols+`
 		FROM queue_batches
 		WHERE (? = '' OR created_at >= ?)
-		  AND (? = '' OR lower(repo_full_name) = lower(?))
+		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
 		ORDER BY id ASC`,
 		sinceStr, sinceStr, repoFilter, repoFilter)
 	if err != nil {

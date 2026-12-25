@@ -61,20 +61,20 @@ func runUsersList(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 }
 
 func runUsersUpdate(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail users update <id> --role <viewer|operator|admin> [--disabled=true|false] [--json]")
-	}
-	id := strings.TrimSpace(args[0])
-	if id == "" {
-		return fmt.Errorf("invalid user id %q", args[0])
-	}
 	fs := flag.NewFlagSet("users update", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	role := fs.String("role", "", "Role: viewer|operator|admin")
 	disabledStr := fs.String("disabled", "", "true|false")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail users update <id> --role <viewer|operator|admin> [--disabled=true|false] [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
+	if id == "" {
+		return fmt.Errorf("invalid user id %q", fs.Arg(0))
 	}
 	var disabledPtr *bool
 	if err := parseOptionalBool(*disabledStr, &disabledPtr); err != nil {
@@ -182,18 +182,18 @@ func runSessionsList(ctx context.Context, cli *railclient.Client, opts globalOpt
 }
 
 func runSessionsRevoke(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail sessions revoke <family-id> [--json]")
-	}
-	familyID := strings.TrimSpace(args[0])
-	if familyID == "" {
-		return fmt.Errorf("invalid session family id %q", args[0])
-	}
 	fs := flag.NewFlagSet("sessions revoke", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail sessions revoke <family-id> [--json]")
+	}
+	familyID := strings.TrimSpace(fs.Arg(0))
+	if familyID == "" {
+		return fmt.Errorf("invalid session family id %q", fs.Arg(0))
 	}
 	res, err := cli.RevokeAuthSession(ctx, familyID)
 	if err != nil {
@@ -284,18 +284,18 @@ func runTokensCreate(ctx context.Context, cli *railclient.Client, opts globalOpt
 }
 
 func runTokensRevoke(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail tokens revoke <id> [--json]")
-	}
-	id := strings.TrimSpace(args[0])
-	if id == "" {
-		return fmt.Errorf("invalid token id %q", args[0])
-	}
 	fs := flag.NewFlagSet("tokens revoke", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail tokens revoke <id> [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
+	if id == "" {
+		return fmt.Errorf("invalid token id %q", fs.Arg(0))
 	}
 	res, err := cli.RevokeAPIToken(ctx, id)
 	if err != nil {
@@ -354,19 +354,19 @@ func runPasskeysList(ctx context.Context, cli *railclient.Client, opts globalOpt
 }
 
 func runPasskeysRename(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail passkeys rename <id> --name <new-name> [--json]")
-	}
-	id := strings.TrimSpace(args[0])
-	if id == "" {
-		return fmt.Errorf("invalid passkey id %q", args[0])
-	}
 	fs := flag.NewFlagSet("passkeys rename", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	name := fs.String("name", "", "New passkey display name (1..80 chars)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail passkeys rename <id> --name <new-name> [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
+	if id == "" {
+		return fmt.Errorf("invalid passkey id %q", fs.Arg(0))
 	}
 	if strings.TrimSpace(*name) == "" {
 		return fmt.Errorf("--name is required")
@@ -383,18 +383,18 @@ func runPasskeysRename(ctx context.Context, cli *railclient.Client, opts globalO
 }
 
 func runPasskeysDelete(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail passkeys delete <id> [--json]")
-	}
-	id := strings.TrimSpace(args[0])
-	if id == "" {
-		return fmt.Errorf("invalid passkey id %q", args[0])
-	}
 	fs := flag.NewFlagSet("passkeys delete", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail passkeys delete <id> [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
+	if id == "" {
+		return fmt.Errorf("invalid passkey id %q", fs.Arg(0))
 	}
 	res, err := cli.DeletePasskey(ctx, id)
 	if err != nil {

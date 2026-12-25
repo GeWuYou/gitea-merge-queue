@@ -32,13 +32,9 @@ func runQueues(ctx context.Context, opts globalOpts, args []string, stdout, stde
 	case "history":
 		return runQueuesHistory(ctx, cli, opts, args[1:], stdout, stderr)
 	case "reconcile-all":
-		res, err := cli.ReconcileAll(ctx)
-		if err != nil {
-			return err
-		}
-		return outputAction(stdout, opts.JSONOut, res)
+		return runQueuesReconcileAll(ctx, cli, opts, args[1:], stdout, stderr)
 	case "reconcile", "pause", "resume", "abort-batch":
-		return runQueuesRepoAction(ctx, cli, opts, args[0], args[1:], stdout)
+		return runQueuesRepoAction(ctx, cli, opts, args[0], args[1:], stdout, stderr)
 	case "retry", "rerun-failed", "promote", "eject":
 		return runQueuesPRAction(ctx, cli, opts, args[0], args[1:], stdout, stderr)
 	default:
@@ -51,7 +47,7 @@ func runQueuesList(ctx context.Context, cli *railclient.Client, opts globalOpts,
 	fs.SetOutput(stderr)
 	repoFilter := fs.String("repo", "", "Optional owner/repo to inspect a single repository queue")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*repoFilter) != "" {
@@ -85,9 +81,34 @@ func runQueuesList(ctx context.Context, cli *railclient.Client, opts globalOpts,
 func printRepoQueue(w io.Writer, q generated.RepoQueueView) {
 	outf(w, "%s (pool=%s, mode=%s, paused=%v, batch=%v): %d item(s)\n",
 		q.RepoFullName, q.PoolName, q.EnrollmentMode, q.Paused, boolVal(q.BatchEnabled), len(q.Items))
+	if q.ActiveHead != nil {
+		outf(w, "  active_head: #%-4d %-14s %-20s %s\n",
+			q.ActiveHead.PrNumber, q.ActiveHead.State, strVal(q.ActiveHead.Author), q.ActiveHead.Title)
+	}
+	if q.ActiveBatch != nil {
+		printActiveBatchSummary(w, *q.ActiveBatch)
+	}
+	if q.ActiveBatches != nil && len(*q.ActiveBatches) > 1 {
+		for _, batch := range (*q.ActiveBatches)[1:] {
+			printActiveBatchSummary(w, batch)
+		}
+	}
 	for _, it := range q.Items {
 		outf(w, "  #%-4d %-14s %-20s %s\n", it.PrNumber, it.State, strVal(it.Author), it.Title)
 	}
+}
+
+func printActiveBatchSummary(w io.Writer, b generated.ActiveBatchView) {
+	train := ""
+	if b.TrainPosition != nil {
+		train = fmt.Sprintf(" train=%d", *b.TrainPosition)
+	}
+	pr := ""
+	if b.BatchPrNumber > 0 {
+		pr = fmt.Sprintf(" batch_pr=#%d", b.BatchPrNumber)
+	}
+	outf(w, "  active_batch: %s state=%s%s%s members=%v\n",
+		b.ID, b.State, train, pr, b.MemberPrs)
 }
 
 func runQueuesDiagnose(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
@@ -95,7 +116,7 @@ func runQueuesDiagnose(ctx context.Context, cli *railclient.Client, opts globalO
 	fs.SetOutput(stderr)
 	attempt := fs.String("attempt-id", "", "Inspect the exact queue attempt UUIDv7 from history")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() != 2 {
@@ -127,7 +148,7 @@ func runQueuesHistory(ctx context.Context, cli *railclient.Client, opts globalOp
 	state := fs.String("state", "", "Filter MERGED|EJECTED|REMOVED")
 	limit := fs.Int("limit", 25, "Limit")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
 	res, err := cli.ListQueueHistory(ctx, *repo, *state, *limit, 0)
@@ -145,11 +166,31 @@ func runQueuesHistory(ctx context.Context, cli *railclient.Client, opts globalOp
 	return nil
 }
 
-func runQueuesRepoAction(ctx context.Context, cli *railclient.Client, opts globalOpts, action string, args []string, stdout io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail queues %s <owner/repo>", action)
+func runQueuesReconcileAll(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("queues reconcile-all", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
 	}
-	owner, repo, err := parseRepoArg(args[0])
+	res, err := cli.ReconcileAll(ctx)
+	if err != nil {
+		return err
+	}
+	return outputAction(stdout, *asJSON, res)
+}
+
+func runQueuesRepoAction(ctx context.Context, cli *railclient.Client, opts globalOpts, action string, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("queues "+action, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail queues %s <owner/repo> [--json]", action)
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -167,27 +208,27 @@ func runQueuesRepoAction(ctx context.Context, cli *railclient.Client, opts globa
 	if err != nil {
 		return err
 	}
-	return outputAction(stdout, opts.JSONOut, res)
+	return outputAction(stdout, *asJSON, res)
 }
 
 func runQueuesPRAction(ctx context.Context, cli *railclient.Client, opts globalOpts, action string, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 2 {
-		return fmt.Errorf("usage: mergerail queues %s <owner/repo> <pr> [--reason ...]", action)
-	}
-	owner, repo, err := parseRepoArg(args[0])
-	if err != nil {
-		return err
-	}
-	pr, err := strconv.Atoi(args[1])
-	if err != nil || pr <= 0 {
-		return fmt.Errorf("invalid PR number %q", args[1])
-	}
 	fs := flag.NewFlagSet("queues "+action, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	reason := fs.String("reason", "", "Ejection reason")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[2:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
+	}
+	if fs.NArg() < 2 {
+		return fmt.Errorf("usage: mergerail queues %s <owner/repo> <pr> [--reason ...] [--json]", action)
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	pr, err := strconv.Atoi(fs.Arg(1))
+	if err != nil || pr <= 0 {
+		return fmt.Errorf("invalid PR number %q", fs.Arg(1))
 	}
 	var res generated.ActionResult
 	switch action {

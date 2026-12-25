@@ -33,6 +33,8 @@ var _ store.Store = (*Store)(nil)
 var _ store.KnownRepoChangeTracker = (*Store)(nil)
 var _ store.WALCheckpointer = (*Store)(nil)
 var _ store.HistoryMaintainer = (*Store)(nil)
+var _ store.MetricsReader = (*Store)(nil)
+var _ store.StorageStatsProvider = (*Store)(nil)
 
 // Open initializes the SQLite database, enables WAL & foreign keys, and runs forward-only migrations.
 func Open(ctx context.Context, dbPath string) (*Store, error) {
@@ -141,7 +143,8 @@ func (s *Store) Optimize(ctx context.Context) error {
 	return err
 }
 
-// Backup creates a consistent WAL-safe SQLite snapshot at destPath using VACUUM INTO.
+// Backup creates a consistent WAL-safe SQLite snapshot at destPath using VACUUM INTO
+// and verifies backup integrity via read-only PRAGMA quick_check before returning success.
 func (s *Store) Backup(ctx context.Context, destPath string) error {
 	clean := filepath.Clean(strings.TrimSpace(destPath))
 	if clean == "" || clean == "." {
@@ -156,7 +159,68 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, clean); err != nil {
 		return fmt.Errorf("sqlite vacuum backup: %w", err)
 	}
+	if err := verifyBackupIntegrity(ctx, clean); err != nil {
+		_ = os.Remove(clean)
+		return err
+	}
 	return nil
+}
+
+func verifyBackupIntegrity(ctx context.Context, backupPath string) error {
+	checkDB, err := sql.Open("sqlite", backupPath+"?mode=ro&_pragma=query_only(ON)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return fmt.Errorf("open backup for integrity check: %w", err)
+	}
+	defer func() { _ = checkDB.Close() }()
+	checkDB.SetMaxOpenConns(1)
+
+	rows, err := checkDB.QueryContext(ctx, `PRAGMA quick_check`)
+	if err != nil {
+		return fmt.Errorf("backup quick_check query: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var results []string
+	for rows.Next() {
+		var line string
+		if scanErr := rows.Scan(&line); scanErr != nil {
+			return fmt.Errorf("backup quick_check scan: %w", scanErr)
+		}
+		results = append(results, strings.TrimSpace(line))
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("backup quick_check rows: %w", err)
+	}
+	if len(results) == 0 {
+		return errors.New("backup quick_check returned no rows")
+	}
+	for _, r := range results {
+		if !strings.EqualFold(r, "ok") {
+			return fmt.Errorf("backup quick_check failed: %s", strings.Join(results, "; "))
+		}
+	}
+	return nil
+}
+
+// StorageStats reports the current SQLite main database and WAL file sizes in bytes.
+func (s *Store) StorageStats(ctx context.Context) (store.StorageStats, error) {
+	if s.isFileBacked() {
+		var out store.StorageStats
+		if fi, err := os.Stat(s.dbPath); err == nil {
+			out.DBBytes = fi.Size()
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return out, err
+		}
+		if fi, err := os.Stat(s.dbPath + "-wal"); err == nil {
+			out.WALBytes = fi.Size()
+		}
+		return out, nil
+	}
+	pageCount, pageSize, _, err := s.readDBPageStats(ctx)
+	if err != nil {
+		return store.StorageStats{}, err
+	}
+	return store.StorageStats{DBBytes: pageCount * pageSize, WALBytes: 0}, nil
 }
 
 func marshalCIObservation(obs domain.CIObservation) string {

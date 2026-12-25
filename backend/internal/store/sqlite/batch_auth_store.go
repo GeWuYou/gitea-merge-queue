@@ -41,21 +41,27 @@ func (s *Store) GetOrCreateSystemSecret(ctx context.Context, key string, generat
 
 // --- Users ---
 
-// UpsertUserByExternal creates or updates a user matched by external identity or source+username.
+// UpsertUserByExternal atomically creates or updates a user matched by external identity or source+username.
 func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, defaultRole string) (domain.User, error) {
 	now := time.Now().UTC()
 	if defaultRole == "" {
 		defaultRole = "viewer"
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.User{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var existingID string
-	err := s.db.QueryRowContext(ctx,
+	err = tx.QueryRowContext(ctx,
 		`SELECT id FROM users WHERE (source = ? AND external_id != '' AND external_id = ?) OR (source IN (?, 'manual') AND lower(username) = lower(?)) LIMIT 1`,
 		u.Source, u.ExternalID, u.Source, u.Username).Scan(&existingID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, err
 	}
 	if existingID != "" {
-		_, err = s.db.ExecContext(ctx, `
+		_, err = tx.ExecContext(ctx, `
 			UPDATE users SET
 				username = ?, display_name = ?, avatar_url = ?, email = ?,
 				source = CASE WHEN source = 'manual' AND ? != '' THEN ? ELSE source END,
@@ -69,8 +75,11 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 		if err != nil {
 			return domain.User{}, err
 		}
-		got, err := s.GetUserByID(ctx, existingID)
+		got, err := getUserByIDQuery(ctx, tx, existingID)
 		if err != nil || got == nil {
+			return domain.User{}, err
+		}
+		if err := tx.Commit(); err != nil {
 			return domain.User{}, err
 		}
 		return *got, nil
@@ -80,7 +89,7 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 	if role == "" {
 		role = defaultRole
 	}
-	roleID, canonicalRole, err := resolveRoleOrFallbackViewer(ctx, s.db, role)
+	roleID, canonicalRole, err := resolveRoleOrFallbackViewer(ctx, tx, role)
 	if err != nil {
 		return domain.User{}, err
 	}
@@ -88,15 +97,18 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 	if err != nil {
 		return domain.User{}, err
 	}
-	if _, err = s.db.ExecContext(ctx, `
+	if _, err = tx.ExecContext(ctx, `
 		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
 		newID, u.Username, u.DisplayName, u.AvatarURL, u.Email, u.Source, u.ExternalID, canonicalRole, roleID,
 		formatTime(now), formatTime(now), formatTime(now)); err != nil {
 		return domain.User{}, err
 	}
-	got, err := s.GetUserByID(ctx, newID)
+	got, err := getUserByIDQuery(ctx, tx, newID)
 	if err != nil || got == nil {
+		return domain.User{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return domain.User{}, err
 	}
 	return *got, nil
@@ -146,10 +158,14 @@ func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 
 // GetUserByID fetches a user by ID, returning nil when not found.
 func (s *Store) GetUserByID(ctx context.Context, id string) (*domain.User, error) {
+	return getUserByIDQuery(ctx, s.db, id)
+}
+
+func getUserByIDQuery(ctx context.Context, q sqlRowQuerier, id string) (*domain.User, error) {
 	var u domain.User
 	var disabledInt int
 	var createdAt, updatedAt, lastLoginAt string
-	err := s.db.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 		SELECT id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at
 		FROM users WHERE id = ?`, id).Scan(
 		&u.ID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.Email, &u.Source, &u.ExternalID, &u.Role, &u.RoleID, &disabledInt, &createdAt, &updatedAt, &lastLoginAt)

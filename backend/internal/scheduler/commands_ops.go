@@ -113,6 +113,35 @@ func (e *Engine) ManualUnhold(ctx context.Context, owner, repo string, prNumber 
 	return nil
 }
 
+// ManualDequeue cleanly removes an open PR from the merge queue and removes its
+// queue enrollment label without stamping the failed label or posting an ejection error.
+func (e *Engine) ManualDequeue(ctx context.Context, owner, repo string, prNumber int, reason string) error {
+	fullName := owner + "/" + repo
+	mu := e.repoMutex(fullName)
+	mu.Lock()
+	defer mu.Unlock()
+
+	item, err := e.store.GetOpenQueueItem(ctx, fullName, prNumber)
+	if err != nil {
+		return err
+	}
+	if item == nil {
+		return domain.ErrNotFound
+	}
+	if err := e.guardPendingMergeIntent(ctx, fullName, *item); err != nil {
+		return err
+	}
+	if strings.TrimSpace(reason) == "" {
+		reason = "Dequeued via PR command"
+	}
+	eff := e.policy.Effective(ctx, owner, repo, item.BaseBranch)
+	if !eff.DryRun && eff.Labels.Queue != "" {
+		e.removeLabelByName(ctx, owner, repo, prNumber, eff.Labels.Queue)
+	}
+	e.removeItem(ctx, *item, reason)
+	return nil
+}
+
 func (e *Engine) guardPendingMergeIntent(ctx context.Context, fullName string, item domain.QueueItem) error {
 	if item.State == domain.StateMerging && item.MergeAttemptMethod != "" {
 		return fmt.Errorf("%w: PR #%d has a pending merge intent", domain.ErrVersionConflict, item.PRNumber)

@@ -24,7 +24,7 @@ func runQueuesWait(ctx context.Context, opts globalOpts, args []string, stdout, 
 	timeout := fs.Duration("timeout", 30*time.Minute, "Maximum time to wait for a terminal state (e.g. 30m, 5m)")
 	pollFallback := fs.Duration("poll-fallback", 15*time.Second, "Fallback polling interval when SSE is idle or unavailable")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(reorderWaitArgs(args)); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
 	if *timeout <= 0 {
@@ -130,41 +130,5 @@ func printWaitDiagnosticsDetails(w io.Writer, diag *generated.QueueItemDiagnosti
 	}
 	if diag.FailedJobs != nil && len(*diag.FailedJobs) > 0 {
 		printFailedJobs(w, *diag.FailedJobs)
-	}
-}
-
-// reorderWaitArgs moves flags before positional arguments so callers can pass
-// either `queues wait --timeout 5m owner/repo 42` or `queues wait owner/repo 42 --timeout 5m`.
-func reorderWaitArgs(args []string) []string {
-	flags := make([]string, 0, len(args))
-	pos := make([]string, 0, 2)
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			pos = append(pos, args[i:]...)
-			break
-		}
-		if !strings.HasPrefix(arg, "-") || arg == "-" {
-			pos = append(pos, arg)
-			continue
-		}
-		flags = append(flags, arg)
-		if waitFlagTakesValue(arg) && i+1 < len(args) {
-			i++
-			flags = append(flags, args[i])
-		}
-	}
-	return append(flags, pos...)
-}
-
-func waitFlagTakesValue(flagArg string) bool {
-	if strings.Contains(flagArg, "=") {
-		return false
-	}
-	switch strings.TrimLeft(flagArg, "-") {
-	case "timeout", "poll-fallback":
-		return true
-	default:
-		return false
 	}
 }

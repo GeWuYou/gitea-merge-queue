@@ -153,7 +153,7 @@ func parseSettingsSetFlags(opts globalOpts, args []string, stderr io.Writer) (ra
 	notifyURL := fs.String("notify-webhook-url", "", "Notification webhook URL (pass \"\" to clear)")
 	notifySecret := fs.String("notify-webhook-secret", "", "Write-only notification webhook HMAC secret")
 	clearSecret := fs.Bool("clear-notify-webhook-secret", false, "Clear saved notification webhook secret")
-	notifyEvents := fs.String("notify-events", "", "Comma-separated event types (pr_ejected,batch_fallback,webhook_signature_error,update_available)")
+	notifyEvents := fs.String("notify-events", "", "Comma-separated event types (pr_ejected,batch_fallback,webhook_signature_error,update_available,runner_offline)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(args); err != nil {
 		return railclient.SystemSettingsPatch{}, false, err

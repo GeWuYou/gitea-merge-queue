@@ -39,7 +39,7 @@ func (s *Store) ListOpenQueueItemsByRepo(ctx context.Context, repoFullName strin
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+queueItemSelectCols+`
 		FROM queue_items
-		WHERE lower(repo_full_name) = lower(?) AND state IN `+openStatesSQL+`
+		WHERE repo_full_name = ? COLLATE NOCASE AND state IN `+openStatesSQL+`
 		ORDER BY priority_weight ASC, enqueued_at ASC, pr_number ASC`, repoFullName)
 	if err != nil {
 		return nil, err
@@ -50,10 +50,22 @@ func (s *Store) ListOpenQueueItemsByRepo(ctx context.Context, repoFullName strin
 
 // GetOpenQueueItem returns the active or queued item for a repository PR, or nil if none is open.
 func (s *Store) GetOpenQueueItem(ctx context.Context, repoFullName string, prNumber int) (*domain.QueueItem, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	return getOpenQueueItemQuery(ctx, s.db, repoFullName, prNumber)
+}
+
+type sqlQueryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+type sqlExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func getOpenQueueItemQuery(ctx context.Context, q sqlQueryer, repoFullName string, prNumber int) (*domain.QueueItem, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT `+queueItemSelectCols+`
 		FROM queue_items
-		WHERE lower(repo_full_name) = lower(?) AND pr_number = ? AND state IN `+openStatesSQL+`
+		WHERE repo_full_name = ? COLLATE NOCASE AND pr_number = ? AND state IN `+openStatesSQL+`
 		LIMIT 1`, repoFullName, prNumber)
 	if err != nil {
 		return nil, err
@@ -66,31 +78,56 @@ func (s *Store) GetOpenQueueItem(ctx context.Context, repoFullName string, prNum
 	return &items[0], nil
 }
 
-// UpsertQueueItem updates an existing open queue item for the PR or inserts a new one.
+// UpsertQueueItem atomically updates an existing open queue item for the PR or inserts a new one.
 func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (domain.QueueItem, error) {
-	existing, err := s.GetOpenQueueItem(ctx, item.RepoFullName, item.PRNumber)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.QueueItem{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	existing, err := getOpenQueueItemQuery(ctx, tx, item.RepoFullName, item.PRNumber)
 	if err != nil {
 		return domain.QueueItem{}, err
 	}
 	now := time.Now().UTC()
 	if existing != nil {
-		item.ID = existing.ID
-		item.EnqueuedAt = existing.EnqueuedAt
-		if item.PromotedAt.IsZero() {
-			item.PromotedAt = existing.PromotedAt
-		}
-		if item.CIStartedAt.IsZero() {
-			item.CIStartedAt = existing.CIStartedAt
-		}
-		if item.CompletedAt.IsZero() {
-			item.CompletedAt = existing.CompletedAt
-		}
-		item.UpdatedAt = now
-		if err := s.UpdateQueueItem(ctx, item); err != nil {
+		merged := mergeExistingQueueItem(existing, item, now)
+		if err := updateQueueItemExec(ctx, tx, merged); err != nil {
 			return domain.QueueItem{}, err
 		}
-		return item, nil
+		if err := tx.Commit(); err != nil {
+			return domain.QueueItem{}, err
+		}
+		return merged, nil
 	}
+	inserted, err := insertQueueItemTx(ctx, tx, item, now)
+	if err != nil {
+		return domain.QueueItem{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.QueueItem{}, err
+	}
+	return inserted, nil
+}
+
+func mergeExistingQueueItem(existing *domain.QueueItem, item domain.QueueItem, now time.Time) domain.QueueItem {
+	item.ID = existing.ID
+	item.EnqueuedAt = existing.EnqueuedAt
+	if item.PromotedAt.IsZero() {
+		item.PromotedAt = existing.PromotedAt
+	}
+	if item.CIStartedAt.IsZero() {
+		item.CIStartedAt = existing.CIStartedAt
+	}
+	if item.CompletedAt.IsZero() {
+		item.CompletedAt = existing.CompletedAt
+	}
+	item.UpdatedAt = now
+	return item
+}
+
+func insertQueueItemTx(ctx context.Context, tx *sql.Tx, item domain.QueueItem, now time.Time) (domain.QueueItem, error) {
 	if item.EnqueuedAt.IsZero() {
 		item.EnqueuedAt = now
 	}
@@ -106,7 +143,7 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 		item.ID = newID
 	}
 	depsJSON := marshalInts(item.DependsOn)
-	_, err = s.db.ExecContext(ctx, `
+	_, err := tx.ExecContext(ctx, `
 		INSERT INTO queue_items (
 			id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
 			title, author, html_url, state, priority_weight, priority_label, depends_on_json,
@@ -131,11 +168,15 @@ func (s *Store) UpsertQueueItem(ctx context.Context, item domain.QueueItem) (dom
 
 // UpdateQueueItem persists mutable fields for an existing queue item by ID.
 func (s *Store) UpdateQueueItem(ctx context.Context, item domain.QueueItem) error {
+	return updateQueueItemExec(ctx, s.db, item)
+}
+
+func updateQueueItemExec(ctx context.Context, exec sqlExecer, item domain.QueueItem) error {
 	if item.UpdatedAt.IsZero() {
 		item.UpdatedAt = time.Now().UTC()
 	}
 	depsJSON := marshalInts(item.DependsOn)
-	_, err := s.db.ExecContext(ctx, `
+	_, err := exec.ExecContext(ctx, `
 		UPDATE queue_items SET
 			base_branch = ?, head_branch = ?, head_sha = ?, base_sha = ?, bot_updated_sha = ?,
 			title = ?, author = ?, html_url = ?, state = ?, priority_weight = ?, priority_label = ?,
@@ -167,7 +208,7 @@ func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.History
 	if err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(1) FROM queue_items
 		WHERE state IN `+terminalStatesSQL+`
-		  AND (? = '' OR lower(repo_full_name) = lower(?))
+		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
 		  AND (? = '' OR state = ?)`,
 		repoFullName, repoFullName, state, state,
 	).Scan(&total); err != nil {
@@ -185,7 +226,7 @@ func (s *Store) ListTerminalQueueItems(ctx context.Context, filter store.History
 		SELECT `+queueItemSelectCols+`
 		FROM queue_items
 		WHERE state IN `+terminalStatesSQL+`
-		  AND (? = '' OR lower(repo_full_name) = lower(?))
+		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
 		  AND (? = '' OR state = ?)
 		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) DESC, id DESC
 		LIMIT ? OFFSET ?`,
@@ -211,7 +252,7 @@ func (s *Store) ListCompletedItemsSince(ctx context.Context, since *time.Time, r
 		FROM queue_items
 		WHERE state IN `+terminalStatesSQL+`
 		  AND (? = '' OR COALESCE(NULLIF(completed_at, ''), updated_at) >= ?)
-		  AND (? = '' OR lower(repo_full_name) = lower(?))
+		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
 		ORDER BY COALESCE(NULLIF(completed_at, ''), updated_at) ASC, id ASC`,
 		sinceStr, sinceStr, repo, repo,
 	)
@@ -220,6 +261,47 @@ func (s *Store) ListCompletedItemsSince(ctx context.Context, since *time.Time, r
 	}
 	defer func() { _ = rows.Close() }()
 	return scanQueueItems(rows)
+}
+
+// ListCompletedDurationsSince returns slim timestamp-only duration samples for terminal queue items
+// without deserializing full queue_items columns and JSON blobs.
+func (s *Store) ListCompletedDurationsSince(ctx context.Context, since *time.Time, repoFullName string) ([]store.CompletedDurationSample, error) {
+	sinceStr := ""
+	if since != nil {
+		sinceStr = formatTime(since.UTC())
+	}
+	repo := strings.TrimSpace(repoFullName)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT state, merged_by_queue, enqueued_at, promoted_at, ci_started_at, completed_at
+		FROM queue_items
+		WHERE state IN `+terminalStatesSQL+`
+		  AND completed_at != ''
+		  AND (? = '' OR completed_at >= ?)
+		  AND (? = '' OR repo_full_name = ? COLLATE NOCASE)
+		ORDER BY completed_at ASC, id ASC`,
+		sinceStr, sinceStr, repo, repo,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]store.CompletedDurationSample, 0)
+	for rows.Next() {
+		var stateStr, enqAt, promAt, ciAt, compAt string
+		var mergedByQueueInt int
+		if err := rows.Scan(&stateStr, &mergedByQueueInt, &enqAt, &promAt, &ciAt, &compAt); err != nil {
+			return nil, err
+		}
+		out = append(out, store.CompletedDurationSample{
+			State:         domain.QueueState(stateStr),
+			MergedByQueue: mergedByQueueInt != 0,
+			EnqueuedAt:    parseTime(enqAt),
+			PromotedAt:    parseOptionalTime(promAt),
+			CIStartedAt:   parseOptionalTime(ciAt),
+			CompletedAt:   parseOptionalTime(compAt),
+		})
+	}
+	return out, rows.Err()
 }
 
 func scanQueueItems(rows *sql.Rows) ([]domain.QueueItem, error) {

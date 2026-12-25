@@ -193,11 +193,13 @@ func (c Config) Validate() error {
 	if err := validateHTTPURL("MERGERAIL_FORGE_PUBLIC_URL", c.ForgePublicURL, false); err != nil {
 		return err
 	}
-	if c.AccessTokenTTLMin < 1 || c.AccessTokenTTLMin > 1440 {
-		return fmt.Errorf("MERGERAIL_ACCESS_TOKEN_TTL_MIN must be in 1..1440: %d", c.AccessTokenTTLMin)
+	if c.AccessTokenTTLMin < domain.MinAccessTokenTTLMin || c.AccessTokenTTLMin > domain.MaxAccessTokenTTLMin {
+		return fmt.Errorf("MERGERAIL_ACCESS_TOKEN_TTL_MIN must be in %d..%d: %d",
+			domain.MinAccessTokenTTLMin, domain.MaxAccessTokenTTLMin, c.AccessTokenTTLMin)
 	}
-	if c.RefreshTokenTTLDays < 1 || c.RefreshTokenTTLDays > 90 {
-		return fmt.Errorf("MERGERAIL_REFRESH_TOKEN_TTL_DAYS must be in 1..90: %d", c.RefreshTokenTTLDays)
+	if c.RefreshTokenTTLDays < domain.MinRefreshTokenTTLDays || c.RefreshTokenTTLDays > domain.MaxRefreshTokenTTLDays {
+		return fmt.Errorf("MERGERAIL_REFRESH_TOKEN_TTL_DAYS must be in %d..%d: %d",
+			domain.MinRefreshTokenTTLDays, domain.MaxRefreshTokenTTLDays, c.RefreshTokenTTLDays)
 	}
 	if _, ok := diagnostics.ParseLevel(c.LogLevel); !ok {
 		return fmt.Errorf("MERGERAIL_LOG_LEVEL must be debug, info, warn, or error: %q", c.LogLevel)

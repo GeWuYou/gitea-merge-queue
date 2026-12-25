@@ -118,10 +118,25 @@ func (e *Engine) handleStatusCommand(
 	eff domain.EffectivePolicy,
 	ev PRCommentCommandEvent,
 ) {
-	if cmdSupport, ok := e.forge.(forge.CommentCommandSupport); ok && strings.TrimSpace(ev.Author) != "" {
-		if perm, err := cmdSupport.GetCollaboratorPermission(ctx, owner, repo, ev.Author); err == nil && strings.EqualFold(perm, "none") {
+	if cmdSupport, ok := e.forge.(forge.CommentCommandSupport); ok {
+		author := strings.TrimSpace(ev.Author)
+		if author == "" {
+			return
+		}
+		perm, err := cmdSupport.GetCollaboratorPermission(ctx, owner, repo, author)
+		if err != nil {
+			e.logger.Warn("check collaborator permission for status command failed",
+				"repo", owner+"/"+repo, "pr", ev.PRNumber, "author", author, "error", err)
 			e.bestEffortReact(ctx, owner, repo, ev.CommentID, "-1")
-			e.bestEffortComment(ctx, owner, repo, ev.PRNumber, fmt.Sprintf("@%s repository read permission is required to query MergeRail status.", ev.Author))
+			e.bestEffortComment(ctx, owner, repo, ev.PRNumber,
+				fmt.Sprintf("@%s could not verify repository read permission to query MergeRail status.", author))
+			return
+		}
+		normPerm := strings.ToLower(strings.TrimSpace(perm))
+		if normPerm == "" || normPerm == "none" {
+			e.bestEffortReact(ctx, owner, repo, ev.CommentID, "-1")
+			e.bestEffortComment(ctx, owner, repo, ev.PRNumber,
+				fmt.Sprintf("@%s repository read permission is required to query MergeRail status.", author))
 			return
 		}
 	}
@@ -295,7 +310,7 @@ func (e *Engine) handleWriteCommand(
 func (e *Engine) executeWriteSubcommand(
 	ctx context.Context,
 	owner, repo string,
-	eff domain.EffectivePolicy,
+	_ domain.EffectivePolicy,
 	prNumber int,
 	author, subcmd string,
 ) (string, error) {
@@ -314,11 +329,9 @@ func (e *Engine) executeWriteSubcommand(
 		return fmt.Sprintf("Removed hold labels from PR #%d and resumed merge queue eligibility (requested by @%s).", prNumber, author),
 			e.ManualUnhold(actorCtx, owner, repo, prNumber)
 	case "dequeue":
-		err := e.ManualEject(actorCtx, owner, repo, prNumber, fmt.Sprintf("Manually ejected via /mergerail dequeue by @%s", author))
-		if eff.DryRun {
-			return fmt.Sprintf("Dequeued PR #%d (requested by @%s).", prNumber, author), err
-		}
-		return "", err
+		reason := fmt.Sprintf("Dequeued via /mergerail dequeue by @%s", author)
+		return fmt.Sprintf("Dequeued PR #%d from the merge queue (requested by @%s).", prNumber, author),
+			e.ManualDequeue(actorCtx, owner, repo, prNumber, reason)
 	default:
 		return "", fmt.Errorf("unsupported command %q", subcmd)
 	}

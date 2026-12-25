@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -95,6 +94,19 @@ func (e *Engine) validateActiveHeadPR(
 		e.NotifyRepo(owner, repo)
 		return false
 	}
+	if item.MergeAttemptMethod == "" {
+		if deps := ParseDependsOn(pr.Body, pr.Number); len(deps) > 0 && !e.allDepsMerged(ctx, owner, repo, deps, nil) {
+			item.DependsOn = deps
+			e.transitionLocalized(ctx, item, domain.StateWaitingDep, domain.QueueEventDependenciesChanged,
+				"PR dependencies changed while active; waiting for Depends-On pull requests", "event_msg.dependencies_changed", nil)
+			if e.usesVerifiedFastForward(eff) {
+				e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
+					fmt.Sprintf("Predecessor PR #%d waiting on dependencies; rebuilding speculative train", pr.Number))
+			}
+			e.NotifyRepo(owner, repo)
+			return false
+		}
+	}
 	return true
 }
 
@@ -172,6 +184,8 @@ func (e *Engine) stepCheckingHead(
 	e.stepUpdating(ctx, owner, repo, eff, item, pr, baseBranch)
 }
 
+const maxUpdateReadbackChecks = 5
+
 func (e *Engine) stepUpdating(
 	ctx context.Context,
 	owner, repo string,
@@ -181,6 +195,29 @@ func (e *Engine) stepUpdating(
 	baseBranch forge.Branch,
 ) {
 	if eff.DryRun {
+		return
+	}
+
+	// If UpdatePullBranch already ran and we are awaiting head SHA confirmation,
+	// avoid issuing duplicate branch updates while Gitea settles the new commit.
+	if item.ConflictCheckCount > 0 {
+		if pr.HeadSHA != "" && !strings.EqualFold(pr.HeadSHA, item.HeadSHA) {
+			e.finishBotBranchUpdate(ctx, &item, pr.BaseBranch, pr.HeadSHA, baseBranch.CommitID)
+			return
+		}
+		if pr.MergeBase != "" && strings.EqualFold(pr.MergeBase, baseBranch.CommitID) {
+			e.finishBotBranchUpdate(ctx, &item, pr.BaseBranch, pr.HeadSHA, baseBranch.CommitID)
+			return
+		}
+		item.ConflictCheckCount++
+		if item.ConflictCheckCount >= maxUpdateReadbackChecks {
+			e.eject(ctx, owner, repo, eff, item, domain.EjectUpdateFailed,
+				fmt.Sprintf("Branch update with `%s` did not confirm a new head commit SHA", pr.BaseBranch), "")
+			return
+		}
+		item.UpdatedAt = e.now()
+		_ = e.store.UpdateQueueItem(ctx, item)
+		e.scheduleDelayedWake(owner, repo, 3*time.Second)
 		return
 	}
 
@@ -196,14 +233,31 @@ func (e *Engine) stepUpdating(
 
 	// Re-fetch PR head SHA produced by our bot update so it is not treated as an author push.
 	updatedPR, fetchErr := e.forge.GetPull(ctx, owner, repo, item.PRNumber)
-	if fetchErr == nil && updatedPR.HeadSHA != "" {
-		item.HeadSHA = updatedPR.HeadSHA
-		item.BotUpdatedSHA = updatedPR.HeadSHA
+	if fetchErr != nil || updatedPR.HeadSHA == "" || strings.EqualFold(updatedPR.HeadSHA, pr.HeadSHA) {
+		item.BaseSHA = baseBranch.CommitID
+		item.ConflictCheckCount = 1
+		setItemLastError(&item, "Waiting for updated PR head SHA after branch update", "queue_err.raw_detail", rawDetailParams("Waiting for updated PR head SHA after branch update"))
+		item.UpdatedAt = e.now()
+		_ = e.store.UpdateQueueItem(ctx, item)
+		e.scheduleDelayedWake(owner, repo, 3*time.Second)
+		return
 	}
-	item.BaseSHA = baseBranch.CommitID
+	e.finishBotBranchUpdate(ctx, &item, pr.BaseBranch, updatedPR.HeadSHA, baseBranch.CommitID)
+}
+
+func (e *Engine) finishBotBranchUpdate(ctx context.Context, item *domain.QueueItem, baseName, newHeadSHA, baseSHA string) {
+	if newHeadSHA != "" {
+		item.HeadSHA = newHeadSHA
+		item.BotUpdatedSHA = newHeadSHA
+	}
+	item.BaseSHA = baseSHA
 	item.BranchUpdateCount++
+	item.ConflictCheckCount = 0
+	clearItemLastError(item)
 	item.CIStartedAt = e.now()
-	e.transitionLocalized(ctx, &item, domain.StateWaitingCI, domain.QueueEventBranchUpdated, fmt.Sprintf("Updated PR branch with %s (%s); waiting for CI", pr.BaseBranch, shortSHA(baseBranch.CommitID)), "event_msg.branch_updated", map[string]string{"base": pr.BaseBranch, "sha": shortSHA(baseBranch.CommitID)})
+	e.transitionLocalized(ctx, item, domain.StateWaitingCI, domain.QueueEventBranchUpdated,
+		fmt.Sprintf("Updated PR branch with %s (%s); waiting for CI", baseName, shortSHA(baseSHA)),
+		"event_msg.branch_updated", map[string]string{"base": baseName, "sha": shortSHA(baseSHA)})
 }
 
 func (e *Engine) handleConflict(
@@ -363,64 +417,19 @@ func (e *Engine) handleWaitingCIDrift(
 		}
 	}
 	if pr.HeadSHA != item.HeadSHA && !strings.EqualFold(pr.HeadSHA, item.BotUpdatedSHA) {
-		if !e.handleActiveHeadAuthorPush(ctx, owner, repo, eff, item, pr, now) {
+		if !e.handleActiveHeadAuthorPush(ctx, owner, repo, eff, item, pr, baseBranch, now) {
 			return false
 		}
 	}
 	// Detect external advance on base branch while waiting for CI (only if not dry-run).
 	if !eff.DryRun && item.BaseSHA != "" && !strings.EqualFold(baseBranch.CommitID, item.BaseSHA) {
+		item.ConflictCheckCount = 0
 		e.transition(ctx, item, domain.StateUpdating, domain.QueueEventBaseDrifted,
 			fmt.Sprintf("Base branch %s advanced externally to %s; re-syncing PR", pr.BaseBranch, shortSHA(baseBranch.CommitID)))
 		e.stepUpdating(ctx, owner, repo, eff, *item, pr, baseBranch)
 		return false
 	}
 	return true
-}
-
-func (e *Engine) handleActiveHeadAuthorPush(
-	ctx context.Context,
-	owner, repo string,
-	eff domain.EffectivePolicy,
-	item *domain.QueueItem,
-	pr forge.PullRequest,
-	now time.Time,
-) bool {
-	switch eff.OnActivePush {
-	case "eject":
-		e.eject(ctx, owner, repo, eff, *item, domain.EjectActivePush, fmt.Sprintf("New commit `%s` pushed while PR was active in merge queue.", shortSHA(pr.HeadSHA)), "")
-		return false
-	case "requeue_tail":
-		item.HeadSHA = pr.HeadSHA
-		item.EnqueuedAt = now
-		e.transitionLocalized(ctx, item, domain.StateQueued, domain.QueueEventAuthorPushRequeued, "Author pushed new commit "+shortSHA(pr.HeadSHA)+"; moved to queue tail", "event_msg.author_push_requeued", map[string]string{"sha": shortSHA(pr.HeadSHA)})
-		return false
-	default: // "reverify"
-		item.AuthorPushCount++
-		item.HeadSHA = pr.HeadSHA
-		if item.AuthorPushCount > eff.MaxActivePushRetries {
-			item.EnqueuedAt = now
-			e.transitionLocalized(ctx, item, domain.StateQueued, domain.QueueEventAuthorPushLimitRequeued,
-				fmt.Sprintf("Author pushed %d times while active (limit %d); moved to queue tail", item.AuthorPushCount, eff.MaxActivePushRetries),
-				"event_msg.author_push_limit_requeued", map[string]string{"count": strconv.Itoa(item.AuthorPushCount), "limit": strconv.Itoa(eff.MaxActivePushRetries)})
-			return false
-		}
-		item.CIStartedAt = now
-		item.StateEnteredAt = now
-		item.UpdatedAt = now
-		_ = e.store.UpdateQueueItem(ctx, *item)
-		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
-			RepoFullName:  item.RepoFullName,
-			PRNumber:      item.PRNumber,
-			Kind:          string(domain.QueueEventAuthorPushReverify),
-			FromState:     string(domain.StateWaitingCI),
-			ToState:       string(domain.StateWaitingCI),
-			HeadSHA:       pr.HeadSHA,
-			Message:       fmt.Sprintf("Detected new commit %s (%d/%d); resetting CI wait", shortSHA(pr.HeadSHA), item.AuthorPushCount, eff.MaxActivePushRetries),
-			MessageKey:    "event_msg.author_push_reverify",
-			MessageParams: map[string]string{"sha": shortSHA(pr.HeadSHA), "count": strconv.Itoa(item.AuthorPushCount), "limit": strconv.Itoa(eff.MaxActivePushRetries)},
-		})
-		return true
-	}
 }
 
 func (e *Engine) evaluateSerialHeadChecks(

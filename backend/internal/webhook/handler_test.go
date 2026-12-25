@@ -378,3 +378,81 @@ func TestWebhookShutdownDrainsInFlightCommands(t *testing.T) {
 		t.Fatal("expected in-flight command finished before Shutdown returned")
 	}
 }
+
+func TestWebhookOversizedPayloadReturns413AndOrdinaryPRCommentSkipsNotify(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	spy := &spyNotifier{bot: "mergerail-bot"}
+	recSpy := &spyRecorder{}
+	h := NewHandler("secret", spy, httpresponse.NewWriter(nil), nil).
+		WithRecorder(recSpy).
+		WithRepoFilter(func(string) bool { return true })
+
+	r := gin.New()
+	r.POST("/webhook", h.Handle)
+
+	// Payload > 2 MiB must return 413 Request Entity Too Large (NOT 401 invalid_signature).
+	oversized := bytes.Repeat([]byte("a"), (2<<20)+1024)
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(oversized))
+	req.Header.Set("X-Gitea-Event", "push")
+	req.Header.Set("X-Gitea-Signature", sign("secret", oversized))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for >2MiB payload, got %d", rec.Code)
+	}
+	if len(spy.notified) != 0 {
+		t.Fatalf("expected 0 wakeups for oversized payload, got %v", spy.notified)
+	}
+
+	// Ordinary non-command PR comment must NOT wake NotifyRepo.
+	ordinaryComment := []byte(`{"action":"created","is_pull":true,"repository":{"full_name":"acme/app"},"sender":{"login":"alice"},"issue":{"number":14,"pull_request":{"merged":false}},"comment":{"id":999,"body":"Looks great to me!","user":{"login":"alice"}}}`)
+	req = httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(ordinaryComment))
+	req.Header.Set("X-Gitea-Event", "issue_comment")
+	req.Header.Set("X-Gitea-Signature", sign("secret", ordinaryComment))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || len(spy.notified) != 0 {
+		t.Fatalf("expected ordinary PR comment ignored without NotifyRepo, got code=%d notified=%v", rec.Code, spy.notified)
+	}
+}
+
+func TestWebhookWorkflowRunUsesNestedHeadSHAForBurstCoalescing(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	spy := &spyNotifier{bot: "mergerail-bot"}
+	h := NewHandler("secret", spy, httpresponse.NewWriter(nil), nil).
+		WithRepoFilter(func(string) bool { return true })
+	now := time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)
+	h.now = func() time.Time { return now }
+
+	r := gin.New()
+	r.POST("/webhook", h.Handle)
+
+	sendWF := func(action, headSHA string) int {
+		body := []byte(`{"action":"` + action + `","workflow_run":{"head_sha":"` + headSHA + `"},"repository":{"full_name":"acme/app"},"sender":{"login":"ci-bot"}}`)
+		req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(body))
+		req.Header.Set("X-Gitea-Event", "workflow_run")
+		req.Header.Set("X-Gitea-Signature", sign("secret", body))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	if code := sendWF("completed", "sha-pr-1"); code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", code)
+	}
+	now = now.Add(50 * time.Millisecond)
+	// Same workflow_run.head_sha + action within coalesce window -> coalesced.
+	if code := sendWF("completed", "sha-pr-1"); code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", code)
+	}
+	if len(spy.notified) != 1 {
+		t.Fatalf("expected duplicate nested head_sha coalesced, got notified=%d", len(spy.notified))
+	}
+	// Different workflow_run.head_sha within same window -> MUST NOT coalesce!
+	if code := sendWF("completed", "sha-pr-2"); code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", code)
+	}
+	if len(spy.notified) != 2 {
+		t.Fatalf("expected distinct workflow_run.head_sha to wake NotifyRepo, got notified=%d", len(spy.notified))
+	}
+}

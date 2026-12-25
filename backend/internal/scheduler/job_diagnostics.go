@@ -3,6 +3,8 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,29 +42,121 @@ func jobMatchesRequiredContext(jobName string, requiredContexts []string) bool {
 	if name == "" {
 		return false
 	}
-	suffix := " / " + name + " (pull_request)"
+	suffixPR := " / " + name + " (pull_request)"
+	suffixPlain := " / " + name
 	for _, rc := range requiredContexts {
 		norm := strings.ToLower(strings.TrimSpace(rc))
-		if norm == name || strings.HasSuffix(norm, suffix) {
+		if norm == name || strings.HasSuffix(norm, suffixPR) || strings.HasSuffix(norm, suffixPlain) {
 			return true
 		}
 	}
 	return false
 }
 
-// filterEarlyFailFastJobs excludes a sole required aggregator context job when
-// multiple jobs exist in the workflow run so early fail-fast only fires on real
-// upstream job failures while the run is still in progress.
+// filterRequiredActionRuns narrows PR Actions runs to those associated with at least
+// one required check context or required commit status URL so optional workflows never
+// fail or block merge under branch_protection / explicit required_checks_mode.
+func filterRequiredActionRuns(prRuns []forge.ActionRun, requiredContexts []string, requiredStatuses []forge.CommitStatus) []forge.ActionRun {
+	if len(prRuns) == 0 || len(requiredContexts) == 0 {
+		return nil
+	}
+	out := make([]forge.ActionRun, 0, len(prRuns))
+	for _, r := range prRuns {
+		if runMatchesRequiredContexts(r, requiredContexts, requiredStatuses) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func runMatchesRequiredContexts(r forge.ActionRun, requiredContexts []string, requiredStatuses []forge.CommitStatus) bool {
+	runIDSeg := ""
+	if r.ID > 0 {
+		runIDSeg = "/actions/runs/" + strconv.FormatInt(r.ID, 10)
+	}
+	for _, st := range requiredStatuses {
+		if r.HTMLURL != "" {
+			if _, ok := actionsJobID(r.HTMLURL, st.TargetURL); ok {
+				return true
+			}
+		}
+		if runIDSeg != "" && strings.Contains(st.TargetURL, runIDSeg) {
+			return true
+		}
+	}
+	wfBase := workflowBaseName(r.Path)
+	if wfBase == "" {
+		return false
+	}
+	for _, rc := range requiredContexts {
+		norm := strings.ToLower(strings.TrimSpace(rc))
+		if norm == "" {
+			continue
+		}
+		prefix, _, hasSlash := strings.Cut(norm, " / ")
+		if hasSlash && strings.EqualFold(wfBase, strings.TrimSpace(prefix)) {
+			return true
+		}
+		if !hasSlash && strings.EqualFold(wfBase, norm) {
+			return true
+		}
+	}
+	return false
+}
+
+func workflowBaseName(runPath string) string {
+	p := strings.TrimSpace(runPath)
+	if idx := strings.Index(p, "@"); idx >= 0 {
+		p = p[:idx]
+	}
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	base := strings.ToLower(path.Base(p))
+	base = strings.TrimSuffix(base, ".yaml")
+	base = strings.TrimSuffix(base, ".yml")
+	return strings.TrimSpace(base)
+}
+
+// filterEarlyFailFastJobs scopes early fail-fast triggers to required workflows/jobs:
+//   - No required contexts (fallback mode): any failed job triggers early fail-fast.
+//   - Single required context (e.g. aggregator job "CI Result"): ignore optional workflows
+//     whose jobs never match the required context; inside the matching workflow, exclude the
+//     sole aggregator job when multiple jobs exist so upstream failures trigger early cancel.
+//   - Multiple required contexts: trigger only when a failed job matches a required context.
 func filterEarlyFailFastJobs(failedJobs, allJobs []forge.ActionJob, requiredContexts []string) []forge.ActionJob {
-	if len(requiredContexts) != 1 || len(allJobs) <= 1 {
+	if len(requiredContexts) == 0 {
 		return failedJobs
+	}
+	if len(requiredContexts) == 1 {
+		hasRequiredJob := false
+		for _, job := range allJobs {
+			if jobMatchesRequiredContext(job.Name, requiredContexts) {
+				hasRequiredJob = true
+				break
+			}
+		}
+		if !hasRequiredJob {
+			return nil
+		}
+		if len(allJobs) <= 1 {
+			return failedJobs
+		}
+		filtered := make([]forge.ActionJob, 0, len(failedJobs))
+		for _, job := range failedJobs {
+			if jobMatchesRequiredContext(job.Name, requiredContexts) {
+				continue
+			}
+			filtered = append(filtered, job)
+		}
+		return filtered
 	}
 	filtered := make([]forge.ActionJob, 0, len(failedJobs))
 	for _, job := range failedJobs {
 		if jobMatchesRequiredContext(job.Name, requiredContexts) {
-			continue
+			filtered = append(filtered, job)
 		}
-		filtered = append(filtered, job)
 	}
 	return filtered
 }

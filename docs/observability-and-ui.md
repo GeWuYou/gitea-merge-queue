@@ -11,12 +11,13 @@ This document is the authoritative design and operational reference for `mergera
 - **Toggle**: Controlled by `MERGERAIL_METRICS_ENABLED` (default `true`; returns `404` when `false`).
 - **Authentication**: Protected by the standard Dual-Token / RBAC authentication layer (`metrics.read` capability required). Recommended for Prometheus: mint a revocable `mrk_...` Service API Token scoped exclusively to `["metrics.read"]` under `/access` (backward-compatible `Bearer <MERGERAIL_ADMIN_TOKEN>` also remains supported).
 - **Zero-HTTP Read Invariant**: `/metrics` and `/api/v1/analytics` MUST evaluate repository policy via `policy.Manager.EffectiveLocal(...)` (SQLite + in-memory cache only) and never trigger outbound Gitea HTTP calls.
+- **Scrape Caching**: `/metrics` caches rendered exposition bytes for 5 seconds so rapid/concurrent Prometheus scrapes do not contend on single-connection SQLite.
 
 ### Exported Metrics
 
 | Metric | Type | Labels | Description |
 | :--- | :--- | :--- | :--- |
-| `mergerail_info` | gauge | `version`, `bot_login` | Build version and resolved Gitea bot identity (`1`) |
+| `mergerail_info` | gauge | `version`, `forge_type`, `bot_login` | Build version, forge type, and resolved bot identity (`1`) |
 | `mergerail_uptime_seconds` | gauge | — | Process uptime in seconds |
 | `mergerail_engine_enabled` | gauge | — | Global scheduling switch (`1` enabled, `0` disabled) |
 | `mergerail_engine_dry_run` | gauge | — | Global dry-run flag (`1` dry-run, `0` live) |
@@ -28,13 +29,18 @@ This document is the authoritative design and operational reference for `mergera
 | `mergerail_pool_max_active` | gauge | `pool` | Configured `max_active` concurrency cap per runner pool |
 | `mergerail_pool_active` | gauge | `pool` | Active repository branches in each pool, including batches under construction |
 | `mergerail_pool_queued` | gauge | `pool` | Queued PRs waiting behind each pool |
-| `mergerail_events_total` | counter | `kind` | Cumulative queue state transition events by kind (`enqueued`, `branch_updated`, `merged`, `merge_reconciled`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, `queued_pr_ci_cancelled`, `candidate_ci_cancelled`, `batch_created`, `batch_merged`, `batch_fallback`, `batch_aborted`, etc.) |
+| `mergerail_events_total` | gauge | `kind` | Retained queue state transition event count by kind in SQLite (`enqueued`, `branch_updated`, `merged`, `merge_reconciled`, `merged_externally`, `ejected`, `removed`, `superseded_main_ci_cancelled`, `queued_pr_ci_cancelled`, `candidate_ci_cancelled`, `batch_created`, `batch_merged`, `batch_fallback`, `batch_aborted`, etc.) |
 | `mergerail_active_batches` | gauge | — | Active speculative batches currently in `BUILDING` / `WAITING_CI` / `MERGING` |
-| `mergerail_repo_events_total` | counter | `repo`, `kind` | Cumulative key queue events per repository (including `merge_reconciled`) |
-| `mergerail_ejected_by_category_total` | counter | `category` | Cumulative ejected PRs by structured root-cause category aggregated via SQL `GROUP BY` (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`) |
-| `mergerail_webhook_deliveries_total` | counter | `outcome` | Recorded webhook deliveries over the 30-day rolling retention window (`accepted`, `ignored`, `invalid_signature`, `bad_request`) |
+| `mergerail_repo_events_total` | gauge | `repo`, `kind` | Retained key queue event count per repository in SQLite (including `merge_reconciled`) |
+| `mergerail_ejected_by_category_total` | gauge | `category` | Retained ejected PR count by structured root-cause category aggregated via SQL `GROUP BY` (`ci_failed`, `conflict`, `ci_timeout`, `ci_missing`, `active_push`, `manual`, `update_failed`, `merge_rejected`, `other`) |
+| `mergerail_webhook_deliveries_total` | gauge | `outcome` | Recorded webhook deliveries over the 30-day rolling retention window (`accepted`, `ignored`, `invalid_signature`, `bad_request`) |
 | `mergerail_lead_time_seconds_avg` | gauge | — | Average end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
 | `mergerail_lead_time_seconds_p50` | gauge | — | Median (P50) end-to-end merge lead time in seconds (30d window, emitted when samples > 0) |
+| `mergerail_wait_time_seconds_avg` | gauge | — | Average queue wait time before promotion in seconds (30d window, emitted when samples > 0) |
+| `mergerail_ci_time_seconds_avg` | gauge | — | Average CI verification time in seconds (30d window, emitted when samples > 0) |
+| `mergerail_sqlite_db_bytes` | gauge | — | Current SQLite main database file size in bytes |
+| `mergerail_sqlite_wal_bytes` | gauge | — | Current SQLite WAL file size in bytes |
+| `mergerail_sse_subscribers` | gauge | — | Current active SSE stream subscriber count |
 | `mergerail_go_goroutines` | gauge | — | Current Go goroutine count |
 | `mergerail_go_mem_alloc_bytes` | gauge | — | Allocated Go heap bytes |
 

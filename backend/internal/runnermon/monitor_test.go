@@ -184,3 +184,90 @@ func TestMonitorCloseAndWaitDrainsBackgroundGoroutines(t *testing.T) {
 		t.Fatalf("Monitor.Wait failed: %v", err)
 	}
 }
+
+type parallelLatencyForge struct {
+	forge.Client
+	delay    time.Duration
+	orgCalls map[string]int
+	nextID   int64
+	mu       chan struct{}
+}
+
+func (f *parallelLatencyForge) ListAdminRunners(context.Context) ([]forge.ActionRunner, error) {
+	return nil, domain.ErrPermissionDenied
+}
+func (f *parallelLatencyForge) ListAdminJobs(context.Context, string, int) ([]forge.ActionQueuedJob, error) {
+	return nil, domain.ErrPermissionDenied
+}
+func (f *parallelLatencyForge) ListOrgRunners(ctx context.Context, org string) ([]forge.ActionRunner, error) {
+	f.mu <- struct{}{}
+	f.orgCalls[org]++
+	<-f.mu
+	select {
+	case <-time.After(f.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return []forge.ActionRunner{{ID: 1, Name: org + "-runner", Online: true, Status: "online"}}, nil
+}
+func (f *parallelLatencyForge) ListRepoRunners(ctx context.Context, _, _ string) ([]forge.ActionRunner, error) {
+	select {
+	case <-time.After(f.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return nil, nil
+}
+func (f *parallelLatencyForge) ListRepoJobs(ctx context.Context, owner, repo, status string, _ int) ([]forge.ActionQueuedJob, error) {
+	select {
+	case <-time.After(f.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if status == "queued" {
+		f.mu <- struct{}{}
+		f.nextID++
+		id := f.nextID
+		<-f.mu
+		return []forge.ActionQueuedJob{{ID: id, RepoFullName: owner + "/" + repo, Status: "queued"}}, nil
+	}
+	return nil, nil
+}
+
+func TestMonitorParallelProbesDeduplicatesOrgs(t *testing.T) {
+	fc := &parallelLatencyForge{
+		delay:    25 * time.Millisecond,
+		orgCalls: make(map[string]int),
+		mu:       make(chan struct{}, 1),
+	}
+	repos := make([]domain.KnownRepo, 0, 14)
+	for i := range 7 {
+		repos = append(repos,
+			domain.KnownRepo{FullName: "orgA/repo-" + string(rune('a'+i))},
+			domain.KnownRepo{FullName: "orgB/repo-" + string(rune('a'+i))},
+		)
+	}
+	mon := New(Options{
+		ForgeClient: fc,
+		BotUser:     func() (forge.User, bool) { return forge.User{Login: "bot", IsAdmin: false}, true },
+		KnownRepos:  func(context.Context) ([]domain.KnownRepo, error) { return repos, nil },
+	})
+
+	start := time.Now()
+	snap := mon.RefreshNow(context.Background())
+	elapsed := time.Since(start)
+
+	if snap.ProbeScope != ScopeOrgRepo {
+		t.Fatalf("expected ScopeOrgRepo, got %q", snap.ProbeScope)
+	}
+	if snap.WaitingJobsTotal != 14 {
+		t.Fatalf("expected 14 waiting jobs across 14 repos, got %d", snap.WaitingJobsTotal)
+	}
+	if fc.orgCalls["orgA"] != 1 || fc.orgCalls["orgB"] != 1 {
+		t.Fatalf("expected deduplicated org runner calls (1 each), got %+v", fc.orgCalls)
+	}
+	// Sequential 14 repos * 4 calls * 25ms = 1400ms+; parallel 6 workers finishes in ~300ms.
+	if elapsed > 900*time.Millisecond {
+		t.Fatalf("expected parallel probe to finish well under sequential time, took %v", elapsed)
+	}
+}

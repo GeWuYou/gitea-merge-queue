@@ -48,7 +48,7 @@ func (s *Store) ListEvents(ctx context.Context, filter store.EventFilter) ([]dom
 	var args []any
 	if repo := strings.TrimSpace(filter.RepoFullName); repo != "" {
 		if strings.Contains(repo, "/") {
-			conds = append(conds, "repo_full_name COLLATE NOCASE = ?")
+			conds = append(conds, "repo_full_name = ? COLLATE NOCASE")
 		} else {
 			conds = append(conds, "instr(lower(repo_full_name), lower(?)) > 0")
 		}
@@ -142,7 +142,7 @@ func (s *Store) ListAnalyticsEvents(ctx context.Context, since *time.Time, repoF
 		args = append(args, formatTime(since.UTC()))
 	}
 	if strings.TrimSpace(repoFullName) != "" {
-		conds = append(conds, "lower(repo_full_name) = lower(?)")
+		conds = append(conds, "repo_full_name = ? COLLATE NOCASE")
 		args = append(args, strings.TrimSpace(repoFullName))
 	}
 	where := ""

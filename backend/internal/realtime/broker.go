@@ -5,6 +5,7 @@ package realtime
 import (
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -27,8 +28,9 @@ const (
 )
 
 const (
-	defaultMaxSubscribers = 64
-	defaultCoalesceWindow = 120 * time.Millisecond
+	defaultMaxSubscribers        = 128
+	defaultMaxSubscribersPerUser = 8
+	defaultCoalesceWindow        = 120 * time.Millisecond
 )
 
 var (
@@ -70,6 +72,15 @@ func WithMaxSubscribers(limit int) Option {
 	}
 }
 
+// WithMaxSubscribersPerUser overrides the maximum concurrent SSE subscribers per user key.
+func WithMaxSubscribersPerUser(limit int) Option {
+	return func(b *Broker) {
+		if limit > 0 {
+			b.maxPerUser = limit
+		}
+	}
+}
+
 // WithCoalesceWindow overrides the per-subscriber invalidation coalescing window.
 func WithCoalesceWindow(window time.Duration) Option {
 	return func(b *Broker) {
@@ -81,6 +92,7 @@ func WithCoalesceWindow(window time.Duration) Option {
 
 // Subscriber receives coalesced, capability-filtered topic invalidation batches.
 type Subscriber struct {
+	userKey        string
 	allowed        map[Topic]bool
 	coalesceWindow time.Duration
 	ch             chan []Topic
@@ -177,8 +189,10 @@ func (s *Subscriber) close() {
 type Broker struct {
 	mu             sync.RWMutex
 	subs           map[*Subscriber]struct{}
+	userCounts     map[string]int
 	closed         bool
 	maxSubscribers int
+	maxPerUser     int
 	coalesceWindow time.Duration
 }
 
@@ -186,7 +200,9 @@ type Broker struct {
 func NewBroker(opts ...Option) *Broker {
 	b := &Broker{
 		subs:           make(map[*Subscriber]struct{}),
+		userCounts:     make(map[string]int),
 		maxSubscribers: defaultMaxSubscribers,
+		maxPerUser:     defaultMaxSubscribersPerUser,
 		coalesceWindow: defaultCoalesceWindow,
 	}
 	for _, opt := range opts {
@@ -197,14 +213,27 @@ func NewBroker(opts ...Option) *Broker {
 	return b
 }
 
-// Subscribe registers a subscriber authorized only for the given topics.
+// Subscribe registers a subscriber authorized only for the given topics under the default anonymous key.
 func (b *Broker) Subscribe(allowed map[Topic]bool) (*Subscriber, error) {
+	return b.SubscribeForUser("", allowed)
+}
+
+// SubscribeForUser registers a subscriber authorized only for the given topics, enforcing both
+// global and per-user concurrency caps. Empty userKey maps to "anon".
+func (b *Broker) SubscribeForUser(userKey string, allowed map[Topic]bool) (*Subscriber, error) {
+	key := strings.TrimSpace(userKey)
+	if key == "" {
+		key = "anon"
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
 		return nil, ErrBrokerClosed
 	}
 	if len(b.subs) >= b.maxSubscribers {
+		return nil, ErrCapacityExceeded
+	}
+	if b.maxPerUser > 0 && b.userCounts[key] >= b.maxPerUser {
 		return nil, ErrCapacityExceeded
 	}
 	allowedCopy := make(map[Topic]bool, len(allowed))
@@ -214,13 +243,22 @@ func (b *Broker) Subscribe(allowed map[Topic]bool) (*Subscriber, error) {
 		}
 	}
 	sub := &Subscriber{
+		userKey:        key,
 		allowed:        allowedCopy,
 		coalesceWindow: b.coalesceWindow,
 		ch:             make(chan []Topic, 1),
 		dirty:          make(map[Topic]bool),
 	}
 	b.subs[sub] = struct{}{}
+	b.userCounts[key]++
 	return sub, nil
+}
+
+// SubscriberCount returns the number of currently active SSE subscribers.
+func (b *Broker) SubscriberCount() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.subs)
 }
 
 // Unsubscribe removes a subscriber and closes its event channel. It is idempotent.
@@ -229,7 +267,14 @@ func (b *Broker) Unsubscribe(sub *Subscriber) {
 		return
 	}
 	b.mu.Lock()
-	delete(b.subs, sub)
+	if _, exists := b.subs[sub]; exists {
+		delete(b.subs, sub)
+		if n := b.userCounts[sub.userKey] - 1; n <= 0 {
+			delete(b.userCounts, sub.userKey)
+		} else {
+			b.userCounts[sub.userKey] = n
+		}
+	}
 	b.mu.Unlock()
 	sub.close()
 }
@@ -268,6 +313,7 @@ func (b *Broker) Close() {
 		snapshot = append(snapshot, sub)
 	}
 	clear(b.subs)
+	clear(b.userCounts)
 	b.mu.Unlock()
 
 	for _, sub := range snapshot {

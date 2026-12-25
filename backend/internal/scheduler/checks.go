@@ -67,21 +67,21 @@ func EvaluateChecks(
 		runs = nil
 	}
 
-	statusByCtx, firstFailURL := indexLatestCommitStatuses(combined.Statuses)
+	statusByCtx, _ := indexLatestCommitStatuses(combined.Statuses)
 	// Filter Actions runs for this exact headSHA on pull_request events, keeping ONLY
 	// the latest run per workflow path so a fresh re-run supersedes earlier cancelled/failed attempts.
 	prRuns := latestPRRunsByWorkflow(runs, headSHA)
 
-	// Fast-fail on any failing or cancelled latest Actions run for this SHA.
-	if failEval, failed := findFailedActionRun(prRuns); failed {
-		return failEval, nil
-	}
-
-	// If explicit/branch-protection required contexts exist, verify every one of them strictly.
+	// If explicit/branch-protection required contexts exist, verify every one of them strictly
+	// without failing or blocking on optional/non-required workflows.
 	if len(requiredContexts) > 0 {
 		return evaluateRequiredContextChecks(requiredContexts, statusByCtx, prRuns, headObservedAt, eff, now), nil
 	}
-	return evaluateFallbackChecks(statusByCtx, prRuns, firstFailURL, headSHA, headObservedAt, actionsErr, eff, now), nil
+	// Fallback mode: fail-fast on any failing or cancelled latest Actions run for this SHA.
+	if failEval, failed := findFailedActionRun(prRuns); failed {
+		return failEval, nil
+	}
+	return evaluateFallbackChecks(statusByCtx, prRuns, headSHA, headObservedAt, actionsErr, eff, now), nil
 }
 
 func resolveRequiredCheckContexts(
@@ -163,12 +163,14 @@ func evaluateRequiredContextChecks(
 	var pending []string
 	var missing []string
 	var passURL string
+	matchedStatuses := make([]forge.CommitStatus, 0, len(requiredContexts))
 	for _, reqCtx := range requiredContexts {
 		st, ok := findStatus(statusByCtx, reqCtx)
 		if !ok {
 			missing = append(missing, reqCtx)
 			continue
 		}
+		matchedStatuses = append(matchedStatuses, st)
 		if isFailureStatus(st.Status) {
 			return CheckEvaluation{
 				Outcome:    ChecksFailed,
@@ -187,6 +189,10 @@ func evaluateRequiredContextChecks(
 		if !strings.EqualFold(st.Status, "success") {
 			pending = append(pending, fmt.Sprintf("%s=%s", reqCtx, st.Status))
 		}
+	}
+	reqRuns := filterRequiredActionRuns(prRuns, requiredContexts, matchedStatuses)
+	if failEval, failed := findFailedActionRun(reqRuns); failed {
+		return failEval
 	}
 	if len(missing) > 0 {
 		if now.Sub(headObservedAt) >= time.Duration(eff.CIAppearTimeoutSec)*time.Second {
@@ -222,8 +228,8 @@ func evaluateRequiredContextChecks(
 			URL: passURL,
 		}
 	}
-	// Ensure no PR actions run is still actively running when required statuses appear green.
-	for _, r := range prRuns {
+	// Ensure no required PR actions run is still actively running when required statuses appear green.
+	for _, r := range reqRuns {
 		if r.Status == "queued" || r.Status == "in_progress" || r.Status == "waiting" {
 			return CheckEvaluation{
 				Outcome:    ChecksPending,
@@ -252,7 +258,7 @@ func evaluateRequiredContextChecks(
 func evaluateFallbackChecks(
 	statusByCtx map[string]forge.CommitStatus,
 	prRuns []forge.ActionRun,
-	firstFailURL, headSHA string,
+	headSHA string,
 	headObservedAt time.Time,
 	actionsErr error,
 	eff domain.EffectivePolicy,
@@ -260,7 +266,13 @@ func evaluateFallbackChecks(
 ) CheckEvaluation {
 	// Fallback mode (no branch protection contexts configured or any_success mode):
 	// require at least one check to exist, zero failures, and zero pending runs/statuses.
-	for ctxName, st := range statusByCtx {
+	ctxNames := make([]string, 0, len(statusByCtx))
+	for ctxName := range statusByCtx {
+		ctxNames = append(ctxNames, ctxName)
+	}
+	sort.Strings(ctxNames)
+	for _, ctxName := range ctxNames {
+		st := statusByCtx[ctxName]
 		if isFailureStatus(st.Status) {
 			return CheckEvaluation{
 				Outcome:    ChecksFailed,
@@ -270,7 +282,7 @@ func evaluateFallbackChecks(
 					"check":  ctxName,
 					"status": st.Status,
 				},
-				URL: firstFailURL,
+				URL: st.TargetURL,
 			}
 		}
 	}

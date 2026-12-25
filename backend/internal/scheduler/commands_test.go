@@ -221,6 +221,18 @@ func TestPRCommandStatusSummaryAndURLRewrite(t *testing.T) {
 	if len(ff.comments) != 2 || !strings.Contains(ff.comments[1], "read permission") {
 		t.Fatalf("expected none permission rejected for status, got %v", ff.comments)
 	}
+
+	// Permission lookup error must fail closed on /mergerail status too!
+	ff.permErr = errors.New("forge 500")
+	eng.HandlePRCommentCommand(ctx, PRCommentCommandEvent{
+		Owner: "acme", Repo: "app", PRNumber: 7, CommentID: 22, Author: "viewer", Body: "/mergerail status",
+	})
+	if len(ff.comments) != 3 || !strings.Contains(ff.comments[2], "could not verify repository read permission") {
+		t.Fatalf("expected permission error on status to fail closed without leaking queue state, got %v", ff.comments)
+	}
+	if strings.Contains(ff.comments[2], "WAITING_CI") {
+		t.Fatalf("status error leaked queue state: %s", ff.comments[2])
+	}
 }
 
 func TestPRCommandWritePermissionsFailClosedAndAudit(t *testing.T) {
@@ -344,7 +356,8 @@ func TestPRCommandHoldUnholdAndDequeue(t *testing.T) {
 		t.Fatalf("expected unhold to remove merge-queue:paused label, got %+v", prAfterUnhold.Labels)
 	}
 
-	// /mergerail dequeue -> ejects open queue item.
+	// /mergerail dequeue -> cleanly removes open queue item and queue label WITHOUT stamping merge-queue:failed.
+	ff.pulls["acme/app#12"].Labels = []forge.Label{{ID: 1, Name: "merge-queue"}}
 	_, _ = st.UpsertQueueItem(ctx, domain.QueueItem{
 		RepoFullName: "acme/app", PRNumber: 12, BaseBranch: "main", HeadBranch: "pr-12", HeadSHA: "sha-12",
 		State: domain.StateQueued, PriorityWeight: 50, EnqueuedAt: now, StateEnteredAt: now, UpdatedAt: now,
@@ -353,7 +366,10 @@ func TestPRCommandHoldUnholdAndDequeue(t *testing.T) {
 		Owner: "acme", Repo: "app", PRNumber: 12, CommentID: 44, Author: "owner", Body: "/mergerail dequeue",
 	})
 	if it, _ := st.GetOpenQueueItem(ctx, "acme/app", 12); it != nil {
-		t.Fatalf("expected dequeue to eject PR #12, got %+v", it)
+		t.Fatalf("expected dequeue to remove PR #12, got %+v", it)
+	}
+	if prAfterDequeue, _ := ff.GetPull(ctx, "acme", "app", 12); prAfterDequeue.HasLabel("merge-queue") || prAfterDequeue.HasLabel("merge-queue:failed") {
+		t.Fatalf("expected dequeue to remove merge-queue without stamping merge-queue:failed, got labels=%+v", prAfterDequeue.Labels)
 	}
 	assertPRCommandAudits(t, st, 3, "acme/app", 12)
 }

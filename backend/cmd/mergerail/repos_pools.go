@@ -28,11 +28,11 @@ func runRepos(ctx context.Context, opts globalOpts, args []string, stdout, stder
 	case "link":
 		return runReposLink(ctx, cli, opts, args[1:], stdout, stderr)
 	case "unlink":
-		return runReposSimpleAction(ctx, cli, opts, "unlink", args[1:], stdout)
+		return runReposSimpleAction(ctx, cli, opts, "unlink", args[1:], stdout, stderr)
 	case "sync-labels":
-		return runReposSyncLabels(ctx, cli, opts, args[1:], stdout)
+		return runReposSyncLabels(ctx, cli, opts, args[1:], stdout, stderr)
 	case "enable-batch-prereqs":
-		return runReposSimpleAction(ctx, cli, opts, "enable-batch-prereqs", args[1:], stdout)
+		return runReposSimpleAction(ctx, cli, opts, "enable-batch-prereqs", args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown repos subcommand %q", args[0])
 	}
@@ -83,13 +83,6 @@ func runReposAvailable(ctx context.Context, cli *railclient.Client, opts globalO
 }
 
 func runReposLink(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail repos link <owner/repo> [flags]")
-	}
-	owner, repo, err := parseRepoArg(args[0])
-	if err != nil {
-		return err
-	}
 	fs := flag.NewFlagSet("repos link", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	grantBot := fs.Bool("grant-bot", true, "Grant bot collaborator access via OAuth if needed")
@@ -100,7 +93,14 @@ func runReposLink(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 	syncLabels := fs.Bool("sync-labels", false, "Create standard merge queue labels")
 	enableBatch := fs.Bool("enable-batch-prereqs", false, "Enable FF-only + manual merge settings")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail repos link <owner/repo> [flags]")
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
+	if err != nil {
 		return err
 	}
 	bp := generated.LinkRepoRequestBotPermission(*botPerm)
@@ -140,11 +140,17 @@ func runReposLink(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 	return nil
 }
 
-func runReposSimpleAction(ctx context.Context, cli *railclient.Client, opts globalOpts, action string, args []string, stdout io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail repos %s <owner/repo>", action)
+func runReposSimpleAction(ctx context.Context, cli *railclient.Client, opts globalOpts, action string, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("repos "+action, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
 	}
-	owner, repo, err := parseRepoArg(args[0])
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail repos %s <owner/repo> [--json]", action)
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -157,14 +163,20 @@ func runReposSimpleAction(ctx context.Context, cli *railclient.Client, opts glob
 	if err != nil {
 		return err
 	}
-	return outputAction(stdout, opts.JSONOut, res)
+	return outputAction(stdout, *asJSON, res)
 }
 
-func runReposSyncLabels(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail repos sync-labels <owner/repo>")
+func runReposSyncLabels(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("repos sync-labels", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
 	}
-	owner, repo, err := parseRepoArg(args[0])
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail repos sync-labels <owner/repo> [--json]")
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -172,7 +184,7 @@ func runReposSyncLabels(ctx context.Context, cli *railclient.Client, opts global
 	if err != nil {
 		return err
 	}
-	if opts.JSONOut {
+	if *asJSON {
 		return writeJSON(stdout, res)
 	}
 	outf(stdout, "Labels synced: created=%v existing=%v\n", res.Created, res.Existing)
@@ -193,7 +205,7 @@ func runPools(ctx context.Context, opts globalOpts, args []string, stdout, stder
 	case "upsert":
 		return runPoolsUpsert(ctx, cli, opts, args[1:], stdout, stderr)
 	case "delete":
-		return runPoolsDelete(ctx, cli, opts, args[1:], stdout)
+		return runPoolsDelete(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown pools subcommand %q", args[0])
 	}
@@ -220,19 +232,19 @@ func runPoolsList(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 }
 
 func runPoolsUpsert(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail pools upsert <name> --max-active N [--enabled=true] [--patterns a/b,c/*]")
-	}
-	name := args[0]
 	fs := flag.NewFlagSet("pools upsert", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	maxActive := fs.Int("max-active", 1, "Maximum concurrent active pipelines")
 	enabled := fs.Bool("enabled", true, "Pool enabled")
 	patterns := fs.String("patterns", "*", "Comma-separated repo patterns")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail pools upsert <name> --max-active N [--enabled=true] [--patterns a/b,c/*] [--json]")
+	}
+	name := fs.Arg(0)
 	saved, err := cli.UpsertRunnerPool(ctx, name, generated.RunnerPool{
 		Name:         name,
 		MaxActive:    *maxActive,
@@ -249,13 +261,19 @@ func runPoolsUpsert(ctx context.Context, cli *railclient.Client, opts globalOpts
 	return nil
 }
 
-func runPoolsDelete(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail pools delete <name>")
+func runPoolsDelete(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("pools delete", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
 	}
-	res, err := cli.DeleteRunnerPool(ctx, args[0])
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail pools delete <name> [--json]")
+	}
+	res, err := cli.DeleteRunnerPool(ctx, fs.Arg(0))
 	if err != nil {
 		return err
 	}
-	return outputAction(stdout, opts.JSONOut, res)
+	return outputAction(stdout, *asJSON, res)
 }

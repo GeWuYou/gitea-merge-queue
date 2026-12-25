@@ -302,9 +302,32 @@ func (s *Store) ListActiveAuthSessions(ctx context.Context, userID string) ([]do
 	return out, rows.Err()
 }
 
-// DeleteExpiredAuthSessions removes auth sessions expired or revoked before the cutoff time.
+// DeleteExpiredAuthSessions removes auth sessions expired, revoked, or consumed before the cutoff time.
 func (s *Store) DeleteExpiredAuthSessions(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM auth_sessions WHERE expires_at < ? OR (revoked_at != '' AND revoked_at < ?)`,
-		formatTime(before.UTC()), formatTime(before.UTC()))
-	return err
+	cutoff := formatTime(before.UTC())
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE auth_sessions
+		SET rotated_from_id = NULL
+		WHERE rotated_from_id IN (
+			SELECT id FROM auth_sessions
+			WHERE expires_at < ?
+			   OR (revoked_at != '' AND revoked_at < ?)
+			   OR (consumed_at != '' AND consumed_at < ?)
+		)`, cutoff, cutoff, cutoff); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM auth_sessions
+		WHERE expires_at < ?
+		   OR (revoked_at != '' AND revoked_at < ?)
+		   OR (consumed_at != '' AND consumed_at < ?)`, cutoff, cutoff, cutoff); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

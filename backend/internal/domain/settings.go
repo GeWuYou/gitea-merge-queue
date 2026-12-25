@@ -26,6 +26,14 @@ const (
 	NotifyEventRunnerOffline         = "runner_offline"
 )
 
+// Token TTL validation bounds shared between static config and dynamic system settings.
+const (
+	MinAccessTokenTTLMin   = 5
+	MaxAccessTokenTTLMin   = 120
+	MinRefreshTokenTTLDays = 1
+	MaxRefreshTokenTTLDays = 365
+)
+
 // SystemSettings holds instance-wide dynamic runtime settings persisted in SQLite.
 type SystemSettings struct {
 	// Security & Session defaults
@@ -145,9 +153,9 @@ func (s SystemSettings) validateSettingsBounds(norm SystemSettings) error {
 		name            string
 		val, minV, maxV int
 	}{
-		{"access_token_ttl_min", norm.AccessTokenTTLMin, 5, 120},
-		{"refresh_token_ttl_days", norm.RefreshTokenTTLDays, 1, 365},
-		{"cli_refresh_token_ttl_days", norm.CLIRefreshTokenTTLDays, 1, 365},
+		{"access_token_ttl_min", norm.AccessTokenTTLMin, MinAccessTokenTTLMin, MaxAccessTokenTTLMin},
+		{"refresh_token_ttl_days", norm.RefreshTokenTTLDays, MinRefreshTokenTTLDays, MaxRefreshTokenTTLDays},
+		{"cli_refresh_token_ttl_days", norm.CLIRefreshTokenTTLDays, MinRefreshTokenTTLDays, MaxRefreshTokenTTLDays},
 		{"webhook_retention_days", norm.WebhookRetentionDays, 1, 365},
 		{"audit_retention_days", norm.AuditRetentionDays, 7, 3650},
 		{"security_audit_retention_days", norm.SecurityAuditRetentionDays, 7, 3650},

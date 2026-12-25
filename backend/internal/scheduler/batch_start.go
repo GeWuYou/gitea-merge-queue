@@ -13,9 +13,23 @@ import (
 	"github.com/GeWuYou/mergerail/internal/gitops"
 )
 
-// tryStartBatch attempts to build and launch a speculative batch for eligible queued PRs.
-// Returns true if batching handled admission (started a batch or intentionally waited for batch_min_wait_sec),
-// or false if caller should fall through to normal serial promotion.
+type batchAttemptResult int
+
+const (
+	batchAttemptNone batchAttemptResult = iota
+	batchAttemptStarted
+	batchAttemptBlocked
+)
+
+type baseBatchGroup struct {
+	base       string
+	candidates []domain.QueueItem
+}
+
+// tryStartBatch attempts to build and launch a speculative batch for eligible queued PRs
+// across all eligible base branches in deterministic priority order.
+// Branches waiting on batch_min_wait_sec or retry backoff are recorded in waitingBases
+// so serial fallback skips them without starving other base branches.
 func (e *Engine) tryStartBatch(
 	ctx context.Context,
 	owner, repo string,
@@ -24,45 +38,59 @@ func (e *Engine) tryStartBatch(
 	reloaded []domain.QueueItem,
 	activeBatches []domain.QueueBatch,
 	prByNum map[int]forge.PullRequest,
-) bool {
+) (batchAttemptResult, map[string]bool) {
 	if !eff.Enabled || eff.Paused || eff.DryRun || !eff.BatchEnabled || e.gitBuilder == nil {
-		return false
+		return batchAttemptNone, nil
 	}
 	fullName := owner + "/" + repo
 
-	chosenBase, chosenCandidates := selectBatchCandidatesByBase(eff, reloaded, activeBatches)
-	if chosenBase == "" {
-		return false
+	groups := selectOrderedBatchBaseGroups(eff, reloaded, activeBatches)
+	if len(groups) == 0 {
+		return batchAttemptNone, nil
 	}
 	if e.shouldPauseForOfflineRunners(eff, fullName) {
-		return true
+		return batchAttemptBlocked, nil
 	}
 
 	now := e.now()
+	commitStyle := eff.EffectiveBatchCommitStyle()
+	waitingBases := make(map[string]bool)
+	for _, g := range groups {
+		res, wait := e.tryStartBatchForBase(ctx, owner, repo, fullName, repoInfo, eff, g, activeBatches, prByNum, commitStyle, now)
+		if wait {
+			waitingBases[g.base] = true
+		}
+		if res != batchAttemptNone {
+			return res, waitingBases
+		}
+	}
+	return batchAttemptNone, waitingBases
+}
+
+func (e *Engine) tryStartBatchForBase(
+	ctx context.Context, owner, repo, fullName string,
+	repoInfo forge.Repository, eff domain.EffectivePolicy,
+	g baseBatchGroup, activeBatches []domain.QueueBatch,
+	prByNum map[int]forge.PullRequest, commitStyle string, now time.Time,
+) (batchAttemptResult, bool) {
+	chosenBase, chosenCandidates := g.base, g.candidates
 	if retryWait := e.batchRetryBackoffRemaining(fullName, chosenBase, now); retryWait > 0 {
 		e.scheduleDelayedWake(owner, repo, retryWait)
-		return true
+		return batchAttemptNone, true
 	}
 	waitForMembers, shouldWait := e.shouldWaitForBatchMembers(eff, chosenCandidates[0], prByNum, now)
-	if len(chosenCandidates) == 1 && !shouldWait {
-		return false
+	if len(chosenCandidates) == 1 && (!shouldWait || e.loneCandidateHasPassedCI(ctx, owner, repo, chosenBase, eff, chosenCandidates[0], prByNum, now)) {
+		return batchAttemptNone, false
 	}
-	if len(chosenCandidates) == 1 && shouldWait && e.loneCandidateHasPassedCI(ctx, owner, repo, chosenBase, eff, chosenCandidates[0], prByNum, now) {
-		return false
-	}
-
-	// Verify repository batch prerequisites before holding or building.
-	compatible, compatReason, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, chosenBase)
+	compatible, compatReason, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, chosenBase, commitStyle)
 	if !compatible {
 		e.logger.Info("batch mode skipped; falling back to serial", "repo", fullName, "base", chosenBase, "reason", compatReason)
-		return false
+		return batchAttemptNone, false
 	}
-
 	if len(chosenCandidates) < 2 {
 		e.scheduleDelayedWake(owner, repo, waitForMembers+500*time.Millisecond)
-		return true
+		return batchAttemptNone, true
 	}
-
 	maxSize := eff.EffectiveBatchMaxSize()
 	if bisectCap := e.getBisectCap(fullName, chosenBase); bisectCap >= 2 && bisectCap < maxSize {
 		maxSize = bisectCap
@@ -70,8 +98,15 @@ func (e *Engine) tryStartBatch(
 	if len(chosenCandidates) > maxSize {
 		chosenCandidates = chosenCandidates[:maxSize]
 	}
-
-	return e.startCandidate(ctx, owner, repo, eff, chosenCandidates, chosenBase, false)
+	if !e.startCandidateWithOpts(ctx, owner, repo, eff, chosenCandidates, candidateOpts{
+		BaseBranch: chosenBase, AllowManualMerge: repoInfo.AllowManualMerge, ReserveSlot: true,
+	}) {
+		return batchAttemptNone, false
+	}
+	if afterBatches, err := e.store.ListActiveBatchesByRepo(ctx, fullName); err == nil && len(afterBatches) > len(activeBatches) {
+		return batchAttemptStarted, false
+	}
+	return batchAttemptBlocked, false
 }
 
 func (e *Engine) loneCandidateHasPassedCI(
@@ -90,6 +125,14 @@ func (e *Engine) loneCandidateHasPassedCI(
 }
 
 func selectBatchCandidatesByBase(eff domain.EffectivePolicy, reloaded []domain.QueueItem, activeBatches []domain.QueueBatch) (string, []domain.QueueItem) {
+	groups := selectOrderedBatchBaseGroups(eff, reloaded, activeBatches)
+	if len(groups) == 0 {
+		return "", nil
+	}
+	return groups[0].base, groups[0].candidates
+}
+
+func selectOrderedBatchBaseGroups(eff domain.EffectivePolicy, reloaded []domain.QueueItem, activeBatches []domain.QueueBatch) []baseBatchGroup {
 	// Group QUEUED non-force-serial items by baseBranch, skipping branches with active heads/batches.
 	activeBase := make(map[string]bool)
 	for _, it := range reloaded {
@@ -109,20 +152,27 @@ func selectBatchCandidatesByBase(eff domain.EffectivePolicy, reloaded []domain.Q
 		byBase[it.BaseBranch] = append(byBase[it.BaseBranch], it)
 	}
 	if len(byBase) == 0 {
-		return "", nil
+		return nil
 	}
 
-	// Pick the base branch with highest-priority head candidate.
-	var chosenBase string
-	var chosenCandidates []domain.QueueItem
+	groups := make([]baseBatchGroup, 0, len(byBase))
 	for base, list := range byBase {
 		sort.Slice(list, func(i, j int) bool { return domain.PriorityLess(list[i], list[j]) })
-		if chosenBase == "" || domain.PriorityLess(list[0], chosenCandidates[0]) {
-			chosenBase = base
-			chosenCandidates = list
+		isolated := isolateBatchCandidatesByAuthorClass(eff, list)
+		if len(isolated) > 0 {
+			groups = append(groups, baseBatchGroup{base: base, candidates: isolated})
 		}
 	}
-	return chosenBase, isolateBatchCandidatesByAuthorClass(eff, chosenCandidates)
+	sort.Slice(groups, func(i, j int) bool {
+		if domain.PriorityLess(groups[i].candidates[0], groups[j].candidates[0]) {
+			return true
+		}
+		if domain.PriorityLess(groups[j].candidates[0], groups[i].candidates[0]) {
+			return false
+		}
+		return groups[i].base < groups[j].base
+	})
+	return groups
 }
 
 // startCandidate uses the same build, review, and CI lifecycle for combined and
@@ -283,7 +333,9 @@ func (e *Engine) makeBuildBatchRequest(
 	persistCandidate func(gitops.BuildBatchResult) error,
 ) gitops.BuildBatchRequest {
 	commitStyle := eff.EffectiveBatchCommitStyle()
-	if opts.Single || opts.TrainPosition > 0 {
+	if opts.Single && opts.TrainPosition == 0 {
+		commitStyle = "merge"
+	} else if opts.TrainPosition > 0 && commitStyle == "squash" && !opts.AllowManualMerge {
 		commitStyle = "merge"
 	}
 	botLogin := "merge-queue-bot"

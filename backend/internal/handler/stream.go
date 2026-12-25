@@ -60,10 +60,23 @@ func allowedTopicsForActor(actor *auth.Actor) (map[realtime.Topic]bool, []realti
 	return allowed, list
 }
 
-func writeSSEFrame(w http.ResponseWriter, flusher http.Flusher, event string, payload any) error {
+const defaultStreamWriteTimeout = 10 * time.Second
+
+func writeSSEFrame(
+	w http.ResponseWriter,
+	rc *http.ResponseController,
+	flusher http.Flusher,
+	writeTimeout time.Duration,
+	event string,
+	payload any,
+) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
+	}
+	if rc != nil && writeTimeout > 0 {
+		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+		defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 	}
 	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, raw); err != nil {
 		return err
@@ -75,7 +88,7 @@ func writeSSEFrame(w http.ResponseWriter, flusher http.Flusher, event string, pa
 // HandleStream serves GET /api/v1/stream as an authenticated, capability-filtered SSE invalidation stream.
 func (s *Server) HandleStream(errorWriter *httpresponse.Writer) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		flusher, allowedList, sub, ok := s.initStreamSubscription(c, errorWriter)
+		actor, flusher, allowedList, sub, ok := s.initStreamSubscription(c, errorWriter)
 		if !ok {
 			return
 		}
@@ -85,26 +98,31 @@ func (s *Server) HandleStream(errorWriter *httpresponse.Writer) gin.HandlerFunc 
 		rc := http.NewResponseController(c.Writer)
 		_ = rc.SetWriteDeadline(time.Time{})
 
+		writeTimeout := s.streamWriteTimeout
+		if writeTimeout <= 0 {
+			writeTimeout = defaultStreamWriteTimeout
+		}
+
 		c.Header("Content-Type", "text/event-stream; charset=utf-8")
 		c.Header("Cache-Control", "no-cache, no-transform")
 		c.Header("Connection", "keep-alive")
 		c.Header("X-Accel-Buffering", "no")
 		c.Status(http.StatusOK)
 
-		if err := writeSSEFrame(c.Writer, flusher, "connected", sseConnectedPayload{
+		if err := writeSSEFrame(c.Writer, rc, flusher, writeTimeout, "connected", sseConnectedPayload{
 			Topics:     allowedList,
 			ServerTime: time.Now().UTC().Format(time.RFC3339),
 		}); err != nil {
 			return
 		}
-		s.serveSSELoop(c, flusher, sub)
+		s.serveSSELoop(c, rc, flusher, writeTimeout, actor, allowedList, sub)
 	}
 }
 
 func (s *Server) initStreamSubscription(
 	c *gin.Context,
 	errorWriter *httpresponse.Writer,
-) (http.Flusher, []realtime.Topic, *realtime.Subscriber, bool) {
+) (*auth.Actor, http.Flusher, []realtime.Topic, *realtime.Subscriber, bool) {
 	actor := auth.ActorFromContext(c)
 	if actor == nil && !s.AuthRequired() && s.authSvc != nil {
 		local := s.authSvc.SyntheticLocalAdmin()
@@ -113,37 +131,73 @@ func (s *Server) initStreamSubscription(
 	if actor == nil {
 		c.Header("WWW-Authenticate", "Bearer")
 		errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 
 	allowed, allowedList := allowedTopicsForActor(actor)
 	if len(allowedList) == 0 {
 		errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "at least one streamable read capability required")
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	if s.realtime == nil {
 		errorWriter.WriteError(c, http.StatusServiceUnavailable, "stream_unavailable", "realtime stream broker unavailable")
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		errorWriter.WriteError(c, http.StatusInternalServerError, "streaming_unsupported", "response writer does not support flushing")
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 
-	sub, err := s.realtime.Subscribe(allowed)
+	sub, err := s.realtime.SubscribeForUser(actor.UserID, allowed)
 	if err != nil {
 		if errors.Is(err, realtime.ErrCapacityExceeded) {
 			errorWriter.WriteError(c, http.StatusServiceUnavailable, "stream_capacity_exceeded", "too many concurrent realtime stream connections")
-			return nil, nil, nil, false
+			return nil, nil, nil, nil, false
 		}
 		errorWriter.WriteError(c, http.StatusServiceUnavailable, "stream_unavailable", "realtime stream is shutting down")
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
-	return flusher, allowedList, sub, true
+	return actor, flusher, allowedList, sub, true
 }
 
-func (s *Server) serveSSELoop(c *gin.Context, flusher http.Flusher, sub *realtime.Subscriber) {
+func (s *Server) revalidateStreamActor(c *gin.Context, initial *auth.Actor, initialTopics []realtime.Topic) bool {
+	if s.authSvc == nil || !s.AuthRequired() {
+		return true
+	}
+	fresh, err := s.authSvc.RevalidateRequest(c)
+	if err != nil || fresh == nil {
+		return false
+	}
+	ctx := requestContext(c)
+	if initial != nil {
+		if s.authSvc.RoleRank(ctx, fresh.Role) < s.authSvc.RoleRank(ctx, initial.Role) {
+			return false
+		}
+		for _, capKey := range initial.Capabilities {
+			if auth.Authorize(fresh, capKey) != nil {
+				return false
+			}
+		}
+	}
+	freshAllowed, _ := allowedTopicsForActor(fresh)
+	for _, topic := range initialTopics {
+		if !freshAllowed[topic] {
+			return false
+		}
+	}
+	return len(freshAllowed) > 0
+}
+
+func (s *Server) serveSSELoop(
+	c *gin.Context,
+	rc *http.ResponseController,
+	flusher http.Flusher,
+	writeTimeout time.Duration,
+	initialActor *auth.Actor,
+	initialTopics []realtime.Topic,
+	sub *realtime.Subscriber,
+) {
 	heartbeatInterval := s.streamHeartbeat
 	if heartbeatInterval <= 0 {
 		heartbeatInterval = 25 * time.Second
@@ -160,14 +214,17 @@ func (s *Server) serveSSELoop(c *gin.Context, flusher http.Flusher, sub *realtim
 			if !open {
 				return
 			}
-			if err := writeSSEFrame(c.Writer, flusher, "invalidate", sseInvalidatePayload{
+			if err := writeSSEFrame(c.Writer, rc, flusher, writeTimeout, "invalidate", sseInvalidatePayload{
 				Topics: topics,
 				TS:     time.Now().UTC().Format(time.RFC3339),
 			}); err != nil {
 				return
 			}
 		case <-ticker.C:
-			if err := writeSSEFrame(c.Writer, flusher, "heartbeat", sseHeartbeatPayload{
+			if !s.revalidateStreamActor(c, initialActor, initialTopics) {
+				return
+			}
+			if err := writeSSEFrame(c.Writer, rc, flusher, writeTimeout, "heartbeat", sseHeartbeatPayload{
 				TS: time.Now().UTC().Format(time.RFC3339),
 			}); err != nil {
 				return

@@ -4,8 +4,20 @@ package forge
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
+
+// SupportsVerifiedFastForward reports whether the configured forge type supports
+// MergeRail's verified fast-forward Actions job verification and speculative trains.
+func SupportsVerifiedFastForward(forgeType string) bool {
+	switch strings.ToLower(strings.TrimSpace(forgeType)) {
+	case "", TypeGitea, TypeForgejo:
+		return true
+	default:
+		return false
+	}
+}
 
 // ErrCommentCreateUnconfirmed means the Forge may have accepted the write.
 var ErrCommentCreateUnconfirmed = errors.New("comment creation outcome is unconfirmed")

@@ -226,9 +226,11 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 }
 
 func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.RepoOverride {
+	paused := dto.Paused
 	ov := domain.RepoOverride{
 		RepoFullName:                       fullName,
-		Paused:                             dto.Paused,
+		Paused:                             paused,
+		PausedOverride:                     &paused,
 		DryRun:                             dto.DryRun,
 		CITimeoutMin:                       dto.CiTimeoutMin,
 		CIQueueWaitTimeoutMin:              dto.CiQueueWaitTimeoutMin,

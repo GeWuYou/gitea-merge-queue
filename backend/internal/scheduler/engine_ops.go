@@ -34,6 +34,7 @@ type RepoDiagnostic struct {
 	BatchIncompatibility       string            `json:"batch_incompatibility_reason,omitempty"`
 	BatchIncompatibilityCode   string            `json:"batch_incompatibility_code,omitempty"`
 	BatchIncompatibilityParams map[string]string `json:"batch_incompatibility_params,omitempty"`
+	RepoConfigError            string            `json:"repo_config_error,omitempty"`
 	StatusCheckContexts        []string          `json:"status_check_contexts"`
 	HTMLURL                    string            `json:"html_url"`
 }
@@ -337,6 +338,7 @@ func (e *Engine) buildRepoDiagnostic(ctx context.Context, gp domain.GlobalPolicy
 		AllowFastForwardOnlyMerge: r.AllowFastForwardOnlyMerge,
 		AllowManualMerge:          r.AllowManualMerge,
 		AutodetectManualMerge:     r.AutodetectManualMerge,
+		RepoConfigError:           e.policy.RepoConfigError(owner, repo, r.DefaultBranch),
 		StatusCheckContexts:       []string{},
 		HTMLURL:                   r.HTMLURL,
 	}
@@ -347,11 +349,11 @@ func (e *Engine) buildRepoDiagnostic(ctx context.Context, gp domain.GlobalPolicy
 		diag.BatchIncompatibilityCode = domain.BatchIncompatBranchProtUnreadable
 		return diag
 	}
-	applyBranchProtectionDiagnostics(&diag, r, bps)
+	applyBranchProtectionDiagnostics(&diag, r, bps, eff.EffectiveBatchCommitStyle())
 	return diag
 }
 
-func applyBranchProtectionDiagnostics(diag *RepoDiagnostic, r forge.Repository, bps []forge.BranchProtection) {
+func applyBranchProtectionDiagnostics(diag *RepoDiagnostic, r forge.Repository, bps []forge.BranchProtection, batchCommitStyle string) {
 	for _, bp := range bps {
 		pattern := bp.RuleName
 		if pattern == "" {
@@ -375,5 +377,5 @@ func applyBranchProtectionDiagnostics(diag *RepoDiagnostic, r forge.Repository, 
 			diag.RequiredApprovals = bp.RequiredApprovals
 		}
 	}
-	diag.BatchCompatible, diag.BatchIncompatibility, diag.BatchIncompatibilityCode, diag.BatchIncompatibilityParams, _ = evaluateBatchCompatibilityDetails(r, bps, r.DefaultBranch)
+	diag.BatchCompatible, diag.BatchIncompatibility, diag.BatchIncompatibilityCode, diag.BatchIncompatibilityParams, _ = evaluateBatchCompatibilityDetails(r, bps, r.DefaultBranch, batchCommitStyle)
 }

@@ -263,21 +263,138 @@ func TestDryRunDoesNotDismissPendingSerialMerge(t *testing.T) {
 	}
 }
 
-func TestForgejoRetainsConfiguredLegacyFastForwardMethod(t *testing.T) {
+func TestForgejoSupportsVerifiedFastForwardAndUnknownFallsBack(t *testing.T) {
 	ctx := context.Background()
-	eng, ff, _, _ := newTestHarness(t, verifiedTestPolicy(), nil)
-	eng.WithForgeType(forge.TypeForgejo)
-	protectVerifiedTestRepo(ff)
-	ff.addPR(testVerifiedRepo, forge.PullRequest{
-		Number: 1, HeadBranch: "ready", HeadSHA: "ready-sha", MergeBase: "base", Mergeable: true,
-		Labels: []forge.Label{{ID: 1, Name: "merge-queue"}},
+
+	t.Run("forgejo uses verified fast-forward", func(t *testing.T) {
+		eng, ff, _, st := newTestHarness(t, verifiedTestPolicy(), nil)
+		eng.WithForgeType(forge.TypeForgejo)
+		eng.WithGitBuilder(&fakeGitBuilder{firstParent: true})
+		protectVerifiedTestRepo(ff)
+		ff.addPR(testVerifiedRepo, forge.PullRequest{
+			Number: 1, HeadBranch: "ready", HeadSHA: "ready-sha", MergeBase: "base", Mergeable: true,
+			Labels: []forge.Label{{ID: 1, Name: "merge-queue"}},
+		})
+		// A bare commit status without a verified Actions job must NOT merge under Forgejo verified FF.
+		ff.setStatus(testVerifiedRepo, "ready-sha", testVerifiedCheck, "success")
+		if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+			t.Fatal(err)
+		}
+		if len(ff.mergeCalls) != 0 {
+			t.Fatalf("expected Forgejo verified fast-forward to require matching Actions job, got merges=%v", ff.mergeCalls)
+		}
+		// With a verified Actions job, Forgejo merges cleanly.
+		setRequiredPullJob(ff, 1, "ready-sha")
+		if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+			t.Fatal(err)
+		}
+		if len(ff.mergeCalls) != 1 || ff.branches[testVerifiedRepo+":main"] != "ready-sha" {
+			t.Fatalf("expected Forgejo verified fast-forward merge, got merges=%v main=%s", ff.mergeCalls, ff.branches[testVerifiedRepo+":main"])
+		}
+		if open, _ := st.GetOpenQueueItem(ctx, testVerifiedRepo, 1); open != nil {
+			t.Fatalf("expected merged PR #1 closed in queue, got %+v", open)
+		}
 	})
-	ff.setStatus(testVerifiedRepo, "ready-sha", testVerifiedCheck, "success")
-	if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
-		t.Fatal(err)
+
+	t.Run("unsupported forge type falls back to legacy fast-forward", func(t *testing.T) {
+		eng, ff, _, _ := newTestHarness(t, verifiedTestPolicy(), nil)
+		eng.WithForgeType("custom-forge")
+		protectVerifiedTestRepo(ff)
+		ff.addPR(testVerifiedRepo, forge.PullRequest{
+			Number: 1, HeadBranch: "ready", HeadSHA: "ready-sha", MergeBase: "base", Mergeable: true,
+			Labels: []forge.Label{{ID: 1, Name: "merge-queue"}},
+		})
+		ff.setStatus(testVerifiedRepo, "ready-sha", testVerifiedCheck, "success")
+		if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+			t.Fatal(err)
+		}
+		if len(ff.mergeCalls) != 1 || ff.branches[testVerifiedRepo+":main"] != "ready-sha" {
+			t.Fatalf("unsupported forge type should retain legacy fast-forward path")
+		}
+	})
+}
+
+func TestVerifiedHeadMisconfigurationEjectsAndReleasesPoolSlot(t *testing.T) {
+	cases := []struct {
+		name      string
+		setupRepo func(ff *fakeForge)
+		behind    bool
+		wantErr   string
+	}{
+		{
+			name: "missing block_admin_merge_override ejects and releases slot",
+			setupRepo: func(ff *fakeForge) {
+				ff.addRepo(testVerifiedRepo, "base")
+				ff.protections[testVerifiedRepo] = []forge.BranchProtection{{
+					RuleName: "main", EnableStatusCheck: true, BlockAdminMergeOverride: false,
+					StatusCheckContexts: []string{testVerifiedCheck},
+				}}
+			},
+			wantErr: "administrator override blocked",
+		},
+		{
+			name: "behind-base PR without autodetect_manual_merge ejects and releases slot",
+			setupRepo: func(ff *fakeForge) {
+				protectVerifiedTestRepo(ff)
+				r := ff.repos[testVerifiedRepo]
+				r.AutodetectManualMerge = false
+				ff.repos[testVerifiedRepo] = r
+			},
+			behind:  true,
+			wantErr: "autodetect_manual_merge",
+		},
+		{
+			name: "behind-base PR with required approvals ejects and releases slot",
+			setupRepo: func(ff *fakeForge) {
+				protectVerifiedTestRepo(ff)
+				ff.protections[testVerifiedRepo][0].RequiredApprovals = 1
+			},
+			behind:  true,
+			wantErr: "approval",
+		},
 	}
-	if len(ff.mergeCalls) != 1 || ff.branches[testVerifiedRepo+":main"] != "ready-sha" {
-		t.Fatalf("the Gitea-specific policy must preserve Forgejo's legacy fast-forward path")
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			eng, ff, _, st := newTestHarness(t, verifiedTestPolicy(), []domain.RunnerPool{
+				{Name: "shared", Enabled: true, MaxActive: 1, RepoPatterns: []string{"lab/*"}},
+			})
+			eng.WithGitBuilder(&fakeGitBuilder{firstParent: !tc.behind})
+			tc.setupRepo(ff)
+			mergeBase := "base"
+			if tc.behind {
+				mergeBase = "old-base"
+			}
+			ff.addPR(testVerifiedRepo, forge.PullRequest{
+				Number: 1, HeadBranch: "feat-1", HeadSHA: "h1", MergeBase: mergeBase, Mergeable: true,
+				Labels: []forge.Label{{ID: 1, Name: "merge-queue"}},
+			})
+
+			if err := eng.ReconcileRepo(ctx, "lab", "game"); err != nil {
+				t.Fatalf("reconcile: %v", err)
+			}
+			if open, _ := st.GetOpenQueueItem(ctx, testVerifiedRepo, 1); open != nil {
+				t.Fatalf("expected misconfigured PR #1 ejected out of StateCheckingHead, got %+v", open)
+			}
+			// Sibling repo in the same MaxActive=1 pool must NOT be starved!
+			ff.addRepo("lab/sibling", "base")
+			ff.protections["lab/sibling"] = []forge.BranchProtection{{
+				RuleName: "main", EnableStatusCheck: true, BlockAdminMergeOverride: true,
+				StatusCheckContexts: []string{testVerifiedCheck},
+			}}
+			ff.addPR("lab/sibling", forge.PullRequest{
+				Number: 2, HeadBranch: "feat-2", HeadSHA: "h2", MergeBase: "base", Mergeable: true,
+				Labels: []forge.Label{{ID: 1, Name: "merge-queue"}},
+			})
+			if err := eng.ReconcileRepo(ctx, "lab", "sibling"); err != nil {
+				t.Fatalf("reconcile sibling: %v", err)
+			}
+			sibItem, _ := st.GetOpenQueueItem(ctx, "lab/sibling", 2)
+			if sibItem == nil || !sibItem.State.IsActive() {
+				t.Fatalf("expected sibling repo to acquire released runner pool slot, got %+v", sibItem)
+			}
+		})
 	}
 }
 

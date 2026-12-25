@@ -90,16 +90,16 @@ func runRolesList(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 }
 
 func runRolesGet(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail roles get <id> [--json]")
-	}
-	id := strings.TrimSpace(args[0])
 	fs := flag.NewFlagSet("roles get", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail roles get <id> [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
 	role, err := cli.GetRole(ctx, id)
 	if err != nil {
 		return err
@@ -153,10 +153,6 @@ func runRolesCreate(ctx context.Context, cli *railclient.Client, opts globalOpts
 }
 
 func runRolesUpdate(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail roles update <id> [--slug SLUG] [--name NAME] [--description DESC] [--rank N] [--json]")
-	}
-	id := strings.TrimSpace(args[0])
 	fs := flag.NewFlagSet("roles update", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	slug := fs.String("slug", "", "Updated slug (custom roles only)")
@@ -164,9 +160,13 @@ func runRolesUpdate(ctx context.Context, cli *railclient.Client, opts globalOpts
 	desc := fs.String("description", "", "Updated description")
 	rank := fs.Int("rank", 0, "Updated hierarchy rank")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail roles update <id> [--slug SLUG] [--name NAME] [--description DESC] [--rank N] [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
 	visited := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	req := generated.UpdateRoleRequest{}
@@ -198,16 +198,16 @@ func runRolesUpdate(ctx context.Context, cli *railclient.Client, opts globalOpts
 }
 
 func runRolesDelete(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail roles delete <id> [--json]")
-	}
-	id := strings.TrimSpace(args[0])
 	fs := flag.NewFlagSet("roles delete", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail roles delete <id> [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
 	res, err := cli.DeleteRole(ctx, id)
 	if err != nil {
 		return err
@@ -216,17 +216,17 @@ func runRolesDelete(ctx context.Context, cli *railclient.Client, opts globalOpts
 }
 
 func runRolesSetPermissions(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail roles set-permissions <id> --permissions <cap1,cap2,...> [--json]")
-	}
-	id := strings.TrimSpace(args[0])
 	fs := flag.NewFlagSet("roles set-permissions", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	permsCSV := fs.String("permissions", "", "Comma-separated replacement capability keys")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail roles set-permissions <id> --permissions <cap1,cap2,...> [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
 	perms := []string{}
 	if strings.TrimSpace(*permsCSV) != "" {
 		perms = splitCSV(*permsCSV)
@@ -243,16 +243,16 @@ func runRolesSetPermissions(ctx context.Context, cli *railclient.Client, opts gl
 }
 
 func runUsersGet(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail users get <id> [--json]")
-	}
-	id := strings.TrimSpace(args[0])
 	fs := flag.NewFlagSet("users get", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail users get <id> [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
 	u, err := cli.GetUser(ctx, id)
 	if err != nil {
 		return err
@@ -309,16 +309,16 @@ func runUsersCreate(ctx context.Context, cli *railclient.Client, opts globalOpts
 }
 
 func runUsersDelete(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail users delete <id> [--json]")
-	}
-	id := strings.TrimSpace(args[0])
 	fs := flag.NewFlagSet("users delete", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return err
 	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail users delete <id> [--json]")
+	}
+	id := strings.TrimSpace(fs.Arg(0))
 	res, err := cli.DeleteUser(ctx, id)
 	if err != nil {
 		return err

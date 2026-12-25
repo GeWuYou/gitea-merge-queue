@@ -18,6 +18,10 @@ import (
 	"github.com/GeWuYou/mergerail/internal/store"
 )
 
+// reconcileRepoTimeout exceeds gitops.GitCommandTimeout (90s) so local git
+// fetch/merge/push calls finish cleanly instead of being cut off mid-operation.
+const reconcileRepoTimeout = 120 * time.Second
+
 // RuntimeSnapshot captures lightweight in-memory engine health and uptime telemetry.
 type RuntimeSnapshot struct {
 	StartedAt        time.Time
@@ -363,7 +367,7 @@ func (e *Engine) workerLoop(ctx context.Context) {
 			if !ok {
 				continue
 			}
-			runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			runCtx, cancel := context.WithTimeout(ctx, reconcileRepoTimeout)
 			if err := e.ReconcileRepo(runCtx, owner, repo); err != nil {
 				e.logger.Warn("reconcile repo failed", "repo", fullName, "error", err)
 			}

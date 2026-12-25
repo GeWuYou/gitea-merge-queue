@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/policy"
 	"github.com/GeWuYou/mergerail/internal/runnermon"
 )
 
@@ -39,6 +40,20 @@ func excludeBatchOwnedQueuedItems(items []domain.QueueItem, activeBatches []doma
 	return items
 }
 
+func excludeWaitingBases(items []domain.QueueItem, waitingBases map[string]bool) []domain.QueueItem {
+	if len(waitingBases) == 0 {
+		return items
+	}
+	filtered := make([]domain.QueueItem, 0, len(items))
+	for _, item := range items {
+		if item.State == domain.StateQueued && waitingBases[item.BaseBranch] {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered
+}
+
 // isSpeculativeBackpressured reports whether adaptive backpressure should cap
 // speculative train depth to 1 for fullName due to Forge job queue backlog.
 func (e *Engine) isSpeculativeBackpressured(eff domain.EffectivePolicy, fullName string) bool {
@@ -47,10 +62,7 @@ func (e *Engine) isSpeculativeBackpressured(eff domain.EffectivePolicy, fullName
 	}
 	snap := e.runnerMon.Snapshot()
 	threshold := eff.EffectiveRunnerBackpressureWaitingThreshold()
-	waiting := snap.RepoWaitingJobs(fullName)
-	if len(snap.RepoBacklogs) == 0 {
-		waiting = snap.WaitingJobsTotal
-	}
+	waiting := e.effectiveWaitingJobs(snap, fullName)
 	if waiting >= threshold {
 		e.logger.Info("runner backpressure capping speculative train depth to 1",
 			"repo", fullName,
@@ -61,6 +73,29 @@ func (e *Engine) isSpeculativeBackpressured(eff domain.EffectivePolicy, fullName
 		return true
 	}
 	return false
+}
+
+func (e *Engine) effectiveWaitingJobs(snap runnermon.Snapshot, fullName string) int {
+	if len(snap.RepoBacklogs) == 0 {
+		return snap.WaitingJobsTotal
+	}
+	waiting := snap.RepoWaitingJobs(fullName)
+	if e.policy == nil {
+		return waiting
+	}
+	pools := e.policy.Pools()
+	resolve := func(repo string) *domain.RunnerPool { return policy.ResolveRunnerPool(pools, repo) }
+	pool := resolve(fullName)
+	if pool == nil {
+		return waiting
+	}
+	poolWaiting := 0
+	for _, rb := range snap.RepoBacklogs {
+		if itemBelongsToPool(rb.RepoFullName, pool, resolve) {
+			poolWaiting += rb.WaitingJobs
+		}
+	}
+	return max(waiting, poolWaiting)
 }
 
 // shouldPauseForOfflineRunners reports whether direct runner telemetry shows zero

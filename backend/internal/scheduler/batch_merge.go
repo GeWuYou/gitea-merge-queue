@@ -171,17 +171,28 @@ func (e *Engine) confirmBatchMemberPR(
 		return false
 	}
 	eligible, _ := e.isPREligible(ctx, owner, repo, repoInfo.DefaultBranch, eff, member)
+	deps := ParseDependsOn(member.Body, member.Number)
+	depsOK := e.allDepsMerged(ctx, owner, repo, deps, nil)
 	stillValid := tracked && it.BatchID == batch.ID && member.State == "open" && eligible &&
 		member.BaseBranch == batch.BaseBranch && strings.EqualFold(member.HeadSHA, it.HeadSHA) &&
-		e.allDepsMerged(ctx, owner, repo, ParseDependsOn(member.Body, member.Number), nil)
+		depsOK
 	if stillValid {
 		return true
 	}
-	if batch.LastError == "" {
-		if tracked && !strings.EqualFold(member.HeadSHA, it.HeadSHA) {
-			e.abortChangedBatchMember(ctx, owner, repo, eff, batch, itemByPR, it, member)
-		} else {
-			e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Member PR #%d changed before candidate merge", number), false)
+	if batch.LastError != "" {
+		return false
+	}
+	if tracked && !strings.EqualFold(member.HeadSHA, it.HeadSHA) {
+		e.abortChangedBatchMember(ctx, owner, repo, eff, batch, itemByPR, it, member)
+		return false
+	}
+	aborted := e.abortBatch(ctx, owner, repo, batch, itemByPR, fmt.Sprintf("Member PR #%d changed before candidate merge", number), false)
+	if aborted && tracked && !depsOK {
+		if updated, ok := itemByPR[number]; ok && updated.State == domain.StateQueued {
+			updated.DependsOn = deps
+			e.transitionLocalized(ctx, &updated, domain.StateWaitingDep, domain.QueueEventDependenciesChanged,
+				"PR dependencies changed; waiting for Depends-On pull requests", "event_msg.dependencies_changed", nil)
+			itemByPR[number] = updated
 		}
 	}
 	return false

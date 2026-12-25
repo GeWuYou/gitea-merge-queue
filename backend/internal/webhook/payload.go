@@ -53,6 +53,36 @@ func extractPRCommentEvent(event, eventType, owner, repo string, payload giteaWe
 	}, true
 }
 
+func extractBurstSHA(payload giteaWebhookPayload) string {
+	if sha := strings.TrimSpace(payload.SHA); sha != "" {
+		return sha
+	}
+	if payload.WorkflowRun != nil {
+		return strings.TrimSpace(payload.WorkflowRun.HeadSHA)
+	}
+	return ""
+}
+
+func isNonCreatedPRComment(event, eventType string, payload giteaWebhookPayload) bool {
+	isCommentEvent := event == "issue_comment" || event == "pull_request_comment" || eventType == "pull_request_comment"
+	if !isCommentEvent || strings.EqualFold(strings.TrimSpace(payload.Action), "created") {
+		return false
+	}
+	return payload.IsPull || (payload.Issue != nil && isNonNullJSON(payload.Issue.PullRequest))
+}
+
+func isMergeRailCommand(body string) bool {
+	for _, rawLine := range strings.Split(body, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		return len(fields) >= 2 && strings.EqualFold(fields[0], "/mergerail")
+	}
+	return false
+}
+
 func isNonNullJSON(raw json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
