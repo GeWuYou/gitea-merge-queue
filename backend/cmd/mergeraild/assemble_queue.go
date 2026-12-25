@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net/url"
+	"path/filepath"
+	"strings"
 
 	"github.com/GeWuYou/mergerail/internal/config"
 	"github.com/GeWuYou/mergerail/internal/forge"
@@ -31,6 +34,32 @@ func (b engineWebhookBridge) BotLogin() string {
 	return ""
 }
 
+func buildConflictResolver(cfg config.Config, caps forge.Capabilities) resolver.ConflictResolver {
+	mode := strings.ToLower(strings.TrimSpace(cfg.ConflictResolver))
+	if mode == "lockfile" || (mode == "" && cfg.AutoResolveLockfiles) {
+		return resolver.NewDeterministicLockfileResolver(resolver.LockfileResolverConfig{
+			Enabled:         true,
+			WorkDir:         filepath.Join(cfg.GitCacheDir, "auto-resolve"),
+			BaseURL:         normalizeResolverBaseURL(cfg.ForgeURL),
+			Token:           cfg.ForgeToken,
+			PRRefFormat:     caps.PRRefFormat,
+			GitAuthUsername: caps.GitAuthUsername,
+		})
+	}
+	return resolver.NoopResolver{}
+}
+
+func normalizeResolverBaseURL(rawURL string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(rawURL), "/")
+	for _, suffix := range []string{"/api/v1", "/api/v3", "/api/v4"} {
+		trimmed = strings.TrimSuffix(trimmed, suffix)
+	}
+	if u, err := url.Parse(trimmed); err == nil && strings.EqualFold(u.Host, "api.github.com") {
+		return "https://github.com"
+	}
+	return trimmed
+}
+
 func assembleQueue(
 	ctx context.Context,
 	cfg config.Config,
@@ -48,13 +77,15 @@ func assembleQueue(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	eng := scheduler.NewEngine(st, fc, pm, resolver.NoopResolver{}, logger).
+	caps := forge.CapabilitiesOf(fc, cfg.ForgeType)
+	eng := scheduler.NewEngine(st, fc, pm, buildConflictResolver(cfg, caps), logger).
 		WithForgeType(cfg.ForgeType).
 		WithForgeURLs(cfg.ForgeURL, cfg.ForgePublicURL).
 		WithPRStatusRepos(cfg.PRStatusRepos).
 		WithSettingsProvider(settingsMgr).
 		WithNotifier(notifier).
-		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.ForgeURL, cfg.ForgeToken))
+		WithGitBuilder(gitops.NewExecBuilder(cfg.GitCacheDir, cfg.ForgeURL, cfg.ForgeToken).
+			WithForgeCapabilities(caps))
 	runnerMon := runnermon.New(runnermon.Options{
 		ForgeClient:  fc,
 		BotUser:      eng.BotUser,

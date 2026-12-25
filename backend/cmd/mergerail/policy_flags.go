@@ -62,6 +62,19 @@ func setFreezeWindowsJSONPtr(dst **[]generated.FreezeWindow, raw string) error {
 	return nil
 }
 
+func setLanesJSONPtr(dst **[]generated.QueueLane, raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	var lanes []generated.QueueLane
+	if err := json.Unmarshal([]byte(trimmed), &lanes); err != nil {
+		return fmt.Errorf("invalid JSON array: %w", err)
+	}
+	*dst = &lanes
+	return nil
+}
+
 func setAuthorPriorityWeightsPtr(dst **map[string]int, raw string) error {
 	if strings.TrimSpace(raw) == "" {
 		return nil
@@ -158,6 +171,13 @@ func intMapVal(p *map[string]int) map[string]int {
 }
 
 func lenFreezeWindows(p *[]generated.FreezeWindow) int {
+	if p == nil {
+		return 0
+	}
+	return len(*p)
+}
+
+func lenLanes(p *[]generated.QueueLane) int {
 	if p == nil {
 		return 0
 	}

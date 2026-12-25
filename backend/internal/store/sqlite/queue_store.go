@@ -14,9 +14,9 @@ import (
 
 const openStatesSQL = `('QUEUED', 'WAITING_DEP', 'CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')`
 const terminalStatesSQL = `('MERGED', 'EJECTED', 'REMOVED')`
-const queueItemSelectCols = `id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
+const queueItemSelectCols = `id, repo_full_name, pr_number, base_branch, lane, head_branch, head_sha, base_sha, bot_updated_sha,
        title, author, html_url, state, priority_weight, priority_label, depends_on_json,
-       author_push_count, conflict_check_count, branch_update_count, batch_id, force_serial, eject_category, merged_by_queue,
+       author_push_count, conflict_check_count, auto_resolve_count, branch_update_count, batch_id, force_serial, eject_category, merged_by_queue,
        last_error, last_error_key, last_error_params_json, last_ci_summary, last_ci_summary_key, last_ci_summary_params_json, last_ci_url, merge_attempt_method,
        enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at, ci_observation_json`
 
@@ -145,15 +145,15 @@ func insertQueueItemTx(ctx context.Context, tx *sql.Tx, item domain.QueueItem, n
 	depsJSON := marshalInts(item.DependsOn)
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO queue_items (
-			id, repo_full_name, pr_number, base_branch, head_branch, head_sha, base_sha, bot_updated_sha,
+			id, repo_full_name, pr_number, base_branch, lane, head_branch, head_sha, base_sha, bot_updated_sha,
 			title, author, html_url, state, priority_weight, priority_label, depends_on_json,
-			author_push_count, conflict_check_count, branch_update_count, batch_id, force_serial, eject_category, merged_by_queue,
+			author_push_count, conflict_check_count, auto_resolve_count, branch_update_count, batch_id, force_serial, eject_category, merged_by_queue,
 			last_error, last_error_key, last_error_params_json, last_ci_summary, last_ci_summary_key, last_ci_summary_params_json, last_ci_url, merge_attempt_method,
 			enqueued_at, promoted_at, ci_started_at, completed_at, state_entered_at, updated_at, ci_observation_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		item.ID, item.RepoFullName, item.PRNumber, item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		item.ID, item.RepoFullName, item.PRNumber, item.BaseBranch, item.Lane, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel, depsJSON,
-		item.AuthorPushCount, item.ConflictCheckCount, item.BranchUpdateCount, nullIfEmpty(item.BatchID), boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
+		item.AuthorPushCount, item.ConflictCheckCount, item.AutoResolveCount, item.BranchUpdateCount, nullIfEmpty(item.BatchID), boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
 		item.LastError, item.LastErrorKey, domain.EncodeMessageParamsJSON(item.LastErrorParams), item.LastCISummary, item.LastCISummaryKey, domain.EncodeMessageParamsJSON(item.LastCISummaryParams), item.LastCIURL, item.MergeAttemptMethod,
 		formatTime(item.EnqueuedAt), formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt), formatTime(item.StateEnteredAt), formatTime(item.UpdatedAt), marshalCIObservation(item.CIObservation))
 	if err != nil {
@@ -178,17 +178,17 @@ func updateQueueItemExec(ctx context.Context, exec sqlExecer, item domain.QueueI
 	depsJSON := marshalInts(item.DependsOn)
 	_, err := exec.ExecContext(ctx, `
 		UPDATE queue_items SET
-			base_branch = ?, head_branch = ?, head_sha = ?, base_sha = ?, bot_updated_sha = ?,
+			base_branch = ?, lane = ?, head_branch = ?, head_sha = ?, base_sha = ?, bot_updated_sha = ?,
 			title = ?, author = ?, html_url = ?, state = ?, priority_weight = ?, priority_label = ?,
-			depends_on_json = ?, author_push_count = ?, conflict_check_count = ?,
+			depends_on_json = ?, author_push_count = ?, conflict_check_count = ?, auto_resolve_count = ?,
 			branch_update_count = ?, batch_id = ?, force_serial = ?, eject_category = ?, merged_by_queue = ?,
 			last_error = ?, last_error_key = ?, last_error_params_json = ?, last_ci_summary = ?, last_ci_summary_key = ?, last_ci_summary_params_json = ?, last_ci_url = ?, merge_attempt_method = ?,
 			promoted_at = ?, ci_started_at = ?, completed_at = ?,
 			state_entered_at = ?, updated_at = ?, ci_observation_json = ?
 		WHERE id = ?`,
-		item.BaseBranch, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
+		item.BaseBranch, item.Lane, item.HeadBranch, item.HeadSHA, item.BaseSHA, item.BotUpdatedSHA,
 		item.Title, item.Author, item.HTMLURL, string(item.State), item.PriorityWeight, item.PriorityLabel,
-		depsJSON, item.AuthorPushCount, item.ConflictCheckCount,
+		depsJSON, item.AuthorPushCount, item.ConflictCheckCount, item.AutoResolveCount,
 		item.BranchUpdateCount, nullIfEmpty(item.BatchID), boolToInt(item.ForceSerial), string(item.EjectCategory), boolToInt(item.MergedByQueue),
 		item.LastError, item.LastErrorKey, domain.EncodeMessageParamsJSON(item.LastErrorParams), item.LastCISummary, item.LastCISummaryKey, domain.EncodeMessageParamsJSON(item.LastCISummaryParams), item.LastCIURL, item.MergeAttemptMethod,
 		formatOptionalTime(item.PromotedAt), formatOptionalTime(item.CIStartedAt), formatOptionalTime(item.CompletedAt),
@@ -312,9 +312,9 @@ func scanQueueItems(rows *sql.Rows) ([]domain.QueueItem, error) {
 		var stateStr, depsRaw, ejectCat, errParamsRaw, ciSumParamsRaw, enqAt, promAt, ciAt, compAt, stateAt, updAt, ciRaw string
 		var forceSerialInt, mergedByQueueInt int
 		if err := rows.Scan(
-			&it.ID, &it.RepoFullName, &it.PRNumber, &it.BaseBranch, &it.HeadBranch, &it.HeadSHA, &it.BaseSHA, &it.BotUpdatedSHA,
+			&it.ID, &it.RepoFullName, &it.PRNumber, &it.BaseBranch, &it.Lane, &it.HeadBranch, &it.HeadSHA, &it.BaseSHA, &it.BotUpdatedSHA,
 			&it.Title, &it.Author, &it.HTMLURL, &stateStr, &it.PriorityWeight, &it.PriorityLabel, &depsRaw,
-			&it.AuthorPushCount, &it.ConflictCheckCount, &it.BranchUpdateCount, &batchID, &forceSerialInt, &ejectCat, &mergedByQueueInt,
+			&it.AuthorPushCount, &it.ConflictCheckCount, &it.AutoResolveCount, &it.BranchUpdateCount, &batchID, &forceSerialInt, &ejectCat, &mergedByQueueInt,
 			&it.LastError, &it.LastErrorKey, &errParamsRaw, &it.LastCISummary, &it.LastCISummaryKey, &ciSumParamsRaw, &it.LastCIURL, &it.MergeAttemptMethod,
 			&enqAt, &promAt, &ciAt, &compAt, &stateAt, &updAt, &ciRaw,
 		); err != nil {

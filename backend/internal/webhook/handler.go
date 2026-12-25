@@ -1,9 +1,8 @@
-// Package webhook receives and verifies inbound Forge (Gitea/Forgejo) webhooks.
+// Package webhook receives and verifies inbound Forge (Gitea, Forgejo, GitHub, GitLab) webhooks.
 package webhook
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -40,39 +39,6 @@ type PRCommentEvent struct {
 // CommandHandler processes inbound PR comment slash command events.
 type CommandHandler func(ctx context.Context, ev PRCommentEvent)
 
-type giteaWebhookPayload struct {
-	Action      string `json:"action"`
-	SHA         string `json:"sha"`
-	IsPull      bool   `json:"is_pull"`
-	WorkflowRun *struct {
-		HeadSHA string `json:"head_sha"`
-	} `json:"workflow_run"`
-	Repository *struct {
-		FullName string `json:"full_name"`
-		Name     string `json:"name"`
-		Owner    *struct {
-			Login    string `json:"login"`
-			Username string `json:"username"`
-		} `json:"owner"`
-	} `json:"repository"`
-	Sender *struct {
-		Login    string `json:"login"`
-		Username string `json:"username"`
-	} `json:"sender"`
-	Issue *struct {
-		Number      int             `json:"number"`
-		PullRequest json.RawMessage `json:"pull_request"`
-	} `json:"issue"`
-	Comment *struct {
-		ID   int64  `json:"id"`
-		Body string `json:"body"`
-		User *struct {
-			Login    string `json:"login"`
-			Username string `json:"username"`
-		} `json:"user"`
-	} `json:"comment"`
-}
-
 // EventNotifier dispatches asynchronous outbound operational alerts.
 type EventNotifier interface {
 	Notify(event, summary string, details map[string]any)
@@ -86,9 +52,10 @@ const (
 	maxCommentDedupKeys       = 512
 )
 
-// Handler receives Gitea system/org/repo webhooks with raw-body HMAC-SHA256 verification.
+// Handler receives Forge webhooks with provider-aware signature/token verification.
 type Handler struct {
 	secret         string
+	parser         Parser
 	notifier       Notifier
 	recorder       DeliveryRecorder
 	eventNotifier  EventNotifier
@@ -110,7 +77,7 @@ type Handler struct {
 	cmdWG       sync.WaitGroup
 }
 
-// NewHandler creates a Gitea webhook handler.
+// NewHandler creates a forge-neutral webhook handler supporting Gitea, Forgejo, GitHub, and GitLab.
 func NewHandler(secret string, notifier Notifier, writer *httpresponse.Writer, logger *slog.Logger) *Handler {
 	if logger == nil {
 		logger = slog.Default()
@@ -118,6 +85,7 @@ func NewHandler(secret string, notifier Notifier, writer *httpresponse.Writer, l
 	baseCtx, cancel := context.WithCancel(context.Background())
 	return &Handler{
 		secret:       secret,
+		parser:       MultiForgeParser{},
 		notifier:     notifier,
 		writer:       writer,
 		logger:       logger,
@@ -194,21 +162,27 @@ func (h *Handler) WithCommandHandler(fn CommandHandler) *Handler {
 	return h
 }
 
-// Handle processes POST /webhook without blocking Forge delivery (Gitea & Forgejo).
+func (h *Handler) activeParser() Parser {
+	if h.parser != nil {
+		return h.parser
+	}
+	return MultiForgeParser{}
+}
+
+// Handle processes POST /webhook without blocking Forge delivery.
 func (h *Handler) Handle(c *gin.Context) {
 	startedAt := time.Now()
-	event := strings.ToLower(firstHeader(c, "X-Forgejo-Event", "X-Gitea-Event"))
-	eventType := strings.ToLower(firstHeader(c, "X-Forgejo-Event-Type", "X-Gitea-Event-Type"))
-	deliveryID := firstHeader(c, "X-Forgejo-Delivery", "X-Gitea-Delivery", "X-GitHub-Delivery")
-	body, ok := h.readAndVerifyBody(c, deliveryID, event, eventType, startedAt)
+	parser := h.activeParser()
+	meta := parser.Detect(c.Request.Header)
+	body, ok := h.readAndVerifyBody(c, parser, meta, startedAt)
 	if !ok {
 		return
 	}
 
 	storedPayload := redactAndBoundPayload(body)
-	if event == "ping" || len(body) == 0 {
+	if meta.Event == "ping" || len(body) == 0 {
 		h.recordDelivery(deliveryRecordMeta{
-			deliveryID: deliveryID, event: event, eventType: eventType,
+			deliveryID: meta.DeliveryID, event: meta.Event, eventType: meta.EventType,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
 			message: "pong", payloadJSON: storedPayload,
 		})
@@ -216,76 +190,79 @@ func (h *Handler) Handle(c *gin.Context) {
 		return
 	}
 
-	var payload giteaWebhookPayload
-	if err := json.Unmarshal(body, &payload); err != nil {
+	parsed, err := parser.Parse(meta.Provider, meta.Event, meta.EventType, body)
+	if err != nil {
 		h.recordDelivery(deliveryRecordMeta{
-			deliveryID: deliveryID, event: event, eventType: eventType,
+			deliveryID: meta.DeliveryID, event: meta.Event, eventType: meta.EventType,
 			outcome: "bad_request", httpStatus: http.StatusBadRequest, startedAt: startedAt,
 			message: "invalid json payload",
 		})
 		h.writer.WriteError(c, http.StatusBadRequest, "invalid_payload", "invalid json payload")
 		return
 	}
+	event := parsed.Event
+	if event == "" {
+		event = meta.Event
+	}
 
-	owner, repo, repoName := extractPayloadRepo(payload)
-	if owner != "" && repo != "" && h.repoFilter != nil && !h.repoFilter(repoName) {
+	if parsed.Owner != "" && parsed.Repo != "" && h.repoFilter != nil && !h.repoFilter(parsed.RepoName) {
 		h.recordDelivery(deliveryRecordMeta{
-			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+			deliveryID: meta.DeliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
 			message: "repository not managed", payloadJSON: storedPayload,
 		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "repository not managed"})
 		return
 	}
-	if h.isBotSelfEvent(event, eventType, payload) {
+	if h.isBotSelfEvent(parsed) {
 		h.recordDelivery(deliveryRecordMeta{
-			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+			deliveryID: meta.DeliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
 			message: "ignored bot self-event", payloadJSON: storedPayload,
 		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored bot self-event"})
 		return
 	}
-
-	if owner == "" || repo == "" {
+	if parsed.Owner == "" || parsed.Repo == "" {
 		h.recordDelivery(deliveryRecordMeta{
-			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action,
+			deliveryID: meta.DeliveryID, event: event, eventType: parsed.EventType, action: parsed.Action,
 			outcome: "ignored", httpStatus: http.StatusAccepted, startedAt: startedAt,
 			message: "no repository in payload", payloadJSON: storedPayload,
 		})
 		c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
 		return
 	}
-	if h.dispatchPRCommentIfPresent(c, event, eventType, deliveryID, owner, repo, repoName, payload, storedPayload, startedAt) {
+	if h.dispatchPRCommentIfPresent(c, event, meta.DeliveryID, parsed, storedPayload, startedAt) {
 		return
 	}
-	burstSHA := extractBurstSHA(payload)
-	if h.shouldCoalesceBurstDelivery(event, eventType, payload.Action, repoName, burstSHA) {
+	if h.shouldCoalesceBurstDelivery(event, parsed.EventType, parsed.Action, parsed.RepoName, parsed.BurstSHA) {
 		h.logger.Debug("webhook burst coalesced",
-			"event", event, "event_type", eventType, "action", payload.Action, "repo", repoName, "sha", burstSHA,
+			"provider", parsed.Provider, "event", event, "event_type", parsed.EventType,
+			"action", parsed.Action, "repo", parsed.RepoName, "sha", parsed.BurstSHA,
 		)
 		c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation coalesced"})
 		return
 	}
 	if h.notifier != nil {
-		h.notifier.NotifyRepo(owner, repo)
+		h.notifier.NotifyRepo(parsed.Owner, parsed.Repo)
 	}
 	h.logger.Info("webhook accepted",
-		"event", event, "event_type", eventType, "action", payload.Action, "repo", repoName,
+		"provider", parsed.Provider, "event", event, "event_type", parsed.EventType,
+		"action", parsed.Action, "repo", parsed.RepoName,
 	)
 	h.recordDelivery(deliveryRecordMeta{
-		deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+		deliveryID: meta.DeliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 		outcome: "accepted", httpStatus: http.StatusAccepted, startedAt: startedAt,
 		message: "reconciliation queued", payloadJSON: storedPayload,
 	})
 	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
 }
 
-func (h *Handler) readAndVerifyBody(c *gin.Context, deliveryID, event, eventType string, startedAt time.Time) ([]byte, bool) {
+func (h *Handler) readAndVerifyBody(c *gin.Context, parser Parser, meta RequestMeta, startedAt time.Time) ([]byte, bool) {
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxWebhookBodyBytes+1))
 	if err != nil {
 		h.recordDelivery(deliveryRecordMeta{
-			deliveryID: deliveryID, event: event, eventType: eventType,
+			deliveryID: meta.DeliveryID, event: meta.Event, eventType: meta.EventType,
 			outcome: "bad_request", httpStatus: http.StatusBadRequest, startedAt: startedAt,
 			message: "unable to read webhook body",
 		})
@@ -294,16 +271,15 @@ func (h *Handler) readAndVerifyBody(c *gin.Context, deliveryID, event, eventType
 	}
 	if len(body) > maxWebhookBodyBytes {
 		h.recordDelivery(deliveryRecordMeta{
-			deliveryID: deliveryID, event: event, eventType: eventType,
+			deliveryID: meta.DeliveryID, event: meta.Event, eventType: meta.EventType,
 			outcome: "bad_request", httpStatus: http.StatusRequestEntityTooLarge, startedAt: startedAt,
 			message: "webhook payload exceeds 2 MiB limit",
 		})
 		h.writer.WriteError(c, http.StatusRequestEntityTooLarge, "payload_too_large", "webhook payload exceeds 2 MiB limit")
 		return nil, false
 	}
-	sig := firstHeader(c, "X-Forgejo-Signature", "X-Gitea-Signature", "X-Hub-Signature-256")
-	if !VerifySignature(h.secret, body, sig) {
-		h.handleInvalidSignature(c, deliveryID, event, eventType, startedAt)
+	if !parser.Verify(meta, h.secret, c.Request.Header, body) {
+		h.handleInvalidSignature(c, meta.DeliveryID, meta.Event, meta.EventType, startedAt)
 		return nil, false
 	}
 	return body, true
@@ -311,16 +287,15 @@ func (h *Handler) readAndVerifyBody(c *gin.Context, deliveryID, event, eventType
 
 func (h *Handler) dispatchPRCommentIfPresent(
 	c *gin.Context,
-	event, eventType, deliveryID, owner, repo, repoName string,
-	payload giteaWebhookPayload,
+	event, deliveryID string,
+	parsed ParsedWebhook,
 	storedPayload string,
 	startedAt time.Time,
 ) bool {
-	prComment, isComment := extractPRCommentEvent(event, eventType, owner, repo, payload)
-	if !isComment {
-		if isNonCreatedPRComment(event, eventType, payload) {
+	if parsed.PRComment == nil {
+		if parsed.NonCreatedPRComment {
 			h.recordDelivery(deliveryRecordMeta{
-				deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+				deliveryID: deliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 				outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
 				message: "ignored non-command PR comment", payloadJSON: storedPayload,
 			})
@@ -329,18 +304,18 @@ func (h *Handler) dispatchPRCommentIfPresent(
 		}
 		return false
 	}
-	if !isMergeRailCommand(prComment.Body) {
+	if !isMergeRailCommand(parsed.PRComment.Body) {
 		h.recordDelivery(deliveryRecordMeta{
-			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+			deliveryID: deliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
 			message: "ignored non-command PR comment", payloadJSON: storedPayload,
 		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored non-command PR comment"})
 		return true
 	}
-	if h.isDuplicateCommentDelivery(repoName, prComment.CommentID, deliveryID) {
+	if h.isDuplicateCommentDelivery(parsed.RepoName, parsed.PRComment.CommentID, deliveryID) {
 		h.recordDelivery(deliveryRecordMeta{
-			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+			deliveryID: deliveryID, event: event, eventType: parsed.EventType, action: parsed.Action, repo: parsed.RepoName,
 			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
 			message: "duplicate comment delivery", payloadJSON: storedPayload,
 		})
@@ -348,7 +323,7 @@ func (h *Handler) dispatchPRCommentIfPresent(
 		return true
 	}
 	if h.commandHandler != nil {
-		h.startCommand(prComment)
+		h.startCommand(*parsed.PRComment)
 	}
 	return false
 }
@@ -379,21 +354,8 @@ func (h *Handler) startCommand(ev PRCommentEvent) {
 }
 
 func (h *Handler) shouldCoalesceBurstDelivery(event, eventType, action, repoName, sha string) bool {
-	var key string
-	switch {
-	case event == "status":
-		sha = strings.TrimSpace(sha)
-		if sha == "" {
-			return false
-		}
-		key = "status|" + strings.ToLower(repoName) + "|" + strings.ToLower(sha)
-	case event == "workflow_run" || eventType == "workflow_run":
-		sha = strings.TrimSpace(sha)
-		if sha == "" {
-			return false
-		}
-		key = "workflow_run|" + strings.ToLower(repoName) + "|" + strings.ToLower(sha) + "|" + strings.ToLower(strings.TrimSpace(action))
-	default:
+	key := buildBurstCoalesceKey(event, eventType, action, repoName, sha)
+	if key == "" {
 		return false
 	}
 	nowFn := h.now
@@ -423,6 +385,30 @@ func (h *Handler) shouldCoalesceBurstDelivery(event, eventType, action, repoName
 	return false
 }
 
+func buildBurstCoalesceKey(event, eventType, action, repoName, sha string) string {
+	sha = strings.TrimSpace(sha)
+	if sha == "" {
+		return ""
+	}
+	repoKey := strings.ToLower(repoName)
+	shaKey := strings.ToLower(sha)
+	actionKey := strings.ToLower(strings.TrimSpace(action))
+	switch {
+	case event == "status":
+		return "status|" + repoKey + "|" + shaKey
+	case event == "workflow_run" || eventType == "workflow_run":
+		return "workflow_run|" + repoKey + "|" + shaKey + "|" + actionKey
+	case event == "check_run":
+		return "check_run|" + repoKey + "|" + shaKey + "|" + actionKey
+	case event == "check_suite":
+		return "check_suite|" + repoKey + "|" + shaKey + "|" + actionKey
+	case event == "pipeline":
+		return "pipeline|" + repoKey + "|" + shaKey + "|" + actionKey
+	default:
+		return ""
+	}
+}
+
 func (h *Handler) handleInvalidSignature(c *gin.Context, deliveryID, event, eventType string, startedAt time.Time) {
 	h.recordDelivery(deliveryRecordMeta{
 		deliveryID: deliveryID, event: event, eventType: eventType,
@@ -432,7 +418,7 @@ func (h *Handler) handleInvalidSignature(c *gin.Context, deliveryID, event, even
 	if h.eventNotifier != nil {
 		h.eventNotifier.Notify(
 			domain.NotifyEventWebhookSignatureError,
-			"Inbound Forge webhook failed HMAC signature verification",
+			"Inbound Forge webhook failed signature verification",
 			map[string]any{
 				"event":      event,
 				"event_type": eventType,

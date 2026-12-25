@@ -54,21 +54,17 @@ func (SerialPoolStrategy) SelectNextAt(
 		return ScheduleDecision{Reason: freezeBlockReason(fw)}
 	}
 
-	// Track base branches that already have an active head in this repository.
-	activeBase := make(map[string]bool)
-	for _, it := range repoItems {
-		if it.State.IsActive() {
-			activeBase[it.BaseBranch] = true
-		}
-	}
+	// Track active lanes per base branch so disjoint monorepo lanes may run concurrently
+	// while empty/shared lanes preserve strict single-lane / barrier exclusivity.
+	activeLanes := collectActiveBranchLanes(repoItems, nil)
 
-	// Filter eligible QUEUED candidates whose base branch currently has no active head.
+	// Filter eligible QUEUED candidates not blocked by an active head on the same (base, lane).
 	candidates := make([]domain.QueueItem, 0)
 	for _, it := range repoItems {
 		if it.State != domain.StateQueued {
 			continue
 		}
-		if activeBase[it.BaseBranch] {
+		if activeLanes.blocks(it.BaseBranch, it.Lane) {
 			continue
 		}
 		if frozen && !isUrgentFreezeBypass(fw, it) {
@@ -160,7 +156,7 @@ func CountPoolActive(allOpen []domain.QueueItem, batches []domain.QueueBatch, po
 		if _, covered := coveredBuildingPRs[repoKey+"\x00"+it.BaseBranch+"\x00"+itoaInt(it.PRNumber)]; covered {
 			continue
 		}
-		serialBranches[repoKey+"\x00"+it.BaseBranch] = struct{}{}
+		serialBranches[repoKey+"\x00"+it.BaseBranch+"\x00"+normalizeLane(it.Lane)] = struct{}{}
 	}
 	return activeBatches + len(serialBranches)
 }

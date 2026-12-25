@@ -1,8 +1,47 @@
-# Forge Setup Guide (Gitea & Forgejo)
+# Forge Setup Guide (Gitea, Forgejo, GitHub & GitLab)
 
-MergeRail natively supports **Gitea** (`MERGERAIL_FORGE_TYPE=gitea`, default) and **Forgejo** (`MERGERAIL_FORGE_TYPE=forgejo`). Both `X-Forgejo-*` and `X-Gitea-*` webhook headers are verified automatically, and in-repo configuration is probed in order: `.mergerail.toml` → `.forgejo/merge-queue.toml` → `.gitea/merge-queue.toml`.
+MergeRail supports four Forge providers configured via `MERGERAIL_FORGE_TYPE`:
 
-## 1. Create a Dedicated Bot Account & PAT
+| Provider | `MERGERAIL_FORGE_TYPE` | Example `MERGERAIL_FORGE_URL` | PR/MR Git Ref Format | Git HTTP Auth User |
+| :--- | :--- | :--- | :--- | :--- |
+| **Gitea** (default) | `gitea` | `https://gitea.example.com` | `refs/pull/%d/head` | `x-access-token` |
+| **Forgejo** | `forgejo` | `https://codeberg.org` | `refs/pull/%d/head` | `x-access-token` |
+| **GitHub / GHES** | `github` | `https://api.github.com` or `https://ghe.example.com/api/v3` | `refs/pull/%d/head` | `x-access-token` |
+| **GitLab** | `gitlab` | `https://gitlab.com` or `https://gitlab.example.com` | `refs/merge-requests/%d/head` | `oauth2` |
+
+In-repo configuration is probed in order: `.mergerail.toml` → `.forgejo/merge-queue.toml` → `.gitea/merge-queue.toml`.
+
+## Feature Compatibility Matrix
+
+| Capability | Gitea | Forgejo | GitHub | GitLab |
+| :--- | :---: | :---: | :---: | :---: |
+| Serial Merge Queue & CI Gating | Yes | Yes | Yes | Yes |
+| PR/MR Reviews, Approvals & Changed Files | Yes | Yes | Yes | Yes |
+| PR/MR Status Comments & `/mergerail` Slash Commands | Yes | Yes | Yes | Yes |
+| Webhook Signature / Token Verification & DLQ Replay | Yes (HMAC-SHA256) | Yes (HMAC-SHA256) | Yes (HMAC-SHA256) | Yes (`X-Gitlab-Token`) |
+| Verified Fast-Forward (`fast-forward-only`) | Yes | Yes | No | No |
+| Speculative Batching & Speculative Trains | Yes | Yes | No | No |
+
+> **Verified FF & Speculative Trains**: Gitea and Forgejo support `manually-merged` PR reconciliation and `fast-forward-only` verification required for speculative batches and trains. GitHub and GitLab adapters declare `SupportsVerifiedFF: false` and operate safely in serial merge mode (`merge`, `squash`, or `rebase`).
+
+## Webhook Headers & Verification
+
+All four providers deliver to the same endpoint (`POST /webhook`). MergeRail auto-detects the provider from inbound headers:
+
+| Provider | Event Header | Delivery ID Header | Verification Header | Algorithm |
+| :--- | :--- | :--- | :--- | :--- |
+| **Gitea** | `X-Gitea-Event` | `X-Gitea-Delivery` | `X-Gitea-Signature` | HMAC-SHA256 hex digest |
+| **Forgejo** | `X-Forgejo-Event` | `X-Forgejo-Delivery` | `X-Forgejo-Signature` | HMAC-SHA256 hex digest |
+| **GitHub** | `X-GitHub-Event` | `X-GitHub-Delivery` | `X-Hub-Signature-256` | HMAC-SHA256 (`sha256=<hex>`) |
+| **GitLab** | `X-Gitlab-Event` | `X-Gitlab-Event-UUID` | `X-Gitlab-Token` | Constant-time shared secret compare |
+
+Configure `MERGERAIL_WEBHOOK_SECRET` with the same secret configured in your Forge webhook settings.
+
+---
+
+## 1. Gitea & Forgejo Setup
+
+### Create a Dedicated Bot Account & PAT
 
 Using a dedicated account prevents Gitea's built-in `GITEA_TOKEN` recursion guard from suppressing CI runs after branch updates, and keeps audit trails clean:
 
@@ -22,7 +61,7 @@ docker exec -u git gitea gitea admin user generate-access-token \
 
 > **Permissions**: In Gitea 28.x, `--user-type Bot` accounts are passwordless and cannot be site administrators. Grant `merge-queue-bot` **Admin** collaborator access on participating repositories (required by Gitea's `GET /branch_protections` API so `required_checks_mode: branch_protection` can read required status contexts). Combined with `block_admin_merge_override: true` and excluding the bot from `bypass_allowlist_usernames` on Branch Protection, the bot can read protection rules, update branches, and merge PRs cleanly without ever bypassing checks.
 
-## 2. Allow Internal Docker Webhook Delivery
+### Allow Internal Docker Webhook Delivery
 
 By default Gitea restricts outbound webhooks to public external hosts and checks **both** the hostname and resolved private IP. When running `mergerail` as a Docker sidecar on the Gitea network, add the container name and Docker bridge subnet (or `private`) to `app.ini` and restart Gitea:
 
@@ -31,51 +70,15 @@ By default Gitea restricts outbound webhooks to public external hosts and checks
 ALLOWED_HOST_LIST = external,mergerail,172.21.0.0/16
 ```
 
-## 3. Configure a Global System Webhook
+### Configure a Global System Webhook
 
-In Gitea Admin Panel → **System Webhooks** (`/admin/hooks` — when creating via REST API pass `?type=system` and `"is_system_webhook": "true"` in `config` so Gitea does not create a Default Webhook), create one Gitea webhook:
+In Gitea Admin Panel → **System Webhooks** (`/admin/hooks` — when creating via REST API pass `?type=system` and `"is_system_webhook": "true"` in `config` so Gitea does not create a Default Webhook), create one webhook:
 - **Target URL**: `http://mergerail:8090/webhook`
 - **HTTP Method**: `POST`, **Content Type**: `application/json`
 - **Secret**: matches `MERGERAIL_WEBHOOK_SECRET`
-- **Events**: `pull_request`, `pull_request_label`, `pull_request_sync`, `push`, `status`, `workflow_run`
+- **Events**: `pull_request`, `pull_request_label`, `pull_request_sync`, `issue_comment`, `push`, `status`, `workflow_run`
 
-## 4. Recommended Branch Protection
-
-On each participating repository's `main` branch:
-- Enable status checks (`enable_status_check: true`) and select your required CI context(s).
-- Enable **Block merge on outdated branch** (`block_on_outdated_branch: true`).
-- Enable **Block admin merge override** (`block_admin_merge_override: true`).
-- Add `concurrency: cancel-in-progress: true` on `pull_request` workflows so stale PR commits release runner slots immediately.
-
-### Verify the first repository in dry-run
-
-1. On **Repositories**, link the repository with **Start in Dry-Run mode** enabled.
-   Open **Setup check** for the repository. You can also enter its full name to
-   check a repository that is missing from the bot's list.
-2. Confirm that MergeRail can read the repository, its default branch has a
-   protection rule with named required checks, and the repository matches the
-   intended Runner pool. If the rule cannot be read, verify the rule and the
-   bot's permission to read branch protection in Forge.
-3. Open a non-draft test PR that is up to date with the default branch. Enroll
-   it using the repository's policy and let its CI run. If the repository uses
-   label enrollment, apply its configured queue label.
-4. In Forge, check the repository or system webhook delivery log for a delivery
-   from that PR to MergeRail with a 2xx response. Refresh **Setup check** to see
-   the last accepted delivery recorded for this repository and the rehearsal
-   record with its PR number, commit, time, and audit link. Receipts older than
-   24 hours are shown as past receipts. If the receipt is absent or old, trigger
-   another delivery and check it in Forge. Use the Forge delivery log to confirm
-   the current hook and test PR before enabling live merges. Queue observations
-   can come from reconciliation, so confirm delivery separately.
-5. After confirming delivery and the rehearsal, go to **Policies → Repository
-   Overrides**, edit this repository, set `dry_run` to `false`, and save. Live
-   candidates still need their own merge verification.
-
-The repository list shows when its snapshot was loaded. Use **Refresh** to
-request current settings while the page is open. Repository changes made from
-the list also refresh it after they succeed.
-
-## 5. Speculative Batching Prerequisites
+### Speculative Batching Prerequisites (Gitea / Forgejo)
 
 To enable **Batch Mode** (`batch_enabled: true`) on a repository:
 1. Ensure branch protection on the target branch has `required_approvals: 0` (ephemeral `mq-batch-<id>` PRs cannot self-approve; repositories with `required_approvals > 0` safely degrade to serial mode).
@@ -85,41 +88,85 @@ To enable **Batch Mode** (`batch_enabled: true`) on a repository:
    - `autodetect_manual_merge: true`
 3. Verify the bot PAT includes `write:repository` (for pushing/deleting `mq-batch-<id>` branches over HTTP with `GIT_CONFIG_COUNT` auth) and `write:issue` (for creating/closing batch PRs and `mq:batch` labels).
 
-## 6. Verified Fast-Forward Pilot
+### Verified Fast-Forward Pilot (Gitea / Forgejo)
 
-On Gitea, set the repository queue policy to `merge_method: fast-forward-only` and
-`batch_enabled: false` for a serial pilot. Enable fast-forward-only in Gitea.
-Configure named required checks produced by direct `pull_request` Actions jobs
-and enable `block_admin_merge_override`. A green commit status must link to a
-successful job on the expected PR, workflow run, and commit. Protect ownership
-of the required workflow with branch rules or trusted review.
+On Gitea, set the repository queue policy to `merge_method: fast-forward-only` and `batch_enabled: false` for a serial pilot. Enable fast-forward-only in Gitea, configure named required checks produced by direct `pull_request` Actions jobs, and enable `block_admin_merge_override`. Make the queue bot the only ordinary writer to the target branch.
 
-Make the queue bot the only ordinary writer to the target branch. Gitea
-validates `head_commit_id` and fast-forward ancestry, while the queue checks the
-base immediately before requesting the write. Fence the queue and reconcile an
-in-flight merge before authorizing an emergency writer.
+When the target lies on the original PR head's first-parent chain, the queue can reuse that head's CI. For other histories, it builds an ephemeral single-PR candidate on the target (requiring `autodetect_manual_merge: true` and compatible branch protection). If a merge response is interrupted, keep the queue fenced and wait for MergeRail to reconcile the recorded PR, target branch, and candidate SHA against Gitea before authorizing another write.
 
-When the target lies on the original PR head's first-parent chain, the queue can
-reuse that head's CI. For other histories, it builds an ephemeral single-PR
-candidate on the target. The fallback requires automatic detection of manually
-merged PRs and compatible branch protection, as described in the batching setup.
-The queue leaves the original source branch in place and waits for Gitea to
-recognize the original PR after landing the candidate. Missing protection or CI
-evidence leaves the merge blocked.
+---
 
-The queue closes an invalidated candidate PR and cancels its matching Actions
-runs. It briefly retries the run lookup to allow delayed Gitea enqueueing or
-temporary API errors. Follow up in Gitea if the service restarts mid-cleanup, the
-API stays unavailable, or a run has aged out of the recent run listing.
+## 2. GitHub & GitHub Enterprise Server Setup
 
-If a merge response is interrupted, wait for MergeRail to reconcile the
-original PR or temporary candidate against Gitea. Inspect the recorded PR,
-target branch, and candidate SHA if the queue stays in `MERGING`. A changed
-head, target, or policy can require operator investigation. Keep the queue
-fenced during that investigation and restore connectivity and the original
-policy for readback. Escalate a persistent mismatch with the PR and branch
-evidence before authorizing another write.
+### Environment Variables
 
-## 7. Optional Gitea OAuth2 Sign-In
+```bash
+MERGERAIL_FORGE_TYPE=github
+MERGERAIL_FORGE_URL=https://api.github.com          # or https://ghe.example.com/api/v3
+MERGERAIL_FORGE_PUBLIC_URL=https://github.com       # or https://ghe.example.com
+MERGERAIL_FORGE_TOKEN=ghp_...                       # or fine-grained PAT
+MERGERAIL_WEBHOOK_SECRET=<strong-random-secret>
+```
 
-To sign into the Merge Queue console with your Gitea account (Dual-Token + PKCE + R1 RBAC), register a confidential OAuth2 app in Gitea pointing to `https://<your-mq-domain>/api/v1/auth/oauth/forge/callback`. See [docs/security-and-auth.md](./security-and-auth.md) for full configuration and Nginx reverse-proxy templates.
+### Token Scopes
+
+- **Classic PAT**: `repo`, `workflow`, `read:org` (and `admin:repo_hook` only if automating webhooks externally).
+- **Fine-grained PAT** (recommended):
+  - **Repository permissions**: Contents (`Read and write`), Pull requests (`Read and write`), Issues (`Read and write`), Checks (`Read-only`), Commit statuses (`Read-only`), Actions (`Read and write`), Administration (`Read-only`, required to read branch protection rules).
+
+### Webhook Configuration
+
+In Repository or Organization **Settings → Webhooks → Add webhook**:
+- **Payload URL**: `https://<your-mergerail-domain>/webhook`
+- **Content type**: `application/json`
+- **Secret**: matches `MERGERAIL_WEBHOOK_SECRET` (verified via `X-Hub-Signature-256`)
+- **Events**: `Pull requests`, `Issue comments`, `Pull request reviews`, `Check runs`, `Workflow runs`, `Statuses`, `Pushes`
+
+---
+
+## 3. GitLab Setup (GitLab.com & Self-Managed)
+
+### Environment Variables
+
+```bash
+MERGERAIL_FORGE_TYPE=gitlab
+MERGERAIL_FORGE_URL=https://gitlab.com              # or https://gitlab.example.com
+MERGERAIL_FORGE_PUBLIC_URL=https://gitlab.com
+MERGERAIL_FORGE_TOKEN=glpat-...
+MERGERAIL_WEBHOOK_SECRET=<strong-random-secret>
+```
+
+### Token Scopes & Role
+
+Create a Project/Group Access Token or dedicated bot user PAT with:
+- **Scopes**: `api`, `read_repository`, `write_repository`
+- **Project role**: **Maintainer** (required to read protected branches/approval rules and merge into protected target branches).
+
+### Webhook Configuration
+
+In Project or Group **Settings → Webhooks**:
+- **URL**: `https://<your-mergerail-domain>/webhook`
+- **Secret token**: matches `MERGERAIL_WEBHOOK_SECRET` (verified in constant time via `X-Gitlab-Token`)
+- **Trigger events**: `Merge request events`, `Comments` (Note Hook), `Pipeline events`, `Push events`
+
+---
+
+## 4. Recommended Branch Protection & Dry-Run Verification
+
+On each participating repository's default branch:
+- Enable required status checks and select your required CI context(s).
+- Enable **Block merge on outdated branch** / **Require branches to be up to date before merging**.
+- Enable **Block admin merge override** / **Do not allow bypassing the above settings**.
+- Configure CI concurrency cancellation on PR/MR pipelines so stale commits release runner slots immediately.
+
+### Verify the First Repository in Dry-Run
+
+1. On **Repositories**, link the repository with **Start in Dry-Run mode** enabled and open **Setup check**.
+2. Confirm that MergeRail can read the repository, its default branch protection rule, and its required checks.
+3. Open a non-draft test PR/MR up to date with the default branch, enroll it according to policy, and let CI run.
+4. Confirm in your Forge webhook delivery log that MergeRail returned `2xx`, then refresh **Setup check** to confirm the recorded delivery and rehearsal receipt.
+5. In **Policies → Repository Overrides**, set `dry_run` to `false` and save once delivery and rehearsal checks pass.
+
+## 5. Optional OAuth2 Sign-In
+
+To sign into the Merge Queue console with your Forge account (Dual-Token + PKCE + R1 RBAC), register a confidential OAuth2 app pointing to `https://<your-mq-domain>/api/v1/auth/oauth/forge/callback`. See [docs/security-and-auth.md](./security-and-auth.md) for full configuration and reverse-proxy templates.

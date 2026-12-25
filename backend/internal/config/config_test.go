@@ -252,3 +252,51 @@ func loadConfigWithProxies(t *testing.T, proxies string) Config {
 	}
 	return cfg
 }
+
+func TestConflictResolverConfig(t *testing.T) {
+	setBase := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
+		t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+	}
+
+	t.Run("defaults to disabled", func(t *testing.T) {
+		setBase(t)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.ConflictResolver != "" || cfg.AutoResolveLockfiles {
+			t.Fatalf("expected default resolver disabled, got %+v", cfg)
+		}
+	})
+
+	t.Run("accepts lockfile mode and opt-in bool", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("MERGERAIL_CONFLICT_RESOLVER", "LockFile")
+		t.Setenv("MERGERAIL_AUTO_RESOLVE_LOCKFILES", "true")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.ConflictResolver != "lockfile" || !cfg.AutoResolveLockfiles {
+			t.Fatalf("unexpected resolver config: %+v", cfg)
+		}
+	})
+
+	t.Run("rejects unknown resolver mode", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("MERGERAIL_CONFLICT_RESOLVER", "unsupported")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected error for unsupported MERGERAIL_CONFLICT_RESOLVER")
+		}
+	})
+
+	t.Run("rejects malformed MERGERAIL_AUTO_RESOLVE_LOCKFILES", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("MERGERAIL_AUTO_RESOLVE_LOCKFILES", "maybe")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected error for malformed MERGERAIL_AUTO_RESOLVE_LOCKFILES")
+		}
+	})
+}

@@ -115,6 +115,9 @@ func validateRepoOverrideBounds(o RepoOverride) error {
 	if err := ValidateFreezeWindows(o.FreezeWindows); err != nil {
 		return err
 	}
+	if err := ValidateQueueLanes(o.Lanes); err != nil {
+		return err
+	}
 	if o.SpeculativeDepth != nil {
 		return validateSpeculativeDepthPtr(*o.SpeculativeDepth)
 	}

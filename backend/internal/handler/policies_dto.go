@@ -220,6 +220,7 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		AutoReadySkipFailedCi:              ov.AutoReadySkipFailedCI,
 		PreemptOnUrgent:                    ov.PreemptOnUrgent,
 		FreezeWindows:                      toFreezeWindowsDTO(ov.FreezeWindows),
+		Lanes:                              toQueueLanesDTO(ov.Lanes),
 		AuthorPriorityWeights:              authorWeights,
 		BotAuthors:                         botAuthors,
 		SupersededMainWorkflows:            wfs,
@@ -256,6 +257,7 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 		AutoReadySkipFailedCI:              dto.AutoReadySkipFailedCi,
 		PreemptOnUrgent:                    dto.PreemptOnUrgent,
 		FreezeWindows:                      fromFreezeWindowsDTO(dto.FreezeWindows),
+		Lanes:                              fromQueueLanesDTO(dto.Lanes),
 		BatchEnabled:                       dto.BatchEnabled,
 		BatchMaxSize:                       dto.BatchMaxSize,
 		BatchMinWaitSec:                    dto.BatchMinWaitSec,
@@ -396,6 +398,34 @@ func fromFreezeWindowsDTO(src *[]generated.FreezeWindow) []domain.FreezeWindow {
 			fw.Reason = *w.Reason
 		}
 		out = append(out, fw)
+	}
+	return out
+}
+
+func toQueueLanesDTO(src []domain.QueueLane) *[]generated.QueueLane {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]generated.QueueLane, 0, len(src))
+	for _, lane := range src {
+		out = append(out, generated.QueueLane{
+			Name:  lane.Name,
+			Paths: nonNilStringSlice(lane.Paths),
+		})
+	}
+	return &out
+}
+
+func fromQueueLanesDTO(src *[]generated.QueueLane) []domain.QueueLane {
+	if src == nil || len(*src) == 0 {
+		return nil
+	}
+	out := make([]domain.QueueLane, 0, len(*src))
+	for _, lane := range *src {
+		out = append(out, domain.QueueLane{
+			Name:  lane.Name,
+			Paths: append([]string(nil), lane.Paths...),
+		})
 	}
 	return out
 }

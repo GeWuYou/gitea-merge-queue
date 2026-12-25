@@ -20,15 +20,24 @@ import (
 
 // Client implements forge.Client against Gitea REST API v1.
 type Client struct {
-	baseURL    string
-	token      string
-	httpClient *http.Client
+	providerType string
+	baseURL      string
+	token        string
+	httpClient   *http.Client
 }
 
-var _ forge.Client = (*Client)(nil)
+var (
+	_ forge.Client             = (*Client)(nil)
+	_ forge.CapabilityProvider = (*Client)(nil)
+)
 
 // NewClient constructs a Gitea REST v1 client.
 func NewClient(baseURL, token string, httpClient *http.Client) *Client {
+	return NewClientForType(forge.TypeGitea, baseURL, token, httpClient)
+}
+
+// NewClientForType constructs a Gitea/Forgejo REST v1 client preserving its normalized provider type.
+func NewClientForType(forgeType, baseURL, token string, httpClient *http.Client) *Client {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
@@ -36,11 +45,21 @@ func NewClient(baseURL, token string, httpClient *http.Client) *Client {
 	if !strings.HasSuffix(trimmed, "/api/v1") {
 		trimmed += "/api/v1"
 	}
-	return &Client{
-		baseURL:    trimmed,
-		token:      token,
-		httpClient: httpClient,
+	provider := forge.TypeGitea
+	if strings.EqualFold(strings.TrimSpace(forgeType), forge.TypeForgejo) {
+		provider = forge.TypeForgejo
 	}
+	return &Client{
+		providerType: provider,
+		baseURL:      trimmed,
+		token:        token,
+		httpClient:   httpClient,
+	}
+}
+
+// Capabilities returns the Gitea/Forgejo provider capabilities.
+func (c *Client) Capabilities() forge.Capabilities {
+	return forge.DefaultCapabilities(c.providerType)
 }
 
 // GetCurrentUser returns the authenticated bot or user identity.

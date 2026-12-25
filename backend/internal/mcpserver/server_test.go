@@ -173,3 +173,34 @@ func TestMCPServerInitializeVersionNegotiationAndHandleMessage(t *testing.T) {
 		t.Fatalf("expected parse error -32700, got parseErr=%v body=%s", parseErr, string(respBytes))
 	}
 }
+
+func TestMCPSetRepoOverrideLanes(t *testing.T) {
+	apiSrv := newStdioTestAPIServer()
+	defer apiSrv.Close()
+
+	cli := railclient.New(apiSrv.URL, "mrk_test", apiSrv.Client())
+	srv := New(cli, "v0.9.0-test")
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mq_set_repo_override","arguments":{"repo":"acme/app","dry_run":true,"lanes":[{"name":"frontend","paths":["web/**"]}]}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mq_set_repo_override","arguments":{"repo":"acme/app","lanes":[{"name":"frontend","paths":["web/**"]},{"name":"backend","paths":["api/**"]}]}}}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	if err := srv.Serve(context.Background(), strings.NewReader(input), &out); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 responses, got %d:\n%s", len(lines), out.String())
+	}
+	for i, want := range []string{`"dry_run": true`, `"backend"`} {
+		var callResp struct {
+			Result toolCallResult `json:"result"`
+		}
+		_ = json.Unmarshal([]byte(lines[i]), &callResp)
+		if callResp.Result.IsError || len(callResp.Result.Content) == 0 || !strings.Contains(callResp.Result.Content[0].Text, want) {
+			t.Fatalf("call #%d failed: %+v", i+1, callResp.Result)
+		}
+	}
+}

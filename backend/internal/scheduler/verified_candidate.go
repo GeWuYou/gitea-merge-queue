@@ -19,12 +19,16 @@ const verifiedMergeMethod = "fast-forward-only"
 
 var errVerifiedProtectionMissing = errors.New("verified fast-forward requires named branch status checks with administrator override blocked")
 
-func supportsVerifiedFastForward(forgeType string) bool {
-	return forge.SupportsVerifiedFastForward(forgeType)
-}
-
 func (e *Engine) usesVerifiedFastForward(eff domain.EffectivePolicy) bool {
-	return supportsVerifiedFastForward(e.forgeType) && eff.MergeMethod == verifiedMergeMethod
+	if eff.MergeMethod != verifiedMergeMethod {
+		return false
+	}
+	if _, ok := e.forge.(forge.CapabilityProvider); !ok {
+		if _, err := forge.ParseType(e.forgeType); err != nil {
+			return false
+		}
+	}
+	return forge.CapabilitiesOf(e.forge, e.forgeType).SupportsVerifiedFF
 }
 
 // actionRunMatchesPull ties a PR-triggered run to the PR identity and exact

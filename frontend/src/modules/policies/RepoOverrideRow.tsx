@@ -175,6 +175,9 @@ export function RepoOverrideRow({
             )}
           </Badge>
         )}
+        {(ov.lanes?.length ?? 0) > 0 && (
+          <Badge variant="info">{t.policies.badgeLanes.replace('{count}', String(ov.lanes?.length ?? 0))}</Badge>
+        )}
         {countNamingOverrides(ov.naming) > 0 && (
           <Badge variant="primary">
             {t.policies.badgeNaming.replace('{count}', String(countNamingOverrides(ov.naming)))}

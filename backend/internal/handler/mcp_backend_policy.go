@@ -182,6 +182,7 @@ func applyMCPRepoOverridePatch(cur *generated.RepoOverride, patch railclient.Rep
 	copyMCPPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
 	copyMCPPtr(&cur.PreemptOnUrgent, patch.PreemptOnUrgent)
 	copyMCPFreezeWindowsPtr(&cur.FreezeWindows, patch.FreezeWindows)
+	copyMCPLanesPtr(&cur.Lanes, patch.Lanes)
 	copyMCPIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
 	copyMCPSlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copyMCPSlicePtr(&cur.SupersededMainWorkflows, patch.SupersededMainWorkflows)
@@ -214,6 +215,20 @@ func copyMCPFreezeWindowsPtr(dst **[]generated.FreezeWindow, src *[]generated.Fr
 		return
 	}
 	cp := append([]generated.FreezeWindow(nil), (*src)...)
+	*dst = &cp
+}
+
+func copyMCPLanesPtr(dst **[]generated.QueueLane, src *[]generated.QueueLane) {
+	if src == nil {
+		return
+	}
+	cp := make([]generated.QueueLane, len(*src))
+	for i, lane := range *src {
+		cp[i] = generated.QueueLane{
+			Name:  lane.Name,
+			Paths: append([]string(nil), lane.Paths...),
+		}
+	}
 	*dst = &cp
 }
 

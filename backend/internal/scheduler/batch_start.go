@@ -52,7 +52,7 @@ func (e *Engine) tryStartBatch(
 	for _, g := range groups {
 		res, wait := e.tryStartBatchForBase(ctx, owner, repo, fullName, repoInfo, eff, g, activeBatches, prByNum, commitStyle, now)
 		if wait {
-			waitingBases[g.base] = true
+			waitingBases[branchLaneKey(g.base, g.lane)] = true
 		}
 		if res != batchAttemptNone {
 			return res, waitingBases
@@ -90,7 +90,7 @@ func (e *Engine) tryStartBatchForBase(
 	}
 	maxSize := eff.EffectiveBatchMaxSize()
 	opts := candidateOpts{
-		BaseBranch: chosenBase, AllowManualMerge: repoInfo.AllowManualMerge, ReserveSlot: true,
+		BaseBranch: chosenBase, Lane: g.lane, AllowManualMerge: repoInfo.AllowManualMerge, ReserveSlot: true,
 	}
 	if bisectCap := e.getBisectCap(fullName, chosenBase); bisectCap >= 2 && bisectCap < maxSize {
 		maxSize = bisectCap
@@ -137,8 +137,13 @@ func (e *Engine) startCandidate(
 	chosenBase string,
 	single bool,
 ) bool {
+	lane := ""
+	if len(chosenCandidates) > 0 {
+		lane = normalizeLane(chosenCandidates[0].Lane)
+	}
 	return e.startCandidateWithOpts(ctx, owner, repo, eff, chosenCandidates, candidateOpts{
 		BaseBranch:  chosenBase,
+		Lane:        lane,
 		Single:      single,
 		ReserveSlot: !single,
 	})
@@ -211,6 +216,7 @@ func (e *Engine) reserveCandidateBatch(
 	reservation := domain.QueueBatch{
 		RepoFullName:         fullName,
 		BaseBranch:           opts.BaseBranch,
+		Lane:                 normalizeLane(opts.Lane),
 		BaseSHA:              baseSHA,
 		ParentBatchID:        opts.ParentBatchID,
 		TrainPosition:        opts.TrainPosition,

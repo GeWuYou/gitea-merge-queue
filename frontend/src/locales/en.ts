@@ -646,6 +646,7 @@ export const en = {
     filterActive: 'Active ({count})',
     filterPaused: 'Paused ({count})',
     poolBadge: 'Pool: {pool}',
+    laneBadge: 'lane: {lane}',
     weightPrefix: 'Weight {weight}',
     stageWaitShort: 'Wait',
     stageCIShort: 'CI',
@@ -1002,6 +1003,7 @@ export const en = {
     badgePRCommandsEnabled: 'PR Commands: {value}',
     badgeBotAuthors: 'Bots: {count}',
     badgeAuthorPriorityWeights: 'Author Weights: {count}',
+    badgeLanes: '{count} lanes',
   },
   repos: {
     title: 'Repository Diagnostics',

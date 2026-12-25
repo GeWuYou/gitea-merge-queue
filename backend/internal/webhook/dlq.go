@@ -80,46 +80,44 @@ func (h *Handler) ReplayDelivery(ctx context.Context, delivery domain.WebhookDel
 		return errors.New("stored webhook payload was truncated and cannot be replayed")
 	}
 
-	var payload giteaWebhookPayload
-	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+	event := strings.ToLower(strings.TrimSpace(delivery.Event))
+	eventType := strings.ToLower(strings.TrimSpace(delivery.EventType))
+	parsed, err := h.activeParser().Parse("", event, eventType, []byte(raw))
+	if err != nil {
 		return fmt.Errorf("parse stored webhook payload: %w", err)
 	}
 
-	owner, repo, repoName := extractPayloadRepo(payload)
-	if owner == "" || repo == "" {
+	if parsed.Owner == "" || parsed.Repo == "" {
 		return errors.New("stored webhook payload is missing repository information")
 	}
-	if h.repoFilter != nil && !h.repoFilter(repoName) {
-		return fmt.Errorf("repository %s is not managed", repoName)
+	if h.repoFilter != nil && !h.repoFilter(parsed.RepoName) {
+		return fmt.Errorf("repository %s is not managed", parsed.RepoName)
 	}
-
-	event := strings.ToLower(strings.TrimSpace(delivery.Event))
-	eventType := strings.ToLower(strings.TrimSpace(delivery.EventType))
-	if h.isBotSelfEvent(event, eventType, payload) {
+	if h.isBotSelfEvent(parsed) {
 		return nil
 	}
 
-	prComment, isComment := extractPRCommentEvent(event, eventType, owner, repo, payload)
-	if isComment {
-		if !isMergeRailCommand(prComment.Body) {
+	if parsed.PRComment != nil {
+		if !isMergeRailCommand(parsed.PRComment.Body) {
 			return nil
 		}
 		if h.commandHandler != nil {
-			h.startCommand(prComment)
+			h.startCommand(*parsed.PRComment)
 		}
-	} else if isNonCreatedPRComment(event, eventType, payload) {
+	} else if parsed.NonCreatedPRComment {
 		return nil
 	}
 
 	if h.notifier != nil {
-		h.notifier.NotifyRepo(owner, repo)
+		h.notifier.NotifyRepo(parsed.Owner, parsed.Repo)
 	}
 	h.logger.Info("webhook delivery replayed",
 		"delivery_record_id", delivery.ID,
 		"delivery_id", delivery.DeliveryID,
+		"provider", parsed.Provider,
 		"event", event,
 		"event_type", eventType,
-		"repo", repoName,
+		"repo", parsed.RepoName,
 	)
 	return nil
 }

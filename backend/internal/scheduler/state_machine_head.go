@@ -9,7 +9,6 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
-	"github.com/GeWuYou/mergerail/internal/resolver"
 )
 
 func (e *Engine) advanceActiveHead(
@@ -258,68 +257,6 @@ func (e *Engine) finishBotBranchUpdate(ctx context.Context, item *domain.QueueIt
 	e.transitionLocalized(ctx, item, domain.StateWaitingCI, domain.QueueEventBranchUpdated,
 		fmt.Sprintf("Updated PR branch with %s (%s); waiting for CI", baseName, shortSHA(baseSHA)),
 		"event_msg.branch_updated", map[string]string{"base": baseName, "sha": shortSHA(baseSHA)})
-}
-
-func (e *Engine) handleConflict(
-	ctx context.Context,
-	owner, repo string,
-	eff domain.EffectivePolicy,
-	item domain.QueueItem,
-	pr forge.PullRequest,
-	baseBranch forge.Branch,
-	reason string,
-) {
-	req := resolver.Request{
-		RepoFullName: item.RepoFullName,
-		PRNumber:     item.PRNumber,
-		BaseBranch:   pr.BaseBranch,
-		HeadBranch:   pr.HeadBranch,
-		BaseSHA:      baseBranch.CommitID,
-		HeadSHA:      pr.HeadSHA,
-	}
-	if e.resolver != nil {
-		if ok, _ := e.resolver.CanResolve(ctx, req); ok {
-			e.transitionLocalized(ctx, &item, domain.StateAutoResolve, domain.QueueEventConflictAutoResolve, "Attempting automated conflict resolution via "+e.resolver.Name(), "event_msg.conflict_auto_resolve", map[string]string{"resolver": e.resolver.Name()})
-			e.stepAutoResolve(ctx, owner, repo, eff, item, pr, baseBranch)
-			return
-		}
-	}
-	e.eject(ctx, owner, repo, eff, item, domain.EjectConflict,
-		fmt.Sprintf("Merge conflict against `%s`: %s. Please resolve conflicts locally (`git merge origin/%s`).", pr.BaseBranch, reason, pr.BaseBranch),
-		"")
-}
-
-func (e *Engine) stepAutoResolve(
-	ctx context.Context,
-	owner, repo string,
-	eff domain.EffectivePolicy,
-	item domain.QueueItem,
-	pr forge.PullRequest,
-	baseBranch forge.Branch,
-) {
-	if e.resolver == nil {
-		e.eject(ctx, owner, repo, eff, item, domain.EjectConflict, "Conflict resolver unavailable", "")
-		return
-	}
-	res, err := e.resolver.Resolve(ctx, resolver.Request{
-		RepoFullName: item.RepoFullName,
-		PRNumber:     item.PRNumber,
-		BaseBranch:   pr.BaseBranch,
-		HeadBranch:   pr.HeadBranch,
-		BaseSHA:      baseBranch.CommitID,
-		HeadSHA:      pr.HeadSHA,
-	})
-	if err != nil || !res.Resolved {
-		e.eject(ctx, owner, repo, eff, item, domain.EjectConflict, fmt.Sprintf("Automated conflict resolution could not resolve conflict: %s", res.Summary), "")
-		return
-	}
-	if res.NewHead != "" {
-		item.HeadSHA = res.NewHead
-		item.BotUpdatedSHA = res.NewHead
-	}
-	item.BaseSHA = baseBranch.CommitID
-	item.CIStartedAt = e.now()
-	e.transition(ctx, &item, domain.StateWaitingCI, domain.QueueEventConflictResolved, "Automated conflict resolution pushed "+shortSHA(item.HeadSHA)+"; waiting for CI")
 }
 
 func (e *Engine) stepWaitingCI(

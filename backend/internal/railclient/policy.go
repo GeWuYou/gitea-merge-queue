@@ -70,6 +70,7 @@ type RepoOverridePatch struct {
 	AutoReadySkipFailedCI              *bool
 	PreemptOnUrgent                    *bool
 	FreezeWindows                      *[]generated.FreezeWindow
+	Lanes                              *[]generated.QueueLane
 	AuthorPriorityWeights              *map[string]int
 	BotAuthors                         *[]string
 	SupersededMainWorkflows            *[]string
@@ -243,6 +244,20 @@ func copyFreezeWindowsPtr(dst **[]generated.FreezeWindow, src *[]generated.Freez
 	*dst = &cp
 }
 
+func copyLanesPtr(dst **[]generated.QueueLane, src *[]generated.QueueLane) {
+	if src == nil {
+		return
+	}
+	cp := make([]generated.QueueLane, len(*src))
+	for i, lane := range *src {
+		cp[i] = generated.QueueLane{
+			Name:  lane.Name,
+			Paths: append([]string(nil), lane.Paths...),
+		}
+	}
+	*dst = &cp
+}
+
 func copyIntMapPtr(dst **map[string]int, src *map[string]int) {
 	if src == nil {
 		return
@@ -279,6 +294,7 @@ func applyRepoOverrideCorePatch(cur *generated.RepoOverride, patch RepoOverrideP
 	copyPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
 	copyPtr(&cur.PreemptOnUrgent, patch.PreemptOnUrgent)
 	copyFreezeWindowsPtr(&cur.FreezeWindows, patch.FreezeWindows)
+	copyLanesPtr(&cur.Lanes, patch.Lanes)
 	copyIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
 	copySlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copySlicePtr(&cur.SupersededMainWorkflows, patch.SupersededMainWorkflows)

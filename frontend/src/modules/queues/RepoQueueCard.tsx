@@ -32,6 +32,15 @@ export function isRepoQueueActive(item: RepoQueueView): boolean {
   return getActiveBatches(item).length > 0 || Boolean(item.active_head) || item.items.length > 0
 }
 
+function LaneBadge({ lane, template }: { lane?: string; template: string }) {
+  if (!lane) return null
+  return (
+    <Badge variant={lane === 'shared' ? 'warning' : 'neutral'} className="font-mono">
+      {template.replace('{lane}', lane)}
+    </Badge>
+  )
+}
+
 function StageElapsedFooter({
   summary,
   stateEnteredAt,
@@ -164,6 +173,7 @@ export function RepoQueueCard({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                 <Badge variant="primary">#{q.active_head.pr_number}</Badge>
+                <LaneBadge lane={q.active_head.lane} template={t.queues.laneBadge} />
                 <a
                   href={q.active_head.html_url || '#'}
                   target="_blank"
@@ -225,6 +235,7 @@ export function RepoQueueCard({
                   <Layers className="h-3 w-3" />
                   {t.queues.batchTitle.replace('{ref}', formatCandidateRef(batch.id))}
                 </Badge>
+                <LaneBadge lane={batch.lane} template={t.queues.laneBadge} />
                 {(list.length > 1 || (batch.train_position ?? 0) > 0) && (
                   <Badge variant="info">
                     {t.queues.trainSlotBadge.replace('{pos}', String(batch.train_position ?? 0))}
@@ -316,6 +327,7 @@ export function RepoQueueCard({
                   >
                     <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                       <Badge variant={item.state === 'WAITING_DEP' ? 'warning' : 'neutral'}>#{item.pr_number}</Badge>
+                      <LaneBadge lane={item.lane} template={t.queues.laneBadge} />
                       <a
                         href={item.html_url || '#'}
                         target="_blank"

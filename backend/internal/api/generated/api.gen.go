@@ -1489,6 +1489,7 @@ type ActiveBatchView struct {
 
 	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
 	ID               ResourceID `json:"id"`
+	Lane             *string    `json:"lane,omitempty"`
 	LastCiSummary    *string    `json:"last_ci_summary,omitempty"`
 	LastCiSummaryKey *string    `json:"last_ci_summary_key,omitempty"`
 
@@ -2583,10 +2584,11 @@ type QueueHistoryResponse struct {
 
 // QueueItem defines model for QueueItem.
 type QueueItem struct {
-	Author          *string `json:"author,omitempty"`
-	AuthorPushCount *int    `json:"author_push_count,omitempty"`
-	BaseBranch      string  `json:"base_branch"`
-	BaseSha         *string `json:"base_sha,omitempty"`
+	Author           *string `json:"author,omitempty"`
+	AuthorPushCount  *int    `json:"author_push_count,omitempty"`
+	AutoResolveCount *int    `json:"auto_resolve_count,omitempty"`
+	BaseBranch       string  `json:"base_branch"`
+	BaseSha          *string `json:"base_sha,omitempty"`
 
 	// BatchID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
 	BatchID            *ResourceID    `json:"batch_id,omitempty"`
@@ -2604,6 +2606,7 @@ type QueueItem struct {
 
 	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
 	ID               ResourceID `json:"id"`
+	Lane             *string    `json:"lane,omitempty"`
 	LastCiSummary    *string    `json:"last_ci_summary,omitempty"`
 	LastCiSummaryKey *string    `json:"last_ci_summary_key,omitempty"`
 
@@ -2654,6 +2657,12 @@ type QueueItemDiagnostics struct {
 	Since            *time.Time `json:"since,omitempty"`
 	State            QueueState `json:"state"`
 	WaitingForRunner *bool      `json:"waiting_for_runner,omitempty"`
+}
+
+// QueueLane defines model for QueueLane.
+type QueueLane struct {
+	Name  string   `json:"name"`
+	Paths []string `json:"paths"`
 }
 
 // QueueListResponse defines model for QueueListResponse.
@@ -2782,6 +2791,7 @@ type RepoOverride struct {
 	EnrollmentMode                     *string          `json:"enrollment_mode,omitempty"`
 	ExplicitRequiredChecks             *[]string        `json:"explicit_required_checks,omitempty"`
 	FreezeWindows                      *[]FreezeWindow  `json:"freeze_windows,omitempty"`
+	Lanes                              *[]QueueLane     `json:"lanes,omitempty"`
 	MergeMethod                        *string          `json:"merge_method,omitempty"`
 	Naming                             *NamingTemplates `json:"naming,omitempty"`
 	OnActivePush                       *string          `json:"on_active_push,omitempty"`

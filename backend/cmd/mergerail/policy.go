@@ -236,8 +236,8 @@ func runPolicyRepoGet(ctx context.Context, cli *railclient.Client, opts globalOp
 			boolVal(ov.CancelSupersededMainCi), boolVal(ov.CancelQueuedPrCi),
 			boolVal(ov.BatchEnabled), intVal(ov.BatchMaxSize), intVal(ov.BatchMinWaitSec),
 			strVal(ov.BatchFallbackStrategy), strVal(ov.BatchCommitStyle), intVal(ov.SpeculativeDepth))
-		outf(stdout, "  auto_ready_skip_failed_ci=%v pr_commands_enabled=%v bot_authors=%v author_priority_weights=%v\n",
-			boolVal(ov.AutoReadySkipFailedCi), boolVal(ov.PrCommandsEnabled), sliceVal(ov.BotAuthors), intMapVal(ov.AuthorPriorityWeights))
+		outf(stdout, "  auto_ready_skip_failed_ci=%v pr_commands_enabled=%v lanes=%d bot_authors=%v author_priority_weights=%v\n",
+			boolVal(ov.AutoReadySkipFailedCi), boolVal(ov.PrCommandsEnabled), lenLanes(ov.Lanes), sliceVal(ov.BotAuthors), intMapVal(ov.AuthorPriorityWeights))
 		return nil
 	}
 	return fmt.Errorf("no repository override found for %s", target)
@@ -290,6 +290,7 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	skipFailedCI := fs.String("auto-ready-skip-failed-ci", "", "true|false")
 	preemptUrgent := fs.String("preempt-on-urgent", "", "true|false")
 	freezeWindowsJSON := fs.String("freeze-windows", "", "JSON array of freeze window objects")
+	lanesJSON := fs.String("lanes", "", "JSON array of monorepo lane objects ({name, paths})")
 	authorWeights := fs.String("author-priority-weights", "", "Comma-separated author=weight pairs (0..1000; lower=higher priority)")
 	botAuthors := fs.String("bot-authors", "", "Comma-separated bot author logins")
 	mainWorkflows := fs.String("superseded-main-workflows", "", "Comma-separated workflow filenames")
@@ -315,7 +316,13 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 		freezeWindowsJSON, authorWeights, botAuthors, mainWorkflows, batchEnabled, batchMax, batchWait,
 		batchFallback, batchStyle, specDepth, backpressureEnabled, backpressureThreshold, *asJSON,
 	)
-	return fs.Arg(0), patch, jsonOut, err
+	if err != nil {
+		return "", railclient.RepoOverridePatch{}, false, err
+	}
+	if err := setLanesJSONPtr(&patch.Lanes, *lanesJSON); err != nil {
+		return "", railclient.RepoOverridePatch{}, false, fmt.Errorf("--lanes: %w", err)
+	}
+	return fs.Arg(0), patch, jsonOut, nil
 }
 
 func buildPolicyRepoSetPatch(

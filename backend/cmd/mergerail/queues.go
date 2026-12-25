@@ -82,8 +82,8 @@ func printRepoQueue(w io.Writer, q generated.RepoQueueView) {
 	outf(w, "%s (pool=%s, mode=%s, paused=%v, batch=%v): %d item(s)\n",
 		q.RepoFullName, q.PoolName, q.EnrollmentMode, q.Paused, boolVal(q.BatchEnabled), len(q.Items))
 	if q.ActiveHead != nil {
-		outf(w, "  active_head: #%-4d %-14s %-20s %s\n",
-			q.ActiveHead.PrNumber, q.ActiveHead.State, strVal(q.ActiveHead.Author), q.ActiveHead.Title)
+		outf(w, "  active_head: #%-4d %-14s %-20s%s %s\n",
+			q.ActiveHead.PrNumber, q.ActiveHead.State, strVal(q.ActiveHead.Author), laneBadge(q.ActiveHead.Lane), q.ActiveHead.Title)
 	}
 	if q.ActiveBatch != nil {
 		printActiveBatchSummary(w, *q.ActiveBatch)
@@ -94,11 +94,12 @@ func printRepoQueue(w io.Writer, q generated.RepoQueueView) {
 		}
 	}
 	for _, it := range q.Items {
-		outf(w, "  #%-4d %-14s %-20s %s\n", it.PrNumber, it.State, strVal(it.Author), it.Title)
+		outf(w, "  #%-4d %-14s %-20s%s %s\n", it.PrNumber, it.State, strVal(it.Author), laneBadge(it.Lane), it.Title)
 	}
 }
 
 func printActiveBatchSummary(w io.Writer, b generated.ActiveBatchView) {
+	lane := laneBadge(b.Lane)
 	train := ""
 	if b.TrainPosition != nil {
 		train = fmt.Sprintf(" train=%d", *b.TrainPosition)
@@ -107,8 +108,15 @@ func printActiveBatchSummary(w io.Writer, b generated.ActiveBatchView) {
 	if b.BatchPrNumber > 0 {
 		pr = fmt.Sprintf(" batch_pr=#%d", b.BatchPrNumber)
 	}
-	outf(w, "  active_batch: %s state=%s%s%s members=%v\n",
-		b.ID, b.State, train, pr, b.MemberPrs)
+	outf(w, "  active_batch: %s state=%s%s%s%s members=%v\n",
+		b.ID, b.State, lane, train, pr, b.MemberPrs)
+}
+
+func laneBadge(lane *string) string {
+	if lane == nil || strings.TrimSpace(*lane) == "" {
+		return ""
+	}
+	return fmt.Sprintf(" [lane:%s]", strings.TrimSpace(*lane))
 }
 
 func runQueuesDiagnose(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {

@@ -78,9 +78,10 @@ type Engine struct {
 	repoLocks   map[string]*sync.Mutex
 	admissionMu sync.Mutex
 
-	train      *trainState
-	freezeWake *freezeWakeTracker
-	etaCache   *repoETACache
+	train       *trainState
+	autoResolve *autoResolveTracker
+	freezeWake  *freezeWakeTracker
+	etaCache    *repoETACache
 
 	cancelledRunsMu    sync.Mutex
 	cancelledRuns      map[string]time.Time
@@ -146,6 +147,7 @@ func NewEngine(
 		startedAt:         nowFn(),
 		repoLocks:         make(map[string]*sync.Mutex),
 		train:             newTrainState(),
+		autoResolve:       newAutoResolveTracker(),
 		freezeWake:        newFreezeWakeTracker(),
 		etaCache:          newRepoETACache(),
 		cancelledRuns:     make(map[string]time.Time),
