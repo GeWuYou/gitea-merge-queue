@@ -31,6 +31,7 @@ type Store struct {
 
 var _ store.Store = (*Store)(nil)
 var _ store.KnownRepoChangeTracker = (*Store)(nil)
+var _ store.WALCheckpointer = (*Store)(nil)
 
 // Open initializes the SQLite database, enables WAL & foreign keys, and runs forward-only migrations.
 func Open(ctx context.Context, dbPath string) (*Store, error) {
@@ -126,6 +127,12 @@ func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
 // Close releases the underlying SQLite database handle.
 func (s *Store) Close() error { return s.db.Close() }
+
+// CheckpointWAL runs a passive WAL checkpoint so long-lived instances keep the WAL file bounded.
+func (s *Store) CheckpointWAL(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`)
+	return err
+}
 
 // Backup creates a consistent WAL-safe SQLite snapshot at destPath using VACUUM INTO.
 func (s *Store) Backup(ctx context.Context, destPath string) error {

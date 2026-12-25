@@ -175,3 +175,8 @@ type Store interface {
 type KnownRepoChangeTracker interface {
 	UpsertKnownRepoTrackingChange(ctx context.Context, repo domain.KnownRepo) (changed bool, err error)
 }
+
+// WALCheckpointer is optionally implemented by Store adapters that support periodic WAL checkpointing.
+type WALCheckpointer interface {
+	CheckpointWAL(ctx context.Context) error
+}

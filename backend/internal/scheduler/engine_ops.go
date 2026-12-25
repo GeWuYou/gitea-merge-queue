@@ -9,6 +9,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/forge"
+	"github.com/GeWuYou/mergerail/internal/gitops"
 )
 
 // RepoDiagnostic summarizes live Gitea branch protection and queue status for a repository.
@@ -225,6 +226,21 @@ func (e *Engine) ManualPromote(ctx context.Context, owner, repo string, prNumber
 	})
 	e.NotifyRepo(owner, repo)
 	return nil
+}
+
+// RemoveRepoCache best-effort deletes the local git workspace cache for an unlinked repository.
+func (e *Engine) RemoveRepoCache(owner, repo string) {
+	cleaner, ok := e.gitBuilder.(gitops.RepoCacheCleaner)
+	if !ok {
+		return
+	}
+	fullName := owner + "/" + repo
+	mu := e.repoMutex(fullName)
+	mu.Lock()
+	defer mu.Unlock()
+	if err := cleaner.RemoveRepoCache(owner, repo); err != nil {
+		e.logger.Warn("remove repo git cache failed", "repo", fullName, "error", err)
+	}
 }
 
 // SyncRepoLabels ensures standard merge-queue labels exist on owner/repo.

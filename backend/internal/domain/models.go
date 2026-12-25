@@ -77,31 +77,32 @@ func (s BatchState) IsTerminal() bool {
 
 // QueueBatch tracks a group of PRs tested together on an ephemeral batch PR.
 type QueueBatch struct {
-	ID                  string            `json:"id"`
-	RepoFullName        string            `json:"repo_full_name"`
-	BaseBranch          string            `json:"base_branch"`
-	BaseSHA             string            `json:"base_sha"`
-	ParentBatchID       string            `json:"parent_batch_id,omitempty"`
-	TrainPosition       int               `json:"train_position,omitempty"`
-	BatchBranch         string            `json:"batch_branch"`
-	BatchPRNumber       int               `json:"batch_pr_number"`
-	BatchPRURL          string            `json:"batch_pr_url,omitempty"`
-	BatchHeadSHA        string            `json:"batch_head_sha"`
-	State               BatchState        `json:"state"`
-	MemberPRs           []int             `json:"member_prs"`
-	MemberCommits       map[int]string    `json:"member_commits,omitempty"`
-	LastError           string            `json:"last_error,omitempty"`
-	LastErrorKey        string            `json:"last_error_key,omitempty"`
-	LastErrorParams     map[string]string `json:"last_error_params,omitempty"`
-	LastCISummary       string            `json:"last_ci_summary,omitempty"`
-	LastCISummaryKey    string            `json:"last_ci_summary_key,omitempty"`
-	LastCISummaryParams map[string]string `json:"last_ci_summary_params,omitempty"`
-	LastCIURL           string            `json:"last_ci_url,omitempty"`
-	CIObservation       CIObservation     `json:"-"`
-	CreatedAt           time.Time         `json:"created_at"`
-	StateEnteredAt      time.Time         `json:"state_entered_at"`
-	UpdatedAt           time.Time         `json:"updated_at"`
-	CompletedAt         time.Time         `json:"completed_at,omitempty"`
+	ID                   string            `json:"id"`
+	RepoFullName         string            `json:"repo_full_name"`
+	BaseBranch           string            `json:"base_branch"`
+	BaseSHA              string            `json:"base_sha"`
+	ParentBatchID        string            `json:"parent_batch_id,omitempty"`
+	TrainPosition        int               `json:"train_position,omitempty"`
+	InitialTrainPosition int               `json:"initial_train_position,omitempty"`
+	BatchBranch          string            `json:"batch_branch"`
+	BatchPRNumber        int               `json:"batch_pr_number"`
+	BatchPRURL           string            `json:"batch_pr_url,omitempty"`
+	BatchHeadSHA         string            `json:"batch_head_sha"`
+	State                BatchState        `json:"state"`
+	MemberPRs            []int             `json:"member_prs"`
+	MemberCommits        map[int]string    `json:"member_commits,omitempty"`
+	LastError            string            `json:"last_error,omitempty"`
+	LastErrorKey         string            `json:"last_error_key,omitempty"`
+	LastErrorParams      map[string]string `json:"last_error_params,omitempty"`
+	LastCISummary        string            `json:"last_ci_summary,omitempty"`
+	LastCISummaryKey     string            `json:"last_ci_summary_key,omitempty"`
+	LastCISummaryParams  map[string]string `json:"last_ci_summary_params,omitempty"`
+	LastCIURL            string            `json:"last_ci_url,omitempty"`
+	CIObservation        CIObservation     `json:"-"`
+	CreatedAt            time.Time         `json:"created_at"`
+	StateEnteredAt       time.Time         `json:"state_entered_at"`
+	UpdatedAt            time.Time         `json:"updated_at"`
+	CompletedAt          time.Time         `json:"completed_at,omitempty"`
 }
 
 // EjectCategory classifies why a PR was ejected from the merge queue.

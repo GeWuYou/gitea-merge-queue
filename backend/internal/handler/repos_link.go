@@ -283,6 +283,7 @@ func (s *Server) UnlinkRepo(ctx context.Context, request generated.UnlinkRepoReq
 	}); err != nil {
 		return nil, err
 	}
+	s.engine.RemoveRepoCache(owner, repoName)
 
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
 		Category:      domain.AuditCategoryRepo,

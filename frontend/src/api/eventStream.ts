@@ -1,4 +1,4 @@
-import { getAccessToken, refreshSessionOnce, subscribeAuthChange } from './client'
+import { ensureFreshAccessToken, getAccessToken, refreshSessionOnce, subscribeAuthChange } from './client'
 
 export type RealtimeTopic =
   'overview' | 'queues' | 'events' | 'audit' | 'analytics' | 'repos' | 'policies' | 'settings' | 'access' | 'update'
@@ -131,8 +131,10 @@ export function connectEventStream(options: ConnectEventStreamOptions): () => vo
     controller = activeController
     options.onStatus(hasConnectedOnce ? 'reconnecting' : 'connecting')
 
+    const token = await ensureFreshAccessToken()
+    if (disposed || controller !== activeController) return
+
     const headers: Record<string, string> = { Accept: 'text/event-stream' }
-    const token = getAccessToken()
     if (token) {
       headers.Authorization = `Bearer ${token}`
     }
@@ -149,6 +151,12 @@ export function connectEventStream(options: ConnectEventStreamOptions): () => vo
       if (disposed || controller !== activeController) return
 
       if (resp.status === 401) {
+        const latestToken = getAccessToken()
+        if (latestToken && latestToken !== token) {
+          retryDelayMs = initialRetryMs
+          void openStream()
+          return
+        }
         const refreshed = await refreshSessionOnce()
         if (disposed || controller !== activeController) return
         if (refreshed) {

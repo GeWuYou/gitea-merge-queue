@@ -62,6 +62,7 @@ export * from './types'
 export { ApiError, resolveApiErrorMessage, type ApiErrorDetail } from './clientError'
 export { isBusinessId } from '@/platform/businessId'
 export {
+  ensureFreshAccessToken,
   getAccessToken,
   refreshSessionOnce,
   request,

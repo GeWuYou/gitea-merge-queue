@@ -247,17 +247,32 @@ export async function refreshSessionOnce(): Promise<LoginResponse | null> {
   return outcome.status === 'ok' ? outcome.data : null
 }
 
+// Proactively refreshes the in-memory access JWT when it is expired or expiring within 30s
+// so callers (REST requests and SSE streams) avoid unnecessary 401 round-trips after tab wake-up.
+export async function ensureFreshAccessToken(): Promise<string | null> {
+  if (memoryAccessToken && accessTokenExpiresAt > 0 && Date.now() >= accessTokenExpiresAt - 30_000) {
+    await refreshSessionOnce()
+  }
+  return memoryAccessToken
+}
+
 export async function request<T>(path: string, init?: RequestInit, allowRefresh = true): Promise<T> {
   const pathname = path.split('?')[0]
   const canRefresh = allowRefresh && !NO_AUTO_REFRESH_PATHS.has(pathname)
 
-  // Pre-flight proactive refresh when access JWT is expiring within 30 seconds.
-  if (canRefresh && memoryAccessToken && accessTokenExpiresAt > 0 && Date.now() >= accessTokenExpiresAt - 30_000) {
-    await refreshSessionOnce()
+  if (canRefresh) {
+    await ensureFreshAccessToken()
   }
 
+  const sentToken = memoryAccessToken
   const res = await rawFetch(path, init)
   if (res.status === 401 && canRefresh) {
+    // If a sibling request or tab already rotated the token while our request was in flight,
+    // retry directly with the fresh token instead of triggering a second refresh rotation.
+    if (memoryAccessToken && memoryAccessToken !== sentToken) {
+      const retryRes = await rawFetch(path, init)
+      return parseResponse<T>(retryRes)
+    }
     const refreshed = await refreshSessionOnce()
     if (refreshed?.access_token) {
       const retryRes = await rawFetch(path, init)

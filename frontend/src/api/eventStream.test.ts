@@ -107,4 +107,27 @@ describe('connectEventStream', () => {
     const [, secondInit] = fetchMock.mock.calls[1]
     expect((secondInit?.headers as Record<string, string>).Authorization).toBe('Bearer refreshed-jwt')
   })
+
+  it('proactively refreshes expiring token via ensureFreshAccessToken before opening SSE stream', async () => {
+    const ensureSpy = vi.spyOn(client, 'ensureFreshAccessToken').mockResolvedValue('proactive-fresh-jwt')
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(makeStreamResponse(['event: connected\ndata: {"topics":["overview"]}\n\n']))
+
+    const statuses: RealtimeConnectionStatus[] = []
+    const stop = connectEventStream({
+      onStatus: (s) => statuses.push(s),
+      onInvalidate: () => {},
+      initialRetryMs: 60_000,
+    })
+
+    await vi.waitFor(() => {
+      expect(statuses).toContain('connected')
+    })
+    stop()
+    expect(ensureSpy).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [, firstInit] = fetchMock.mock.calls[0]
+    expect((firstInit?.headers as Record<string, string>).Authorization).toBe('Bearer proactive-fresh-jwt')
+  })
 })

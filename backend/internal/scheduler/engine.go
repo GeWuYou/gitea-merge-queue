@@ -366,6 +366,9 @@ func (e *Engine) maybeScheduleRetentionPrune(ctx context.Context, now time.Time)
 		_ = e.store.PruneSecurityAudits(pruneCtx, runNow.Add(-time.Duration(secDays)*24*time.Hour))
 		_ = e.store.DeleteExpiredAuthSessions(pruneCtx, runNow.Add(-14*24*time.Hour))
 		_ = e.store.PruneExpiredCLIAuthRequests(pruneCtx, runNow.Add(-24*time.Hour))
+		if cp, ok := e.store.(store.WALCheckpointer); ok {
+			_ = cp.CheckpointWAL(pruneCtx)
+		}
 	}(now, webhookDays, auditDays, secAuditDays)
 }
 

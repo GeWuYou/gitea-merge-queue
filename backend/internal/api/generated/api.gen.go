@@ -1215,27 +1215,31 @@ type AnalyticsResponseBucketUnit string
 
 // AnalyticsSummary defines model for AnalyticsSummary.
 type AnalyticsSummary struct {
-	AutomatedActions   int      `json:"automated_actions"`
-	AutomationRate     *float32 `json:"automation_rate"`
-	AvgCiTimeSec       *int     `json:"avg_ci_time_sec"`
-	AvgLeadTimeSec     *int     `json:"avg_lead_time_sec"`
-	AvgWaitTimeSec     *int     `json:"avg_wait_time_sec"`
-	BatchCiRunsSaved   *int     `json:"batch_ci_runs_saved,omitempty"`
-	BatchesAborted     *int     `json:"batches_aborted,omitempty"`
-	BatchesCreated     *int     `json:"batches_created,omitempty"`
-	BatchesFallback    *int     `json:"batches_fallback,omitempty"`
-	BatchesMerged      *int     `json:"batches_merged,omitempty"`
-	BranchUpdates      int      `json:"branch_updates"`
-	CancelledMainCi    int      `json:"cancelled_main_ci"`
-	EjectedTotal       int      `json:"ejected_total"`
-	EnqueuedTotal      int      `json:"enqueued_total"`
-	LeadTimeSamples    int      `json:"lead_time_samples"`
-	MergeSuccessRate   *float32 `json:"merge_success_rate"`
-	MergedByQueue      int      `json:"merged_by_queue"`
-	MergedExternally   int      `json:"merged_externally"`
-	P50LeadTimeSec     *int     `json:"p50_lead_time_sec"`
-	PrsMergedInBatches *int     `json:"prs_merged_in_batches,omitempty"`
-	RemovedTotal       int      `json:"removed_total"`
+	AutomatedActions          int      `json:"automated_actions"`
+	AutomationRate            *float32 `json:"automation_rate"`
+	AvgCiTimeSec              *int     `json:"avg_ci_time_sec"`
+	AvgLeadTimeSec            *int     `json:"avg_lead_time_sec"`
+	AvgWaitTimeSec            *int     `json:"avg_wait_time_sec"`
+	BatchCiRunsSaved          *int     `json:"batch_ci_runs_saved,omitempty"`
+	BatchesAborted            *int     `json:"batches_aborted,omitempty"`
+	BatchesCreated            *int     `json:"batches_created,omitempty"`
+	BatchesFallback           *int     `json:"batches_fallback,omitempty"`
+	BatchesMerged             *int     `json:"batches_merged,omitempty"`
+	BranchUpdates             int      `json:"branch_updates"`
+	CancelledCandidateCi      *int     `json:"cancelled_candidate_ci,omitempty"`
+	CancelledMainCi           int      `json:"cancelled_main_ci"`
+	CancelledQueuedPrCi       *int     `json:"cancelled_queued_pr_ci,omitempty"`
+	CancelledSupersededMainCi *int     `json:"cancelled_superseded_main_ci,omitempty"`
+	EjectedTotal              int      `json:"ejected_total"`
+	EnqueuedTotal             int      `json:"enqueued_total"`
+	LeadTimeSamples           int      `json:"lead_time_samples"`
+	MergeSuccessRate          *float32 `json:"merge_success_rate"`
+	MergedByQueue             int      `json:"merged_by_queue"`
+	MergedExternally          int      `json:"merged_externally"`
+	P50LeadTimeSec            *int     `json:"p50_lead_time_sec"`
+	PrsMergedInBatches        *int     `json:"prs_merged_in_batches,omitempty"`
+	RemovedTotal              int      `json:"removed_total"`
+	SpeculativeTrainsPromoted *int     `json:"speculative_trains_promoted,omitempty"`
 }
 
 // AnalyticsTrendPoint defines model for AnalyticsTrendPoint.
