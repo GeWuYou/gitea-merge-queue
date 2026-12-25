@@ -161,3 +161,30 @@ func TestRepoConfigCache404AndParseErrors(t *testing.T) {
 		t.Fatalf("expected ConfigError to surface validation error, got %q", errMsg)
 	}
 }
+
+func TestRepoConfigApprovalsAndFreezeWindowsTOML(t *testing.T) {
+	ctx := context.Background()
+	c := newRepoConfigCache(time.Minute)
+	tomlSrc := `
+require_approvals_before_enqueue = true
+
+[[freeze_windows]]
+name = "Friday Deploy Freeze"
+days_of_week = [5]
+start_utc = "22:00"
+end_utc = "06:00"
+reason = "No weekend deploys"
+allow_urgent_bypass = true
+`
+	cli := &stubFileClient{files: map[string][]byte{".mergerail.toml": []byte(tomlSrc)}}
+	ov := c.Fetch(ctx, cli, "acme", "app", "main")
+	if ov == nil {
+		t.Fatalf("expected parsed TOML override, err=%q", c.ConfigError("acme", "app", "main"))
+	}
+	if ov.RequireApprovalsBeforeEnqueue == nil || !*ov.RequireApprovalsBeforeEnqueue {
+		t.Fatalf("expected require_approvals_before_enqueue=true, got %+v", ov.RequireApprovalsBeforeEnqueue)
+	}
+	if len(ov.FreezeWindows) != 1 || ov.FreezeWindows[0].Name != "Friday Deploy Freeze" || !ov.FreezeWindows[0].AllowUrgentBypass {
+		t.Fatalf("unexpected freeze_windows: %+v", ov.FreezeWindows)
+	}
+}

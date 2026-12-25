@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"time"
+
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
@@ -42,7 +44,9 @@ func toGlobalPolicyDTO(p domain.GlobalPolicy) generated.GlobalPolicy {
 		CancelQueuedPrCi:                   boolPtr(p.CancelQueuedPRCI),
 		PrStatusCommentEnabled:             boolPtr(p.PRStatusCommentEnabled),
 		PrCommandsEnabled:                  boolPtr(p.PRCommandsEnabled),
+		RequireApprovalsBeforeEnqueue:      boolPtr(p.RequireApprovalsBeforeEnqueue),
 		AutoReadySkipFailedCi:              boolPtr(p.AutoReadySkipFailedCI),
+		FreezeWindows:                      toFreezeWindowsDTO(p.FreezeWindows),
 		SupersededMainWorkflows:            wfs,
 		BatchEnabled:                       boolPtr(p.BatchEnabled),
 		BatchMaxSize:                       intPtr(p.EffectiveBatchMaxSize()),
@@ -126,7 +130,9 @@ func fromGlobalPolicyDTO(dto generated.GlobalPolicy) domain.GlobalPolicy {
 		CancelQueuedPRCI:                   derefBool(dto.CancelQueuedPrCi, false),
 		PRStatusCommentEnabled:             derefBool(dto.PrStatusCommentEnabled, false),
 		PRCommandsEnabled:                  derefBool(dto.PrCommandsEnabled, true),
+		RequireApprovalsBeforeEnqueue:      derefBool(dto.RequireApprovalsBeforeEnqueue, false),
 		AutoReadySkipFailedCI:              derefBool(dto.AutoReadySkipFailedCi, false),
+		FreezeWindows:                      fromFreezeWindowsDTO(dto.FreezeWindows),
 		SupersededMainWorkflow:             append([]string(nil), dto.SupersededMainWorkflows...),
 		BatchEnabled:                       derefBool(dto.BatchEnabled, false),
 		BatchMaxSize:                       derefInt(dto.BatchMaxSize, 3),
@@ -208,7 +214,9 @@ func toRepoOverrideDTO(ov domain.RepoOverride) generated.RepoOverride {
 		CancelQueuedPrCi:                   ov.CancelQueuedPRCI,
 		PrStatusCommentEnabled:             ov.PRStatusCommentEnabled,
 		PrCommandsEnabled:                  ov.PRCommandsEnabled,
+		RequireApprovalsBeforeEnqueue:      ov.RequireApprovalsBeforeEnqueue,
 		AutoReadySkipFailedCi:              ov.AutoReadySkipFailedCI,
+		FreezeWindows:                      toFreezeWindowsDTO(ov.FreezeWindows),
 		AuthorPriorityWeights:              authorWeights,
 		BotAuthors:                         botAuthors,
 		SupersededMainWorkflows:            wfs,
@@ -241,7 +249,9 @@ func fromRepoOverrideDTO(fullName string, dto generated.RepoOverride) domain.Rep
 		CancelQueuedPRCI:                   dto.CancelQueuedPrCi,
 		PRStatusCommentEnabled:             dto.PrStatusCommentEnabled,
 		PRCommandsEnabled:                  dto.PrCommandsEnabled,
+		RequireApprovalsBeforeEnqueue:      dto.RequireApprovalsBeforeEnqueue,
 		AutoReadySkipFailedCI:              dto.AutoReadySkipFailedCi,
+		FreezeWindows:                      fromFreezeWindowsDTO(dto.FreezeWindows),
 		BatchEnabled:                       dto.BatchEnabled,
 		BatchMaxSize:                       dto.BatchMaxSize,
 		BatchMinWaitSec:                    dto.BatchMinWaitSec,
@@ -320,4 +330,68 @@ func derefBool(p *bool, def bool) bool {
 		return def
 	}
 	return *p
+}
+
+func toFreezeWindowsDTO(src []domain.FreezeWindow) *[]generated.FreezeWindow {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]generated.FreezeWindow, 0, len(src))
+	for _, w := range src {
+		var days *[]int
+		if len(w.DaysOfWeek) > 0 {
+			cp := append([]int(nil), w.DaysOfWeek...)
+			days = &cp
+		}
+		var until *time.Time
+		if w.Until != nil && !w.Until.IsZero() {
+			u := w.Until.UTC()
+			until = &u
+		}
+		var allowBypass *bool
+		if w.AllowUrgentBypass {
+			allowBypass = boolPtr(true)
+		}
+		out = append(out, generated.FreezeWindow{
+			Name:              w.Name,
+			DaysOfWeek:        days,
+			StartUtc:          strPtrOrNil(w.StartUTC),
+			EndUtc:            strPtrOrNil(w.EndUTC),
+			Until:             until,
+			Reason:            strPtrOrNil(w.Reason),
+			AllowUrgentBypass: allowBypass,
+		})
+	}
+	return &out
+}
+
+func fromFreezeWindowsDTO(src *[]generated.FreezeWindow) []domain.FreezeWindow {
+	if src == nil || len(*src) == 0 {
+		return nil
+	}
+	out := make([]domain.FreezeWindow, 0, len(*src))
+	for _, w := range *src {
+		fw := domain.FreezeWindow{
+			Name:              w.Name,
+			AllowUrgentBypass: derefBool(w.AllowUrgentBypass, false),
+		}
+		if w.DaysOfWeek != nil {
+			fw.DaysOfWeek = append([]int(nil), (*w.DaysOfWeek)...)
+		}
+		if w.StartUtc != nil {
+			fw.StartUTC = *w.StartUtc
+		}
+		if w.EndUtc != nil {
+			fw.EndUTC = *w.EndUtc
+		}
+		if w.Until != nil && !w.Until.IsZero() {
+			u := w.Until.UTC()
+			fw.Until = &u
+		}
+		if w.Reason != nil {
+			fw.Reason = *w.Reason
+		}
+		out = append(out, fw)
+	}
+	return out
 }

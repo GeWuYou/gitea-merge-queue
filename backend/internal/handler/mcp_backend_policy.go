@@ -83,7 +83,9 @@ func applyMCPGlobalPolicyCorePatch(cur *generated.GlobalPolicy, patch railclient
 	}
 	copyMCPPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
 	copyMCPPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
+	copyMCPPtr(&cur.RequireApprovalsBeforeEnqueue, patch.RequireApprovalsBeforeEnqueue)
 	copyMCPPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyMCPFreezeWindowsPtr(&cur.FreezeWindows, patch.FreezeWindows)
 	copyMCPIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
 	copyMCPSlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copyMCPPtr(&cur.CiQueueWaitTimeoutMin, patch.CIQueueWaitTimeoutMin)
@@ -175,7 +177,9 @@ func applyMCPRepoOverridePatch(cur *generated.RepoOverride, patch railclient.Rep
 	copyMCPPtr(&cur.CancelSupersededMainCi, patch.CancelSupersededMainCI)
 	copyMCPPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
 	copyMCPPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
+	copyMCPPtr(&cur.RequireApprovalsBeforeEnqueue, patch.RequireApprovalsBeforeEnqueue)
 	copyMCPPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyMCPFreezeWindowsPtr(&cur.FreezeWindows, patch.FreezeWindows)
 	copyMCPIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
 	copyMCPSlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copyMCPSlicePtr(&cur.SupersededMainWorkflows, patch.SupersededMainWorkflows)
@@ -200,6 +204,14 @@ func copyMCPSlicePtr(dst **[]string, src *[]string) {
 		return
 	}
 	cp := append([]string(nil), (*src)...)
+	*dst = &cp
+}
+
+func copyMCPFreezeWindowsPtr(dst **[]generated.FreezeWindow, src *[]generated.FreezeWindow) {
+	if src == nil {
+		return
+	}
+	cp := append([]generated.FreezeWindow(nil), (*src)...)
 	*dst = &cp
 }
 

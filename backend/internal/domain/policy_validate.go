@@ -73,6 +73,9 @@ func validateGlobalPolicyBounds(p GlobalPolicy) error {
 	if err := validateBotAuthors("bot_authors", p.BotAuthors); err != nil {
 		return err
 	}
+	if err := ValidateFreezeWindows(p.FreezeWindows); err != nil {
+		return err
+	}
 	if strings.TrimSpace(p.Labels.Queue) == "" || strings.TrimSpace(p.Labels.Failed) == "" {
 		return fmt.Errorf("%w: labels.queue and labels.failed are required", ErrInvalidPolicy)
 	}
@@ -107,6 +110,9 @@ func validateRepoOverrideBounds(o RepoOverride) error {
 		return err
 	}
 	if err := validateBotAuthors("bot_authors", o.BotAuthors); err != nil {
+		return err
+	}
+	if err := ValidateFreezeWindows(o.FreezeWindows); err != nil {
 		return err
 	}
 	if o.SpeculativeDepth != nil {

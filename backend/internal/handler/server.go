@@ -76,6 +76,9 @@ func NewServer(version, forgeURL, adminToken string, st store.Store, pm *policy.
 		settingsMgr, _ = settings.NewManager(context.Background(), st, domain.DefaultSystemSettings())
 	}
 	notifier := notify.NewWebhookNotifier(nil, nil)
+	if st != nil {
+		notifier.WithStore(st)
+	}
 	if settingsMgr != nil {
 		notifier.ApplySettings(settingsMgr.Current())
 		settingsMgr.OnChange(notifier.ApplySettings)

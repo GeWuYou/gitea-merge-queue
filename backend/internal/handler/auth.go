@@ -112,6 +112,12 @@ func (s *Server) Login(ctx context.Context, request generated.LoginRequestObject
 	if err != nil {
 		return generated.Login401JSONResponse(buildErrorResponse(reqCtx, "unauthorized", "invalid admin token")), nil //nolint:nilerr // oapi-codegen strict handler encodes auth failure as 401 response
 	}
+	if s.notifier != nil {
+		s.notifier.Notify(domain.NotifyEventBreakGlassUsed, "Break-glass admin token login succeeded", map[string]any{
+			"username": pair.Actor.Username,
+			"ip":       ip,
+		})
+	}
 	userProfile := s.actorToUserProfile(reqCtx, pair.Actor)
 	caps := auth.CapabilityStrings(pair.Actor.Capabilities)
 	return dualTokenCookieResponse{
@@ -160,6 +166,7 @@ func (s *Server) RefreshAuth(ctx context.Context, _ generated.RefreshAuthRequest
 			if isErr(err, domain.ErrTokenReused) {
 				code = "token_reused"
 				msg = "refresh token replay detected; session family revoked"
+				s.notifyTokenReplay("web", msg, ip)
 			}
 			errResp := buildErrorResponse(reqCtx, code, msg)
 			return clearAuthCookieResponse{

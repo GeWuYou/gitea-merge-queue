@@ -1,9 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/GeWuYou/mergerail/internal/api/generated"
 )
 
 type boolFlagSpec struct {
@@ -44,6 +47,19 @@ func setCSVSlicePtr(dst **[]string, raw string) {
 		list := splitCSV(raw)
 		*dst = &list
 	}
+}
+
+func setFreezeWindowsJSONPtr(dst **[]generated.FreezeWindow, raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	var windows []generated.FreezeWindow
+	if err := json.Unmarshal([]byte(trimmed), &windows); err != nil {
+		return fmt.Errorf("invalid JSON array: %w", err)
+	}
+	*dst = &windows
+	return nil
 }
 
 func setAuthorPriorityWeightsPtr(dst **map[string]int, raw string) error {
@@ -139,4 +155,11 @@ func intMapVal(p *map[string]int) map[string]int {
 		return map[string]int{}
 	}
 	return *p
+}
+
+func lenFreezeWindows(p *[]generated.FreezeWindow) int {
+	if p == nil {
+		return 0
+	}
+	return len(*p)
 }

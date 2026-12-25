@@ -16,6 +16,26 @@ func policyToolDefinitions() []toolDefinition {
 	return append(defs, globalPolicyAndPoolToolDefinitions(namingSchema)...)
 }
 
+func policyFreezeWindowsSchema() map[string]any {
+	return map[string]any{
+		"type":        "array",
+		"description": "Recurring UTC maintenance windows or one-shot ad-hoc merge freeze windows.",
+		"items": map[string]any{
+			"type":     "object",
+			"required": []string{"name"},
+			"properties": map[string]any{
+				"name":                map[string]any{"type": "string"},
+				"days_of_week":        map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 0, "maximum": 6}},
+				"start_utc":           map[string]any{"type": "string", "description": "HH:MM UTC"},
+				"end_utc":             map[string]any{"type": "string", "description": "HH:MM UTC"},
+				"until":               map[string]any{"type": "string", "format": "date-time"},
+				"reason":              map[string]any{"type": "string"},
+				"allow_urgent_bypass": map[string]any{"type": "boolean"},
+			},
+		},
+	}
+}
+
 func policyNamingSchema() map[string]any {
 	return map[string]any{
 		"type":        "object",
@@ -68,7 +88,9 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 					"cancel_superseded_main_ci":             map[string]any{"type": "boolean"},
 					"cancel_queued_pr_ci":                   map[string]any{"type": "boolean"},
 					"pr_commands_enabled":                   map[string]any{"type": "boolean"},
+					"require_approvals_before_enqueue":      map[string]any{"type": "boolean"},
 					"auto_ready_skip_failed_ci":             map[string]any{"type": "boolean"},
+					"freeze_windows":                        policyFreezeWindowsSchema(),
 					"author_priority_weights":               map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000}},
 					"bot_authors":                           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"superseded_main_workflows":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -121,7 +143,9 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 					"cancel_superseded_main_ci":             map[string]any{"type": "boolean"},
 					"cancel_queued_pr_ci":                   map[string]any{"type": "boolean"},
 					"pr_commands_enabled":                   map[string]any{"type": "boolean"},
+					"require_approvals_before_enqueue":      map[string]any{"type": "boolean"},
 					"auto_ready_skip_failed_ci":             map[string]any{"type": "boolean"},
+					"freeze_windows":                        policyFreezeWindowsSchema(),
 					"author_priority_weights":               map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000}},
 					"bot_authors":                           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"batch_enabled":                         map[string]any{"type": "boolean"},
@@ -197,7 +221,9 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		CancelSupersededMainCI             *bool                      `json:"cancel_superseded_main_ci"`
 		CancelQueuedPRCI                   *bool                      `json:"cancel_queued_pr_ci"`
 		PRCommandsEnabled                  *bool                      `json:"pr_commands_enabled"`
+		RequireApprovalsBeforeEnqueue      *bool                      `json:"require_approvals_before_enqueue"`
 		AutoReadySkipFailedCI              *bool                      `json:"auto_ready_skip_failed_ci"`
+		FreezeWindows                      *[]generated.FreezeWindow  `json:"freeze_windows"`
 		AuthorPriorityWeights              *map[string]int            `json:"author_priority_weights"`
 		BotAuthors                         *[]string                  `json:"bot_authors"`
 		SupersededMainWorkflows            *[]string                  `json:"superseded_main_workflows"`
@@ -237,7 +263,9 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		CancelSupersededMainCI:             a.CancelSupersededMainCI,
 		CancelQueuedPRCI:                   a.CancelQueuedPRCI,
 		PRCommandsEnabled:                  a.PRCommandsEnabled,
+		RequireApprovalsBeforeEnqueue:      a.RequireApprovalsBeforeEnqueue,
 		AutoReadySkipFailedCI:              a.AutoReadySkipFailedCI,
+		FreezeWindows:                      a.FreezeWindows,
 		AuthorPriorityWeights:              a.AuthorPriorityWeights,
 		BotAuthors:                         a.BotAuthors,
 		SupersededMainWorkflows:            a.SupersededMainWorkflows,
@@ -270,7 +298,9 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		CancelSupersededMainCI             *bool                      `json:"cancel_superseded_main_ci"`
 		CancelQueuedPRCI                   *bool                      `json:"cancel_queued_pr_ci"`
 		PRCommandsEnabled                  *bool                      `json:"pr_commands_enabled"`
+		RequireApprovalsBeforeEnqueue      *bool                      `json:"require_approvals_before_enqueue"`
 		AutoReadySkipFailedCI              *bool                      `json:"auto_ready_skip_failed_ci"`
+		FreezeWindows                      *[]generated.FreezeWindow  `json:"freeze_windows"`
 		AuthorPriorityWeights              *map[string]int            `json:"author_priority_weights"`
 		BotAuthors                         *[]string                  `json:"bot_authors"`
 		BatchEnabled                       *bool                      `json:"batch_enabled"`
@@ -304,7 +334,9 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		CancelSupersededMainCI:             a.CancelSupersededMainCI,
 		CancelQueuedPRCI:                   a.CancelQueuedPRCI,
 		PRCommandsEnabled:                  a.PRCommandsEnabled,
+		RequireApprovalsBeforeEnqueue:      a.RequireApprovalsBeforeEnqueue,
 		AutoReadySkipFailedCI:              a.AutoReadySkipFailedCI,
+		FreezeWindows:                      a.FreezeWindows,
 		AuthorPriorityWeights:              a.AuthorPriorityWeights,
 		BotAuthors:                         a.BotAuthors,
 		BatchEnabled:                       a.BatchEnabled,

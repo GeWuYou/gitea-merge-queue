@@ -56,11 +56,21 @@ var IdentifierPolicies = map[string]idguard.TablePolicy{
 			"oauth_client_id": "oauth_clients",
 		},
 	},
+	"notification_channels": {
+		Kind: idguard.KindEntity,
+	},
 
-	// Internal rolling telemetry (1): never exposed as a public resource ID.
+	// Internal rolling telemetry (2): never exposed as public resource IDs.
 	"webhook_deliveries": {
 		Kind:   idguard.KindInternal,
 		Reason: "High-churn 30-day rolling webhook delivery telemetry never exposed as a public resource ID.",
+	},
+	"notification_deliveries": {
+		Kind:   idguard.KindInternal,
+		Reason: "Rolling outbound notification delivery telemetry never exposed as a public resource ID.",
+		TextReferences: map[string]string{
+			"channel_id": "Historical notification channel UUIDv7 (or empty for legacy global webhook deliveries).",
+		},
 	},
 
 	// Singleton configuration tables (2): fixed id = 1 with optimistic CAS version.

@@ -11,6 +11,7 @@ import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { BatchPolicySection } from './BatchPolicySection'
+import { FreezeWindowsSection } from './FreezeWindowsSection'
 import { GlobalPolicyAdvancedSection } from './GlobalPolicyAdvancedSection'
 import { NamingPolicySection } from './NamingPolicySection'
 import {
@@ -58,6 +59,8 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
   const buildGlobalSnapshot = useCallback(
     (base: GlobalPolicy, priorityWeights: Record<string, number>, authorPriorityWeights: Record<string, number>) => ({
       ...base,
+      require_approvals_before_enqueue: Boolean(base.require_approvals_before_enqueue),
+      freeze_windows: base.freeze_windows ?? [],
       naming: normalizeNamingTemplates(base.naming),
       repo_allowlist: csvToList(allowText),
       repo_denylist: csvToList(denyText),
@@ -170,6 +173,14 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       disabled: !canWritePolicies,
       onCheckedChange: (v) => setForm({ ...form, cancel_queued_pr_ci: v }),
     },
+    {
+      id: 'policy-require-approvals',
+      label: t.policies.requireApprovals,
+      description: t.policies.requireApprovalsHint,
+      checked: Boolean(form.require_approvals_before_enqueue),
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => setForm({ ...form, require_approvals_before_enqueue: v }),
+    },
   ]
 
   return (
@@ -199,6 +210,13 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       </DomainCard>
 
       <BatchPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
+
+      <FreezeWindowsSection
+        windows={form.freeze_windows ?? []}
+        canWritePolicies={canWritePolicies}
+        t={t}
+        onChange={(freeze_windows) => setForm({ ...form, freeze_windows })}
+      />
 
       <NamingPolicySection form={form} canWritePolicies={canWritePolicies} t={t} locale={locale} onChange={setForm} />
 

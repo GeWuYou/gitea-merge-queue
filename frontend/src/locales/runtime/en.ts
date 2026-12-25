@@ -19,6 +19,9 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.mcp_exchanged':
     'Issued MCP OAuth session {family} for "{client}" (role={role}, resource={resource}, ip={ip})',
   'audit_summary.naming_updated': 'Updated naming templates (scope={scope})',
+  'audit_summary.notify_channel_created': 'Created notification channel "{name}" ({kind})',
+  'audit_summary.notify_channel_deleted': 'Deleted notification channel "{name}" ({kind})',
+  'audit_summary.notify_channel_updated': 'Updated notification channel "{name}" ({kind}, enabled={enabled})',
   'audit_summary.oauth_login': 'Signed in via {forge} OAuth2 ({role})',
   'audit_summary.passkey_clone_warning': 'Passkey "{name}" triggered authenticator clone warning during sign-in',
   'audit_summary.passkey_deleted': 'Deleted passkey {id}',

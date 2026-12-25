@@ -1,17 +1,15 @@
-// Package notify delivers asynchronous outbound operational webhook notifications.
+// Package notify delivers asynchronous outbound operational notifications across webhooks and native channels.
 package notify
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -21,6 +19,7 @@ import (
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/store"
 )
 
 const (
@@ -55,12 +54,14 @@ type TestResult struct {
 }
 
 type deliveryJob struct {
-	targetURL string
-	secret    string
-	payload   Payload
+	sendLegacy       bool
+	dispatchChannels bool
+	targetURL        string
+	secret           string
+	payload          Payload
 }
 
-// WebhookNotifier delivers outbound operational webhook notifications asynchronously
+// WebhookNotifier delivers outbound operational notifications asynchronously
 // over a bounded queue so scheduler and inbound webhook hot paths are never blocked.
 type WebhookNotifier struct {
 	client *http.Client
@@ -68,6 +69,7 @@ type WebhookNotifier struct {
 	queue  chan deliveryJob
 
 	mu                 sync.RWMutex
+	store              store.Store
 	url                string
 	secret             string
 	events             map[string]bool
@@ -103,6 +105,24 @@ func NewWebhookNotifierWithQueue(logger *slog.Logger, client *http.Client, queue
 		stopCh:             make(chan struct{}),
 		retryBaseDelay:     defaultRetryBase,
 	}
+}
+
+// WithStore attaches a persistence store so Notify also fans out to configured
+// multi-channel destinations and records delivery outcomes in notification_deliveries.
+func (n *WebhookNotifier) WithStore(st store.Store) *WebhookNotifier {
+	if n == nil {
+		return nil
+	}
+	n.mu.Lock()
+	n.store = st
+	n.mu.Unlock()
+	return n
+}
+
+func (n *WebhookNotifier) getStore() store.Store {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.store
 }
 
 func hardenHTTPClient(client *http.Client) *http.Client {
@@ -254,7 +274,7 @@ func (n *WebhookNotifier) ApplySettings(s domain.SystemSettings) {
 	n.mu.Unlock()
 }
 
-// Notify enqueues a notification if the webhook URL is configured and event is subscribed.
+// Notify enqueues a notification if the legacy webhook URL or a multi-channel store is configured.
 // It never blocks; if the queue is full it drops the event and logs a warning.
 func (n *WebhookNotifier) Notify(event, summary string, details map[string]any) {
 	if n == nil {
@@ -264,8 +284,9 @@ func (n *WebhookNotifier) Notify(event, summary string, details map[string]any) 
 	n.mu.Lock()
 	targetURL := n.url
 	secret := n.secret
-	allowed := targetURL != "" && n.events[ev]
-	if allowed && ev == domain.NotifyEventUpdateAvailable && details != nil {
+	sendLegacy := targetURL != "" && n.events[ev]
+	hasStore := n.store != nil
+	if (sendLegacy || hasStore) && ev == domain.NotifyEventUpdateAvailable && details != nil {
 		if v, ok := details["version"].(string); ok && strings.TrimSpace(v) != "" {
 			if n.sentUpdateVersions[v] {
 				n.mu.Unlock()
@@ -276,18 +297,18 @@ func (n *WebhookNotifier) Notify(event, summary string, details map[string]any) 
 	}
 	n.mu.Unlock()
 
-	if !allowed {
+	if !sendLegacy && !hasStore {
 		return
 	}
 
 	detailsCopy := make(map[string]any, len(details))
-	for k, v := range details {
-		detailsCopy[k] = v
-	}
+	maps.Copy(detailsCopy, details)
 
 	job := deliveryJob{
-		targetURL: targetURL,
-		secret:    secret,
+		sendLegacy:       sendLegacy,
+		dispatchChannels: hasStore,
+		targetURL:        targetURL,
+		secret:           secret,
 		payload: Payload{
 			Event:     ev,
 			Timestamp: time.Now().UTC(),
@@ -303,7 +324,7 @@ func (n *WebhookNotifier) Notify(event, summary string, details map[string]any) 
 	}
 }
 
-// SendTest synchronously posts a test notification using the current saved settings.
+// SendTest synchronously posts a test notification using the current saved legacy settings.
 func (n *WebhookNotifier) SendTest(ctx context.Context) (TestResult, error) {
 	if n == nil {
 		return TestResult{}, fmt.Errorf("%w: notifier unavailable", domain.ErrInvalidPolicy)
@@ -318,8 +339,9 @@ func (n *WebhookNotifier) SendTest(ctx context.Context) (TestResult, error) {
 	}
 
 	job := deliveryJob{
-		targetURL: targetURL,
-		secret:    secret,
+		sendLegacy: true,
+		targetURL:  targetURL,
+		secret:     secret,
 		payload: Payload{
 			Event:     "test",
 			Timestamp: time.Now().UTC(),
@@ -329,7 +351,8 @@ func (n *WebhookNotifier) SendTest(ctx context.Context) (TestResult, error) {
 			},
 		},
 	}
-	return n.deliver(ctx, job), nil
+	res := n.deliverLegacy(ctx, job)
+	return res.toTestResult(), nil
 }
 
 // SignBody returns "sha256=<hex>" HMAC-SHA256 signature for body and secret.
@@ -354,89 +377,31 @@ func (n *WebhookNotifier) worker(ctx context.Context) {
 		case <-n.stopCh:
 			return
 		case job := <-n.queue:
-			res := n.deliver(ctx, job)
-			if !res.OK {
-				n.logger.Warn("notification webhook delivery failed",
-					"event", job.payload.Event,
-					"status_code", res.StatusCode,
-					"latency_ms", res.LatencyMs,
-					"error", res.Error,
-				)
+			n.processJob(ctx, job)
+		}
+	}
+}
+
+func (n *WebhookNotifier) processJob(ctx context.Context, job deliveryJob) {
+	if job.sendLegacy {
+		res := n.deliverLegacy(ctx, job)
+		if !res.OK {
+			n.logger.Warn("notification webhook delivery failed",
+				"event", job.payload.Event,
+				"status_code", res.StatusCode,
+				"latency_ms", res.LatencyMs,
+				"error", res.Error,
+			)
+		}
+		if n.getStore() != nil {
+			legacyCh := domain.NotificationChannel{
+				Name: "legacy_webhook",
+				Kind: domain.NotifyKindGenericWebhook,
 			}
+			n.recordDelivery(ctx, legacyCh, job.payload, res)
 		}
 	}
-}
-
-func (n *WebhookNotifier) deliver(ctx context.Context, job deliveryJob) TestResult {
-	start := time.Now()
-	if err := validateTargetURL(job.targetURL); err != nil {
-		return TestResult{OK: false, LatencyMs: time.Since(start).Milliseconds(), Error: err.Error()}
+	if job.dispatchChannels {
+		n.dispatchDBChannels(ctx, job.payload)
 	}
-	body, err := json.Marshal(job.payload)
-	if err != nil {
-		return TestResult{OK: false, LatencyMs: time.Since(start).Milliseconds(), Error: err.Error()}
-	}
-
-	var last TestResult
-	baseDelay := n.retryBaseDelay
-	if baseDelay <= 0 {
-		baseDelay = defaultRetryBase
-	}
-	for attempt := range defaultMaxAttempts {
-		res, retryable := n.deliverAttempt(ctx, job, body, start)
-		if res.OK || !retryable || attempt == defaultMaxAttempts-1 || ctx.Err() != nil {
-			return res
-		}
-		last = res
-		backoff := baseDelay * time.Duration(1<<attempt)
-		timer := time.NewTimer(backoff)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			last.LatencyMs = time.Since(start).Milliseconds()
-			return last
-		case <-timer.C:
-		}
-	}
-	return last
-}
-
-func (n *WebhookNotifier) deliverAttempt(ctx context.Context, job deliveryJob, body []byte, start time.Time) (TestResult, bool) {
-	reqCtx, cancel := context.WithTimeout(ctx, defaultHTTPTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, job.targetURL, bytes.NewReader(body))
-	if err != nil {
-		return TestResult{OK: false, LatencyMs: time.Since(start).Milliseconds(), Error: err.Error()}, false
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "MergeRail-Notifier/1.0")
-	req.Header.Set("X-MergeRail-Event", job.payload.Event)
-	if job.secret != "" {
-		req.Header.Set(SignatureHeader, SignBody(body, job.secret))
-	}
-
-	resp, err := n.client.Do(req)
-	latency := time.Since(start).Milliseconds()
-	if err != nil {
-		retryable := !errors.Is(err, errBlockedWebhookTarget) && ctx.Err() == nil
-		return TestResult{OK: false, LatencyMs: latency, Error: err.Error()}, retryable
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return TestResult{
-			OK:         true,
-			StatusCode: resp.StatusCode,
-			LatencyMs:  latency,
-		}, false
-	}
-	retryable := resp.StatusCode >= 500 && resp.StatusCode <= 599
-	return TestResult{
-		OK:         false,
-		StatusCode: resp.StatusCode,
-		LatencyMs:  latency,
-		Error:      fmt.Sprintf("webhook returned HTTP %d", resp.StatusCode),
-	}, retryable
 }

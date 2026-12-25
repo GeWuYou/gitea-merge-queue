@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// PriorityUrgent is the maximum priority weight considered urgent (e.g. priority/urgent=0, manual promote=-10).
+const PriorityUrgent = 0
+
 // DefaultPriorityWeight is assigned to PRs without an explicit priority label or author rule.
 const DefaultPriorityWeight = 50
 
@@ -59,7 +62,9 @@ type GlobalPolicy struct {
 	CancelQueuedPRCI                   bool            `json:"cancel_queued_pr_ci" yaml:"cancel_queued_pr_ci"`
 	PRStatusCommentEnabled             bool            `json:"pr_status_comment_enabled" yaml:"pr_status_comment_enabled"`
 	PRCommandsEnabled                  bool            `json:"pr_commands_enabled" yaml:"pr_commands_enabled"`
+	RequireApprovalsBeforeEnqueue      bool            `json:"require_approvals_before_enqueue" yaml:"require_approvals_before_enqueue" toml:"require_approvals_before_enqueue"`
 	AutoReadySkipFailedCI              bool            `json:"auto_ready_skip_failed_ci" yaml:"auto_ready_skip_failed_ci"`
+	FreezeWindows                      []FreezeWindow  `json:"freeze_windows,omitempty" yaml:"freeze_windows,omitempty" toml:"freeze_windows,omitempty"`
 	SupersededMainWorkflow             []string        `json:"superseded_main_workflows" yaml:"superseded_main_workflows"`
 	BatchEnabled                       bool            `json:"batch_enabled" yaml:"batch_enabled"`
 	BatchMaxSize                       int             `json:"batch_max_size" yaml:"batch_max_size"`
@@ -112,7 +117,9 @@ type RepoOverride struct {
 	CancelQueuedPRCI                   *bool           `json:"cancel_queued_pr_ci,omitempty" yaml:"cancel_queued_pr_ci,omitempty" toml:"cancel_queued_pr_ci"`
 	PRStatusCommentEnabled             *bool           `json:"pr_status_comment_enabled,omitempty" yaml:"pr_status_comment_enabled,omitempty" toml:"pr_status_comment_enabled"`
 	PRCommandsEnabled                  *bool           `json:"pr_commands_enabled,omitempty" yaml:"pr_commands_enabled,omitempty" toml:"pr_commands_enabled"`
+	RequireApprovalsBeforeEnqueue      *bool           `json:"require_approvals_before_enqueue,omitempty" yaml:"require_approvals_before_enqueue,omitempty" toml:"require_approvals_before_enqueue"`
 	AutoReadySkipFailedCI              *bool           `json:"auto_ready_skip_failed_ci,omitempty" yaml:"auto_ready_skip_failed_ci,omitempty" toml:"auto_ready_skip_failed_ci"`
+	FreezeWindows                      []FreezeWindow  `json:"freeze_windows,omitempty" yaml:"freeze_windows,omitempty" toml:"freeze_windows,omitempty"`
 	AuthorPriorityWeights              map[string]int  `json:"author_priority_weights,omitempty" yaml:"author_priority_weights,omitempty" toml:"author_priority_weights"`
 	BotAuthors                         []string        `json:"bot_authors,omitempty" yaml:"bot_authors,omitempty" toml:"bot_authors"`
 	SupersededMainWorkflow             []string        `json:"superseded_main_workflows,omitempty" yaml:"superseded_main_workflows,omitempty" toml:"superseded_main_workflows"`
@@ -293,7 +300,11 @@ func (e *EffectivePolicy) applyCoreOverride(o *RepoOverride) {
 	overridePtr(&e.CancelQueuedPRCI, o.CancelQueuedPRCI)
 	overridePtr(&e.PRStatusCommentEnabled, o.PRStatusCommentEnabled)
 	overridePtr(&e.PRCommandsEnabled, o.PRCommandsEnabled)
+	overridePtr(&e.RequireApprovalsBeforeEnqueue, o.RequireApprovalsBeforeEnqueue)
 	overridePtr(&e.AutoReadySkipFailedCI, o.AutoReadySkipFailedCI)
+	if len(o.FreezeWindows) > 0 {
+		e.FreezeWindows = cloneFreezeWindows(o.FreezeWindows)
+	}
 	if len(o.AuthorPriorityWeights) > 0 {
 		e.AuthorPriorityWeights = cloneIntMap(o.AuthorPriorityWeights)
 	}

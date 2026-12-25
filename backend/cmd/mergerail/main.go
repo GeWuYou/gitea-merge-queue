@@ -167,6 +167,8 @@ func dispatchCommand(ctx context.Context, opts globalOpts, cmd string, subArgs [
 		return runPasskeys(ctx, opts, subArgs, stdout, stderr)
 	case "settings":
 		return runSettings(ctx, opts, subArgs, stdout, stderr)
+	case "notify":
+		return runNotify(ctx, opts, subArgs, stdout, stderr)
 	case "server-update":
 		return runServerUpdate(ctx, opts, subArgs, stdout, stderr)
 	default:
@@ -208,6 +210,7 @@ var commandHelpUsage = map[string]string{ //nolint:gosec // G101: CLI help text 
 	"tokens":        "Usage: mergerail tokens <list|create|revoke> [args...]",
 	"passkeys":      "Usage: mergerail passkeys <list|rename|delete> [args...]",
 	"settings":      "Usage: mergerail settings <get|set|probe-forge|backup|notify-test> [args...]",
+	"notify":        "Usage: mergerail notify <channels (list|create|update|delete|test)|deliveries> [args...]",
 	"server-update": "Usage: mergerail server-update <info|check|apply|status> [args...]",
 }
 
@@ -458,6 +461,7 @@ Commands:
   tokens         list | create | revoke
   passkeys       list | rename | delete
   settings       get | set | probe-forge | backup | notify-test
+  notify         channels (list | create | update | delete | test) | deliveries
   server-update  info | check | apply | status
   mcp            Start built-in stdio MCP server (JSON-RPC 2.0)
   update     Update mergerail CLI to the latest verified release (aliases: upgrade, self-update)

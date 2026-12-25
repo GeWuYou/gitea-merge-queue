@@ -20,7 +20,7 @@ func clearDryRunObservation(item *domain.QueueItem) {
 }
 
 func (e *Engine) observeDryRun(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, items []domain.QueueItem, pulls map[int]forge.PullRequest) {
-	decision := e.strategy.SelectNext(eff, items)
+	decision := e.selectNext(eff, items)
 	if decision.Promote == nil {
 		return
 	}

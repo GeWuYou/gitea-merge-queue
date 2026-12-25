@@ -17,6 +17,7 @@ const maxConflictChecks = 3
 // Caller must hold the per-repo mutex.
 func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) error {
 	ctx = withActionRunsCache(ctx)
+	ctx = withBranchProtectionsCache(ctx)
 	fullName := owner + "/" + repo
 	if !e.policy.Global().IsRepoAllowed(fullName) {
 		return nil
@@ -36,7 +37,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 
 	eff := e.policy.Effective(ctx, owner, repo, repoInfo.DefaultBranch)
 	if e.prStatusEnabledForRepo(eff, fullName) {
-		defer e.submitLivePRStatuses(ctx, fullName, repoInfo.DefaultBranch, eff.ReconcileActiveSec)
+		defer e.submitLivePRStatuses(ctx, fullName, repoInfo.DefaultBranch, eff)
 	}
 	openPRs, err := e.forge.ListOpenPulls(ctx, owner, repo)
 	if err != nil {
@@ -322,7 +323,8 @@ func (e *Engine) runPromotionLoop(
 		}
 		reloaded = excludeBatchOwnedQueuedItems(reloaded, activeBatches)
 		reloaded = excludeWaitingBases(reloaded, waitingBases)
-		decision := e.strategy.SelectNext(eff, reloaded)
+		e.maybeScheduleFreezeWake(owner, repo, eff, reloaded)
+		decision := e.selectNext(eff, reloaded)
 		if decision.Promote == nil {
 			break
 		}
@@ -396,12 +398,13 @@ func (e *Engine) isPREligible(
 		return false, fmt.Sprintf("PR has hold label %q", holdLbl)
 	}
 	if eff.EffectiveEnrollmentMode() == "auto_ready" {
-		return e.isAutoReadyPREligible(ctx, owner, repo, defaultBranch, eff, pr)
-	}
-	if !pr.HasLabel(eff.Labels.Queue) {
+		if ok, reason := e.isAutoReadyPREligible(ctx, owner, repo, defaultBranch, eff, pr); !ok {
+			return false, reason
+		}
+	} else if !pr.HasLabel(eff.Labels.Queue) {
 		return false, "queue label missing"
 	}
-	return true, ""
+	return e.checkPRApprovalGate(ctx, owner, repo, eff, pr)
 }
 
 func (e *Engine) isAutoReadyPREligible(

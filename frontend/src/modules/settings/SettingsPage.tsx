@@ -22,6 +22,7 @@ import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { SettingsDiagnosticsSection } from './SettingsDiagnosticsSection'
+import { NotificationChannelsSection } from './NotificationChannelsSection'
 import { ALL_NOTIFY_EVENTS, SettingsNotifySection } from './SettingsNotifySection'
 import { SettingsMaintenanceSection, SettingsSecuritySection } from './SettingsSecurityMaintenanceSections'
 import { UpdatesSettingsCard } from './UpdatesSettingsCard'
@@ -407,6 +408,7 @@ export function SettingsPage() {
                     onToggleEvent={toggleNotifyEvent}
                     onTestNotify={() => notifyTestMut.mutate()}
                   />
+                  <NotificationChannelsSection locale={locale} />
                 </>
               )}
             </div>

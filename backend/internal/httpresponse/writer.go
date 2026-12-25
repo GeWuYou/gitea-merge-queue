@@ -51,6 +51,7 @@ func AllErrorCodes() []string {
 		"last_admin",
 		"not_found",
 		"not_ready",
+		"notify_channel_already_exists",
 		"pr_not_open",
 		"rate_limited",
 		"rerun_failed_unavailable",

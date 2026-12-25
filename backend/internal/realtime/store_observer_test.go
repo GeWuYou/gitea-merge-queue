@@ -40,6 +40,13 @@ func (s *stubStore) UpsertKnownRepoTrackingChange(_ context.Context, _ domain.Kn
 func (s *stubStore) UpsertSystemSettings(_ context.Context, _ domain.SystemSettings, _ int) (domain.SystemSettingsRecord, error) {
 	return domain.SystemSettingsRecord{}, s.err
 }
+func (s *stubStore) CreateNotificationChannel(_ context.Context, ch domain.NotificationChannel) (domain.NotificationChannel, error) {
+	return ch, s.err
+}
+func (s *stubStore) UpdateNotificationChannel(_ context.Context, ch domain.NotificationChannel) (domain.NotificationChannel, error) {
+	return ch, s.err
+}
+func (s *stubStore) DeleteNotificationChannel(_ context.Context, _ string) error { return s.err }
 func (s *stubStore) UpsertUserByExternal(_ context.Context, u domain.User, _ string) (domain.User, error) {
 	return u, s.err
 }
@@ -143,6 +150,21 @@ func TestObserveStorePublishesOnSuccessOnly(t *testing.T) {
 		t.Fatalf("UpsertSystemSettings failed: %v", err)
 	}
 	assertPublishedTopics(t, sub, "UpsertSystemSettings", []Topic{TopicOverview, TopicSettings})
+
+	if _, err := obs.CreateNotificationChannel(context.Background(), domain.NotificationChannel{Name: "ops"}); err != nil {
+		t.Fatalf("CreateNotificationChannel failed: %v", err)
+	}
+	assertPublishedTopics(t, sub, "CreateNotificationChannel", []Topic{TopicSettings})
+
+	if _, err := obs.UpdateNotificationChannel(context.Background(), domain.NotificationChannel{ID: "id", Name: "ops"}); err != nil {
+		t.Fatalf("UpdateNotificationChannel failed: %v", err)
+	}
+	assertPublishedTopics(t, sub, "UpdateNotificationChannel", []Topic{TopicSettings})
+
+	if err := obs.DeleteNotificationChannel(context.Background(), "id"); err != nil {
+		t.Fatalf("DeleteNotificationChannel failed: %v", err)
+	}
+	assertPublishedTopics(t, sub, "DeleteNotificationChannel", []Topic{TopicSettings})
 
 	// UpsertKnownRepo with changed=false must emit zero events (prevents /repos SSE loop).
 	inner.repoChanged = false

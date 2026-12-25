@@ -1190,6 +1190,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured multi-channel notification destinations (admin only) */
+        get: operations["listNotificationChannels"];
+        put?: never;
+        /** Create a new multi-channel notification destination (admin only) */
+        post: operations["createNotificationChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/channels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update an existing multi-channel notification destination (admin only) */
+        put: operations["updateNotificationChannel"];
+        post?: never;
+        /** Delete a multi-channel notification destination (admin only) */
+        delete: operations["deleteNotificationChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/channels/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a live test alert to a saved notification channel (admin only) */
+        post: operations["testNotificationChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent outbound notification delivery outcomes (admin only) */
+        get: operations["listNotificationDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1837,7 +1907,9 @@ export interface components {
             cancel_queued_pr_ci?: boolean;
             pr_status_comment_enabled?: boolean;
             pr_commands_enabled?: boolean;
+            require_approvals_before_enqueue?: boolean;
             auto_ready_skip_failed_ci?: boolean;
+            freeze_windows?: components["schemas"]["FreezeWindow"][];
             superseded_main_workflows: string[];
             batch_enabled?: boolean;
             batch_max_size?: number;
@@ -1894,7 +1966,9 @@ export interface components {
             cancel_queued_pr_ci?: boolean | null;
             pr_status_comment_enabled?: boolean | null;
             pr_commands_enabled?: boolean | null;
+            require_approvals_before_enqueue?: boolean | null;
             auto_ready_skip_failed_ci?: boolean | null;
+            freeze_windows?: components["schemas"]["FreezeWindow"][];
             author_priority_weights?: {
                 [key: string]: number;
             } | null;
@@ -2416,6 +2490,88 @@ export interface components {
             message_key?: string;
             request_id?: components["schemas"]["DiagnosticID"];
             errors: components["schemas"]["NamingValidationError"][];
+        };
+        FreezeWindow: {
+            name: string;
+            days_of_week?: number[];
+            /** @description Recurring UTC start time in HH:MM format */
+            start_utc?: string;
+            /** @description Recurring UTC end time in HH:MM format (supports midnight wrap) */
+            end_utc?: string;
+            /**
+             * Format: date-time
+             * @description Optional one-shot ad-hoc freeze end timestamp (UTC)
+             */
+            until?: string | null;
+            reason?: string;
+            allow_urgent_bypass?: boolean;
+        };
+        /** @enum {string} */
+        NotificationChannelKind: "generic_webhook" | "slack" | "discord" | "feishu" | "dingtalk" | "telegram" | "smtp";
+        /** @enum {string} */
+        NotificationEventType: "pr_ejected" | "batch_fallback" | "webhook_signature_error" | "update_available" | "runner_offline" | "queue_paused" | "queue_stuck" | "ci_timeout_spike" | "storage_cap_enforced" | "token_replay_detected" | "break_glass_used";
+        /** @enum {string} */
+        NotificationDeliveryStatus: "sent" | "failed" | "skipped";
+        NotificationChannel: {
+            id: components["schemas"]["ResourceID"];
+            name: string;
+            kind: components["schemas"]["NotificationChannelKind"];
+            enabled: boolean;
+            target_url: string;
+            has_secret: boolean;
+            config: {
+                [key: string]: unknown;
+            };
+            events: components["schemas"]["NotificationEventType"][];
+            repo_patterns: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        NotificationChannelRequest: {
+            name: string;
+            kind: components["schemas"]["NotificationChannelKind"];
+            enabled: boolean;
+            target_url?: string;
+            /** @description Write-only transport secret or token; omit or leave blank on update to preserve existing secret unless clear_secret is true */
+            secret?: string;
+            clear_secret?: boolean;
+            config?: {
+                [key: string]: unknown;
+            };
+            events: components["schemas"]["NotificationEventType"][];
+            repo_patterns?: string[];
+        };
+        NotificationChannelListResponse: {
+            channels: components["schemas"]["NotificationChannel"][];
+        };
+        NotificationChannelTestResponse: {
+            ok: boolean;
+            channel_id: components["schemas"]["ResourceID"];
+            channel_name: string;
+            /** Format: int64 */
+            latency_ms: number;
+            error?: string;
+        };
+        NotificationDelivery: {
+            /** Format: int64 */
+            id: number;
+            channel_id?: components["schemas"]["ResourceID"];
+            channel_name: string;
+            channel_kind: components["schemas"]["NotificationChannelKind"];
+            event: string;
+            repo_full_name?: string;
+            status: components["schemas"]["NotificationDeliveryStatus"];
+            http_status: number;
+            attempts: number;
+            error_message?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        NotificationDeliveryListResponse: {
+            deliveries: components["schemas"]["NotificationDelivery"][];
+            total: number;
         };
     };
     responses: never;
@@ -4865,6 +5021,273 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Configured notification channels (with secrets redacted) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannelListResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description Created notification channel (secret redacted) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            /** @description Invalid notification channel configuration */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Notification channel name already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated notification channel (secret redacted) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            /** @description Invalid notification channel configuration */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Notification channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Notification channel name already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification channel deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Notification channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    testNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification channel test delivery result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannelTestResponse"];
+                };
+            };
+            /** @description Channel configuration invalid or notifier unavailable */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Notification channel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listNotificationDeliveries: {
+        parameters: {
+            query?: {
+                channel_id?: components["schemas"]["ResourceID"];
+                event?: string;
+                status?: components["schemas"]["NotificationDeliveryStatus"];
+                repo?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated outbound notification delivery ledger */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDeliveryListResponse"];
                 };
             };
             /** @description Administrator capability required */

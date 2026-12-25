@@ -173,6 +173,30 @@ func (s *observedStore) UpsertSystemSettings(ctx context.Context, settings domai
 	return out, err
 }
 
+func (s *observedStore) CreateNotificationChannel(ctx context.Context, ch domain.NotificationChannel) (domain.NotificationChannel, error) {
+	out, err := s.Store.CreateNotificationChannel(ctx, ch)
+	if err == nil {
+		s.broker.Publish(TopicSettings)
+	}
+	return out, err
+}
+
+func (s *observedStore) UpdateNotificationChannel(ctx context.Context, ch domain.NotificationChannel) (domain.NotificationChannel, error) {
+	out, err := s.Store.UpdateNotificationChannel(ctx, ch)
+	if err == nil {
+		s.broker.Publish(TopicSettings)
+	}
+	return out, err
+}
+
+func (s *observedStore) DeleteNotificationChannel(ctx context.Context, id string) error {
+	err := s.Store.DeleteNotificationChannel(ctx, id)
+	if err == nil {
+		s.broker.Publish(TopicSettings)
+	}
+	return err
+}
+
 func (s *observedStore) UpsertUserByExternal(ctx context.Context, u domain.User, defaultRole string) (domain.User, error) {
 	out, err := s.Store.UpsertUserByExternal(ctx, u, defaultRole)
 	if err == nil {

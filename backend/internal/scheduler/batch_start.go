@@ -43,7 +43,7 @@ func (e *Engine) tryStartBatch(
 		return batchAttemptNone, nil
 	}
 	fullName := owner + "/" + repo
-
+	reloaded = e.applyFreezeFilter(owner, repo, eff, reloaded)
 	groups := selectOrderedBatchBaseGroups(eff, reloaded, activeBatches)
 	if len(groups) == 0 {
 		return batchAttemptNone, nil

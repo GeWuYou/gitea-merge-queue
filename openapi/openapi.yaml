@@ -2001,6 +2001,232 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/notifications/channels:
+    get:
+      tags: [system]
+      operationId: listNotificationChannels
+      summary: List configured multi-channel notification destinations (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Configured notification channels (with secrets redacted)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationChannelListResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [system]
+      operationId: createNotificationChannel
+      summary: Create a new multi-channel notification destination (admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationChannelRequest'
+      responses:
+        '201':
+          description: Created notification channel (secret redacted)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationChannel'
+        '400':
+          description: Invalid notification channel configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Notification channel name already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/notifications/channels/{id}:
+    put:
+      tags: [system]
+      operationId: updateNotificationChannel
+      summary: Update an existing multi-channel notification destination (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationChannelRequest'
+      responses:
+        '200':
+          description: Updated notification channel (secret redacted)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationChannel'
+        '400':
+          description: Invalid notification channel configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Notification channel not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Notification channel name already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [system]
+      operationId: deleteNotificationChannel
+      summary: Delete a multi-channel notification destination (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      responses:
+        '200':
+          description: Notification channel deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Notification channel not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/notifications/channels/{id}/test:
+    post:
+      tags: [system]
+      operationId: testNotificationChannel
+      summary: Send a live test alert to a saved notification channel (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      responses:
+        '200':
+          description: Notification channel test delivery result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationChannelTestResponse'
+        '400':
+          description: Channel configuration invalid or notifier unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Notification channel not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/notifications/deliveries:
+    get:
+      tags: [system]
+      operationId: listNotificationDeliveries
+      summary: List recent outbound notification delivery outcomes (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: channel_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+        - name: event
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/NotificationDeliveryStatus'
+        - name: repo
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated outbound notification delivery ledger
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationDeliveryListResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   securitySchemes:
     bearerAuth:
@@ -3473,8 +3699,14 @@ components:
           type: boolean
         pr_commands_enabled:
           type: boolean
+        require_approvals_before_enqueue:
+          type: boolean
         auto_ready_skip_failed_ci:
           type: boolean
+        freeze_windows:
+          type: array
+          items:
+            $ref: '#/components/schemas/FreezeWindow'
         superseded_main_workflows:
           type: array
           items:
@@ -3619,9 +3851,16 @@ components:
         pr_commands_enabled:
           type: boolean
           nullable: true
+        require_approvals_before_enqueue:
+          type: boolean
+          nullable: true
         auto_ready_skip_failed_ci:
           type: boolean
           nullable: true
+        freeze_windows:
+          type: array
+          items:
+            $ref: '#/components/schemas/FreezeWindow'
         author_priority_weights:
           type: object
           additionalProperties:
@@ -4993,3 +5232,241 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NamingValidationError'
+    FreezeWindow:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 128
+        days_of_week:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 6
+        start_utc:
+          type: string
+          description: Recurring UTC start time in HH:MM format
+        end_utc:
+          type: string
+          description: Recurring UTC end time in HH:MM format (supports midnight wrap)
+        until:
+          type: string
+          format: date-time
+          nullable: true
+          description: Optional one-shot ad-hoc freeze end timestamp (UTC)
+        reason:
+          type: string
+          maxLength: 256
+        allow_urgent_bypass:
+          type: boolean
+    NotificationChannelKind:
+      type: string
+      enum:
+        - generic_webhook
+        - slack
+        - discord
+        - feishu
+        - dingtalk
+        - telegram
+        - smtp
+      x-enum-varnames:
+        - NotificationChannelKindGenericWebhook
+        - NotificationChannelKindSlack
+        - NotificationChannelKindDiscord
+        - NotificationChannelKindFeishu
+        - NotificationChannelKindDingTalk
+        - NotificationChannelKindTelegram
+        - NotificationChannelKindSMTP
+    NotificationEventType:
+      type: string
+      enum:
+        - pr_ejected
+        - batch_fallback
+        - webhook_signature_error
+        - update_available
+        - runner_offline
+        - queue_paused
+        - queue_stuck
+        - ci_timeout_spike
+        - storage_cap_enforced
+        - token_replay_detected
+        - break_glass_used
+      x-enum-varnames:
+        - NotificationEventPREjected
+        - NotificationEventBatchFallback
+        - NotificationEventWebhookSignatureError
+        - NotificationEventUpdateAvailable
+        - NotificationEventRunnerOffline
+        - NotificationEventQueuePaused
+        - NotificationEventQueueStuck
+        - NotificationEventCITimeoutSpike
+        - NotificationEventStorageCapEnforced
+        - NotificationEventTokenReplayDetected
+        - NotificationEventBreakGlassUsed
+    NotificationDeliveryStatus:
+      type: string
+      enum:
+        - sent
+        - failed
+        - skipped
+      x-enum-varnames:
+        - NotificationDeliveryStatusSent
+        - NotificationDeliveryStatusFailed
+        - NotificationDeliveryStatusSkipped
+    NotificationChannel:
+      type: object
+      required:
+        - id
+        - name
+        - kind
+        - enabled
+        - target_url
+        - has_secret
+        - config
+        - events
+        - repo_patterns
+        - created_at
+        - updated_at
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceID'
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/NotificationChannelKind'
+        enabled:
+          type: boolean
+        target_url:
+          type: string
+        has_secret:
+          type: boolean
+        config:
+          type: object
+          additionalProperties: true
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationEventType'
+        repo_patterns:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    NotificationChannelRequest:
+      type: object
+      required:
+        - name
+        - kind
+        - enabled
+        - events
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        kind:
+          $ref: '#/components/schemas/NotificationChannelKind'
+        enabled:
+          type: boolean
+        target_url:
+          type: string
+        secret:
+          type: string
+          description: Write-only transport secret or token; omit or leave blank on update to preserve existing secret unless clear_secret is true
+        clear_secret:
+          type: boolean
+        config:
+          type: object
+          additionalProperties: true
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationEventType'
+        repo_patterns:
+          type: array
+          items:
+            type: string
+    NotificationChannelListResponse:
+      type: object
+      required: [channels]
+      properties:
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationChannel'
+    NotificationChannelTestResponse:
+      type: object
+      required:
+        - ok
+        - channel_id
+        - channel_name
+        - latency_ms
+      properties:
+        ok:
+          type: boolean
+        channel_id:
+          $ref: '#/components/schemas/ResourceID'
+        channel_name:
+          type: string
+        latency_ms:
+          type: integer
+          format: int64
+        error:
+          type: string
+    NotificationDelivery:
+      type: object
+      required:
+        - id
+        - channel_name
+        - channel_kind
+        - event
+        - status
+        - http_status
+        - attempts
+        - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          x-identifier-kind: historical
+          x-identifier-reason: Append-only SQLite internal ledger sequence number for notification_deliveries rows.
+        channel_id:
+          $ref: '#/components/schemas/ResourceID'
+        channel_name:
+          type: string
+        channel_kind:
+          $ref: '#/components/schemas/NotificationChannelKind'
+        event:
+          type: string
+        repo_full_name:
+          type: string
+        status:
+          $ref: '#/components/schemas/NotificationDeliveryStatus'
+        http_status:
+          type: integer
+        attempts:
+          type: integer
+        error_message:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    NotificationDeliveryListResponse:
+      type: object
+      required:
+        - deliveries
+        - total
+      properties:
+        deliveries:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationDelivery'
+        total:
+          type: integer

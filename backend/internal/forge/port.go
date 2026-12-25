@@ -232,6 +232,11 @@ type CommentCommandSupport interface {
 	AddCommentReaction(ctx context.Context, owner, repo string, commentID int64, reaction string) error
 }
 
+// PullReviewInspector is an optional forge capability for listing pull request reviews.
+type PullReviewInspector interface {
+	ListPullReviews(ctx context.Context, owner, repo string, number int) ([]PullReview, error)
+}
+
 // MergeOptions specifies parameters for merging a pull request.
 type MergeOptions struct {
 	Method                 string

@@ -174,6 +174,7 @@ func (e *Engine) tryStartSpeculativeTrainSlot(
 	if e.shouldPauseForOfflineRunners(eff, fullName) || e.isSpeculativeBackpressured(eff, fullName) {
 		return false
 	}
+	reloaded = e.applyFreezeFilter(owner, repo, eff, reloaded)
 	byBaseQueued := groupNonSerialQueuedByBase(reloaded)
 	if len(byBaseQueued) == 0 {
 		return false

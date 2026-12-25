@@ -30,6 +30,12 @@ import type {
   LinkRepoRequest,
   LinkRepoResponse,
   LoginResponse,
+  NotificationChannel,
+  NotificationChannelListResponse,
+  NotificationChannelRequest,
+  NotificationChannelTestResponse,
+  NotificationDeliveryListResponse,
+  NotificationDeliveryStatus,
   NotifyTestResponse,
   OverviewResponse,
   PasskeyChallengeResponse,
@@ -370,4 +376,29 @@ export const api = {
   probeForgeConnection: () => request<ForgeProbeResponse>('/api/v1/system/settings/probe-forge', { method: 'POST' }),
   createSystemBackup: () => request<SystemBackupResponse>('/api/v1/system/settings/backup', { method: 'POST' }),
   sendTestNotification: () => request<NotifyTestResponse>('/api/v1/system/settings/notify/test', { method: 'POST' }),
+  listNotificationChannels: () => request<NotificationChannelListResponse>('/api/v1/notifications/channels'),
+  createNotificationChannel: (body: NotificationChannelRequest) =>
+    request<NotificationChannel>('/api/v1/notifications/channels', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateNotificationChannel: (id: string, body: NotificationChannelRequest) =>
+    request<NotificationChannel>(`/api/v1/notifications/channels/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  deleteNotificationChannel: (id: string) =>
+    request<ActionResult>(`/api/v1/notifications/channels/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  testNotificationChannel: (id: string) =>
+    request<NotificationChannelTestResponse>(`/api/v1/notifications/channels/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+    }),
+  listNotificationDeliveries: (params?: {
+    channel_id?: string
+    event?: string
+    status?: NotificationDeliveryStatus
+    repo?: string
+    limit?: number
+    offset?: number
+  }) => request<NotificationDeliveryListResponse>(`/api/v1/notifications/deliveries${buildQuery(params)}`),
 }

@@ -27,7 +27,9 @@ type PolicyPatch struct {
 	CancelSupersededMainCI             *bool
 	CancelQueuedPRCI                   *bool
 	PRCommandsEnabled                  *bool
+	RequireApprovalsBeforeEnqueue      *bool
 	AutoReadySkipFailedCI              *bool
+	FreezeWindows                      *[]generated.FreezeWindow
 	AuthorPriorityWeights              *map[string]int
 	BotAuthors                         *[]string
 	BatchEnabled                       *bool
@@ -63,7 +65,9 @@ type RepoOverridePatch struct {
 	CancelSupersededMainCI             *bool
 	CancelQueuedPRCI                   *bool
 	PRCommandsEnabled                  *bool
+	RequireApprovalsBeforeEnqueue      *bool
 	AutoReadySkipFailedCI              *bool
+	FreezeWindows                      *[]generated.FreezeWindow
 	AuthorPriorityWeights              *map[string]int
 	BotAuthors                         *[]string
 	SupersededMainWorkflows            *[]string
@@ -131,7 +135,9 @@ func applyGlobalPolicyCorePatch(cur *generated.GlobalPolicy, patch PolicyPatch) 
 		cur.CancelQueuedPrCi = &v
 	}
 	copyPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
+	copyPtr(&cur.RequireApprovalsBeforeEnqueue, patch.RequireApprovalsBeforeEnqueue)
 	copyPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyFreezeWindowsPtr(&cur.FreezeWindows, patch.FreezeWindows)
 	copyIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
 	copySlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copyPtr(&cur.CiQueueWaitTimeoutMin, patch.CIQueueWaitTimeoutMin)
@@ -211,6 +217,14 @@ func copySlicePtr(dst **[]string, src *[]string) {
 	*dst = &cp
 }
 
+func copyFreezeWindowsPtr(dst **[]generated.FreezeWindow, src *[]generated.FreezeWindow) {
+	if src == nil {
+		return
+	}
+	cp := append([]generated.FreezeWindow(nil), (*src)...)
+	*dst = &cp
+}
+
 func copyIntMapPtr(dst **map[string]int, src *map[string]int) {
 	if src == nil {
 		return
@@ -243,7 +257,9 @@ func applyRepoOverrideCorePatch(cur *generated.RepoOverride, patch RepoOverrideP
 	copyPtr(&cur.CancelSupersededMainCi, patch.CancelSupersededMainCI)
 	copyPtr(&cur.CancelQueuedPrCi, patch.CancelQueuedPRCI)
 	copyPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
+	copyPtr(&cur.RequireApprovalsBeforeEnqueue, patch.RequireApprovalsBeforeEnqueue)
 	copyPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyFreezeWindowsPtr(&cur.FreezeWindows, patch.FreezeWindows)
 	copyIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
 	copySlicePtr(&cur.BotAuthors, patch.BotAuthors)
 	copySlicePtr(&cur.SupersededMainWorkflows, patch.SupersededMainWorkflows)
