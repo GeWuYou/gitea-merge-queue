@@ -3,7 +3,17 @@ package forge
 import (
 	"fmt"
 	"strings"
+	"time"
 )
+
+// PullReview represents a formal review submitted on a pull request.
+type PullReview struct {
+	ID          int64
+	User        string
+	State       string // APPROVED, REQUEST_CHANGES, COMMENT, PENDING, etc.
+	Dismissed   bool
+	SubmittedAt time.Time
+}
 
 // Supported self-hosted forge provider identifiers.
 const (

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +35,7 @@ type prStatusRequest struct {
 
 type prStatusDelivery struct {
 	request         prStatusRequest
+	commentID       int64
 	confirmed       string
 	createUncertain bool
 	retries         int
@@ -100,7 +100,7 @@ func livePRStatusPolicy(eff domain.EffectivePolicy, repo string) bool {
 	return eff.Enabled && !eff.DryRun && !eff.Paused && eff.IsRepoAllowed(repo)
 }
 
-func (e *Engine) submitLivePRStatuses(ctx context.Context, repo, defaultBranch string, reconcileSec int) {
+func (e *Engine) submitLivePRStatuses(ctx context.Context, repo, defaultBranch string, eff domain.EffectivePolicy) {
 	items, err := e.store.ListOpenQueueItemsByRepo(ctx, repo)
 	if err != nil || len(items) == 0 {
 		return
@@ -116,20 +116,46 @@ func (e *Engine) submitLivePRStatuses(ctx context.Context, repo, defaultBranch s
 		}
 	}
 	now := e.now()
+	activeFreeze, _ := eff.ActiveFreezeWindow(now)
+	positions := computeQueuePositions(items, batches)
+	effectiveBatchSize := 1
+	if eff.BatchEnabled && e.gitBuilder != nil {
+		effectiveBatchSize = eff.EffectiveBatchMaxSize()
+	}
 	for _, item := range items {
 		batch := byPR[item.PRNumber]
 		if batch != nil && (batch.BaseBranch != item.BaseBranch || (batch.ID != item.BatchID && batch.CreatedAt.Before(item.EnqueuedAt))) {
 			batch = nil
 		}
-		e.prStatuses.submit(item, batch, defaultBranch, now, reconcileSec)
+		pos := positions[item.PRNumber]
+		p50 := e.repoBranchP50CISec(ctx, repo, item.BaseBranch, now)
+		eta, _ := estimateQueueETA(p50, pos.AheadCount, effectiveBatchSize)
+		meta := prStatusMeta{
+			QueuePosition: pos.Position,
+			QueueTotal:    pos.Total,
+			ActiveFreeze:  activeFreeze,
+			EstimatedWait: eta,
+		}
+		e.prStatuses.submitWithMeta(item, batch, meta, defaultBranch, now, eff.ReconcileActiveSec)
 	}
 }
 
 func (p *prStatusPublisher) submit(item domain.QueueItem, batch *domain.QueueBatch, defaultBranch string, now time.Time, reconcileSec int) {
+	p.submitWithMeta(item, batch, prStatusMeta{}, defaultBranch, now, reconcileSec)
+}
+
+func (p *prStatusPublisher) submitWithMeta(
+	item domain.QueueItem,
+	batch *domain.QueueBatch,
+	meta prStatusMeta,
+	defaultBranch string,
+	now time.Time,
+	reconcileSec int,
+) {
 	if p == nil || item.PRNumber < 1 {
 		return
 	}
-	body := renderPRStatus(item, batch, now, reconcileSec)
+	body := renderPRStatusCard(item, batch, meta, now, reconcileSec)
 	key := prStatusKey{repo: strings.ToLower(item.RepoFullName), number: item.PRNumber}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -271,6 +297,16 @@ func (p *prStatusPublisher) retry(e *Engine, delivery *prStatusDelivery) {
 
 func (p *prStatusPublisher) syncComment(ctx context.Context, owner, repo string, botID int64, delivery *prStatusDelivery) error {
 	request := delivery.request
+	if delivery.commentID > 0 && !delivery.createUncertain {
+		err := p.comments.EditIssueComment(ctx, owner, repo, delivery.commentID, request.body)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		delivery.commentID = 0
+	}
 	comments, err := p.comments.ListIssueComments(ctx, owner, repo, request.number)
 	if err != nil {
 		return err
@@ -280,11 +316,16 @@ func (p *prStatusPublisher) syncComment(ctx context.Context, owner, repo string,
 		if comment.ID < 1 || comment.UserID != botID || firstLine != prStatusMarker {
 			continue
 		}
+		delivery.commentID = comment.ID
 		delivery.createUncertain = false
 		if comment.Body == request.body {
 			return nil
 		}
-		return p.comments.EditIssueComment(ctx, owner, repo, comment.ID, request.body)
+		err = p.comments.EditIssueComment(ctx, owner, repo, comment.ID, request.body)
+		if errors.Is(err, domain.ErrNotFound) {
+			delivery.commentID = 0
+		}
+		return err
 	}
 	if delivery.createUncertain {
 		return forge.ErrCommentCreateUnconfirmed
@@ -295,17 +336,7 @@ func (p *prStatusPublisher) syncComment(ctx context.Context, owner, repo string,
 }
 
 func renderPRStatus(item domain.QueueItem, batch *domain.QueueBatch, now time.Time, reconcileSec int) string {
-	text := renderPRStatusText(item, batch, now, reconcileSec)
-	out := fmt.Sprintf("%s\n\n**MergeRail queue status:** %s.", prStatusMarker, text)
-	if head := prStatusSHA(item.HeadSHA); head != "" {
-		out += fmt.Sprintf("\n\nHead: `%s`", head)
-	}
-	if batch != nil && !item.State.IsTerminal() {
-		if candidate := prStatusSHA(batch.BatchHeadSHA); candidate != "" {
-			out += fmt.Sprintf("\n\nCandidate: `%s`", candidate)
-		}
-	}
-	return out + "\n"
+	return renderPRStatusCard(item, batch, prStatusMeta{}, now, reconcileSec)
 }
 
 func renderPRStatusText(item domain.QueueItem, batch *domain.QueueBatch, now time.Time, reconcileSec int) string {

@@ -60,7 +60,7 @@ _mergerail_completions() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-  local top_cmds="auth diagnose overview analytics queues repos policy naming pools runners events audit users roles permissions sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help"
+  local top_cmds="auth diagnose overview analytics queues repos policy naming pools runners events audit users roles permissions sessions tokens passkeys settings notify server-update mcp update upgrade self-update completion version help"
 
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${top_cmds} --url --token --json --version -v --help -h" -- "${cur}") )
@@ -118,6 +118,13 @@ _mergerail_completions() {
     settings)
       COMPREPLY=( $(compgen -W "get set probe-forge backup notify-test" -- "${cur}") )
       ;;
+    notify)
+      if [[ ${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "channels deliveries" -- "${cur}") )
+      elif [[ "${COMP_WORDS[2]}" == "channels" ]]; then
+        COMPREPLY=( $(compgen -W "list create update delete test" -- "${cur}") )
+      fi
+      ;;
     server-update)
       COMPREPLY=( $(compgen -W "info check apply status" -- "${cur}") )
       ;;
@@ -159,6 +166,7 @@ _mergerail() {
     'tokens:Manage static Service API tokens'
     'passkeys:Manage registered passkeys'
     'settings:Read and update instance system settings and run ops checks'
+    'notify:Manage multi-channel notification destinations and delivery ledger'
     'server-update:Inspect, check, and apply server self-updates'
     'mcp:Start built-in stdio MCP server'
     'update:Update mergerail CLI to the latest verified release'
@@ -199,6 +207,7 @@ _mergerail() {
         tokens) _values 'subcommand' list create revoke ;;
         passkeys) _values 'subcommand' list rename delete ;;
         settings) _values 'subcommand' get set probe-forge backup notify-test ;;
+        notify) _values 'subcommand' channels deliveries ;;
         server-update) _values 'subcommand' info check apply status ;;
         update|upgrade|self-update)
           _arguments \
@@ -220,7 +229,7 @@ compdef _mergerail mergerail
 
 const fishCompletionScript = `# fish completion for mergerail
 complete -c mergerail -f
-set -l top_cmds auth diagnose overview analytics queues repos policy naming pools runners events audit users roles permissions sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help
+set -l top_cmds auth diagnose overview analytics queues repos policy naming pools runners events audit users roles permissions sessions tokens passkeys settings notify server-update mcp update upgrade self-update completion version help
 
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "auth" -d "Authenticate CLI"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "diagnose" -d "Fetch AI diagnostic brief"
@@ -241,6 +250,7 @@ complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "session
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "tokens" -d "Manage Service API tokens"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "passkeys" -d "Manage passkeys"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "settings" -d "Manage instance system settings"
+complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "notify" -d "Manage multi-channel notifications"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "server-update" -d "Manage server self-updates"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "mcp" -d "Start stdio MCP server"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "update upgrade self-update" -d "Update mergerail CLI"
@@ -263,6 +273,7 @@ complete -c mergerail -n "__fish_seen_subcommand_from sessions" -a "list revoke"
 complete -c mergerail -n "__fish_seen_subcommand_from tokens" -a "list create revoke"
 complete -c mergerail -n "__fish_seen_subcommand_from passkeys" -a "list rename delete"
 complete -c mergerail -n "__fish_seen_subcommand_from settings" -a "get set probe-forge backup notify-test"
+complete -c mergerail -n "__fish_seen_subcommand_from notify" -a "channels deliveries"
 complete -c mergerail -n "__fish_seen_subcommand_from server-update" -a "info check apply status"
 complete -c mergerail -n "__fish_seen_subcommand_from completion" -a "bash zsh fish powershell"
 complete -c mergerail -n "__fish_seen_subcommand_from update upgrade self-update" -l check -d "Check for updates only"
@@ -276,7 +287,7 @@ const powershellCompletionScript = `# PowerShell completion for mergerail
 Register-ArgumentCompleter -Native -CommandName mergerail -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
     $tokens = $commandAst.CommandElements | ForEach-Object { $_.Extent.Text }
-    $topCmds = @('auth','diagnose','overview','analytics','queues','repos','policy','naming','pools','runners','events','audit','users','roles','permissions','sessions','tokens','passkeys','settings','server-update','mcp','update','upgrade','self-update','completion','version','help')
+    $topCmds = @('auth','diagnose','overview','analytics','queues','repos','policy','naming','pools','runners','events','audit','users','roles','permissions','sessions','tokens','passkeys','settings','notify','server-update','mcp','update','upgrade','self-update','completion','version','help')
     if ($tokens.Count -le 2) {
         $topCmds | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
             [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
@@ -299,6 +310,7 @@ Register-ArgumentCompleter -Native -CommandName mergerail -ScriptBlock {
         'tokens'        = @('list','create','revoke')
         'passkeys'      = @('list','rename','delete')
         'settings'      = @('get','set','probe-forge','backup','notify-test')
+        'notify'        = @('channels','deliveries')
         'server-update' = @('info','check','apply','status')
         'completion' = @('bash','zsh','fish','powershell')
         'update'     = @('--check','--version','--channel','--force','--repo','--json')

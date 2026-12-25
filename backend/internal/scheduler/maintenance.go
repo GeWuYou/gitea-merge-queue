@@ -2,8 +2,10 @@ package scheduler
 
 import (
 	"context"
+	"fmt"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/gitops"
 	"github.com/GeWuYou/mergerail/internal/store"
 )
@@ -49,6 +51,7 @@ func (e *Engine) maybeScheduleRetentionPrune(ctx context.Context, now time.Time)
 func (e *Engine) runPeriodicMaintenance(ctx context.Context, runNow time.Time, whDays, audDays, secDays int) {
 	dbCtx, cancel := context.WithTimeout(ctx, dbMaintenanceTimeout)
 	_ = e.store.PruneWebhookDeliveries(dbCtx, runNow.Add(-time.Duration(whDays)*24*time.Hour))
+	_ = e.store.PruneNotificationDeliveries(dbCtx, runNow.Add(-time.Duration(whDays)*24*time.Hour))
 	_ = e.store.PruneAuditEvents(dbCtx, runNow.Add(-time.Duration(audDays)*24*time.Hour))
 	_ = e.store.PruneSecurityAudits(dbCtx, runNow.Add(-time.Duration(secDays)*24*time.Hour))
 	_ = e.store.DeleteExpiredAuthSessions(dbCtx, runNow.Add(-14*24*time.Hour))
@@ -73,6 +76,19 @@ func (e *Engine) runPeriodicMaintenance(ctx context.Context, runNow time.Time, w
 				"pruned_items", capRes.PrunedItems,
 				"pruned_batches", capRes.PrunedBatches,
 				"vacuumed", capRes.Vacuumed)
+			e.notify(
+				domain.NotifyEventStorageCapEnforced,
+				fmt.Sprintf("SQLite database size cap enforced (%d -> %d bytes)", capRes.TotalBytesBefore, capRes.TotalBytesAfter),
+				map[string]any{
+					"bytes_before":    capRes.TotalBytesBefore,
+					"bytes_after":     capRes.TotalBytesAfter,
+					"pruned_webhooks": capRes.PrunedWebhooks,
+					"pruned_audits":   capRes.PrunedAudits,
+					"pruned_items":    capRes.PrunedItems,
+					"pruned_batches":  capRes.PrunedBatches,
+					"vacuumed":        capRes.Vacuumed,
+				},
+			)
 		}
 		_ = hm.Optimize(dbCtx)
 	}

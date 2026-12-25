@@ -112,6 +112,12 @@ func (s *Server) PauseRepo(ctx context.Context, request generated.PauseRepoReque
 		SummaryParams: map[string]string{"repo": fullName},
 		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"repo": fullName}),
 	})
+	if s.notifier != nil {
+		s.notifier.Notify(domain.NotifyEventQueuePaused, fmt.Sprintf("Merge queue paused for %s", fullName), map[string]any{
+			"repo":  fullName,
+			"actor": actor.Username,
+		})
+	}
 	return generated.PauseRepo200JSONResponse{Ok: true, Message: "repository paused"}, nil
 }
 

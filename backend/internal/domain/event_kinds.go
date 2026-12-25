@@ -144,4 +144,7 @@ const (
 	AuditActionSystemSettingsUpdated     SecurityAuditAction = "system.settings_updated"
 	AuditActionSystemBackupCreated       SecurityAuditAction = "system.backup_created"
 	AuditActionSystemUpdateApplied       SecurityAuditAction = "system.update_applied"
+	AuditActionNotifyChannelCreated      SecurityAuditAction = "system.notify_channel_created"
+	AuditActionNotifyChannelUpdated      SecurityAuditAction = "system.notify_channel_updated"
+	AuditActionNotifyChannelDeleted      SecurityAuditAction = "system.notify_channel_deleted"
 )

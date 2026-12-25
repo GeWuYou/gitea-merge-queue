@@ -575,6 +575,105 @@ func (e NamingSource) Valid() bool {
 	}
 }
 
+// Defines values for NotificationChannelKind.
+const (
+	NotificationChannelKindDingTalk       NotificationChannelKind = "dingtalk"
+	NotificationChannelKindDiscord        NotificationChannelKind = "discord"
+	NotificationChannelKindFeishu         NotificationChannelKind = "feishu"
+	NotificationChannelKindGenericWebhook NotificationChannelKind = "generic_webhook"
+	NotificationChannelKindSMTP           NotificationChannelKind = "smtp"
+	NotificationChannelKindSlack          NotificationChannelKind = "slack"
+	NotificationChannelKindTelegram       NotificationChannelKind = "telegram"
+)
+
+// Valid indicates whether the value is a known member of the NotificationChannelKind enum.
+func (e NotificationChannelKind) Valid() bool {
+	switch e {
+	case NotificationChannelKindDingTalk:
+		return true
+	case NotificationChannelKindDiscord:
+		return true
+	case NotificationChannelKindFeishu:
+		return true
+	case NotificationChannelKindGenericWebhook:
+		return true
+	case NotificationChannelKindSMTP:
+		return true
+	case NotificationChannelKindSlack:
+		return true
+	case NotificationChannelKindTelegram:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationDeliveryStatus.
+const (
+	NotificationDeliveryStatusFailed  NotificationDeliveryStatus = "failed"
+	NotificationDeliveryStatusSent    NotificationDeliveryStatus = "sent"
+	NotificationDeliveryStatusSkipped NotificationDeliveryStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the NotificationDeliveryStatus enum.
+func (e NotificationDeliveryStatus) Valid() bool {
+	switch e {
+	case NotificationDeliveryStatusFailed:
+		return true
+	case NotificationDeliveryStatusSent:
+		return true
+	case NotificationDeliveryStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationEventType.
+const (
+	NotificationEventBatchFallback         NotificationEventType = "batch_fallback"
+	NotificationEventBreakGlassUsed        NotificationEventType = "break_glass_used"
+	NotificationEventCITimeoutSpike        NotificationEventType = "ci_timeout_spike"
+	NotificationEventPREjected             NotificationEventType = "pr_ejected"
+	NotificationEventQueuePaused           NotificationEventType = "queue_paused"
+	NotificationEventQueueStuck            NotificationEventType = "queue_stuck"
+	NotificationEventRunnerOffline         NotificationEventType = "runner_offline"
+	NotificationEventStorageCapEnforced    NotificationEventType = "storage_cap_enforced"
+	NotificationEventTokenReplayDetected   NotificationEventType = "token_replay_detected"
+	NotificationEventUpdateAvailable       NotificationEventType = "update_available"
+	NotificationEventWebhookSignatureError NotificationEventType = "webhook_signature_error"
+)
+
+// Valid indicates whether the value is a known member of the NotificationEventType enum.
+func (e NotificationEventType) Valid() bool {
+	switch e {
+	case NotificationEventBatchFallback:
+		return true
+	case NotificationEventBreakGlassUsed:
+		return true
+	case NotificationEventCITimeoutSpike:
+		return true
+	case NotificationEventPREjected:
+		return true
+	case NotificationEventQueuePaused:
+		return true
+	case NotificationEventQueueStuck:
+		return true
+	case NotificationEventRunnerOffline:
+		return true
+	case NotificationEventStorageCapEnforced:
+		return true
+	case NotificationEventTokenReplayDetected:
+		return true
+	case NotificationEventUpdateAvailable:
+		return true
+	case NotificationEventWebhookSignatureError:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotifyEventType.
 const (
 	BatchFallback         NotifyEventType = "batch_fallback"
@@ -1628,6 +1727,23 @@ type ForgeRunnerView struct {
 	Version      *string    `json:"version,omitempty"`
 }
 
+// FreezeWindow defines model for FreezeWindow.
+type FreezeWindow struct {
+	AllowUrgentBypass *bool  `json:"allow_urgent_bypass,omitempty"`
+	DaysOfWeek        *[]int `json:"days_of_week,omitempty"`
+
+	// EndUtc Recurring UTC end time in HH:MM format (supports midnight wrap)
+	EndUtc *string `json:"end_utc,omitempty"`
+	Name   string  `json:"name"`
+	Reason *string `json:"reason,omitempty"`
+
+	// StartUtc Recurring UTC start time in HH:MM format
+	StartUtc *string `json:"start_utc,omitempty"`
+
+	// Until Optional one-shot ad-hoc freeze end timestamp (UTC)
+	Until *time.Time `json:"until"`
+}
+
 // FrozenIdentifierEntry defines model for FrozenIdentifierEntry.
 type FrozenIdentifierEntry struct {
 	Description string `json:"description"`
@@ -1659,6 +1775,7 @@ type GlobalPolicy struct {
 	Enabled                            bool                               `json:"enabled"`
 	EnrollmentMode                     EnrollmentMode                     `json:"enrollment_mode"`
 	ExplicitRequiredChecks             *[]string                          `json:"explicit_required_checks,omitempty"`
+	FreezeWindows                      *[]FreezeWindow                    `json:"freeze_windows,omitempty"`
 	HoldLabels                         []string                           `json:"hold_labels"`
 	Labels                             LabelConfig                        `json:"labels"`
 	MaxActivePushRetries               int                                `json:"max_active_push_retries"`
@@ -1672,6 +1789,7 @@ type GlobalPolicy struct {
 	ReconcileIdleSec                   int                                `json:"reconcile_idle_sec"`
 	RepoAllowlist                      []string                           `json:"repo_allowlist"`
 	RepoDenylist                       []string                           `json:"repo_denylist"`
+	RequireApprovalsBeforeEnqueue      *bool                              `json:"require_approvals_before_enqueue,omitempty"`
 	RequiredChecksMode                 GlobalPolicyRequiredChecksMode     `json:"required_checks_mode"`
 	RunnerBackpressureEnabled          *bool                              `json:"runner_backpressure_enabled,omitempty"`
 	RunnerBackpressureWaitingThreshold *int                               `json:"runner_backpressure_waiting_threshold,omitempty"`
@@ -1892,6 +2010,85 @@ type NamingVariableSpec struct {
 	Name         string       `json:"name"`
 	Sanitized    bool         `json:"sanitized"`
 }
+
+// NotificationChannel defines model for NotificationChannel.
+type NotificationChannel struct {
+	Config    map[string]any          `json:"config"`
+	CreatedAt time.Time               `json:"created_at"`
+	Enabled   bool                    `json:"enabled"`
+	Events    []NotificationEventType `json:"events"`
+	HasSecret bool                    `json:"has_secret"`
+
+	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ID           ResourceID              `json:"id"`
+	Kind         NotificationChannelKind `json:"kind"`
+	Name         string                  `json:"name"`
+	RepoPatterns []string                `json:"repo_patterns"`
+	TargetURL    string                  `json:"target_url"`
+	UpdatedAt    time.Time               `json:"updated_at"`
+}
+
+// NotificationChannelKind defines model for NotificationChannelKind.
+type NotificationChannelKind string
+
+// NotificationChannelListResponse defines model for NotificationChannelListResponse.
+type NotificationChannelListResponse struct {
+	Channels []NotificationChannel `json:"channels"`
+}
+
+// NotificationChannelRequest defines model for NotificationChannelRequest.
+type NotificationChannelRequest struct {
+	ClearSecret  *bool                   `json:"clear_secret,omitempty"`
+	Config       *map[string]any         `json:"config,omitempty"`
+	Enabled      bool                    `json:"enabled"`
+	Events       []NotificationEventType `json:"events"`
+	Kind         NotificationChannelKind `json:"kind"`
+	Name         string                  `json:"name"`
+	RepoPatterns *[]string               `json:"repo_patterns,omitempty"`
+
+	// Secret Write-only transport secret or token; omit or leave blank on update to preserve existing secret unless clear_secret is true
+	Secret    *string `json:"secret,omitempty"`
+	TargetURL *string `json:"target_url,omitempty"`
+}
+
+// NotificationChannelTestResponse defines model for NotificationChannelTestResponse.
+type NotificationChannelTestResponse struct {
+	// ChannelID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ChannelID   ResourceID `json:"channel_id"`
+	ChannelName string     `json:"channel_name"`
+	Error       *string    `json:"error,omitempty"`
+	LatencyMs   int64      `json:"latency_ms"`
+	Ok          bool       `json:"ok"`
+}
+
+// NotificationDelivery defines model for NotificationDelivery.
+type NotificationDelivery struct {
+	Attempts int `json:"attempts"`
+
+	// ChannelID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	ChannelID    *ResourceID                `json:"channel_id,omitempty"`
+	ChannelKind  NotificationChannelKind    `json:"channel_kind"`
+	ChannelName  string                     `json:"channel_name"`
+	CreatedAt    time.Time                  `json:"created_at"`
+	ErrorMessage *string                    `json:"error_message,omitempty"`
+	Event        string                     `json:"event"`
+	HTTPStatus   int                        `json:"http_status"`
+	ID           int64                      `json:"id"`
+	RepoFullName *string                    `json:"repo_full_name,omitempty"`
+	Status       NotificationDeliveryStatus `json:"status"`
+}
+
+// NotificationDeliveryListResponse defines model for NotificationDeliveryListResponse.
+type NotificationDeliveryListResponse struct {
+	Deliveries []NotificationDelivery `json:"deliveries"`
+	Total      int                    `json:"total"`
+}
+
+// NotificationDeliveryStatus defines model for NotificationDeliveryStatus.
+type NotificationDeliveryStatus string
+
+// NotificationEventType defines model for NotificationEventType.
+type NotificationEventType string
 
 // NotifyEventType defines model for NotifyEventType.
 type NotifyEventType string
@@ -2243,6 +2440,7 @@ type RepoOverride struct {
 	DryRun                             *bool            `json:"dry_run"`
 	EnrollmentMode                     *string          `json:"enrollment_mode,omitempty"`
 	ExplicitRequiredChecks             *[]string        `json:"explicit_required_checks,omitempty"`
+	FreezeWindows                      *[]FreezeWindow  `json:"freeze_windows,omitempty"`
 	MergeMethod                        *string          `json:"merge_method,omitempty"`
 	Naming                             *NamingTemplates `json:"naming,omitempty"`
 	OnActivePush                       *string          `json:"on_active_push,omitempty"`
@@ -2250,6 +2448,7 @@ type RepoOverride struct {
 	PrCommandsEnabled                  *bool            `json:"pr_commands_enabled"`
 	PrStatusCommentEnabled             *bool            `json:"pr_status_comment_enabled"`
 	RepoFullName                       string           `json:"repo_full_name"`
+	RequireApprovalsBeforeEnqueue      *bool            `json:"require_approvals_before_enqueue"`
 	RequiredChecksMode                 *string          `json:"required_checks_mode,omitempty"`
 	RunnerBackpressureEnabled          *bool            `json:"runner_backpressure_enabled"`
 	RunnerBackpressureWaitingThreshold *int             `json:"runner_backpressure_waiting_threshold"`
@@ -2706,6 +2905,16 @@ type GetNamingCatalogParams struct {
 	Repo *string `form:"repo,omitempty" json:"repo,omitempty"`
 }
 
+// ListNotificationDeliveriesParams defines parameters for ListNotificationDeliveries.
+type ListNotificationDeliveriesParams struct {
+	ChannelID *ResourceID                 `form:"channel_id,omitempty" json:"channel_id,omitempty"`
+	Event     *string                     `form:"event,omitempty" json:"event,omitempty"`
+	Status    *NotificationDeliveryStatus `form:"status,omitempty" json:"status,omitempty"`
+	Repo      *string                     `form:"repo,omitempty" json:"repo,omitempty"`
+	Limit     *int                        `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset    *int                        `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // ListQueueHistoryParams defines parameters for ListQueueHistory.
 type ListQueueHistoryParams struct {
 	Repo   *string                      `form:"repo,omitempty" json:"repo,omitempty"`
@@ -2763,6 +2972,12 @@ type UpdateNamingJSONRequestBody = UpdateNamingRequest
 
 // PreviewNamingJSONRequestBody defines body for PreviewNaming for application/json ContentType.
 type PreviewNamingJSONRequestBody = NamingPreviewRequest
+
+// CreateNotificationChannelJSONRequestBody defines body for CreateNotificationChannel for application/json ContentType.
+type CreateNotificationChannelJSONRequestBody = NotificationChannelRequest
+
+// UpdateNotificationChannelJSONRequestBody defines body for UpdateNotificationChannel for application/json ContentType.
+type UpdateNotificationChannelJSONRequestBody = NotificationChannelRequest
 
 // UpdateGlobalPolicyJSONRequestBody defines body for UpdateGlobalPolicy for application/json ContentType.
 type UpdateGlobalPolicyJSONRequestBody = GlobalPolicy
@@ -2895,6 +3110,24 @@ type ServerInterface interface {
 	// PreviewNaming Validate and preview a naming template without mutating policy state
 	// (POST /api/v1/naming/preview)
 	PreviewNaming(c *gin.Context)
+	// ListNotificationChannels List configured multi-channel notification destinations (admin only)
+	// (GET /api/v1/notifications/channels)
+	ListNotificationChannels(c *gin.Context)
+	// CreateNotificationChannel Create a new multi-channel notification destination (admin only)
+	// (POST /api/v1/notifications/channels)
+	CreateNotificationChannel(c *gin.Context)
+	// DeleteNotificationChannel Delete a multi-channel notification destination (admin only)
+	// (DELETE /api/v1/notifications/channels/{id})
+	DeleteNotificationChannel(c *gin.Context, id ResourceID)
+	// UpdateNotificationChannel Update an existing multi-channel notification destination (admin only)
+	// (PUT /api/v1/notifications/channels/{id})
+	UpdateNotificationChannel(c *gin.Context, id ResourceID)
+	// TestNotificationChannel Send a live test alert to a saved notification channel (admin only)
+	// (POST /api/v1/notifications/channels/{id}/test)
+	TestNotificationChannel(c *gin.Context, id ResourceID)
+	// ListNotificationDeliveries List recent outbound notification delivery outcomes (admin only)
+	// (GET /api/v1/notifications/deliveries)
+	ListNotificationDeliveries(c *gin.Context, params ListNotificationDeliveriesParams)
 	// GetOverview Live summary of bot identity, runner pools, active heads, and queue counts
 	// (GET /api/v1/overview)
 	GetOverview(c *gin.Context)
@@ -3766,6 +3999,174 @@ func (siw *ServerInterfaceWrapper) PreviewNaming(c *gin.Context) {
 	}
 
 	siw.Handler.PreviewNaming(c)
+}
+
+// ListNotificationChannels operation middleware
+func (siw *ServerInterfaceWrapper) ListNotificationChannels(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListNotificationChannels(c)
+}
+
+// CreateNotificationChannel operation middleware
+func (siw *ServerInterfaceWrapper) CreateNotificationChannel(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateNotificationChannel(c)
+}
+
+// DeleteNotificationChannel operation middleware
+func (siw *ServerInterfaceWrapper) DeleteNotificationChannel(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteNotificationChannel(c, id)
+}
+
+// UpdateNotificationChannel operation middleware
+func (siw *ServerInterfaceWrapper) UpdateNotificationChannel(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateNotificationChannel(c, id)
+}
+
+// TestNotificationChannel operation middleware
+func (siw *ServerInterfaceWrapper) TestNotificationChannel(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.TestNotificationChannel(c, id)
+}
+
+// ListNotificationDeliveries operation middleware
+func (siw *ServerInterfaceWrapper) ListNotificationDeliveries(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListNotificationDeliveriesParams
+
+	// ------------- Optional query parameter "channel_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "channel_id", c.Request.URL.Query(), &params.ChannelID, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter channel_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "event" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "event", c.Request.URL.Query(), &params.Event, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter event: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", c.Request.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter status: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "repo" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "repo", c.Request.URL.Query(), &params.Repo, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", c.Request.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter offset: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListNotificationDeliveries(c, params)
 }
 
 // GetOverview operation middleware
@@ -5092,6 +5493,12 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/system/settings/probe-forge", wrapper.ProbeForgeConnection)
 	router.POST(options.BaseURL+"/api/v1/system/settings/backup", wrapper.CreateSystemBackup)
 	router.POST(options.BaseURL+"/api/v1/system/settings/notify/test", wrapper.SendTestNotification)
+	router.GET(options.BaseURL+"/api/v1/notifications/channels", wrapper.ListNotificationChannels)
+	router.POST(options.BaseURL+"/api/v1/notifications/channels", wrapper.CreateNotificationChannel)
+	router.DELETE(options.BaseURL+"/api/v1/notifications/channels/:id", wrapper.DeleteNotificationChannel)
+	router.PUT(options.BaseURL+"/api/v1/notifications/channels/:id", wrapper.UpdateNotificationChannel)
+	router.POST(options.BaseURL+"/api/v1/notifications/channels/:id/test", wrapper.TestNotificationChannel)
+	router.GET(options.BaseURL+"/api/v1/notifications/deliveries", wrapper.ListNotificationDeliveries)
 }
 
 type GetAnalyticsRequestObject struct {
@@ -6087,6 +6494,334 @@ func (response PreviewNaming400JSONResponse) VisitPreviewNamingResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNotificationChannelsRequestObject struct {
+}
+
+type ListNotificationChannelsResponseObject interface {
+	VisitListNotificationChannelsResponse(w http.ResponseWriter) error
+}
+
+type ListNotificationChannels200JSONResponse NotificationChannelListResponse
+
+func (response ListNotificationChannels200JSONResponse) VisitListNotificationChannelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNotificationChannels403JSONResponse ErrorResponse
+
+func (response ListNotificationChannels403JSONResponse) VisitListNotificationChannelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNotificationChannelRequestObject struct {
+	Body *CreateNotificationChannelJSONRequestBody
+}
+
+type CreateNotificationChannelResponseObject interface {
+	VisitCreateNotificationChannelResponse(w http.ResponseWriter) error
+}
+
+type CreateNotificationChannel201JSONResponse NotificationChannel
+
+func (response CreateNotificationChannel201JSONResponse) VisitCreateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNotificationChannel400JSONResponse ErrorResponse
+
+func (response CreateNotificationChannel400JSONResponse) VisitCreateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNotificationChannel403JSONResponse ErrorResponse
+
+func (response CreateNotificationChannel403JSONResponse) VisitCreateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNotificationChannel409JSONResponse ErrorResponse
+
+func (response CreateNotificationChannel409JSONResponse) VisitCreateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteNotificationChannelRequestObject struct {
+	ID ResourceID `json:"id"`
+}
+
+type DeleteNotificationChannelResponseObject interface {
+	VisitDeleteNotificationChannelResponse(w http.ResponseWriter) error
+}
+
+type DeleteNotificationChannel200JSONResponse ActionResult
+
+func (response DeleteNotificationChannel200JSONResponse) VisitDeleteNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteNotificationChannel403JSONResponse ErrorResponse
+
+func (response DeleteNotificationChannel403JSONResponse) VisitDeleteNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteNotificationChannel404JSONResponse ErrorResponse
+
+func (response DeleteNotificationChannel404JSONResponse) VisitDeleteNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateNotificationChannelRequestObject struct {
+	ID   ResourceID `json:"id"`
+	Body *UpdateNotificationChannelJSONRequestBody
+}
+
+type UpdateNotificationChannelResponseObject interface {
+	VisitUpdateNotificationChannelResponse(w http.ResponseWriter) error
+}
+
+type UpdateNotificationChannel200JSONResponse NotificationChannel
+
+func (response UpdateNotificationChannel200JSONResponse) VisitUpdateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateNotificationChannel400JSONResponse ErrorResponse
+
+func (response UpdateNotificationChannel400JSONResponse) VisitUpdateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateNotificationChannel403JSONResponse ErrorResponse
+
+func (response UpdateNotificationChannel403JSONResponse) VisitUpdateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateNotificationChannel404JSONResponse ErrorResponse
+
+func (response UpdateNotificationChannel404JSONResponse) VisitUpdateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateNotificationChannel409JSONResponse ErrorResponse
+
+func (response UpdateNotificationChannel409JSONResponse) VisitUpdateNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestNotificationChannelRequestObject struct {
+	ID ResourceID `json:"id"`
+}
+
+type TestNotificationChannelResponseObject interface {
+	VisitTestNotificationChannelResponse(w http.ResponseWriter) error
+}
+
+type TestNotificationChannel200JSONResponse NotificationChannelTestResponse
+
+func (response TestNotificationChannel200JSONResponse) VisitTestNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestNotificationChannel400JSONResponse ErrorResponse
+
+func (response TestNotificationChannel400JSONResponse) VisitTestNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestNotificationChannel403JSONResponse ErrorResponse
+
+func (response TestNotificationChannel403JSONResponse) VisitTestNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestNotificationChannel404JSONResponse ErrorResponse
+
+func (response TestNotificationChannel404JSONResponse) VisitTestNotificationChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNotificationDeliveriesRequestObject struct {
+	Params ListNotificationDeliveriesParams
+}
+
+type ListNotificationDeliveriesResponseObject interface {
+	VisitListNotificationDeliveriesResponse(w http.ResponseWriter) error
+}
+
+type ListNotificationDeliveries200JSONResponse NotificationDeliveryListResponse
+
+func (response ListNotificationDeliveries200JSONResponse) VisitListNotificationDeliveriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNotificationDeliveries403JSONResponse ErrorResponse
+
+func (response ListNotificationDeliveries403JSONResponse) VisitListNotificationDeliveriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7906,6 +8641,24 @@ type StrictServerInterface interface {
 	// PreviewNaming Validate and preview a naming template without mutating policy state
 	// (POST /api/v1/naming/preview)
 	PreviewNaming(ctx context.Context, request PreviewNamingRequestObject) (PreviewNamingResponseObject, error)
+	// ListNotificationChannels List configured multi-channel notification destinations (admin only)
+	// (GET /api/v1/notifications/channels)
+	ListNotificationChannels(ctx context.Context, request ListNotificationChannelsRequestObject) (ListNotificationChannelsResponseObject, error)
+	// CreateNotificationChannel Create a new multi-channel notification destination (admin only)
+	// (POST /api/v1/notifications/channels)
+	CreateNotificationChannel(ctx context.Context, request CreateNotificationChannelRequestObject) (CreateNotificationChannelResponseObject, error)
+	// DeleteNotificationChannel Delete a multi-channel notification destination (admin only)
+	// (DELETE /api/v1/notifications/channels/{id})
+	DeleteNotificationChannel(ctx context.Context, request DeleteNotificationChannelRequestObject) (DeleteNotificationChannelResponseObject, error)
+	// UpdateNotificationChannel Update an existing multi-channel notification destination (admin only)
+	// (PUT /api/v1/notifications/channels/{id})
+	UpdateNotificationChannel(ctx context.Context, request UpdateNotificationChannelRequestObject) (UpdateNotificationChannelResponseObject, error)
+	// TestNotificationChannel Send a live test alert to a saved notification channel (admin only)
+	// (POST /api/v1/notifications/channels/{id}/test)
+	TestNotificationChannel(ctx context.Context, request TestNotificationChannelRequestObject) (TestNotificationChannelResponseObject, error)
+	// ListNotificationDeliveries List recent outbound notification delivery outcomes (admin only)
+	// (GET /api/v1/notifications/deliveries)
+	ListNotificationDeliveries(ctx context.Context, request ListNotificationDeliveriesRequestObject) (ListNotificationDeliveriesResponseObject, error)
 	// GetOverview Live summary of bot identity, runner pools, active heads, and queue counts
 	// (GET /api/v1/overview)
 	GetOverview(ctx context.Context, request GetOverviewRequestObject) (GetOverviewResponseObject, error)
@@ -9098,6 +9851,194 @@ func (sh *strictHandler) PreviewNaming(ctx *gin.Context) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(PreviewNamingResponseObject); ok {
 		if err := validResponse.VisitPreviewNamingResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListNotificationChannels operation middleware
+func (sh *strictHandler) ListNotificationChannels(ctx *gin.Context) {
+	var request ListNotificationChannelsRequestObject
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ListNotificationChannels(ctx, request.(ListNotificationChannelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListNotificationChannels")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListNotificationChannelsResponseObject); ok {
+		if err := validResponse.VisitListNotificationChannelsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateNotificationChannel operation middleware
+func (sh *strictHandler) CreateNotificationChannel(ctx *gin.Context) {
+	var request CreateNotificationChannelRequestObject
+
+	var body CreateNotificationChannelJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.CreateNotificationChannel(ctx, request.(CreateNotificationChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateNotificationChannel")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(CreateNotificationChannelResponseObject); ok {
+		if err := validResponse.VisitCreateNotificationChannelResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteNotificationChannel operation middleware
+func (sh *strictHandler) DeleteNotificationChannel(ctx *gin.Context, id ResourceID) {
+	var request DeleteNotificationChannelRequestObject
+
+	request.ID = id
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.DeleteNotificationChannel(ctx, request.(DeleteNotificationChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteNotificationChannel")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(DeleteNotificationChannelResponseObject); ok {
+		if err := validResponse.VisitDeleteNotificationChannelResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateNotificationChannel operation middleware
+func (sh *strictHandler) UpdateNotificationChannel(ctx *gin.Context, id ResourceID) {
+	var request UpdateNotificationChannelRequestObject
+
+	request.ID = id
+
+	var body UpdateNotificationChannelJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.UpdateNotificationChannel(ctx, request.(UpdateNotificationChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateNotificationChannel")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(UpdateNotificationChannelResponseObject); ok {
+		if err := validResponse.VisitUpdateNotificationChannelResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TestNotificationChannel operation middleware
+func (sh *strictHandler) TestNotificationChannel(ctx *gin.Context, id ResourceID) {
+	var request TestNotificationChannelRequestObject
+
+	request.ID = id
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.TestNotificationChannel(ctx, request.(TestNotificationChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TestNotificationChannel")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(TestNotificationChannelResponseObject); ok {
+		if err := validResponse.VisitTestNotificationChannelResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListNotificationDeliveries operation middleware
+func (sh *strictHandler) ListNotificationDeliveries(ctx *gin.Context, params ListNotificationDeliveriesParams) {
+	var request ListNotificationDeliveriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ListNotificationDeliveries(ctx, request.(ListNotificationDeliveriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListNotificationDeliveries")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListNotificationDeliveriesResponseObject); ok {
+		if err := validResponse.VisitListNotificationDeliveriesResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

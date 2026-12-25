@@ -55,8 +55,8 @@ func runPolicyGet(ctx context.Context, cli *railclient.Client, opts globalOpts, 
 		intVal(gp.CiQueueWaitTimeoutMin), boolVal(gp.CiEarlyFailFast), intVal(gp.CiFlakyRetryMax), intVal(gp.CiFlakyRetryMaxFailedJobs))
 	outf(stdout, "  runner_backpressure_enabled=%v runner_backpressure_waiting_threshold=%d\n",
 		boolVal(gp.RunnerBackpressureEnabled), intVal(gp.RunnerBackpressureWaitingThreshold))
-	outf(stdout, "  auto_ready_skip_failed_ci=%v pr_commands_enabled=%v bot_authors=%v author_priority_weights=%v\n",
-		boolVal(gp.AutoReadySkipFailedCi), boolValOrDefault(gp.PrCommandsEnabled, true), sliceVal(gp.BotAuthors), intMapVal(gp.AuthorPriorityWeights))
+	outf(stdout, "  auto_ready_skip_failed_ci=%v pr_commands_enabled=%v require_approvals=%v freeze_windows=%d bot_authors=%v author_priority_weights=%v\n",
+		boolVal(gp.AutoReadySkipFailedCi), boolValOrDefault(gp.PrCommandsEnabled, true), boolVal(gp.RequireApprovalsBeforeEnqueue), lenFreezeWindows(gp.FreezeWindows), sliceVal(gp.BotAuthors), intMapVal(gp.AuthorPriorityWeights))
 	outf(stdout, "  repo_allowlist=%v repo_denylist=%v\n", gp.RepoAllowlist, gp.RepoDenylist)
 	return nil
 }
@@ -89,7 +89,9 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	cancelMain := fs.String("cancel-superseded-main-ci", "", "true|false")
 	cancelQueued := fs.String("cancel-queued-pr-ci", "", "true|false")
 	prCommands := fs.String("pr-commands-enabled", "", "true|false")
+	requireApprovals := fs.String("require-approvals-before-enqueue", "", "true|false")
 	skipFailedCI := fs.String("auto-ready-skip-failed-ci", "", "true|false")
+	freezeWindowsJSON := fs.String("freeze-windows", "", "JSON array of freeze window objects")
 	authorWeights := fs.String("author-priority-weights", "", "Comma-separated author=weight pairs (0..1000; lower=higher priority)")
 	botAuthors := fs.String("bot-authors", "", "Comma-separated bot author logins (e.g. renovate[bot],dependabot[bot])")
 	ciQueueWait := fs.Int("ci-queue-wait-timeout-min", -1, "0..1440 (0 uses ci_timeout_min wall-clock)")
@@ -118,6 +120,7 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 		{"--cancel-superseded-main-ci", *cancelMain, &patch.CancelSupersededMainCI},
 		{"--cancel-queued-pr-ci", *cancelQueued, &patch.CancelQueuedPRCI},
 		{"--pr-commands-enabled", *prCommands, &patch.PRCommandsEnabled},
+		{"--require-approvals-before-enqueue", *requireApprovals, &patch.RequireApprovalsBeforeEnqueue},
 		{"--auto-ready-skip-failed-ci", *skipFailedCI, &patch.AutoReadySkipFailedCI},
 		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
@@ -143,6 +146,9 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	setCSVSlicePtr(&patch.BotAuthors, *botAuthors)
 	if err := setAuthorPriorityWeightsPtr(&patch.AuthorPriorityWeights, *authorWeights); err != nil {
 		return railclient.PolicyPatch{}, false, fmt.Errorf("--author-priority-weights: %w", err)
+	}
+	if err := setFreezeWindowsJSONPtr(&patch.FreezeWindows, *freezeWindowsJSON); err != nil {
+		return railclient.PolicyPatch{}, false, fmt.Errorf("--freeze-windows: %w", err)
 	}
 	return patch, *asJSON, nil
 }
@@ -276,7 +282,9 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	cancelMain := fs.String("cancel-superseded-main-ci", "", "true|false")
 	cancelQueued := fs.String("cancel-queued-pr-ci", "", "true|false")
 	prCommands := fs.String("pr-commands-enabled", "", "true|false")
+	requireApprovals := fs.String("require-approvals-before-enqueue", "", "true|false")
 	skipFailedCI := fs.String("auto-ready-skip-failed-ci", "", "true|false")
+	freezeWindowsJSON := fs.String("freeze-windows", "", "JSON array of freeze window objects")
 	authorWeights := fs.String("author-priority-weights", "", "Comma-separated author=weight pairs (0..1000; lower=higher priority)")
 	botAuthors := fs.String("bot-authors", "", "Comma-separated bot author logins")
 	mainWorkflows := fs.String("superseded-main-workflows", "", "Comma-separated workflow filenames")
@@ -298,8 +306,8 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	patch, jsonOut, err := buildPolicyRepoSetPatch(
 		paused, dryRun, enrollment, mergeMethod, updateStyle, deleteBranch, requiredChecks,
 		explicitChecks, onActivePush, ciTimeout, ciQueueWait, ciEarlyFailFast, ciFlakyMax,
-		ciFlakyMaxJobs, ciFlakyPatterns, cancelMain, cancelQueued, prCommands, skipFailedCI,
-		authorWeights, botAuthors, mainWorkflows, batchEnabled, batchMax, batchWait,
+		ciFlakyMaxJobs, ciFlakyPatterns, cancelMain, cancelQueued, prCommands, requireApprovals, skipFailedCI,
+		freezeWindowsJSON, authorWeights, botAuthors, mainWorkflows, batchEnabled, batchMax, batchWait,
 		batchFallback, batchStyle, specDepth, backpressureEnabled, backpressureThreshold, *asJSON,
 	)
 	return fs.Arg(0), patch, jsonOut, err
@@ -311,8 +319,8 @@ func buildPolicyRepoSetPatch(
 	ciTimeout, ciQueueWait *int,
 	ciEarlyFailFast *string,
 	ciFlakyMax, ciFlakyMaxJobs *int,
-	ciFlakyPatterns, cancelMain, cancelQueued, prCommands, skipFailedCI,
-	authorWeights, botAuthors, mainWorkflows, batchEnabled *string,
+	ciFlakyPatterns, cancelMain, cancelQueued, prCommands, requireApprovals, skipFailedCI,
+	freezeWindowsJSON, authorWeights, botAuthors, mainWorkflows, batchEnabled *string,
 	batchMax, batchWait *int,
 	batchFallback, batchStyle *string,
 	specDepth *int,
@@ -327,6 +335,7 @@ func buildPolicyRepoSetPatch(
 		{"--cancel-superseded-main-ci", *cancelMain, &patch.CancelSupersededMainCI},
 		{"--cancel-queued-pr-ci", *cancelQueued, &patch.CancelQueuedPRCI},
 		{"--pr-commands-enabled", *prCommands, &patch.PRCommandsEnabled},
+		{"--require-approvals-before-enqueue", *requireApprovals, &patch.RequireApprovalsBeforeEnqueue},
 		{"--auto-ready-skip-failed-ci", *skipFailedCI, &patch.AutoReadySkipFailedCI},
 		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
@@ -356,6 +365,9 @@ func buildPolicyRepoSetPatch(
 	setCSVSlicePtr(&patch.BotAuthors, *botAuthors)
 	if err := setAuthorPriorityWeightsPtr(&patch.AuthorPriorityWeights, *authorWeights); err != nil {
 		return railclient.RepoOverridePatch{}, false, fmt.Errorf("--author-priority-weights: %w", err)
+	}
+	if err := setFreezeWindowsJSONPtr(&patch.FreezeWindows, *freezeWindowsJSON); err != nil {
+		return railclient.RepoOverridePatch{}, false, fmt.Errorf("--freeze-windows: %w", err)
 	}
 	return patch, asJSON, nil
 }

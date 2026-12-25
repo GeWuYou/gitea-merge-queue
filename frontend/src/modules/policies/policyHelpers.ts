@@ -172,6 +172,8 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
 export function normalizeGlobalBaseline(syncedGlobal: GlobalPolicy) {
   return {
     ...syncedGlobal,
+    require_approvals_before_enqueue: Boolean(syncedGlobal.require_approvals_before_enqueue),
+    freeze_windows: syncedGlobal.freeze_windows ?? [],
     naming: normalizeNamingTemplates(syncedGlobal.naming),
     hold_labels: syncedGlobal.hold_labels ?? [],
     explicit_required_checks: syncedGlobal.explicit_required_checks ?? [],

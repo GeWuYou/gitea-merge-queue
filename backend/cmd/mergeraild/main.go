@@ -81,7 +81,7 @@ func main() {
 		rtBroker.Publish(realtime.TopicSettings, realtime.TopicOverview)
 	})
 
-	notifier := notify.NewWebhookNotifier(logger, nil)
+	notifier := notify.NewWebhookNotifier(logger, nil).WithStore(observedStore)
 	notifier.ApplySettings(settingsMgr.Current())
 	settingsMgr.OnChange(notifier.ApplySettings)
 	notifier.Start(ctx)

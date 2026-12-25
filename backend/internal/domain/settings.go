@@ -24,7 +24,50 @@ const (
 	NotifyEventWebhookSignatureError = "webhook_signature_error"
 	NotifyEventUpdateAvailable       = "update_available"
 	NotifyEventRunnerOffline         = "runner_offline"
+	NotifyEventQueuePaused           = "queue_paused"
+	NotifyEventQueueStuck            = "queue_stuck"
+	NotifyEventCITimeoutSpike        = "ci_timeout_spike"
+	NotifyEventStorageCapEnforced    = "storage_cap_enforced"
+	NotifyEventTokenReplayDetected   = "token_replay_detected" //nolint:gosec // G101: notification event name constant, not a credential
+	NotifyEventBreakGlassUsed        = "break_glass_used"
 )
+
+// AllNotifyEvents returns the complete canonical list of supported notification event names.
+func AllNotifyEvents() []string {
+	return []string{
+		NotifyEventPREjected,
+		NotifyEventBatchFallback,
+		NotifyEventWebhookSignatureError,
+		NotifyEventUpdateAvailable,
+		NotifyEventRunnerOffline,
+		NotifyEventQueuePaused,
+		NotifyEventQueueStuck,
+		NotifyEventCITimeoutSpike,
+		NotifyEventStorageCapEnforced,
+		NotifyEventTokenReplayDetected,
+		NotifyEventBreakGlassUsed,
+	}
+}
+
+// IsValidNotifyEvent reports whether event is a supported outbound notification event name.
+func IsValidNotifyEvent(event string) bool {
+	switch strings.ToLower(strings.TrimSpace(event)) {
+	case NotifyEventPREjected,
+		NotifyEventBatchFallback,
+		NotifyEventWebhookSignatureError,
+		NotifyEventUpdateAvailable,
+		NotifyEventRunnerOffline,
+		NotifyEventQueuePaused,
+		NotifyEventQueueStuck,
+		NotifyEventCITimeoutSpike,
+		NotifyEventStorageCapEnforced,
+		NotifyEventTokenReplayDetected,
+		NotifyEventBreakGlassUsed:
+		return true
+	default:
+		return false
+	}
+}
 
 // Token TTL validation bounds shared between static config and dynamic system settings.
 const (
@@ -201,9 +244,7 @@ func validateNotifySettings(norm SystemSettings) error {
 		}
 	}
 	for _, ev := range norm.NotifyEvents {
-		switch ev {
-		case NotifyEventPREjected, NotifyEventBatchFallback, NotifyEventWebhookSignatureError, NotifyEventUpdateAvailable, NotifyEventRunnerOffline:
-		default:
+		if !IsValidNotifyEvent(ev) {
 			return fmt.Errorf("%w: unsupported notify_events value %q", ErrInvalidPolicy, ev)
 		}
 	}

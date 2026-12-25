@@ -172,6 +172,16 @@ type Store interface {
 	GetSystemSettings(ctx context.Context) (*domain.SystemSettingsRecord, error)
 	UpsertSystemSettings(ctx context.Context, settings domain.SystemSettings, expectedVersion int) (domain.SystemSettingsRecord, error)
 
+	// Multi-channel notifications & outbound delivery ledger
+	ListNotificationChannels(ctx context.Context) ([]domain.NotificationChannel, error)
+	GetNotificationChannel(ctx context.Context, id string) (*domain.NotificationChannel, error)
+	CreateNotificationChannel(ctx context.Context, ch domain.NotificationChannel) (domain.NotificationChannel, error)
+	UpdateNotificationChannel(ctx context.Context, ch domain.NotificationChannel) (domain.NotificationChannel, error)
+	DeleteNotificationChannel(ctx context.Context, id string) error
+	AppendNotificationDelivery(ctx context.Context, d domain.NotificationDelivery) error
+	ListNotificationDeliveries(ctx context.Context, filter domain.NotificationDeliveryFilter) ([]domain.NotificationDelivery, int, error)
+	PruneNotificationDeliveries(ctx context.Context, before time.Time) error
+
 	// WebAuthn / Passkey credentials
 	CreatePasskey(ctx context.Context, pk domain.PasskeyCredential) (domain.PasskeyCredential, error)
 	GetPasskeyByCredentialID(ctx context.Context, credentialID string) (*domain.PasskeyCredential, error)

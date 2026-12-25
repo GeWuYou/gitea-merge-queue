@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/policy"
@@ -29,15 +30,28 @@ type SerialPoolStrategy struct{}
 func (SerialPoolStrategy) Name() string { return "serial-pool" }
 
 // SelectNext picks the highest-priority queued PR on any base branch that currently has no active head.
-func (SerialPoolStrategy) SelectNext(
+func (s SerialPoolStrategy) SelectNext(
 	eff domain.EffectivePolicy,
 	repoItems []domain.QueueItem,
+) ScheduleDecision {
+	return s.SelectNextAt(eff, repoItems, time.Now().UTC())
+}
+
+// SelectNextAt evaluates SelectNext at an explicit timestamp (enforcing merge freeze windows).
+func (SerialPoolStrategy) SelectNextAt(
+	eff domain.EffectivePolicy,
+	repoItems []domain.QueueItem,
+	now time.Time,
 ) ScheduleDecision {
 	if !eff.Enabled {
 		return ScheduleDecision{Reason: "global queue disabled"}
 	}
 	if eff.Paused {
 		return ScheduleDecision{Reason: "repository paused"}
+	}
+	fw, frozen := eff.ActiveFreezeWindow(now)
+	if frozen && !fw.AllowUrgentBypass {
+		return ScheduleDecision{Reason: freezeBlockReason(fw)}
 	}
 
 	// Track base branches that already have an active head in this repository.
@@ -57,9 +71,15 @@ func (SerialPoolStrategy) SelectNext(
 		if activeBase[it.BaseBranch] {
 			continue
 		}
+		if frozen && !isUrgentFreezeBypass(fw, it) {
+			continue
+		}
 		candidates = append(candidates, it)
 	}
 	if len(candidates) == 0 {
+		if frozen {
+			return ScheduleDecision{Reason: freezeBlockReason(fw)}
+		}
 		return ScheduleDecision{Reason: "no eligible queued items"}
 	}
 	sort.Slice(candidates, func(i, j int) bool {
@@ -67,6 +87,17 @@ func (SerialPoolStrategy) SelectNext(
 	})
 	chosen := candidates[0]
 	return ScheduleDecision{Promote: &chosen}
+}
+
+type timedSchedulingStrategy interface {
+	SelectNextAt(eff domain.EffectivePolicy, repoItems []domain.QueueItem, now time.Time) ScheduleDecision
+}
+
+func (e *Engine) selectNext(eff domain.EffectivePolicy, repoItems []domain.QueueItem) ScheduleDecision {
+	if timed, ok := e.strategy.(timedSchedulingStrategy); ok {
+		return timed.SelectNextAt(eff, repoItems, e.now())
+	}
+	return e.strategy.SelectNext(eff, repoItems)
 }
 
 // reserveRunnerSlot serializes admission across repositories in this engine.

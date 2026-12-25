@@ -295,6 +295,7 @@ func (s *Server) RefreshCLIAuth(ctx context.Context, request generated.RefreshCL
 			if isErr(err, domain.ErrTokenReused) {
 				code = "token_reused"
 				msg = "CLI refresh token replay detected; session family revoked"
+				s.notifyTokenReplay("cli", msg, ip)
 			}
 			return generated.RefreshCLIAuth401JSONResponse(buildErrorResponse(reqCtx, code, msg)), nil
 		}

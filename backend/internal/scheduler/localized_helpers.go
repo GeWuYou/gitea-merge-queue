@@ -22,6 +22,9 @@ func (e *Engine) transitionLocalized(
 	item.UpdatedAt = now
 	if next.IsTerminal() {
 		item.CompletedAt = now
+		if next == domain.StateMerged {
+			e.invalidateETACache(item.RepoFullName)
+		}
 	}
 	if err := e.store.UpdateQueueItem(ctx, *item); err != nil {
 		e.logger.Error("update queue item transition failed", "repo", item.RepoFullName, "pr", item.PRNumber, "next", next, "error", err)

@@ -75,6 +75,8 @@ describe('SettingsPage admin workspace', () => {
       can_apply: false,
       active_heads: 0,
     })
+    vi.spyOn(api, 'listNotificationChannels').mockResolvedValue({ channels: [] })
+    vi.spyOn(api, 'listNotificationDeliveries').mockResolvedValue({ deliveries: [], total: 0 })
   })
 
   afterEach(() => {

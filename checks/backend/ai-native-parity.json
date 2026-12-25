@@ -17,6 +17,10 @@
       "cli": "tokens create",
       "mcp": "mq_create_token"
     },
+    "createNotificationChannel": {
+      "cli": "notify channels create",
+      "mcp": "mq_create_notify_channel"
+    },
     "createRole": {
       "cli": "roles create",
       "mcp": "mq_create_role"
@@ -28,6 +32,10 @@
     "createUser": {
       "cli": "users create",
       "mcp": "mq_create_user"
+    },
+    "deleteNotificationChannel": {
+      "cli": "notify channels delete",
+      "mcp": "mq_delete_notify_channel"
     },
     "deletePasskey": {
       "cli": "passkeys delete",
@@ -124,6 +132,14 @@
     "listEvents": {
       "cli": "events",
       "mcp": "mq_list_events"
+    },
+    "listNotificationChannels": {
+      "cli": "notify channels list",
+      "mcp": "mq_list_notify_channels"
+    },
+    "listNotificationDeliveries": {
+      "cli": "notify deliveries",
+      "mcp": "mq_list_notify_deliveries"
     },
     "listPasskeys": {
       "cli": "passkeys list",
@@ -229,6 +245,10 @@
       "cli": "repos sync-labels",
       "mcp": "mq_operate_queue"
     },
+    "testNotificationChannel": {
+      "cli": "notify channels test",
+      "mcp": "mq_test_notify_channel"
+    },
     "unlinkRepo": {
       "cli": "repos unlink",
       "mcp": "mq_unlink_repo"
@@ -240,6 +260,10 @@
     "updateNaming": {
       "cli": "naming set",
       "mcp": "mq_set_naming"
+    },
+    "updateNotificationChannel": {
+      "cli": "notify channels update",
+      "mcp": "mq_update_notify_channel"
     },
     "updateRole": {
       "cli": "roles update",

@@ -53,6 +53,9 @@ const SECURITY_AUDIT_ACTION_META = {
   'system.settings_updated': { category: 'system', tone: 'info' },
   'system.backup_created': { category: 'system', tone: 'success' },
   'system.update_applied': { category: 'system', tone: 'warning' },
+  'system.notify_channel_created': { category: 'system', tone: 'success' },
+  'system.notify_channel_updated': { category: 'system', tone: 'info' },
+  'system.notify_channel_deleted': { category: 'system', tone: 'warning' },
 } as const satisfies Record<string, { category: SecurityAuditCategory; tone: AuditTone }>
 
 export type SecurityAuditAction = keyof typeof SECURITY_AUDIT_ACTION_META
