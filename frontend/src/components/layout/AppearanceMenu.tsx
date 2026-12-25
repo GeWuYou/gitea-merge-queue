@@ -1,11 +1,11 @@
 import { Check, Moon, Palette, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/components/ui/controls'
+import { Popover, PopoverContent, PopoverTrigger, Switch, Tooltip } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore, type AccentPreset } from '@/stores/uiStore'
 
-const ACCENT_SWATCHES: readonly { id: AccentPreset; swatchToken: string }[] = [
+export const ACCENT_SWATCHES: readonly { id: AccentPreset; swatchToken: string }[] = [
   { id: 'cobalt', swatchToken: 'var(--app-swatch-cobalt)' },
   { id: 'sakura', swatchToken: 'var(--app-swatch-sakura)' },
   { id: 'astral', swatchToken: 'var(--app-swatch-astral)' },
@@ -15,10 +15,11 @@ const ACCENT_SWATCHES: readonly { id: AccentPreset; swatchToken: string }[] = [
 export interface AppearanceMenuProps {
   triggerClassName?: string
   align?: 'start' | 'center' | 'end'
+  showWorkspaceOptions?: boolean
 }
 
-export function AppearanceMenu({ triggerClassName, align = 'end' }: AppearanceMenuProps) {
-  const { theme, setTheme, accent, setAccent, locale } = useUIStore()
+export function AppearanceMenu({ triggerClassName, align = 'end', showWorkspaceOptions = false }: AppearanceMenuProps) {
+  const { theme, setTheme, accent, setAccent, locale, pageTabsEnabled, setPageTabsEnabled } = useUIStore()
   const t = getMessages(locale)
 
   return (
@@ -97,6 +98,26 @@ export function AppearanceMenu({ triggerClassName, align = 'end' }: AppearanceMe
             })}
           </div>
         </div>
+
+        {showWorkspaceOptions && (
+          <div className="space-y-2.5 pt-3 border-t border-[var(--app-border)]">
+            <div className="text-xs font-medium text-[var(--app-fg-muted)]">{t.appearance.workspace}</div>
+            <div className="flex items-start justify-between gap-3">
+              <label htmlFor="appearance-page-tabs-switch" className="min-w-0 flex-1 space-y-0.5 cursor-pointer">
+                <span className="block text-xs font-medium text-[var(--app-fg)] leading-snug">
+                  {t.appearance.pageTabs}
+                </span>
+                <span className="block text-[11px] text-[var(--app-fg-muted)] leading-snug">
+                  {t.appearance.pageTabsDesc}
+                </span>
+                <span className="block text-[10px] text-[var(--app-fg-faint)] leading-snug pt-0.5">
+                  {t.appearance.pageTabsDesktopHint}
+                </span>
+              </label>
+              <Switch id="appearance-page-tabs-switch" checked={pageTabsEnabled} onCheckedChange={setPageTabsEnabled} />
+            </div>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   )

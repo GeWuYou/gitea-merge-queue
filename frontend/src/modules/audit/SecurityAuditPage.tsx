@@ -300,7 +300,7 @@ export function SecurityAuditPage() {
 
   if (authResolved && !isAdmin) {
     return (
-      <div className="space-y-6" data-testid="security-audit-access-denied">
+      <div className="space-y-4 sm:space-y-6" data-testid="security-audit-access-denied">
         <PageHeader title={t.audit.title} description={t.audit.subtitle} />
         <DomainCard title={t.audit.accessDeniedTitle} description={t.audit.accessDeniedDesc} icon={Lock}>
           <EmptyState icon={Lock} title={t.audit.accessDeniedTitle} description={t.audit.accessDeniedDesc} />
@@ -310,7 +310,7 @@ export function SecurityAuditPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <PageHeader
         title={t.audit.title}
         description={t.audit.subtitle}
@@ -324,7 +324,7 @@ export function SecurityAuditPage() {
             onSearchChange={(val) => updateParams({ q: val, page: null })}
             searchPlaceholder={t.audit.searchPlaceholder}
             filters={
-              <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2.5 w-full lg:w-auto min-w-0">
                 <AppSelect
                   layout="compact"
                   value={categoryFilter}
@@ -346,9 +346,9 @@ export function SecurityAuditPage() {
                   ariaLabel={t.audit.filterResult}
                   options={resultOptions}
                 />
-              </>
+              </div>
             }
-            trailing={<AppTableColumnSettings controller={columnSettings} />}
+            trailing={<AppTableColumnSettings controller={columnSettings} hideBelow="lg" />}
             appliedFilters={appliedFilters}
             onResetAll={() => updateParams({ q: null, category: null, action: null, result: null, page: null })}
           />

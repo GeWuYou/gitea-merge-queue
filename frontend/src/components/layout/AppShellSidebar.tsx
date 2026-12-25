@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
-import { NavLink } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import {
+  ArrowUpCircle,
   FolderGit2,
   GitMerge,
   KeyRound,
@@ -11,6 +12,7 @@ import {
   Sliders,
 } from 'lucide-react'
 import type { ConsoleRouteId } from '@/app/routeManifest'
+import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
 import { AppScrollArea, Tooltip } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
@@ -46,12 +48,14 @@ export function AppShellNav({
   collapsed,
   ariaLabel,
   onNavigate,
+  itemHeightClass = 'h-10',
 }: {
   navGroups: readonly ShellNavGroup[]
   pathname: string
   collapsed: boolean
   ariaLabel: string
   onNavigate?: () => void
+  itemHeightClass?: string
 }) {
   return (
     <AppScrollArea className="flex-1 min-h-0">
@@ -74,10 +78,11 @@ export function AppShellNav({
                     to={item.to}
                     end={item.end}
                     onClick={onNavigate}
+                    aria-label={collapsed ? item.label : undefined}
                     data-active={isActive ? 'true' : 'false'}
                     className={cn(
                       'app-rail-indicator relative flex items-center rounded-xl text-sm font-medium transition-colors',
-                      collapsed ? 'justify-center h-11 w-11 mx-auto' : 'gap-3 px-3.5 h-10',
+                      collapsed ? 'justify-center h-11 w-11 mx-auto' : cn('gap-3 px-3.5', itemHeightClass),
                       !isActive &&
                         'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)]',
                     )}
@@ -150,6 +155,85 @@ export function AppShellBotCard({
         )}
         {footerRight}
       </div>
+    </div>
+  )
+}
+
+export function AppShellSidebarBrand({
+  collapsed,
+  brand,
+  dashboardLabel,
+  displayVersion,
+  hasUpdate,
+  latestTag,
+  updateTitle,
+  checkNowLabel,
+  onOpenUpdateModal,
+}: {
+  collapsed: boolean
+  brand: string
+  dashboardLabel: string
+  displayVersion: string
+  hasUpdate: boolean
+  latestTag?: string
+  updateTitle: string
+  checkNowLabel: string
+  onOpenUpdateModal: () => void
+}) {
+  return (
+    <div
+      className={cn(
+        'h-16 border-b border-[var(--app-border)] flex items-center shrink-0',
+        collapsed ? 'justify-center px-2' : 'px-4 gap-3',
+      )}
+    >
+      {collapsed ? (
+        <Tooltip content={`${brand} · ${dashboardLabel}`}>
+          <Link
+            to="/"
+            aria-label={`${brand} - ${dashboardLabel}`}
+            className="group relative flex items-center justify-center rounded-xl p-1.5 hover:bg-[var(--app-surface-muted)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+          >
+            <BrandMark className="h-9 w-9 rounded-[10px] shadow-2xs group-hover:scale-[1.04] transition-transform" />
+          </Link>
+        </Tooltip>
+      ) : (
+        <div className="flex items-center gap-3 w-full min-w-0">
+          <Link
+            to="/"
+            aria-label={`${brand} - ${dashboardLabel}`}
+            className="group relative h-9 w-9 shrink-0 rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+          >
+            <BrandMark className="h-9 w-9 rounded-[10px] shadow-2xs group-hover:scale-[1.04] transition-transform" />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <Link
+              to="/"
+              className="flex items-center min-h-6 text-sm font-semibold tracking-tight text-[var(--app-fg)] hover:text-[var(--app-primary-text)] truncate leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
+            >
+              {brand}
+            </Link>
+            <button
+              type="button"
+              onClick={onOpenUpdateModal}
+              aria-label={updateTitle}
+              className="inline-flex items-center gap-1.5 min-h-6 max-w-full rounded-md px-1 -ml-1 text-left hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+            >
+              <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">{displayVersion}</span>
+              {hasUpdate ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-[10px] font-semibold">
+                  <ArrowUpCircle className="h-2.5 w-2.5" />
+                  {latestTag}
+                </span>
+              ) : (
+                <span className="text-[10px] text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] transition-colors">
+                  · {checkNowLabel}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -18,34 +18,18 @@ import {
 } from '@/components/ui/controls'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { PRESET_SCOPE_LISTS, type CapabilityKey } from './rbacCatalog'
 import { TokenCreatedRevealPanel } from './TokenCreatedRevealPanel'
 
 type ScopePreset = 'all' | 'metrics' | 'readonly' | 'ai_operator' | 'ai_tuner'
 type ExpiryChoice = '30' | '90' | '180' | '365' | '0' | 'custom'
 
-const SCOPE_PRESET_MAP: Record<ScopePreset, string[]> = {
+const SCOPE_PRESET_MAP: Record<ScopePreset, readonly CapabilityKey[]> = {
   all: [],
-  metrics: ['metrics.read'],
-  readonly: ['dashboard.read', 'queues.read', 'repos.read', 'policies.read', 'events.read'],
-  ai_operator: [
-    'dashboard.read',
-    'queues.read',
-    'queues.operate',
-    'repos.read',
-    'repos.write',
-    'policies.read',
-    'events.read',
-  ],
-  ai_tuner: [
-    'dashboard.read',
-    'queues.read',
-    'queues.operate',
-    'repos.read',
-    'repos.write',
-    'policies.read',
-    'policies.write',
-    'events.read',
-  ],
+  metrics: PRESET_SCOPE_LISTS.metrics,
+  readonly: PRESET_SCOPE_LISTS.readonly,
+  ai_operator: PRESET_SCOPE_LISTS.operator,
+  ai_tuner: PRESET_SCOPE_LISTS.tuner,
 }
 
 const EXPIRY_PRESET_DAYS: readonly ('30' | '90' | '180' | '365')[] = ['30', '90', '180', '365']
@@ -79,7 +63,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
 
   const createTokenMut = useMutation({
     mutationFn: () => {
-      const scopes = SCOPE_PRESET_MAP[scopePreset] ?? []
+      const scopes = [...(SCOPE_PRESET_MAP[scopePreset] ?? [])]
       return api.createAPIToken({
         name: tokenName.trim(),
         role: tokenRole,

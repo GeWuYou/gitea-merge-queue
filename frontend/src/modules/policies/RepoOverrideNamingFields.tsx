@@ -45,7 +45,7 @@ export function RepoOverrideNamingFields({
   }
 
   return (
-    <div className="sm:col-span-2 lg:col-span-6 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/20 p-3.5 space-y-3 min-w-0">
+    <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/20 p-3.5 space-y-3 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Tag className="h-4 w-4 text-[var(--app-primary)] shrink-0" />

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-20",
+  "updated_at": "2026-12-26",
   "assets": [
     {
       "name": "AppDataTable",
@@ -176,6 +176,78 @@
         "frontend/src/components/charts/useChartPalette.ts"
       ],
       "related_assets": [
+        "tokens.css"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "SettingSwitchList",
+      "type": "frontend-component",
+      "path": "frontend/src/components/ui/SettingSwitchList.tsx",
+      "owner": "frontend",
+      "purpose": "Structured list of accessible boolean setting rows pairing labels, descriptions, optional badges, and Radix Switch controls with 44px touch targets.",
+      "use_when": [
+        "Rendering grouped boolean toggles on policy, configuration, or system settings forms"
+      ],
+      "do_not_use_when": [
+        "Rendering inline table cell status switches or multi-select capability checkboxes (use Switch or AppCheckbox)"
+      ],
+      "examples": [
+        "frontend/src/modules/policies/GlobalPolicyTab.tsx",
+        "frontend/src/modules/policies/BatchPolicySection.tsx"
+      ],
+      "related_assets": [
+        "StickyFormSaveBar",
+        "tokens.css"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "StickyFormSaveBar",
+      "type": "frontend-component",
+      "path": "frontend/src/components/ui/StickyFormSaveBar.tsx",
+      "owner": "frontend",
+      "purpose": "Dirty-state sticky footer action bar with version badge, status indicator, Reset, and Save actions aligned to safe-area insets.",
+      "use_when": [
+        "Providing unsaved-change feedback and save/reset actions on long scrollable policy or settings forms"
+      ],
+      "do_not_use_when": [
+        "Submitting short modal dialogs that already use DialogFooter"
+      ],
+      "examples": [
+        "frontend/src/modules/policies/GlobalPolicyTab.tsx",
+        "frontend/src/modules/settings/SettingsPage.tsx"
+      ],
+      "related_assets": [
+        "SettingSwitchList",
+        "tokens.css"
+      ],
+      "validation_commands": [
+        "just check-frontend"
+      ]
+    },
+    {
+      "name": "WorkspaceTabBar",
+      "type": "frontend-component",
+      "path": "frontend/src/components/layout/WorkspaceTabBar.tsx",
+      "owner": "frontend",
+      "purpose": "Desktop-only multi-page workspace tab strip with pinned Dashboard tab, keyboard shortcuts (Alt+1..8, Alt+Shift+W), overflow close menu, and Personalization toggle.",
+      "use_when": [
+        "Mounting persistent multi-route tab navigation inside AppShell on desktop viewports (>= 1024px)"
+      ],
+      "do_not_use_when": [
+        "Switching in-page sub-views inside a single module (use Radix Tabs / TabsList)"
+      ],
+      "examples": [
+        "frontend/src/components/layout/AppShell.tsx",
+        "frontend/src/components/layout/WorkspaceTabBar.test.tsx"
+      ],
+      "related_assets": [
+        "AppScrollArea",
         "tokens.css"
       ],
       "validation_commands": [

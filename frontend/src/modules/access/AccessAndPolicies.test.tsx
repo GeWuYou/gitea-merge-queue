@@ -660,4 +660,165 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
       )
     })
   })
+
+  it('supports interactive role-filter cards with custom roles and live RolePermissionsDialog CRUD', async () => {
+    vi.spyOn(api, 'listUsers').mockResolvedValue({
+      users: [
+        {
+          id: '0195b4e2-3d9a-7000-8000-000000000001',
+          username: 'admin',
+          display_name: 'Admin User',
+          role: 'admin',
+          source: 'gitea_oauth',
+          disabled: false,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: '0195b4e2-3d9a-7000-8000-000000000002',
+          username: 'alice',
+          display_name: 'Alice Viewer',
+          role: 'viewer',
+          source: 'gitea_oauth',
+          disabled: false,
+          created_at: '2026-01-02T00:00:00Z',
+        },
+      ],
+    })
+    vi.spyOn(api, 'listAuthSessions').mockResolvedValue({ sessions: [] })
+    vi.spyOn(api, 'listPasskeys').mockResolvedValue({ passkeys: [] })
+    vi.spyOn(api, 'listAPITokens').mockResolvedValue({ tokens: [] })
+    vi.spyOn(api, 'fetchPermissions').mockResolvedValue({
+      permissions: [
+        { key: 'dashboard.read', domain: 'dashboard', description: 'Read dashboard', is_destructive: false },
+        { key: 'queues.operate', domain: 'queues', description: 'Operate queues', is_destructive: true },
+        { key: 'users.manage', domain: 'access', description: 'Manage users', is_destructive: true },
+      ],
+    })
+    vi.spyOn(api, 'fetchRoles').mockResolvedValue({
+      roles: [
+        {
+          id: '01900000-0000-7000-8000-000000000001',
+          slug: 'viewer',
+          name: 'Viewer',
+          description: 'Read only',
+          is_system: true,
+          rank: 1,
+          permissions: ['dashboard.read'],
+          user_count: 1,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: '01900000-0000-7000-8000-000000000003',
+          slug: 'admin',
+          name: 'Admin',
+          description: 'Full control',
+          is_system: true,
+          rank: 3,
+          permissions: ['dashboard.read', 'queues.operate', 'users.manage'],
+          user_count: 1,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: '01900000-0000-7000-8000-000000000099',
+          slug: 'release-mgr',
+          name: 'Release Manager',
+          description: 'Manages releases',
+          is_system: false,
+          rank: 2,
+          permissions: ['dashboard.read', 'queues.operate'],
+          user_count: 0,
+          created_at: '2026-01-05T00:00:00Z',
+          updated_at: '2026-01-05T00:00:00Z',
+        },
+      ],
+    })
+    const createRoleSpy = vi.spyOn(api, 'createRole').mockResolvedValue({
+      id: '01900000-0000-7000-8000-000000000100',
+      slug: 'auditor',
+      name: 'Auditor',
+      description: 'Audit observer',
+      is_system: false,
+      rank: 1,
+      permissions: ['dashboard.read'],
+      user_count: 0,
+      created_at: '2026-01-06T00:00:00Z',
+      updated_at: '2026-01-06T00:00:00Z',
+    })
+    const deleteRoleSpy = vi.spyOn(api, 'deleteRole').mockResolvedValue({ ok: true, message: 'role deleted' })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/access']}>
+        <QueryClientProvider client={client}>
+          <AccessControlPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    // Interactive role cards show live user_count and custom role once roles & users load
+    const customCard = await screen.findByTestId('role-filter-card-release-mgr')
+    expect(customCard).toHaveTextContent('Release Manager')
+    const viewerCard = screen.getByTestId('role-filter-card-viewer')
+    await waitFor(() => {
+      expect(viewerCard).toHaveTextContent('1 members')
+      expect(screen.getAllByText('alice').length).toBeGreaterThan(0)
+      expect(screen.getAllByText('admin').length).toBeGreaterThan(0)
+    })
+
+    // Click viewer card -> filters down to viewer users only
+    fireEvent.click(viewerCard)
+    await waitFor(() => {
+      expect(viewerCard).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getAllByText('alice').length).toBeGreaterThan(0)
+      expect(screen.queryByText('Admin User')).not.toBeInTheDocument()
+    })
+
+    // Click viewer card again -> resets filter to all users
+    fireEvent.click(viewerCard)
+    await waitFor(() => {
+      expect(viewerCard).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.getAllByText('Admin User').length).toBeGreaterThan(0)
+    })
+
+    // Open RolePermissionsDialog from PageHeader action button
+    fireEvent.click(screen.getByTestId('open-role-matrix-btn'))
+    const dialog = await screen.findByTestId('role-permissions-dialog')
+    expect(dialog).toBeInTheDocument()
+    expect(await screen.findByTestId('matrix-role-col-release-mgr')).toHaveTextContent('Release Manager')
+    expect(dialog).toHaveTextContent('dashboard.read')
+    expect(dialog).toHaveTextContent('users.manage')
+
+    // System admin protection: slug input disabled & users.manage checkbox locked
+    fireEvent.click(screen.getByTestId('edit-role-btn-admin'))
+    expect(await screen.findByTestId('role-editor-form')).toBeInTheDocument()
+    expect(screen.getByLabelText('Role Slug')).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'users.manage' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Matrix' }))
+
+    // Create custom role
+    fireEvent.click(await screen.findByTestId('create-role-btn'))
+    fireEvent.change(screen.getByLabelText('Role Slug'), { target: { value: 'auditor' } })
+    fireEvent.change(screen.getByLabelText('Display Name'), { target: { value: 'Auditor' } })
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Audit observer' } })
+    fireEvent.click(screen.getByTestId('role-editor-submit'))
+
+    await waitFor(() => {
+      expect(createRoleSpy).toHaveBeenCalledWith({
+        slug: 'auditor',
+        name: 'Auditor',
+        description: 'Audit observer',
+        permissions: ['dashboard.read'],
+      })
+    })
+
+    // Edit & delete custom role
+    fireEvent.click(await screen.findByTestId('edit-role-btn-release-mgr'))
+    fireEvent.click(await screen.findByTestId('role-delete-trigger'))
+    fireEvent.click(screen.getByTestId('role-delete-confirm'))
+    await waitFor(() => {
+      expect(deleteRoleSpy).toHaveBeenCalledWith('01900000-0000-7000-8000-000000000099')
+    })
+  })
 })

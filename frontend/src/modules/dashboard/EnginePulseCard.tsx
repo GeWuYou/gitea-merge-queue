@@ -94,7 +94,7 @@ export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: Engi
             <Button
               size="sm"
               variant={globalEnabled ? 'outline' : 'default'}
-              className="h-7 px-2.5 text-xs"
+              className="h-9 px-2.5 text-xs"
               onClick={() => setConfirmToggleOpen(true)}
             >
               {globalEnabled ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}

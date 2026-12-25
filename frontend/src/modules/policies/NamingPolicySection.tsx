@@ -138,9 +138,9 @@ export function NamingPolicySection({ form, canWritePolicies, t, locale, onChang
                   type="button"
                   aria-label={t.policies.namingPresetCompareAria}
                   data-testid="naming-preset-help"
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] hover:bg-[var(--app-surface-muted)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                  className="inline-flex h-8 w-8 -my-1.5 items-center justify-center rounded-full text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] hover:bg-[var(--app-surface-muted)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                 >
-                  <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <HelpCircle className="h-4 w-4" aria-hidden="true" />
                 </button>
               }
               content={
@@ -239,7 +239,7 @@ export function NamingPolicySection({ form, canWritePolicies, t, locale, onChang
         >
           <div className="space-y-2">
             <div className="text-xs font-semibold text-[var(--app-fg)]">{t.policies.namingRegistryPrefixes}</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 @md/card:grid-cols-2 @3xl/card:grid-cols-3 gap-2.5">
               {catalog.refs.map((r) => (
                 <div
                   key={r.prefix}

@@ -112,6 +112,7 @@ export function SettingsDiagnosticsSection({
       <DomainCard
         title={t.settings.diagnostics.probeTitle}
         description={t.settings.diagnostics.probeDesc}
+        contentClassName={probeResult ? undefined : 'hidden'}
         actions={
           <Button type="button" size="sm" variant="outline" disabled={probePending} onClick={onProbe}>
             <Activity className="h-3.5 w-3.5" />

@@ -118,9 +118,11 @@ export function EjectionBreakdownCard({ reasons, selectedRepo, isLoading }: Ejec
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
-          <EChart option={option} height={176} ariaLabel={t.dashboard.ejectionTitle} onPointClick={drillToEvents} />
-          <ul className="space-y-2 m-0 p-0 list-none">
+        <div className="grid grid-cols-1 @lg/card:grid-cols-[200px_1fr] @lg/card:items-center @4xl/card:grid-cols-1 gap-4">
+          <div className="min-w-0">
+            <EChart option={option} height={176} ariaLabel={t.dashboard.ejectionTitle} onPointClick={drillToEvents} />
+          </div>
+          <ul className="space-y-2 m-0 p-0 list-none min-w-0">
             {enriched.map((item) => (
               <li key={item.category}>
                 <button

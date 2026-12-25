@@ -1,7 +1,8 @@
 import { Layers } from 'lucide-react'
 import type { GlobalPolicy } from '@/api/client'
 import { DomainCard } from '@/components/ui/card'
-import { AppSelect, Input, Label, Switch } from '@/components/ui/controls'
+import { AppSelect, Input, Label } from '@/components/ui/controls'
+import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
 import type { getMessages } from '@/locales'
 
 interface BatchPolicySectionProps {
@@ -15,19 +16,19 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
   return (
     <DomainCard title={t.policies.sectionBatch} icon={Layers}>
       <div className="space-y-4">
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
-          <div className="min-w-0 space-y-1">
-            <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.batchEnabled}</div>
-            <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.batchEnabledHint}</p>
-          </div>
-          <Switch
-            checked={Boolean(form.batch_enabled)}
-            disabled={!canWritePolicies}
-            aria-label={t.policies.batchEnabled}
-            onCheckedChange={(v) => onChange({ ...form, batch_enabled: v })}
-          />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 min-w-0">
+        <SettingSwitchList
+          items={[
+            {
+              id: 'policy-batch-enabled',
+              label: t.policies.batchEnabled,
+              description: t.policies.batchEnabledHint,
+              checked: Boolean(form.batch_enabled),
+              disabled: !canWritePolicies,
+              onCheckedChange: (v) => onChange({ ...form, batch_enabled: v }),
+            },
+          ]}
+        />
+        <div className="grid grid-cols-1 @md/card:grid-cols-2 @3xl/card:grid-cols-3 @5xl/card:grid-cols-5 gap-4 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="policy-batch-max-size">{t.policies.batchMaxSize}</Label>
             <Input

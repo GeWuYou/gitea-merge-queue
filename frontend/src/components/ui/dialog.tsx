@@ -14,6 +14,7 @@ export const DialogClose = DialogPrimitive.Close
 export interface DialogContentProps extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   showClose?: boolean
   motion?: 'dialog' | 'drawer-left'
+  mobileSheet?: boolean
 }
 
 export function DialogContent({
@@ -21,23 +22,30 @@ export function DialogContent({
   children,
   showClose = true,
   motion = 'dialog',
+  mobileSheet = true,
   ...props
 }: DialogContentProps) {
   const locale = useUIStore((s) => s.locale)
   const closeLabel = getMessages(locale).status.close
+
+  const isDrawer = motion === 'drawer-left'
 
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--app-scrim)] backdrop-blur-xs app-overlay-backdrop" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 flex flex-col w-[min(92vw,34rem)] max-h-[88dvh] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface-raised)] text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] focus:outline-none',
-          motion === 'drawer-left' ? 'app-drawer-motion-left' : 'app-dialog-motion',
+          'fixed z-50 flex flex-col overflow-hidden border border-[var(--app-border)] bg-[var(--app-surface-raised)] text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] focus:outline-none',
+          isDrawer
+            ? 'left-0 top-0 bottom-0 max-h-none rounded-none rounded-r-2xl app-drawer-motion-left'
+            : mobileSheet
+              ? 'inset-x-0 bottom-0 top-auto translate-x-0 translate-y-0 w-full max-w-none rounded-t-2xl rounded-b-none max-h-[90dvh] pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-[min(92vw,34rem)] sm:max-h-[88dvh] sm:rounded-2xl sm:pb-0 app-dialog-motion'
+              : 'left-1/2 top-1/2 w-[min(92vw,34rem)] max-h-[88dvh] -translate-x-1/2 -translate-y-1/2 rounded-2xl app-dialog-motion',
           className,
         )}
         {...props}
       >
-        {motion === 'drawer-left' ? (
+        {isDrawer ? (
           children
         ) : (
           <AppScrollArea className="flex-1 min-h-0" viewportClassName="p-4 sm:p-6">
@@ -47,7 +55,7 @@ export function DialogContent({
         {showClose && (
           <DialogPrimitive.Close
             aria-label={closeLabel}
-            className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--app-fg-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors"
+            className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--app-fg-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors"
           >
             <X className="h-4 w-4" />
           </DialogPrimitive.Close>
@@ -58,7 +66,7 @@ export function DialogContent({
 }
 
 export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('space-y-1.5 pr-8', className)} {...props} />
+  return <div className={cn('space-y-1.5 pr-10', className)} {...props} />
 }
 
 export function DialogTitle({ className, ...props }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>) {
@@ -111,7 +119,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(92vw,28rem)]">
+      <DialogContent mobileSheet={false} className="w-[min(92vw,28rem)]">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

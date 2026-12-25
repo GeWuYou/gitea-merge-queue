@@ -55,7 +55,7 @@ export function ToastBanner({ toast, onDismiss }: ToastBannerProps) {
         }
       }}
       className={cn(
-        'fixed bottom-4 left-3 right-3 sm:left-auto sm:bottom-5 sm:right-5 z-50 rounded-xl border px-4 py-3 text-sm font-medium shadow-[var(--app-shadow-floating)] cursor-pointer flex items-center gap-2.5 bg-[var(--app-surface-raised)]',
+        'fixed bottom-[max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))] left-3 right-3 sm:left-auto sm:bottom-5 sm:right-5 z-50 rounded-xl border px-4 py-3 text-sm font-medium shadow-[var(--app-shadow-floating)] cursor-pointer flex items-center gap-2.5 bg-[var(--app-surface-raised)]',
         exiting ? 'app-toast-exit pointer-events-none' : 'app-toast-enter',
         displayed.kind === 'success' && 'border-[var(--app-success-border)] text-[var(--app-success)]',
         displayed.kind === 'error' && 'border-[var(--app-danger-border)] text-[var(--app-danger)]',

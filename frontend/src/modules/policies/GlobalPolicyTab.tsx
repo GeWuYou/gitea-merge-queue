@@ -4,7 +4,9 @@ import { AlertTriangle, RefreshCw, Sliders } from 'lucide-react'
 import { api, type GlobalPolicy } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
-import { AppSelect, Input, Label, Switch } from '@/components/ui/controls'
+import { AppSelect, Input, Label } from '@/components/ui/controls'
+import { SettingSwitchList, type SettingSwitchRowItem } from '@/components/ui/SettingSwitchList'
+import { StickyFormSaveBar } from '@/components/ui/StickyFormSaveBar'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
@@ -109,8 +111,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
   })
 
-  function handleSaveGlobal(e: React.FormEvent) {
-    e.preventDefault()
+  function submitGlobalPolicy() {
     if (!form) return
     const parsedWeights = parsePriorityWeights(priorityWeightsText)
     if (!parsedWeights.ok) {
@@ -125,41 +126,54 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
     saveGlobalMut.mutate(buildGlobalSnapshot(form, parsedWeights.value, parsedAuthorWeights.value))
   }
 
+  function handleSaveGlobal(e: React.FormEvent) {
+    e.preventDefault()
+    submitGlobalPolicy()
+  }
+
+  function handleResetGlobal() {
+    if (syncedGlobal) applyGlobalSnapshot(syncedGlobal)
+  }
+
   if (!form) return null
 
-  const switchCards = [
+  const switchItems: SettingSwitchRowItem[] = [
     {
-      key: 'enabled',
-      title: t.policies.enabled,
-      hint: t.policies.enabledHint,
+      id: 'policy-enabled',
+      label: t.policies.enabled,
+      description: t.policies.enabledHint,
       checked: form.enabled,
-      onChange: (v: boolean) => setForm({ ...form, enabled: v }),
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => setForm({ ...form, enabled: v }),
     },
     {
-      key: 'dry_run',
-      title: t.policies.dryRun,
-      hint: t.policies.dryRunHint,
+      id: 'policy-dry-run',
+      label: t.policies.dryRun,
+      description: t.policies.dryRunHint,
       checked: form.dry_run,
-      onChange: (v: boolean) => setForm({ ...form, dry_run: v }),
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => setForm({ ...form, dry_run: v }),
     },
     {
-      key: 'cancel_main',
-      title: t.policies.cancelMainCI,
-      hint: t.policies.cancelMainCIHint,
+      id: 'policy-cancel-main',
+      label: t.policies.cancelMainCI,
+      description: t.policies.cancelMainCIHint,
       checked: form.cancel_superseded_main_ci,
-      onChange: (v: boolean) => setForm({ ...form, cancel_superseded_main_ci: v }),
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => setForm({ ...form, cancel_superseded_main_ci: v }),
     },
     {
-      key: 'cancel_queued',
-      title: t.policies.cancelQueuedPRCI,
-      hint: t.policies.cancelQueuedPRCIHint,
+      id: 'policy-cancel-queued',
+      label: t.policies.cancelQueuedPRCI,
+      description: t.policies.cancelQueuedPRCIHint,
       checked: Boolean(form.cancel_queued_pr_ci),
-      onChange: (v: boolean) => setForm({ ...form, cancel_queued_pr_ci: v }),
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => setForm({ ...form, cancel_queued_pr_ci: v }),
     },
   ]
 
   return (
-    <form onSubmit={handleSaveGlobal} className="space-y-6">
+    <form onSubmit={handleSaveGlobal} className="space-y-4 sm:space-y-6">
       {hasRemoteGlobalUpdate && globalData && (
         <div
           role="alert"
@@ -181,32 +195,14 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
       )}
 
       <DomainCard title={t.policies.sectionSwitches} icon={Sliders}>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 min-w-0">
-          {switchCards.map((item) => (
-            <div
-              key={item.key}
-              className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0"
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="text-sm font-medium text-[var(--app-fg)]">{item.title}</div>
-                <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{item.hint}</p>
-              </div>
-              <Switch
-                checked={item.checked}
-                disabled={!canWritePolicies}
-                aria-label={item.title}
-                onCheckedChange={item.onChange}
-              />
-            </div>
-          ))}
-        </div>
+        <SettingSwitchList items={switchItems} />
       </DomainCard>
 
       <BatchPolicySection form={form} canWritePolicies={canWritePolicies} t={t} onChange={setForm} />
 
       <NamingPolicySection form={form} canWritePolicies={canWritePolicies} t={t} locale={locale} onChange={setForm} />
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 min-w-0">
+      <div className="grid grid-cols-1 @5xl/main:grid-cols-2 gap-4 sm:gap-6 min-w-0">
         <DomainCard title={t.policies.sectionMerge}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
             <div className="space-y-1.5">
@@ -409,6 +405,19 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
         onChangePriorityWeights={setPriorityWeightsText}
         onChangeBotAuthors={setBotAuthorsText}
         onChangeAuthorPriorityWeights={setAuthorPriorityWeightsText}
+      />
+
+      <StickyFormSaveBar
+        visible={isGlobalDirty}
+        versionLabel={`CAS v${form.version}`}
+        statusLabel={t.policies.unsavedChanges}
+        statusTone="warning"
+        saveLabel={t.policies.save}
+        resetLabel={t.settings.reset}
+        saving={saveGlobalMut.isPending}
+        saveDisabled={!canWritePolicies}
+        onSave={submitGlobalPolicy}
+        onReset={handleResetGlobal}
       />
     </form>
   )

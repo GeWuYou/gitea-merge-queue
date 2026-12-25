@@ -166,6 +166,7 @@ export function SettingsMaintenanceSection({
         title={t.settings.maintenance.backupTitle}
         description={t.settings.maintenance.backupDesc}
         icon={DatabaseBackup}
+        contentClassName={backupResult ? undefined : 'hidden'}
         actions={
           <Button type="button" size="sm" variant="outline" disabled={backupPending} onClick={onCreateBackup}>
             <DatabaseBackup className="h-3.5 w-3.5" />

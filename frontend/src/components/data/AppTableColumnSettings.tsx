@@ -9,6 +9,7 @@ import {
   Tooltip,
   TooltipProvider,
 } from '@/components/ui/controls'
+import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import type { TableColumnSettingsController } from './useTableColumnSettings'
@@ -16,9 +17,10 @@ import type { TableColumnSettingsController } from './useTableColumnSettings'
 export interface AppTableColumnSettingsProps<T> {
   controller: TableColumnSettingsController<T>
   align?: 'start' | 'center' | 'end'
+  hideBelow?: 'md' | 'lg'
 }
 
-export function AppTableColumnSettings<T>({ controller, align = 'end' }: AppTableColumnSettingsProps<T>) {
+export function AppTableColumnSettings<T>({ controller, align = 'end', hideBelow }: AppTableColumnSettingsProps<T>) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale).dataTable
 
@@ -32,7 +34,11 @@ export function AppTableColumnSettings<T>({ controller, align = 'end' }: AppTabl
               variant="outline"
               size="sm"
               aria-label={t.columnsButton}
-              className="relative shrink-0"
+              className={cn(
+                'relative shrink-0',
+                hideBelow === 'lg' && 'hidden lg:inline-flex',
+                hideBelow === 'md' && 'hidden md:inline-flex',
+              )}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t.columnsButton}</span>
@@ -88,23 +94,23 @@ export function AppTableColumnSettings<T>({ controller, align = 'end' }: AppTabl
                         type="button"
                         variant="ghost"
                         size="iconSm"
-                        className="h-6 w-6"
+                        className="h-8 w-8"
                         disabled={!item.canMoveUp}
                         aria-label={t.columnsMoveUp.replace('{column}', item.label)}
                         onClick={() => controller.move(item.key, -1)}
                       >
-                        <ArrowUp className="h-3 w-3" />
+                        <ArrowUp className="h-3.5 w-3.5" />
                       </Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="iconSm"
-                        className="h-6 w-6"
+                        className="h-8 w-8"
                         disabled={!item.canMoveDown}
                         aria-label={t.columnsMoveDown.replace('{column}', item.label)}
                         onClick={() => controller.move(item.key, 1)}
                       >
-                        <ArrowDown className="h-3 w-3" />
+                        <ArrowDown className="h-3.5 w-3.5" />
                       </Button>
                     </div>
                   )}

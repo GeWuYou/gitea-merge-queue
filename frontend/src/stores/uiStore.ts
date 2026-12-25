@@ -13,6 +13,7 @@ interface UIState {
   accent: AccentPreset
   locale: Locale
   sidebarCollapsed: boolean
+  pageTabsEnabled: boolean
   updateModalOpen: boolean
   commandOpen: boolean
   realtimeStatus: RealtimeConnectionStatus
@@ -24,6 +25,8 @@ interface UIState {
   toggleLocale: () => void
   setSidebarCollapsed: (collapsed: boolean) => void
   toggleSidebar: () => void
+  setPageTabsEnabled: (enabled: boolean) => void
+  togglePageTabs: () => void
   setUpdateModalOpen: (open: boolean) => void
   setCommandOpen: (open: boolean) => void
   setRealtimeStatus: (status: RealtimeConnectionStatus) => void
@@ -72,6 +75,10 @@ function initialLocale(): Locale {
 
 function initialSidebarCollapsed(): boolean {
   return safeStorageGet('mq_sidebar_collapsed') === 'true'
+}
+
+function initialPageTabsEnabled(): boolean {
+  return safeStorageGet('mq_page_tabs_enabled') !== 'false'
 }
 
 function readTokenColor(varName: string): string {
@@ -131,6 +138,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   accent: initAccent,
   locale: initLocale,
   sidebarCollapsed: initialSidebarCollapsed(),
+  pageTabsEnabled: initialPageTabsEnabled(),
   updateModalOpen: false,
   commandOpen: false,
   realtimeStatus: 'idle',
@@ -164,6 +172,13 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
   toggleSidebar: () => {
     get().setSidebarCollapsed(!get().sidebarCollapsed)
+  },
+  setPageTabsEnabled: (enabled) => {
+    safeStorageSet('mq_page_tabs_enabled', String(enabled))
+    set({ pageTabsEnabled: enabled })
+  },
+  togglePageTabs: () => {
+    get().setPageTabsEnabled(!get().pageTabsEnabled)
   },
   setUpdateModalOpen: (open) => set({ updateModalOpen: open }),
   setCommandOpen: (open) => set({ commandOpen: open }),

@@ -116,7 +116,7 @@ export function TokenCreatedRevealPanel({ plainToken, origin, onClose }: TokenCr
       </div>
 
       <Tabs value={revealTab} onValueChange={(v) => setRevealTab(v as RevealSnippetTab)} className="space-y-3">
-        <TabsList className="w-full justify-start">
+        <TabsList className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto">
           <TabsTrigger value="bearer">{t.access.tokenTabBearer}</TabsTrigger>
           <TabsTrigger value="prometheus">{t.access.tokenTabPrometheus}</TabsTrigger>
           <TabsTrigger value="cli">{t.access.tokenTabCli}</TabsTrigger>

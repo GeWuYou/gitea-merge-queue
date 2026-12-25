@@ -16,6 +16,8 @@
   /* Layout Workbench Geometry */
   --app-sidebar-w: 248px;
   --app-sidebar-collapsed-w: 72px;
+  --app-drawer-w: 17.5rem;
+  --app-safe-bottom: env(safe-area-inset-bottom, 0px);
   --app-header-h: 4rem;
   --app-page-wide: 92rem;
   --app-radius-control: 0.5rem;

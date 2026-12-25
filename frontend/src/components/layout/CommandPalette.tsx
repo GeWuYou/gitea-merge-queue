@@ -1,96 +1,47 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import {
-  ArrowUpCircle,
-  FolderGit2,
-  GitMerge,
-  KeyRound,
-  Languages,
-  LayoutDashboard,
-  Moon,
-  RefreshCw,
-  ScrollText,
-  Search,
-  Settings,
-  Sliders,
-  Sun,
-} from 'lucide-react'
+import { ArrowUpCircle, Languages, Moon, PanelTop, RefreshCw, Search, Sun } from 'lucide-react'
 import { api } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
+import { CONSOLE_ROUTES } from '@/app/routeManifest'
 import { AppScrollArea, Dialog, DialogContent, DialogHeader, DialogTitle, Input } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { CONSOLE_ROUTE_ICONS } from './AppShellSidebar'
 
 export function CommandPalette() {
-  const { locale, theme, commandOpen, setCommandOpen, toggleTheme, toggleLocale, setUpdateModalOpen, showToast } =
-    useUIStore()
+  const {
+    locale,
+    theme,
+    commandOpen,
+    setCommandOpen,
+    toggleTheme,
+    toggleLocale,
+    togglePageTabs,
+    setUpdateModalOpen,
+    showToast,
+  } = useUIStore()
   const t = getMessages(locale)
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const { authRequired, can } = useAuthCapabilities()
+  const { authRequired, isAdmin, can } = useAuthCapabilities()
   const [query, setQuery] = useState('')
 
-  const commands = useMemo(
-    () => [
-      {
-        id: 'nav-dashboard',
-        group: t.command.groupNav,
-        label: t.nav.dashboard,
-        icon: LayoutDashboard,
-        run: () => navigate('/'),
-      },
-      {
-        id: 'nav-queues',
-        group: t.command.groupNav,
-        label: t.nav.queues,
-        icon: GitMerge,
-        run: () => navigate('/queues'),
-      },
-      {
-        id: 'nav-repos',
-        group: t.command.groupNav,
-        label: t.nav.repos,
-        icon: FolderGit2,
-        run: () => navigate('/repos'),
-      },
-      {
-        id: 'nav-policies',
-        group: t.command.groupNav,
-        label: t.nav.policies,
-        icon: Sliders,
-        run: () => navigate('/policies'),
-      },
-      {
-        id: 'nav-events',
-        group: t.command.groupNav,
-        label: t.nav.events,
-        icon: ScrollText,
-        run: () => navigate('/events'),
-      },
-      ...(authRequired
-        ? [
-            {
-              id: 'nav-access',
-              group: t.command.groupNav,
-              label: t.nav.access,
-              icon: KeyRound,
-              run: () => navigate('/access'),
-            },
-          ]
-        : []),
-      ...(can('users.manage')
-        ? [
-            {
-              id: 'nav-settings',
-              group: t.command.groupNav,
-              label: t.nav.settings,
-              icon: Settings,
-              run: () => navigate('/settings'),
-            },
-          ]
-        : []),
+  const commands = useMemo(() => {
+    const navCommands = CONSOLE_ROUTES.filter(
+      (route) => (!route.requiresAuth || authRequired) && (!route.requiresAdmin || isAdmin),
+    ).map((route) => ({
+      id: `nav-${route.id}`,
+      group: t.command.groupNav,
+      label: t.nav[route.navKey],
+      icon: CONSOLE_ROUTE_ICONS[route.id],
+      run: () => navigate(route.path),
+    }))
+
+    return [
+      ...navCommands,
       ...(can('queues.operate')
         ? [
             {
@@ -120,6 +71,13 @@ export function CommandPalette() {
         run: () => setUpdateModalOpen(true),
       },
       {
+        id: 'act-page-tabs',
+        group: t.command.groupActions,
+        label: t.command.togglePageTabs,
+        icon: PanelTop,
+        run: () => togglePageTabs(),
+      },
+      {
         id: 'act-theme',
         group: t.command.groupActions,
         label: t.command.toggleTheme,
@@ -133,9 +91,21 @@ export function CommandPalette() {
         icon: Languages,
         run: () => toggleLocale(),
       },
-    ],
-    [t, theme, authRequired, can, navigate, qc, showToast, setUpdateModalOpen, toggleTheme, toggleLocale],
-  )
+    ]
+  }, [
+    t,
+    theme,
+    authRequired,
+    isAdmin,
+    can,
+    navigate,
+    qc,
+    showToast,
+    setUpdateModalOpen,
+    togglePageTabs,
+    toggleTheme,
+    toggleLocale,
+  ])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -157,7 +127,7 @@ export function CommandPalette() {
         if (!open) setQuery('')
       }}
     >
-      <DialogContent className="w-[min(92vw,32rem)]">
+      <DialogContent className="sm:w-[min(92vw,32rem)]">
         <DialogHeader className="sr-only">
           <DialogTitle>{t.command.title}</DialogTitle>
         </DialogHeader>
