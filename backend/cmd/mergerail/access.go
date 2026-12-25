@@ -22,10 +22,16 @@ func runUsers(ctx context.Context, opts globalOpts, args []string, stdout, stder
 	switch args[0] {
 	case "list":
 		return runUsersList(ctx, cli, opts, args[1:], stdout, stderr)
+	case "get":
+		return runUsersGet(ctx, cli, opts, args[1:], stdout, stderr)
+	case "create":
+		return runUsersCreate(ctx, cli, opts, args[1:], stdout, stderr)
 	case "update":
 		return runUsersUpdate(ctx, cli, opts, args[1:], stdout, stderr)
+	case "delete":
+		return runUsersDelete(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown users subcommand %q (expected: list|update)", args[0])
+		return fmt.Errorf("unknown users subcommand %q (expected: list|get|create|update|delete)", args[0])
 	}
 }
 
@@ -79,7 +85,7 @@ func runUsersUpdate(ctx context.Context, cli *railclient.Client, opts globalOpts
 		return err
 	}
 	updated, err := cli.UpdateUser(ctx, id, generated.UpdateUserRequest{
-		Role:     generated.UserRole(roleVal),
+		Role:     roleVal,
 		Disabled: disabledVal,
 	})
 	if err != nil {

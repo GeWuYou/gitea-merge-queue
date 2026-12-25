@@ -242,7 +242,7 @@ func (s *Service) auditForgeOAuthFailure(c *gin.Context, reason, summary string)
 }
 
 func (s *Service) upsertForgeOAuthUser(ctx context.Context, forgeUser forgeOAuthUser, oauthSource string) (domain.User, error) {
-	defaultRole := string(s.defaultOAuthRole())
+	defaultRole := string(s.defaultOAuthRole(ctx))
 	if forgeUser.IsAdmin {
 		defaultRole = string(RoleAdmin)
 	}

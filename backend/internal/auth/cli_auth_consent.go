@@ -26,7 +26,7 @@ func (s *Service) ApproveCLIAuthRequest(
 	scopes []string,
 	expiresInDays int,
 ) (CLIAuthApproveResult, error) {
-	cleanScopes, err := validateCLIApprovalGrant(actor, role, scopes)
+	cleanScopes, err := s.validateCLIApprovalGrant(ctx, actor, role, scopes)
 	if err != nil {
 		return CLIAuthApproveResult{}, err
 	}
@@ -70,15 +70,15 @@ func (s *Service) ApproveCLIAuthRequest(
 	}, nil
 }
 
-func validateCLIApprovalGrant(actor Actor, role Role, scopes []string) ([]string, error) {
+func (s *Service) validateCLIApprovalGrant(ctx context.Context, actor Actor, role Role, scopes []string) ([]string, error) {
 	if err := requireInteractiveConsentActor(actor); err != nil {
 		return nil, err
 	}
-	if !IsValidRole(string(role)) {
+	if !s.IsKnownRole(ctx, string(role)) {
 		return nil, fmt.Errorf("%w: invalid role %q", domain.ErrInvalidPolicy, role)
 	}
 	// Anti-privilege-escalation: never approve above the approving actor's own role.
-	if roleRank(role) > roleRank(actor.Role) {
+	if s.RoleRank(ctx, role) > s.RoleRank(ctx, actor.Role) {
 		return nil, fmt.Errorf("%w: cannot approve CLI session above your own role", domain.ErrForbidden)
 	}
 
@@ -97,7 +97,7 @@ func validateCLIApprovalGrant(actor Actor, role Role, scopes []string) ([]string
 	}
 
 	// Verify the approving actor actually holds every effective capability being granted.
-	for _, capNeeded := range ResolveEffectiveCapabilities(role, cleanScopes) {
+	for _, capNeeded := range s.ResolveEffectiveCapabilities(ctx, role, cleanScopes) {
 		if err := Authorize(&actor, capNeeded); err != nil {
 			return nil, fmt.Errorf("%w: cannot grant capability %s that you do not hold", domain.ErrForbidden, capNeeded)
 		}

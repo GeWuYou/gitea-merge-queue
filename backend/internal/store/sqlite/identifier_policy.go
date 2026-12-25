@@ -5,12 +5,18 @@ import "github.com/GeWuYou/mergerail/internal/idguard"
 // IdentifierPolicies is the machine-readable table-level authority verified by `just check-identifiers`.
 // Every owned SQLite table MUST be classified here.
 var IdentifierPolicies = map[string]idguard.TablePolicy{
-	// Independent business entities (9): TEXT primary key with canonical UUIDv7 CHECK constraint.
+	// Independent business entities (10): TEXT primary key with canonical UUIDv7 CHECK constraint.
 	"users": {
 		Kind: idguard.KindEntity,
+		References: map[string]string{
+			"role_id": "roles",
+		},
 		TextReferences: map[string]string{
 			"external_id": "External Forge user identifier assigned by Gitea or Forgejo.",
 		},
+	},
+	"roles": {
+		Kind: idguard.KindEntity,
 	},
 	"api_tokens": {
 		Kind: idguard.KindEntity,
@@ -67,7 +73,11 @@ var IdentifierPolicies = map[string]idguard.TablePolicy{
 		Reason: "Single-row instance system settings guarded by CHECK (id = 1) and CAS version.",
 	},
 
-	// Natural key tables (4): domain-registered names or migration filenames.
+	// Natural key tables (5): domain-registered names, join tables, or migration filenames.
+	"role_permissions": {
+		Kind:   idguard.KindNatural,
+		Reason: "Normalized role-to-capability join table keyed by composite (role_id, capability).",
+	},
 	"runner_pools": {
 		Kind:   idguard.KindNatural,
 		Reason: "User-configured runner pool keyed by its canonical pool name.",

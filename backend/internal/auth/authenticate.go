@@ -72,7 +72,7 @@ func (s *Service) authenticateStandardJWT(ctx context.Context, raw string) (*Act
 	if err != nil {
 		return nil, err
 	}
-	a := actorFromUserWithCap(*user, "jwt", claims.SessionID, sessionKind, roleCap, scopes)
+	a := s.resolveActorFromUserWithCap(ctx, *user, "jwt", claims.SessionID, sessionKind, roleCap, scopes)
 	return &a, nil
 }
 
@@ -153,7 +153,7 @@ func (s *Service) authenticateMCPJWT(ctx context.Context, raw, expectedResource 
 	if fam.UserID != "" && fam.UserID != user.ID {
 		return nil, domain.ErrUnauthorized
 	}
-	a := actorFromUserWithCap(*user, "jwt", claims.SessionID, "mcp", fam.RoleCap, fam.Scopes)
+	a := s.resolveActorFromUserWithCap(ctx, *user, "jwt", claims.SessionID, "mcp", fam.RoleCap, fam.Scopes)
 	return &a, nil
 }
 
@@ -173,19 +173,8 @@ func (s *Service) authenticateAPIToken(ctx context.Context, raw string) (*Actor,
 		return nil, domain.ErrUnauthorized
 	}
 	_ = s.store.TouchAPIToken(ctx, tok.ID, s.now())
-	// Effective role cannot exceed token role or owner's current role.
-	effRole := minRole(Role(tok.Role), Role(owner.Role))
-	caps := ResolveEffectiveCapabilities(effRole, tok.Scopes)
-	a := Actor{
-		UserID:       owner.ID,
-		Username:     owner.Username,
-		DisplayName:  owner.DisplayName,
-		AvatarURL:    owner.AvatarURL,
-		Role:         effRole,
-		AuthMethod:   "api_token",
-		Scopes:       caps,
-		Capabilities: caps,
-	}
+	// Effective role/capabilities cannot exceed token role or owner's current role.
+	a := s.resolveActorFromUserWithCap(ctx, *owner, "api_token", "", "", tok.Role, tok.Scopes)
 	return &a, nil
 }
 
@@ -198,7 +187,7 @@ func (s *Service) authenticateAdminToken(ctx context.Context) (*Actor, error) {
 	user, err := s.store.EnsureBreakGlassUser(ctx)
 	var a Actor
 	if err == nil {
-		a = actorFromUser(user, "admin_token", "", nil)
+		a = s.resolveActorFromUser(ctx, user, "admin_token", "", nil)
 	} else {
 		a = Actor{
 			UserID:       "",
@@ -269,7 +258,7 @@ func (s *Service) CreateServiceAPIToken(
 	expiresInDays int,
 ) (domain.APIToken, string, error) {
 	name = strings.TrimSpace(name)
-	cleanScopes, err := validateServiceTokenRequest(actor, name, role, scopes)
+	cleanScopes, err := s.validateServiceTokenRequest(ctx, actor, name, role, scopes)
 	if err != nil {
 		return domain.APIToken{}, "", err
 	}
@@ -313,17 +302,17 @@ func (s *Service) CreateServiceAPIToken(
 	return created, plain, nil
 }
 
-func validateServiceTokenRequest(actor Actor, name string, role Role, scopes []string) ([]string, error) {
+func (s *Service) validateServiceTokenRequest(ctx context.Context, actor Actor, name string, role Role, scopes []string) ([]string, error) {
 	if IsNonInteractiveActor(&actor) {
 		return nil, fmt.Errorf("%w: API tokens can only be created from an interactive web session", domain.ErrForbidden)
 	}
 	if name == "" || len(name) > 80 {
 		return nil, fmt.Errorf("%w: token name must be 1..80 chars", domain.ErrInvalidPolicy)
 	}
-	if !IsValidRole(string(role)) {
+	if !s.IsKnownRole(ctx, string(role)) {
 		return nil, fmt.Errorf("%w: invalid token role %q", domain.ErrInvalidPolicy, role)
 	}
-	if roleRank(role) > roleRank(actor.Role) {
+	if s.RoleRank(ctx, role) > s.RoleRank(ctx, actor.Role) {
 		return nil, fmt.Errorf("%w: cannot mint token above your own role", domain.ErrForbidden)
 	}
 	cleanScopes := make([]string, 0, len(scopes))
@@ -337,7 +326,7 @@ func validateServiceTokenRequest(actor Actor, name string, role Role, scopes []s
 		}
 		cleanScopes = append(cleanScopes, sc)
 	}
-	for _, c := range ResolveEffectiveCapabilities(role, cleanScopes) {
+	for _, c := range s.ResolveEffectiveCapabilities(ctx, role, cleanScopes) {
 		if err := Authorize(&actor, c); err != nil {
 			return nil, err
 		}

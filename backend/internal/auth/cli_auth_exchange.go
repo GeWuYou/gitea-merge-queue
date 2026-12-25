@@ -155,7 +155,7 @@ func (s *Service) RefreshCLI(ctx context.Context, rawRefreshToken, userAgent, ip
 		return TokenPair{}, domain.ErrUnauthorized
 	}
 
-	effRole := resolveEffectiveSessionRole(*user, rotated.RoleCap)
+	effRole := s.resolveEffectiveSessionRoleDynamic(ctx, *user, rotated.RoleCap)
 	accessTTL := s.accessTokenTTL()
 	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, string(effRole), rotated.FamilyID, now, accessTTL)
 	if err != nil {
@@ -166,7 +166,7 @@ func (s *Service) RefreshCLI(ctx context.Context, rawRefreshToken, userAgent, ip
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: rotated.ExpiresAt,
-		Actor:            actorFromUserWithCap(*user, "jwt", rotated.FamilyID, "cli", rotated.RoleCap, rotated.Scopes),
+		Actor:            s.resolveActorFromUserWithCap(ctx, *user, "jwt", rotated.FamilyID, "cli", rotated.RoleCap, rotated.Scopes),
 	}, nil
 }
 
@@ -215,7 +215,7 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 		return TokenPair{}, err
 	}
 
-	effRole := resolveEffectiveSessionRole(*user, req.ApprovedRole)
+	effRole := s.resolveEffectiveSessionRoleDynamic(ctx, *user, req.ApprovedRole)
 	accessTTL := s.accessTokenTTL()
 	accessJWT, err := IssueAccessToken(s.jwtSecret, user.ID, user.Username, string(effRole), familyID, now, accessTTL)
 	if err != nil {
@@ -248,7 +248,7 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
-		Actor:            actorFromUserWithCap(*user, "jwt", familyID, "cli", req.ApprovedRole, req.ApprovedScopes),
+		Actor:            s.resolveActorFromUserWithCap(ctx, *user, "jwt", familyID, "cli", req.ApprovedRole, req.ApprovedScopes),
 	}, nil
 }
 

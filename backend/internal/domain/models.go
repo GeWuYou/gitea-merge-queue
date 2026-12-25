@@ -311,9 +311,10 @@ type User struct {
 	DisplayName string    `json:"display_name"`
 	AvatarURL   string    `json:"avatar_url"`
 	Email       string    `json:"email"`
-	Source      string    `json:"source"` // "gitea_oauth" | "break_glass"
+	Source      string    `json:"source"` // "gitea_oauth" | "forgejo_oauth" | "break_glass" | "manual"
 	ExternalID  string    `json:"external_id"`
-	Role        string    `json:"role"` // "viewer" | "operator" | "admin"
+	Role        string    `json:"role"` // role slug (built-in or custom)
+	RoleID      string    `json:"role_id,omitempty"`
 	Disabled    bool      `json:"disabled"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`

@@ -108,7 +108,7 @@ func registerCLIParityAccessRoutes(t *testing.T, routes map[string]http.HandlerF
 	routes["PATCH /api/v1/users/"+cliParityUserID] = func(w http.ResponseWriter, r *http.Request) {
 		var req generated.UpdateUserRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		_ = json.NewEncoder(w).Encode(generated.UserProfile{ID: cliParityUserID, Username: "alice", Role: req.Role, Disabled: req.Disabled})
+		_ = json.NewEncoder(w).Encode(generated.UserProfile{ID: cliParityUserID, Username: "alice", Role: generated.UserRole(req.Role), Disabled: req.Disabled})
 	}
 	routes["GET /api/v1/auth/sessions"] = func(w http.ResponseWriter, _ *http.Request) {
 		kind := generated.Cli

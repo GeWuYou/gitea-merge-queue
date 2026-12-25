@@ -562,7 +562,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserListResponse'
+    post:
+      tags: [auth]
+      operationId: createUser
+      summary: Pre-provision a console user with a built-in or custom RBAC role (admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: Created user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '400':
+          description: Invalid user payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Assigned role not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/users/{id}:
+    get:
+      tags: [auth]
+      operationId: getUser
+      summary: Get a single console user by UUIDv7 ID (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      responses:
+        '200':
+          description: Console user profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     patch:
       tags: [auth]
       operationId: updateUser
@@ -588,8 +650,260 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserProfile'
+        '404':
+          description: User or role not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Cannot disable or demote the last active admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [auth]
+      operationId: deleteUser
+      summary: Delete a console user account (admin only; guards against self-delete and last admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      responses:
+        '200':
+          description: User deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Cannot delete own account or last active administrator
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/permissions:
+    get:
+      tags: [auth]
+      operationId: listPermissions
+      summary: List the canonical RBAC capability catalog
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Canonical RBAC capability catalog
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionListResponse'
+  /api/v1/roles:
+    get:
+      tags: [auth]
+      operationId: listRoles
+      summary: List all RBAC roles with their permissions and assigned user counts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: RBAC roles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleListResponse'
+    post:
+      tags: [auth]
+      operationId: createRole
+      summary: Create a custom RBAC role with initial capabilities (admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoleRequest'
+      responses:
+        '201':
+          description: Created role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleRecord'
+        '400':
+          description: Invalid role payload or unknown capability
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Role slug already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/roles/{id}:
+    get:
+      tags: [auth]
+      operationId: getRole
+      summary: Get one RBAC role and its capability assignments by UUIDv7 ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      responses:
+        '200':
+          description: RBAC role details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleRecord'
+        '404':
+          description: Role not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      tags: [auth]
+      operationId: updateRole
+      summary: Update an RBAC role's metadata or custom slug (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoleRequest'
+      responses:
+        '200':
+          description: Updated role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleRecord'
+        '400':
+          description: Invalid role update payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: System role slug is protected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Role not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Role slug already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [auth]
+      operationId: deleteRole
+      summary: Delete a custom RBAC role with no assigned users (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      responses:
+        '200':
+          description: Role deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '403':
+          description: System role cannot be deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Role not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Role is still assigned to one or more users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/roles/{id}/permissions:
+    put:
+      tags: [auth]
+      operationId: setRolePermissions
+      summary: Replace all capability assignments for an RBAC role (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetRolePermissionsRequest'
+      responses:
+        '200':
+          description: Updated role with new permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleRecord'
+        '400':
+          description: Invalid or unknown capability key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Role not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Built-in admin role must retain users.manage
           content:
             application/json:
               schema:
@@ -1817,6 +2131,8 @@ components:
           type: string
         role:
           $ref: '#/components/schemas/UserRole'
+        role_id:
+          $ref: '#/components/schemas/ResourceID'
         disabled:
           type: boolean
         created_at:
@@ -1833,14 +2149,142 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UserProfile'
+    CreateUserRequest:
+      type: object
+      required: [username, role]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 80
+        display_name:
+          type: string
+          maxLength: 120
+        email:
+          type: string
+          maxLength: 200
+        source:
+          type: string
+          maxLength: 40
+        role:
+          type: string
+          minLength: 1
+          maxLength: 64
+        disabled:
+          type: boolean
     UpdateUserRequest:
       type: object
       required: [role, disabled]
       properties:
         role:
-          $ref: '#/components/schemas/UserRole'
+          type: string
         disabled:
           type: boolean
+    PermissionDefinition:
+      type: object
+      required: [key, domain, description, is_destructive]
+      properties:
+        key:
+          type: string
+        domain:
+          type: string
+        description:
+          type: string
+        is_destructive:
+          type: boolean
+    PermissionListResponse:
+      type: object
+      required: [permissions]
+      properties:
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionDefinition'
+    RoleRecord:
+      type: object
+      required: [id, slug, name, description, is_system, rank, permissions, user_count, created_at, updated_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/ResourceID'
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        is_system:
+          type: boolean
+        rank:
+          type: integer
+        permissions:
+          type: array
+          items:
+            type: string
+        user_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    RoleListResponse:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleRecord'
+    CreateRoleRequest:
+      type: object
+      required: [slug, name]
+      properties:
+        slug:
+          type: string
+          minLength: 2
+          maxLength: 48
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 500
+        rank:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        permissions:
+          type: array
+          items:
+            type: string
+    UpdateRoleRequest:
+      type: object
+      properties:
+        slug:
+          type: string
+          minLength: 2
+          maxLength: 48
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 500
+        rank:
+          type: integer
+          minimum: 0
+          maximum: 1000
+    SetRolePermissionsRequest:
+      type: object
+      required: [permissions]
+      properties:
+        permissions:
+          type: array
+          items:
+            type: string
     AuthStatusResponse:
       type: object
       required: [auth_required, authenticated]

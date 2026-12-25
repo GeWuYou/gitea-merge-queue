@@ -179,6 +179,8 @@ func (b *mcpBackend) UpdateUser(ctx context.Context, id string, req generated.Up
 	switch r := resp.(type) {
 	case generated.UpdateUser200JSONResponse:
 		return generated.UserProfile(r), nil
+	case generated.UpdateUser404JSONResponse:
+		return generated.UserProfile{}, fmt.Errorf("404 not found (%s): %s", r.Code, r.Message)
 	case generated.UpdateUser409JSONResponse:
 		return generated.UserProfile{}, fmt.Errorf("409 conflict (%s): %s", r.Code, r.Message)
 	default:

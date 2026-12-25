@@ -117,6 +117,49 @@ func assertMCPBackendAccessMethods(actCtx context.Context, t *testing.T, backend
 	if _, err := backend.ListPasskeys(actCtx); err != nil {
 		t.Fatalf("ListPasskeys: %v", err)
 	}
+	assertMCPBackendRBACMethods(actCtx, t, backend)
+}
+
+func assertMCPBackendRBACMethods(actCtx context.Context, t *testing.T, backend mcpserver.Backend) {
+	t.Helper()
+	perms, err := backend.ListPermissions(actCtx)
+	if err != nil || len(perms.Permissions) != 11 {
+		t.Fatalf("ListPermissions: %+v err=%v", perms, err)
+	}
+	roles, err := backend.ListRoles(actCtx)
+	if err != nil || len(roles.Roles) != 3 {
+		t.Fatalf("ListRoles: %+v err=%v", roles, err)
+	}
+	initPerms := []string{"dashboard.read", "policies.read"}
+	createdRole, err := backend.CreateRole(actCtx, generated.CreateRoleRequest{
+		Slug: "mcp-tuner", Name: "MCP Tuner", Permissions: &initPerms,
+	})
+	if err != nil || createdRole.Slug != "mcp-tuner" {
+		t.Fatalf("CreateRole: %+v err=%v", createdRole, err)
+	}
+	if gotRole, err := backend.GetRole(actCtx, createdRole.ID); err != nil || gotRole.ID != createdRole.ID {
+		t.Fatalf("GetRole: %+v err=%v", gotRole, err)
+	}
+	newName := "MCP Tuner 2"
+	if updRole, err := backend.UpdateRole(actCtx, createdRole.ID, generated.UpdateRoleRequest{Name: &newName}); err != nil || updRole.Name != newName {
+		t.Fatalf("UpdateRole: %+v err=%v", updRole, err)
+	}
+	if setRole, err := backend.SetRolePermissions(actCtx, createdRole.ID, generated.SetRolePermissionsRequest{Permissions: []string{"dashboard.read"}}); err != nil || len(setRole.Permissions) != 1 {
+		t.Fatalf("SetRolePermissions: %+v err=%v", setRole, err)
+	}
+	createdUser, err := backend.CreateUser(actCtx, generated.CreateUserRequest{Username: "mcp-carol", Role: "mcp-tuner"})
+	if err != nil || createdUser.Username != "mcp-carol" {
+		t.Fatalf("CreateUser: %+v err=%v", createdUser, err)
+	}
+	if gotUser, err := backend.GetUser(actCtx, createdUser.ID); err != nil || gotUser.ID != createdUser.ID {
+		t.Fatalf("GetUser: %+v err=%v", gotUser, err)
+	}
+	if res, err := backend.DeleteUser(actCtx, createdUser.ID); err != nil || !res.Ok {
+		t.Fatalf("DeleteUser: %+v err=%v", res, err)
+	}
+	if res, err := backend.DeleteRole(actCtx, createdRole.ID); err != nil || !res.Ok {
+		t.Fatalf("DeleteRole: %+v err=%v", res, err)
+	}
 }
 
 func assertMCPBackendAuditAndSystemMethods(actCtx context.Context, t *testing.T, backend mcpserver.Backend) {

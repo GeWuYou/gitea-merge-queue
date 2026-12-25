@@ -187,6 +187,54 @@ func (s *observedStore) UpdateUserRoleAndStatus(ctx context.Context, id string, 
 	return out, err
 }
 
+func (s *observedStore) CreateUser(ctx context.Context, u domain.User) (domain.User, error) {
+	out, err := s.Store.CreateUser(ctx, u)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) DeleteUser(ctx context.Context, id string) error {
+	err := s.Store.DeleteUser(ctx, id)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return err
+}
+
+func (s *observedStore) CreateRole(ctx context.Context, role domain.RoleRecord, permissions []string) (domain.RoleRecord, error) {
+	out, err := s.Store.CreateRole(ctx, role, permissions)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) UpdateRole(ctx context.Context, role domain.RoleRecord) (domain.RoleRecord, error) {
+	out, err := s.Store.UpdateRole(ctx, role)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
+func (s *observedStore) DeleteRole(ctx context.Context, id string) error {
+	err := s.Store.DeleteRole(ctx, id)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return err
+}
+
+func (s *observedStore) SetRolePermissions(ctx context.Context, roleID string, permissions []string) (domain.RoleRecord, error) {
+	out, err := s.Store.SetRolePermissions(ctx, roleID, permissions)
+	if err == nil {
+		s.broker.Publish(TopicAccess)
+	}
+	return out, err
+}
+
 func (s *observedStore) CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error) {
 	out, err := s.Store.CreateAuthSession(ctx, sess)
 	if err == nil {

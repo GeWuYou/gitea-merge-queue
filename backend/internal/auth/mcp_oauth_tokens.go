@@ -122,7 +122,7 @@ func (s *Service) issueMCPOAuthSession(
 		return TokenPair{}, err
 	}
 
-	effRole := resolveEffectiveSessionRole(user, consumed.ApprovedRole)
+	effRole := s.resolveEffectiveSessionRoleDynamic(ctx, user, consumed.ApprovedRole)
 	accessTTL := s.accessTokenTTL()
 	accessJWT, err := IssueAccessTokenWithAudience(
 		s.jwtSecret, user.ID, user.Username, string(effRole), familyID, consumed.OAuthResource, now, accessTTL,
@@ -158,7 +158,7 @@ func (s *Service) issueMCPOAuthSession(
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
-		Actor:            actorFromUserWithCap(user, "jwt", familyID, "mcp", consumed.ApprovedRole, consumed.ApprovedScopes),
+		Actor:            s.resolveActorFromUserWithCap(ctx, user, "jwt", familyID, "mcp", consumed.ApprovedRole, consumed.ApprovedScopes),
 	}, nil
 }
 
@@ -223,7 +223,7 @@ func (s *Service) RefreshMCPOAuthToken(
 		return TokenPair{}, &OAuthError{Code: "invalid_grant", Description: "user account disabled or unavailable"}, nil
 	}
 
-	effRole := resolveEffectiveSessionRole(*user, rotated.RoleCap)
+	effRole := s.resolveEffectiveSessionRoleDynamic(ctx, *user, rotated.RoleCap)
 	accessTTL := s.accessTokenTTL()
 	accessJWT, err := IssueAccessTokenWithAudience(
 		s.jwtSecret, user.ID, user.Username, string(effRole), rotated.FamilyID, resource, now, accessTTL,
@@ -237,7 +237,7 @@ func (s *Service) RefreshMCPOAuthToken(
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: rotated.ExpiresAt,
-		Actor:            actorFromUserWithCap(*user, "jwt", rotated.FamilyID, "mcp", rotated.RoleCap, rotated.Scopes),
+		Actor:            s.resolveActorFromUserWithCap(ctx, *user, "jwt", rotated.FamilyID, "mcp", rotated.RoleCap, rotated.Scopes),
 	}, nil, nil
 }
 
