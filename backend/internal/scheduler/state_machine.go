@@ -120,10 +120,10 @@ func (e *Engine) syncEligiblePRs(
 		weight, prioLabel := eff.ResolvePriorityForPR(pr.LabelNames(), pr.Author)
 		deps := ParseDependsOn(pr.Body, pr.Number)
 		if alreadyTracked {
-			e.refreshTrackedQueueItem(ctx, existing, pr, weight, prioLabel, deps, itemByPR)
+			e.refreshTrackedQueueItem(ctx, owner, repo, eff, existing, pr, weight, prioLabel, deps, itemByPR)
 			continue
 		}
-		e.enqueueNewPullRequest(ctx, owner, repo, fullName, pr, weight, prioLabel, deps, prByNum, itemByPR)
+		e.enqueueNewPullRequest(ctx, owner, repo, fullName, eff, pr, weight, prioLabel, deps, prByNum, itemByPR)
 		e.clearManualRetryBypass(fullName, pr.Number)
 	}
 	return ineligibleReason
@@ -131,6 +131,8 @@ func (e *Engine) syncEligiblePRs(
 
 func (e *Engine) refreshTrackedQueueItem(
 	ctx context.Context,
+	owner, repo string,
+	eff domain.EffectivePolicy,
 	existing domain.QueueItem,
 	pr forge.PullRequest,
 	weight int,
@@ -161,9 +163,14 @@ func (e *Engine) refreshTrackedQueueItem(
 		changed = true
 	}
 	// Non-active queued PRs absorb new pushes cleanly without resetting queue order.
+	headChanged := false
 	if !existing.State.IsActive() && existing.HeadSHA != pr.HeadSHA {
 		existing.HeadSHA = pr.HeadSHA
 		clearDryRunObservation(&existing)
+		headChanged = true
+		changed = true
+	}
+	if e.refreshItemLane(ctx, owner, repo, eff, &existing, headChanged) {
 		changed = true
 	}
 	if !changed {
@@ -177,6 +184,7 @@ func (e *Engine) refreshTrackedQueueItem(
 func (e *Engine) enqueueNewPullRequest(
 	ctx context.Context,
 	owner, repo, fullName string,
+	eff domain.EffectivePolicy,
 	pr forge.PullRequest,
 	weight int,
 	prioLabel string,
@@ -193,6 +201,7 @@ func (e *Engine) enqueueNewPullRequest(
 		RepoFullName:   fullName,
 		PRNumber:       pr.Number,
 		BaseBranch:     pr.BaseBranch,
+		Lane:           e.classifyPRLane(ctx, owner, repo, eff, pr.Number),
 		HeadBranch:     pr.HeadBranch,
 		HeadSHA:        pr.HeadSHA,
 		BaseSHA:        pr.BaseSHA,

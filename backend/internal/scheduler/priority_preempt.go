@@ -13,6 +13,7 @@ import (
 
 type candidateOpts struct {
 	BaseBranch             string
+	Lane                   string
 	BaseSHA                string
 	BaseRef                string
 	ParentBatchID          string
@@ -29,6 +30,7 @@ type candidateOpts struct {
 
 type baseBatchGroup struct {
 	base       string
+	lane       string
 	candidates []domain.QueueItem
 	urgent     bool
 }
@@ -67,35 +69,33 @@ func selectBatchCandidatesByBase(eff domain.EffectivePolicy, reloaded []domain.Q
 }
 
 func selectOrderedBatchBaseGroups(eff domain.EffectivePolicy, reloaded []domain.QueueItem, activeBatches []domain.QueueBatch) []baseBatchGroup {
-	// Group QUEUED non-force-serial items by baseBranch, skipping branches with active heads/batches.
-	activeBase := make(map[string]bool)
-	for _, it := range reloaded {
-		if it.State.IsActive() {
-			activeBase[it.BaseBranch] = true
-		}
-	}
-	for _, b := range activeBatches {
-		activeBase[b.BaseBranch] = true
-	}
+	// Group QUEUED non-force-serial items by (baseBranch, lane), skipping slots blocked by active heads/batches.
+	activeLanes := collectActiveBranchLanes(reloaded, activeBatches)
 
-	byBase := make(map[string][]domain.QueueItem)
+	bySlot := make(map[string][]domain.QueueItem)
 	for _, it := range reloaded {
-		if it.State != domain.StateQueued || it.ForceSerial || activeBase[it.BaseBranch] {
+		if it.State != domain.StateQueued || it.ForceSerial || activeLanes.blocks(it.BaseBranch, it.Lane) {
 			continue
 		}
-		byBase[it.BaseBranch] = append(byBase[it.BaseBranch], it)
+		key := branchLaneKey(it.BaseBranch, it.Lane)
+		bySlot[key] = append(bySlot[key], it)
 	}
-	if len(byBase) == 0 {
+	if len(bySlot) == 0 {
 		return nil
 	}
 
-	groups := make([]baseBatchGroup, 0, len(byBase))
-	for base, list := range byBase {
+	groups := make([]baseBatchGroup, 0, len(bySlot))
+	for _, list := range bySlot {
 		sort.Slice(list, func(i, j int) bool { return domain.PriorityLess(list[i], list[j]) })
 		laneList, urgent := isolatePriorityLaneCandidates(list)
 		isolated := isolateBatchCandidatesByAuthorClass(eff, laneList)
 		if len(isolated) > 0 {
-			groups = append(groups, baseBatchGroup{base: base, candidates: isolated, urgent: urgent})
+			groups = append(groups, baseBatchGroup{
+				base:       isolated[0].BaseBranch,
+				lane:       normalizeLane(isolated[0].Lane),
+				candidates: isolated,
+				urgent:     urgent,
+			})
 		}
 	}
 	sort.Slice(groups, func(i, j int) bool {
@@ -105,7 +105,10 @@ func selectOrderedBatchBaseGroups(eff domain.EffectivePolicy, reloaded []domain.
 		if domain.PriorityLess(groups[j].candidates[0], groups[i].candidates[0]) {
 			return false
 		}
-		return groups[i].base < groups[j].base
+		if groups[i].base != groups[j].base {
+			return groups[i].base < groups[j].base
+		}
+		return groups[i].lane < groups[j].lane
 	})
 	return groups
 }
@@ -131,6 +134,7 @@ func (e *Engine) tryStartUrgentPriorityBatch(
 	}
 	if !e.startCandidateWithOpts(ctx, owner, repo, eff, chosenCandidates, candidateOpts{
 		BaseBranch:       chosenBase,
+		Lane:             g.lane,
 		CandidateKind:    domain.CandidateKindPriority,
 		Single:           len(chosenCandidates) == 1,
 		AllowManualMerge: repoInfo.AllowManualMerge,
@@ -184,7 +188,7 @@ func (e *Engine) maybePreemptForUrgent(
 		if !hasUrgent {
 			continue
 		}
-		branchBatches := byBranch[base]
+		branchBatches := filterConflictingLaneBatches(byBranch[base], urgentItem.Lane)
 		if !canPreemptBranchBatches(branchBatches, itemByPR) {
 			continue
 		}
@@ -195,6 +199,16 @@ func (e *Engine) maybePreemptForUrgent(
 			e.preemptWaitingCIBatch(ctx, owner, repo, batch, urgentItem, itemByPR)
 		}
 	}
+}
+
+func filterConflictingLaneBatches(batches []domain.QueueBatch, lane string) []domain.QueueBatch {
+	out := make([]domain.QueueBatch, 0, len(batches))
+	for _, b := range batches {
+		if lanesConflict(b.Lane, lane) {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 func indexUrgentQueuedByBase(items []domain.QueueItem) map[string]domain.QueueItem {

@@ -202,4 +202,97 @@ describe('QueuesPage segmented status filter', () => {
     expect(screen.getByText('Active Batch B-0195b4e2-3d9a-7000-8000-000000000007')).toBeInTheDocument()
     expect(screen.getByText('Train slot 1')).toBeInTheDocument()
   })
+
+  it('renders lane badges only when lane is non-empty and highlights shared barrier', async () => {
+    vi.spyOn(api, 'listQueues').mockResolvedValue({
+      queues: [
+        {
+          repo_full_name: 'acme/mono',
+          pool_name: 'default',
+          paused: false,
+          dry_run: false,
+          enrollment_mode: 'label',
+          batch_enabled: true,
+          active_head: {
+            id: '0195b4e2-3d9a-7000-8000-000000000020',
+            repo_full_name: 'acme/mono',
+            pr_number: 301,
+            base_branch: 'main',
+            lane: 'backend',
+            head_branch: 'feat/api',
+            head_sha: '1111aaaa2222',
+            title: 'feat: backend lane PR',
+            state: 'WAITING_CI',
+            priority_weight: 10,
+            enqueued_at: '2026-12-19T09:00:00Z',
+            updated_at: '2026-12-19T09:05:00Z',
+          },
+          active_batches: [
+            {
+              id: '0195b4e2-3d9a-7000-8000-000000000021',
+              repo_full_name: 'acme/mono',
+              base_branch: 'main',
+              lane: 'frontend',
+              batch_branch: 'mq-batch-0195b4e2-3d9a-7000-8000-000000000021',
+              batch_pr_number: 310,
+              batch_head_sha: '3333bbbb4444',
+              state: 'WAITING_CI',
+              member_prs: [302, 303],
+              created_at: '2026-12-19T09:03:00Z',
+              state_entered_at: '2026-12-19T09:03:00Z',
+            },
+          ],
+          items: [
+            {
+              id: '0195b4e2-3d9a-7000-8000-000000000022',
+              repo_full_name: 'acme/mono',
+              pr_number: 304,
+              base_branch: 'main',
+              lane: 'shared',
+              head_branch: 'chore/root',
+              head_sha: '5555cccc6666',
+              title: 'chore: shared barrier PR',
+              state: 'QUEUED',
+              priority_weight: 10,
+              enqueued_at: '2026-12-19T09:04:00Z',
+              updated_at: '2026-12-19T09:04:00Z',
+            },
+            {
+              id: '0195b4e2-3d9a-7000-8000-000000000023',
+              repo_full_name: 'acme/mono',
+              pr_number: 305,
+              base_branch: 'main',
+              head_branch: 'fix/plain',
+              head_sha: '7777dddd8888',
+              title: 'fix: unlaned PR',
+              state: 'QUEUED',
+              priority_weight: 10,
+              enqueued_at: '2026-12-19T09:05:00Z',
+              updated_at: '2026-12-19T09:05:00Z',
+            },
+          ],
+        },
+      ],
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/queues']}>
+        <QueryClientProvider client={client}>
+          <QueuesPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('acme/mono')).toBeInTheDocument()
+    const backendBadge = screen.getByText('lane: backend')
+    const frontendBadge = screen.getByText('lane: frontend')
+    const sharedBadge = screen.getByText('lane: shared')
+    expect(backendBadge).toHaveClass('font-mono')
+    expect(frontendBadge).toHaveClass('font-mono')
+    expect(sharedBadge).toHaveClass('font-mono')
+    expect(sharedBadge.className).toContain('--app-warning')
+    expect(backendBadge.className).not.toContain('--app-warning')
+    expect(screen.getAllByText(/^lane: /)).toHaveLength(3)
+  })
 })

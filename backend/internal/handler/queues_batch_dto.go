@@ -23,6 +23,7 @@ func (s *Server) toActiveBatchViewDTO(b domain.QueueBatch, ciTimeoutMin int) gen
 		ID:                  b.ID,
 		RepoFullName:        b.RepoFullName,
 		BaseBranch:          b.BaseBranch,
+		Lane:                strPtrOrNil(b.Lane),
 		BaseSha:             strPtrOrNil(b.BaseSHA),
 		ParentBatchID:       strPtrOrNil(b.ParentBatchID),
 		TrainPosition:       intPtr(b.TrainPosition),

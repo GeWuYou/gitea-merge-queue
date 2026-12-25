@@ -3,11 +3,12 @@ package webhook
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"strings"
 )
 
-// VerifySignature validates Gitea's X-Gitea-Signature HMAC-SHA256 hex digest in constant time.
+// VerifySignature validates HMAC-SHA256 hex signatures from Gitea, Forgejo, and GitHub in constant time.
 func VerifySignature(secret string, payload []byte, headerSig string) bool {
 	if secret == "" {
 		return true
@@ -21,4 +22,16 @@ func VerifySignature(secret string, payload []byte, headerSig string) bool {
 	mac.Write(payload)
 	expected := hex.EncodeToString(mac.Sum(nil))
 	return hmac.Equal([]byte(strings.ToLower(sig)), []byte(expected))
+}
+
+// VerifyGitLabToken validates GitLab's X-Gitlab-Token shared secret header in constant time.
+func VerifyGitLabToken(secret, headerToken string) bool {
+	if secret == "" {
+		return true
+	}
+	token := strings.TrimSpace(headerToken)
+	if token == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(secret)) == 1
 }

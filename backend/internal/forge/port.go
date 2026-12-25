@@ -237,6 +237,11 @@ type PullReviewInspector interface {
 	ListPullReviews(ctx context.Context, owner, repo string, number int) ([]PullReview, error)
 }
 
+// PullFilesInspector is an optional forge capability for listing changed file paths on a pull request.
+type PullFilesInspector interface {
+	ListPullFiles(ctx context.Context, owner, repo string, number int) ([]string, error)
+}
+
 // MergeOptions specifies parameters for merging a pull request.
 type MergeOptions struct {
 	Method                 string

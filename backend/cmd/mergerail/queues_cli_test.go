@@ -119,3 +119,84 @@ func TestSettingsSetHelpIncludesRunnerOffline(t *testing.T) {
 		t.Fatalf("expected --notify-events help to mention runner_offline, got:\n%s", stderr.String())
 	}
 }
+
+func TestQueuesListPrintsLaneBadgesAndPolicyRepoSetLanes(t *testing.T) {
+	author := "alice"
+	headLane := "backend"
+	batchLane := "frontend"
+	sharedLane := "shared"
+	var savedOverride generated.RepoOverride
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/queues":
+			_ = json.NewEncoder(w).Encode(generated.QueueListResponse{
+				Queues: []generated.RepoQueueView{
+					{
+						RepoFullName:   "acme/mono",
+						PoolName:       "default",
+						EnrollmentMode: generated.EnrollmentModeLabel,
+						ActiveHead: &generated.QueueItem{
+							PrNumber: 21,
+							State:    generated.QueueStateWAITINGCI,
+							Author:   &author,
+							Lane:     &headLane,
+							Title:    "API change",
+						},
+						ActiveBatch: &generated.ActiveBatchView{
+							ID:        "01950000-0000-7000-8000-000000000002",
+							State:     generated.ActiveBatchViewStateWAITINGCI,
+							Lane:      &batchLane,
+							MemberPrs: []int{22, 23},
+						},
+						Items: []generated.QueueItem{
+							{PrNumber: 24, State: generated.QueueStateQUEUED, Author: &author, Lane: &sharedLane, Title: "Shared dep bump"},
+							{PrNumber: 25, State: generated.QueueStateQUEUED, Author: &author, Title: "No lane PR"},
+						},
+					},
+				},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/policies/repos":
+			_ = json.NewEncoder(w).Encode(generated.RepoOverrideListResponse{Overrides: []generated.RepoOverride{}})
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/policies/repos/acme/mono":
+			_ = json.NewDecoder(r.Body).Decode(&savedOverride)
+			_ = json.NewEncoder(w).Encode(savedOverride)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	var stdout, stderr bytes.Buffer
+	if err := run(context.Background(), []string{"--url", srv.URL, "--token", "tok", "queues", "list"}, &stdout, &stderr); err != nil {
+		t.Fatalf("queues list failed: %v (stderr=%s)", err, stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"[lane:backend] API change",
+		"state=WAITING_CI [lane:frontend] members=[22 23]",
+		"[lane:shared] Shared dep bump",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in output:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "[lane:]") {
+		t.Fatalf("unexpected empty lane badge in output:\n%s", out)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := run(context.Background(), []string{
+		"--url", srv.URL, "--token", "tok",
+		"policy", "repo", "set", "acme/mono",
+		"--lanes", `[{"name":"frontend","paths":["web/**"]}]`,
+		"--json",
+	}, &stdout, &stderr); err != nil {
+		t.Fatalf("policy repo set --lanes failed: %v (stderr=%s)", err, stderr.String())
+	}
+	if savedOverride.Lanes == nil || len(*savedOverride.Lanes) != 1 || (*savedOverride.Lanes)[0].Name != "frontend" {
+		t.Fatalf("expected lanes saved via CLI, got %+v", savedOverride.Lanes)
+	}
+}

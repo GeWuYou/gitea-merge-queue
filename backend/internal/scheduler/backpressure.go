@@ -30,7 +30,7 @@ func excludeBatchOwnedQueuedItems(items []domain.QueueItem, activeBatches []doma
 		// already. The active batch still owns its branch until it is closed.
 		filtered := items[:0]
 		for _, item := range items {
-			if item.State == domain.StateQueued && item.BaseBranch == batch.BaseBranch {
+			if item.State == domain.StateQueued && item.BaseBranch == batch.BaseBranch && lanesConflict(batch.Lane, item.Lane) {
 				continue
 			}
 			filtered = append(filtered, item)
@@ -46,7 +46,8 @@ func excludeWaitingBases(items []domain.QueueItem, waitingBases map[string]bool)
 	}
 	filtered := make([]domain.QueueItem, 0, len(items))
 	for _, item := range items {
-		if item.State == domain.StateQueued && waitingBases[item.BaseBranch] {
+		if item.State == domain.StateQueued &&
+			(waitingBases[branchLaneKey(item.BaseBranch, item.Lane)] || waitingBases[item.BaseBranch]) {
 			continue
 		}
 		filtered = append(filtered, item)

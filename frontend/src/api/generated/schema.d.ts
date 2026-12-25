@@ -1775,6 +1775,7 @@ export interface components {
             repo_full_name: string;
             pr_number: number;
             base_branch: string;
+            lane?: string;
             head_branch: string;
             head_sha: string;
             base_sha?: string;
@@ -1787,6 +1788,7 @@ export interface components {
             depends_on?: number[];
             author_push_count?: number;
             conflict_check_count?: number;
+            auto_resolve_count?: number;
             branch_update_count?: number;
             batch_id?: components["schemas"]["ResourceID"];
             force_serial?: boolean;
@@ -1854,6 +1856,7 @@ export interface components {
             id: components["schemas"]["ResourceID"];
             repo_full_name: string;
             base_branch: string;
+            lane?: string;
             base_sha?: string;
             parent_batch_id?: components["schemas"]["ResourceID"];
             train_position?: number;
@@ -2121,6 +2124,7 @@ export interface components {
             auto_ready_skip_failed_ci?: boolean | null;
             preempt_on_urgent?: boolean | null;
             freeze_windows?: components["schemas"]["FreezeWindow"][];
+            lanes?: components["schemas"]["QueueLane"][];
             author_priority_weights?: {
                 [key: string]: number;
             } | null;
@@ -2874,6 +2878,10 @@ export interface components {
             flaky_jobs: components["schemas"]["FlakyJobsResponse"];
             runners: components["schemas"]["RunnerTopologyResponse"];
             recent_events: components["schemas"]["AuditEvent"][];
+        };
+        QueueLane: {
+            name: string;
+            paths: string[];
         };
     };
     responses: never;

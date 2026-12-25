@@ -36,6 +36,21 @@ func policyFreezeWindowsSchema() map[string]any {
 	}
 }
 
+func policyLanesSchema() map[string]any {
+	return map[string]any{
+		"type":        "array",
+		"description": "Opt-in monorepo scheduling lanes mapping lane names to path globs.",
+		"items": map[string]any{
+			"type":     "object",
+			"required": []string{"name", "paths"},
+			"properties": map[string]any{
+				"name":  map[string]any{"type": "string", "description": "Lane identifier (reserved: shared)"},
+				"paths": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Slash-separated path globs (supports **)"},
+			},
+		},
+	}
+}
+
 func policyNamingSchema() map[string]any {
 	return map[string]any{
 		"type":        "object",
@@ -93,6 +108,7 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 					"auto_ready_skip_failed_ci":             map[string]any{"type": "boolean"},
 					"preempt_on_urgent":                     map[string]any{"type": "boolean"},
 					"freeze_windows":                        policyFreezeWindowsSchema(),
+					"lanes":                                 policyLanesSchema(),
 					"author_priority_weights":               map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000}},
 					"bot_authors":                           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"superseded_main_workflows":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -230,6 +246,7 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		AutoReadySkipFailedCI              *bool                      `json:"auto_ready_skip_failed_ci"`
 		PreemptOnUrgent                    *bool                      `json:"preempt_on_urgent"`
 		FreezeWindows                      *[]generated.FreezeWindow  `json:"freeze_windows"`
+		Lanes                              *[]generated.QueueLane     `json:"lanes"`
 		AuthorPriorityWeights              *map[string]int            `json:"author_priority_weights"`
 		BotAuthors                         *[]string                  `json:"bot_authors"`
 		SupersededMainWorkflows            *[]string                  `json:"superseded_main_workflows"`
@@ -278,6 +295,7 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		AutoReadySkipFailedCI:              a.AutoReadySkipFailedCI,
 		PreemptOnUrgent:                    a.PreemptOnUrgent,
 		FreezeWindows:                      a.FreezeWindows,
+		Lanes:                              a.Lanes,
 		AuthorPriorityWeights:              a.AuthorPriorityWeights,
 		BotAuthors:                         a.BotAuthors,
 		SupersededMainWorkflows:            a.SupersededMainWorkflows,

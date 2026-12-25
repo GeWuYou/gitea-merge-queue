@@ -44,6 +44,8 @@ type Config struct {
 	SQLitePath             string
 	GitCacheDir            string
 	BootstrapConfig        string
+	ConflictResolver       string
+	AutoResolveLockfiles   bool
 	LogLevel               string
 	WebEnabled             bool
 	MetricsEnabled         bool
@@ -105,6 +107,11 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	autoResolveLockfiles, err := envBoolOrDefault("MERGERAIL_AUTO_RESOLVE_LOCKFILES", false)
+	if err != nil {
+		return Config{}, err
+	}
+	conflictResolver := strings.ToLower(strings.TrimSpace(os.Getenv("MERGERAIL_CONFLICT_RESOLVER")))
 	logLevel := strings.ToLower(envOrDefault("MERGERAIL_LOG_LEVEL", "info"))
 	if logLevel == "warning" {
 		logLevel = "warn"
@@ -133,6 +140,8 @@ func Load() (Config, error) {
 		SQLitePath:             envOrDefault("MERGERAIL_SQLITE_PATH", "./data/mergerail.db"),
 		GitCacheDir:            strings.TrimSpace(os.Getenv("MERGERAIL_GIT_CACHE_DIR")),
 		BootstrapConfig:        strings.TrimSpace(os.Getenv("MERGERAIL_BOOTSTRAP_CONFIG")),
+		ConflictResolver:       conflictResolver,
+		AutoResolveLockfiles:   autoResolveLockfiles,
 		LogLevel:               logLevel,
 		WebEnabled:             webEnabled,
 		MetricsEnabled:         metricsEnabled,
@@ -146,6 +155,14 @@ func Load() (Config, error) {
 		UpdateExecutorMode:     strings.ToLower(strings.TrimSpace(os.Getenv("MERGERAIL_UPDATE_EXECUTOR_MODE"))),
 		UpdateStateDir:         strings.TrimSpace(os.Getenv("MERGERAIL_UPDATE_STATE_DIR")),
 	}
+	applyDefaultPaths(&cfg)
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+func applyDefaultPaths(cfg *Config) {
 	if cfg.UpdateStateDir == "" {
 		cfg.UpdateStateDir = filepath.Join(filepath.Dir(cfg.SQLitePath), "update")
 	}
@@ -159,10 +176,6 @@ func Load() (Config, error) {
 			cfg.UpdateExecutorMode = "disabled"
 		}
 	}
-	if err := cfg.Validate(); err != nil {
-		return Config{}, err
-	}
-	return cfg, nil
 }
 
 var explicitStatusRepo = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
@@ -203,6 +216,9 @@ func (c Config) Validate() error {
 	}
 	if _, ok := diagnostics.ParseLevel(c.LogLevel); !ok {
 		return fmt.Errorf("MERGERAIL_LOG_LEVEL must be debug, info, warn, or error: %q", c.LogLevel)
+	}
+	if c.ConflictResolver != "" && c.ConflictResolver != "noop" && c.ConflictResolver != "lockfile" {
+		return fmt.Errorf("MERGERAIL_CONFLICT_RESOLVER must be noop or lockfile: %q", c.ConflictResolver)
 	}
 	if err := validateTrustedProxies(c.TrustedProxies); err != nil {
 		return err

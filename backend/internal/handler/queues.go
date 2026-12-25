@@ -425,11 +425,16 @@ func (s *Server) toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated
 		c := generated.EjectCategory(it.EjectCategory)
 		ejectCat = &c
 	}
+	var autoResolveCount *int
+	if it.AutoResolveCount > 0 {
+		autoResolveCount = intPtr(it.AutoResolveCount)
+	}
 	return generated.QueueItem{
 		ID:                  it.ID,
 		RepoFullName:        it.RepoFullName,
 		PrNumber:            it.PRNumber,
 		BaseBranch:          it.BaseBranch,
+		Lane:                strPtrOrNil(it.Lane),
 		HeadBranch:          it.HeadBranch,
 		HeadSha:             it.HeadSHA,
 		BaseSha:             strPtrOrNil(it.BaseSHA),
@@ -442,6 +447,7 @@ func (s *Server) toQueueItemDTO(it domain.QueueItem, ciTimeoutMin int) generated
 		DependsOn:           &deps,
 		AuthorPushCount:     intPtr(it.AuthorPushCount),
 		ConflictCheckCount:  intPtr(it.ConflictCheckCount),
+		AutoResolveCount:    autoResolveCount,
 		BranchUpdateCount:   intPtr(it.BranchUpdateCount),
 		BatchID:             strPtrOrNil(it.BatchID),
 		ForceSerial:         boolPtr(it.ForceSerial),

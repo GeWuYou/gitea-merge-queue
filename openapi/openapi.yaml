@@ -3334,6 +3334,8 @@ components:
           type: integer
         base_branch:
           type: string
+        lane:
+          type: string
         head_branch:
           type: string
         head_sha:
@@ -3359,6 +3361,8 @@ components:
         author_push_count:
           type: integer
         conflict_check_count:
+          type: integer
+        auto_resolve_count:
           type: integer
         branch_update_count:
           type: integer
@@ -3502,6 +3506,8 @@ components:
         repo_full_name:
           type: string
         base_branch:
+          type: string
+        lane:
           type: string
         base_sha:
           type: string
@@ -4182,6 +4188,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FreezeWindow'
+        lanes:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueueLane'
         author_priority_weights:
           type: object
           additionalProperties:
@@ -6110,3 +6120,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AuditEvent'
+    QueueLane:
+      type: object
+      required: [name, paths]
+      properties:
+        name:
+          type: string
+        paths:
+          type: array
+          items:
+            type: string

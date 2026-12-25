@@ -446,3 +446,20 @@ func TestClientRefreshIgnoresDifferentServerDiskConfig(t *testing.T) {
 		t.Fatalf("disk config for another server must not be overwritten, got %+v", diskAfter)
 	}
 }
+
+func TestApplyRepoOverridePatchLanes(t *testing.T) {
+	lanes := []generated.QueueLane{
+		{Name: "web", Paths: []string{"frontend/**"}},
+		{Name: "api", Paths: []string{"backend/**"}},
+	}
+	cur := generated.RepoOverride{RepoFullName: "acme/mono"}
+	next := ApplyRepoOverridePatch(cur, RepoOverridePatch{Lanes: &lanes})
+	if next.Lanes == nil || len(*next.Lanes) != 2 || (*next.Lanes)[0].Name != "web" {
+		t.Fatalf("expected lanes patched onto RepoOverride, got %+v", next.Lanes)
+	}
+	// Mutating caller slice must not mutate patched copy.
+	lanes[0].Paths[0] = "mutated/**"
+	if (*next.Lanes)[0].Paths[0] != "frontend/**" {
+		t.Fatalf("expected deep copy of lane paths, got %+v", (*next.Lanes)[0].Paths)
+	}
+}

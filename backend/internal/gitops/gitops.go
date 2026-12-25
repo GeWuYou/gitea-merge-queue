@@ -4,7 +4,6 @@ package gitops
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -96,32 +95,37 @@ type RepoCacheCleaner interface {
 
 // ExecBuilder implements Builder using isolated per-repository git workspaces.
 type ExecBuilder struct {
-	baseDir   string
-	remoteURL func(owner, repo string) string
-	token     string
-	gitBin    string
+	baseDir         string
+	remoteURL       func(owner, repo string) string
+	token           string
+	gitBin          string
+	prRefFormat     string
+	gitAuthUsername string
 }
 
-// NewExecBuilder creates a Builder pointing at a Gitea HTTP(S) base URL.
-func NewExecBuilder(cacheDir, giteaBaseURL, giteaToken string) *ExecBuilder {
-	trimmed := strings.TrimRight(strings.TrimSpace(giteaBaseURL), "/")
-	trimmed = strings.TrimSuffix(trimmed, "/api/v1")
+// NewExecBuilder creates a Builder pointing at a Forge HTTP(S) base URL.
+func NewExecBuilder(cacheDir, forgeBaseURL, forgeToken string) *ExecBuilder {
+	trimmed := normalizeGitBaseURL(forgeBaseURL)
 	return &ExecBuilder{
 		baseDir: strings.TrimSpace(cacheDir),
 		remoteURL: func(owner, repo string) string {
 			return fmt.Sprintf("%s/%s/%s.git", trimmed, owner, repo)
 		},
-		token:  strings.TrimSpace(giteaToken),
-		gitBin: "git",
+		token:           strings.TrimSpace(forgeToken),
+		gitBin:          "git",
+		prRefFormat:     defaultPRRefFormat,
+		gitAuthUsername: defaultGitAuthUsername,
 	}
 }
 
 // NewLocalExecBuilder creates a Builder using a custom remote URL resolver (useful for local bare repo tests).
 func NewLocalExecBuilder(cacheDir string, resolver func(owner, repo string) string) *ExecBuilder {
 	return &ExecBuilder{
-		baseDir:   strings.TrimSpace(cacheDir),
-		remoteURL: resolver,
-		gitBin:    "git",
+		baseDir:         strings.TrimSpace(cacheDir),
+		remoteURL:       resolver,
+		gitBin:          "git",
+		prRefFormat:     defaultPRRefFormat,
+		gitAuthUsername: defaultGitAuthUsername,
 	}
 }
 
@@ -401,7 +405,7 @@ func (b *ExecBuilder) fetchExactRefs(ctx context.Context, dir, baseBranch, baseR
 	args := []string{"fetch", "--no-tags", "--prune", "origin",
 		fmt.Sprintf("+%s:refs/mq/base", refSpecBase)}
 	for _, it := range items {
-		args = append(args, fmt.Sprintf("+refs/pull/%d/head:refs/mq/pr-%d", it.PRNumber, it.PRNumber))
+		args = append(args, fmt.Sprintf("+%s:refs/mq/pr-%d", b.prRef(it.PRNumber), it.PRNumber))
 	}
 	if _, err := b.runGit(ctx, dir, true, args...); err != nil {
 		return fmt.Errorf("git fetch candidate refs: %w", err)
@@ -444,11 +448,10 @@ func (b *ExecBuilder) runGit(ctx context.Context, dir string, withAuth bool, arg
 	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	if withAuth && b.token != "" {
 		// Pass HTTP auth header via Git env config so the token never appears in argv or .git/config.
-		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + b.token))
 		env = append(env,
 			"GIT_CONFIG_COUNT=1",
 			"GIT_CONFIG_KEY_0=http.extraHeader",
-			"GIT_CONFIG_VALUE_0=Authorization: Basic "+basic,
+			"GIT_CONFIG_VALUE_0="+b.gitBasicAuthHeader(),
 		)
 	}
 	cmd.Env = env

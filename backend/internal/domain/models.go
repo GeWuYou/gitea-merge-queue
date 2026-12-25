@@ -80,6 +80,7 @@ type QueueBatch struct {
 	ID                   string            `json:"id"`
 	RepoFullName         string            `json:"repo_full_name"`
 	BaseBranch           string            `json:"base_branch"`
+	Lane                 string            `json:"lane,omitempty"`
 	BaseSHA              string            `json:"base_sha"`
 	ParentBatchID        string            `json:"parent_batch_id,omitempty"`
 	TrainPosition        int               `json:"train_position,omitempty"`
@@ -159,6 +160,7 @@ type QueueItem struct {
 	RepoFullName        string            `json:"repo_full_name"`
 	PRNumber            int               `json:"pr_number"`
 	BaseBranch          string            `json:"base_branch"`
+	Lane                string            `json:"lane,omitempty"`
 	HeadBranch          string            `json:"head_branch"`
 	HeadSHA             string            `json:"head_sha"`
 	BaseSHA             string            `json:"base_sha"`
@@ -173,6 +175,7 @@ type QueueItem struct {
 	DependsOn           []int             `json:"depends_on"`
 	AuthorPushCount     int               `json:"author_push_count"`
 	ConflictCheckCount  int               `json:"conflict_check_count"`
+	AutoResolveCount    int               `json:"auto_resolve_count,omitempty"`
 	BranchUpdateCount   int               `json:"branch_update_count"`
 	BatchID             string            `json:"batch_id,omitempty"`
 	ForceSerial         bool              `json:"force_serial,omitempty"`

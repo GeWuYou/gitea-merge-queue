@@ -629,6 +629,7 @@ export const zhCN = {
     filterActive: '有任务 ({count})',
     filterPaused: '已暂停 ({count})',
     poolBadge: '算力池: {pool}',
+    laneBadge: '通道: {lane}',
     weightPrefix: '权重 {weight}',
     stageWaitShort: '排队',
     stageCIShort: 'CI',
@@ -976,6 +977,7 @@ export const zhCN = {
     badgePRCommandsEnabled: 'PR指令: {value}',
     badgeBotAuthors: '机器人: {count}',
     badgeAuthorPriorityWeights: '作者权重: {count}',
+    badgeLanes: '{count} 条通道',
   },
   repos: {
     title: '仓库保护与接入诊断',
