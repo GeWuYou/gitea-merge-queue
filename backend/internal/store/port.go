@@ -180,3 +180,22 @@ type KnownRepoChangeTracker interface {
 type WALCheckpointer interface {
 	CheckpointWAL(ctx context.Context) error
 }
+
+// DBSizeCapResult summarizes a database size-cap enforcement pass.
+type DBSizeCapResult struct {
+	TotalBytesBefore int64
+	TotalBytesAfter  int64
+	PrunedWebhooks   int64
+	PrunedAudits     int64
+	PrunedItems      int64
+	PrunedBatches    int64
+	Vacuumed         bool
+}
+
+// HistoryMaintainer is optionally implemented by Store adapters to prune aged terminal queue history,
+// enforce a hard database size ceiling, and refresh query planner statistics.
+type HistoryMaintainer interface {
+	PruneTerminalQueueHistory(ctx context.Context, before time.Time) (prunedItems, prunedBatches int64, err error)
+	EnforceDBSizeCap(ctx context.Context, maxBytes int64, minKeepBefore time.Time) (DBSizeCapResult, error)
+	Optimize(ctx context.Context) error
+}

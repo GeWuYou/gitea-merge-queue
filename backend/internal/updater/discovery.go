@@ -9,12 +9,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
+	"github.com/GeWuYou/mergerail/internal/backupfile"
 	"github.com/GeWuYou/mergerail/internal/diagnosticid"
 )
 
@@ -239,29 +237,7 @@ func sanitizeFilename(v string) string {
 }
 
 func pruneBackups(dir string, keep int) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	type fileEntry struct {
-		name string
-		mod  time.Time
-	}
-	var files []fileEntry
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".db") {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		files = append(files, fileEntry{name: e.Name(), mod: info.ModTime()})
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
-	for i := keep; i < len(files); i++ {
-		_ = os.Remove(filepath.Join(dir, files[i].name))
-	}
+	backupfile.PruneByPrefix(dir, "mergerail-pre-", keep)
 }
 
 func newOpID() (string, error) {

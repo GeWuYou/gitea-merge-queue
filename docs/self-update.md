@@ -13,7 +13,7 @@
    - Hard-locks the target container (`MERGERAIL_UPDATER_TARGET_CONTAINER`) and allowed image prefix (`MERGERAIL_UPDATER_ALLOWED_IMAGE`) + `@sha256:` digest.
    - Automatically negotiates the host Docker Engine API version via `GET /version` (compatible with Docker 24 through Docker 29+).
 4. **Pre-update backup & automatic rollback**:
-   - Before invoking the executor, the main server creates a WAL-consistent SQLite snapshot via `VACUUM INTO` under `/data/backups/` (keeping the 5 most recent snapshots).
+   - Before invoking the executor, the main server creates a WAL-consistent SQLite snapshot (`mergerail-pre-*.db`) via `VACUUM INTO` under `/data/backups/` (keeping the 5 most recent pre-update snapshots, isolated from manual `mergerail-backup-*.db` snapshots).
    - The updater clones the running container's exact mounts, env, ports, labels, and network aliases, renames the old container to `*-rollback-<ts>`, starts the new container, and polls `/api/v1/health` for the target version (up to 45 s).
    - If health verification fails, the updater immediately deletes the failed container, restores the rollback container's original name, restarts it, and records `rolled_back` in `/data/update/status.json`.
 5. **Scoped post-update artifact cleanup**:
