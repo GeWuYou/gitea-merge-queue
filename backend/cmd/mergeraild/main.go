@@ -17,6 +17,7 @@ import (
 
 	_ "time/tzdata"
 
+	"github.com/GeWuYou/mergerail/internal/backupfile"
 	"github.com/GeWuYou/mergerail/internal/config"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -35,6 +36,7 @@ var (
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe local /api/v1/health endpoint and exit")
 	showVersion := flag.Bool("version", false, "print build version and exit")
+	restoreBackup := flag.String("restore-backup", "", "verify and restore SQLite database from backup file, then exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -43,6 +45,9 @@ func main() {
 	}
 	if *healthcheck {
 		os.Exit(runHealthcheck())
+	}
+	if path := strings.TrimSpace(*restoreBackup); path != "" {
+		os.Exit(runRestoreBackup(path))
 	}
 
 	if strings.TrimSpace(os.Getenv("GIN_MODE")) == "" {
@@ -188,6 +193,25 @@ func runHTTPServer(
 	if err := httpSrv.Shutdown(shutdownCtx); err != nil {
 		logger.Warn("graceful http shutdown error", "error", err)
 	}
+}
+
+func runRestoreBackup(backupPath string) int {
+	logger := diagnostics.NewLogger(strings.ToLower(strings.TrimSpace(os.Getenv("MERGERAIL_LOG_LEVEL"))))
+	targetDB := strings.TrimSpace(os.Getenv("MERGERAIL_SQLITE_PATH"))
+	if targetDB == "" {
+		targetDB = "./data/mergerail.db"
+	}
+	safetyPath, err := backupfile.RestoreBackup(backupPath, targetDB)
+	if err != nil {
+		logger.Error("restore backup failed", "backup_path", backupPath, "target_db", targetDB, "error", err)
+		return 1
+	}
+	logger.Info("restored sqlite database from backup",
+		"backup_path", backupPath,
+		"target_db", targetDB,
+		"safety_backup", safetyPath,
+	)
+	return 0
 }
 
 func runHealthcheck() int {

@@ -22,9 +22,17 @@ interface TokenCreatedRevealPanelProps {
   plainToken: string
   origin: string
   onClose: () => void
+  title?: string
+  description?: string
 }
 
-export function TokenCreatedRevealPanel({ plainToken, origin, onClose }: TokenCreatedRevealPanelProps) {
+export function TokenCreatedRevealPanel({
+  plainToken,
+  origin,
+  onClose,
+  title,
+  description,
+}: TokenCreatedRevealPanelProps) {
   const locale = useUIStore((s) => s.locale)
   const t = getMessages(locale)
   const [revealTab, setRevealTab] = useState<RevealSnippetTab>('bearer')
@@ -86,8 +94,8 @@ export function TokenCreatedRevealPanel({ plainToken, origin, onClose }: TokenCr
   return (
     <div className="space-y-4">
       <DialogHeader>
-        <DialogTitle>{t.access.tokenCreatedTitle}</DialogTitle>
-        <DialogDescription>{t.access.tokenCreatedDesc}</DialogDescription>
+        <DialogTitle>{title ?? t.access.tokenCreatedTitle}</DialogTitle>
+        <DialogDescription>{description ?? t.access.tokenCreatedDesc}</DialogDescription>
       </DialogHeader>
 
       <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-primary-soft)]/45 p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">

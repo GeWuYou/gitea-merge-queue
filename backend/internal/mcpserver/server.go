@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 )
@@ -59,10 +60,18 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+type toolAnnotations struct {
+	ReadOnlyHint    *bool `json:"readOnlyHint,omitempty"`
+	DestructiveHint *bool `json:"destructiveHint,omitempty"`
+	IdempotentHint  *bool `json:"idempotentHint,omitempty"`
+	OpenWorldHint   *bool `json:"openWorldHint,omitempty"`
+}
+
 type toolDefinition struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	InputSchema map[string]any   `json:"inputSchema"`
+	Annotations *toolAnnotations `json:"annotations,omitempty"`
 }
 
 type toolCallParams struct {
@@ -71,8 +80,9 @@ type toolCallParams struct {
 }
 
 type toolCallResult struct {
-	Content []toolContent `json:"content"`
-	IsError bool          `json:"isError,omitempty"`
+	Content           []toolContent `json:"content"`
+	StructuredContent any           `json:"structuredContent,omitempty"`
+	IsError           bool          `json:"isError,omitempty"`
 }
 
 type toolContent struct {
@@ -162,7 +172,9 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (*rpcRespons
 			Result: map[string]any{
 				"protocolVersion": negotiated,
 				"capabilities": map[string]any{
-					"tools": map[string]any{},
+					"tools":     map[string]any{},
+					"resources": map[string]any{},
+					"prompts":   map[string]any{},
 				},
 				"serverInfo": map[string]any{
 					"name":    "mergerail",
@@ -181,7 +193,7 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (*rpcRespons
 		return &rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
-			Result:  map[string]any{"tools": toolDefinitions()},
+			Result:  map[string]any{"tools": s.visibleToolDefinitions(ctx)},
 		}, ""
 	case "tools/call":
 		var params toolCallParams
@@ -198,6 +210,30 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) (*rpcRespons
 			ID:      req.ID,
 			Result:  res,
 		}, ""
+	case "resources/list":
+		return &rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result:  handleResourcesList(),
+		}, ""
+	case "resources/read":
+		res, rpcErr := s.handleResourcesRead(ctx, req.Params)
+		if rpcErr != nil {
+			return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: rpcErr}, ""
+		}
+		return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: res}, ""
+	case "prompts/list":
+		return &rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result:  handlePromptsList(),
+		}, ""
+	case "prompts/get":
+		res, rpcErr := handlePromptsGet(req.Params)
+		if rpcErr != nil {
+			return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: rpcErr}, ""
+		}
+		return &rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: res}, ""
 	default:
 		if isNotification {
 			return nil, ""
@@ -214,29 +250,47 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 	if len(rawArgs) == 0 {
 		rawArgs = json.RawMessage(`{}`)
 	}
+	if err := authorizeTool(ctx, name); err != nil {
+		return toolCallResult{
+			Content: []toolContent{{Type: "text", Text: formatToolError(name, err)}},
+			IsError: true,
+		}
+	}
 	data, handled, err := s.dispatchTool(ctx, name, rawArgs)
 	if !handled {
 		return toolCallResult{
-			Content: []toolContent{{Type: "text", Text: "unknown tool: " + name}},
+			Content: []toolContent{{Type: "text", Text: formatToolError(name, fmt.Errorf("unknown tool: %s", name))}},
 			IsError: true,
 		}
 	}
 	if err != nil {
 		return toolCallResult{
-			Content: []toolContent{{Type: "text", Text: err.Error()}},
+			Content: []toolContent{{Type: "text", Text: formatToolError(name, err)}},
 			IsError: true,
 		}
 	}
 	pretty, mErr := json.MarshalIndent(data, "", "  ")
 	if mErr != nil {
 		return toolCallResult{
-			Content: []toolContent{{Type: "text", Text: mErr.Error()}},
+			Content: []toolContent{{Type: "text", Text: formatToolError(name, mErr)}},
 			IsError: true,
 		}
 	}
 	return toolCallResult{
-		Content: []toolContent{{Type: "text", Text: string(pretty)}},
+		Content:           []toolContent{{Type: "text", Text: string(pretty)}},
+		StructuredContent: toStructuredContent(pretty),
 	}
+}
+
+func toStructuredContent(rawJSON []byte) any {
+	var parsed any
+	if err := json.Unmarshal(rawJSON, &parsed); err != nil {
+		return nil
+	}
+	if obj, ok := parsed.(map[string]any); ok {
+		return obj
+	}
+	return map[string]any{"result": parsed}
 }
 
 func (s *Server) dispatchTool(ctx context.Context, name string, rawArgs json.RawMessage) (any, bool, error) {
@@ -251,6 +305,9 @@ func (s *Server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		return data, true, err
 	}
 	if data, handled, err := s.callNotifyTool(ctx, name, rawArgs); handled {
+		return data, true, err
+	}
+	if data, handled, err := s.callWave3CTool(ctx, name, rawArgs); handled {
 		return data, true, err
 	}
 	return s.callSystemTool(ctx, name, rawArgs)
@@ -305,5 +362,7 @@ func toolDefinitions() []toolDefinition {
 	defs = append(defs, accessToolDefinitions()...)
 	defs = append(defs, rbacToolDefinitions()...)
 	defs = append(defs, notifyToolDefinitions()...)
-	return append(defs, systemToolDefinitions()...)
+	defs = append(defs, wave3CToolDefinitions()...)
+	defs = append(defs, systemToolDefinitions()...)
+	return applyToolMetadata(defs)
 }

@@ -204,6 +204,12 @@ export function RepoOverridesTab({ canWritePolicies }: { canWritePolicies: boole
                     value: draft.cancelQueued,
                     onChange: draft.setCancelQueued,
                   },
+                  {
+                    key: 'preempt-on-urgent',
+                    label: t.policies.overridePreemptOnUrgent,
+                    value: draft.preemptOnUrgent,
+                    onChange: draft.setPreemptOnUrgent,
+                  },
                 ] as const
               ).map((field) => (
                 <div key={field.key} className="space-y-1.5">

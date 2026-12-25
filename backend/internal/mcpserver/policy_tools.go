@@ -71,7 +71,8 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 				"properties": map[string]any{
 					"repo":                                  map[string]any{"type": "string", "description": "Repository full name (owner/repo)"},
 					"paused":                                map[string]any{"type": "boolean"},
-					"dry_run":                               map[string]any{"type": "boolean"},
+					"dry_run":                               map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating policy state"},
+					"policy_dry_run":                        map[string]any{"type": "boolean", "description": "Set the repository override's merge-queue dry_run mode"},
 					"enrollment_mode":                       map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
 					"merge_method":                          map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
 					"update_style":                          map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
@@ -90,6 +91,7 @@ func repoOverrideToolDefinitions(namingSchema map[string]any) []toolDefinition {
 					"pr_commands_enabled":                   map[string]any{"type": "boolean"},
 					"require_approvals_before_enqueue":      map[string]any{"type": "boolean"},
 					"auto_ready_skip_failed_ci":             map[string]any{"type": "boolean"},
+					"preempt_on_urgent":                     map[string]any{"type": "boolean"},
 					"freeze_windows":                        policyFreezeWindowsSchema(),
 					"author_priority_weights":               map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000}},
 					"bot_authors":                           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -129,7 +131,8 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 				"type": "object",
 				"properties": map[string]any{
 					"enabled":                               map[string]any{"type": "boolean"},
-					"dry_run":                               map[string]any{"type": "boolean"},
+					"dry_run":                               map[string]any{"type": "boolean", "description": "When true, preview before/after/changes without mutating global policy state"},
+					"policy_dry_run":                        map[string]any{"type": "boolean", "description": "Set the global policy's merge-queue dry_run mode"},
 					"enrollment_mode":                       map[string]any{"type": "string", "enum": []string{"label", "auto_ready"}},
 					"merge_method":                          map[string]any{"type": "string", "enum": []string{"auto", "merge", "squash", "rebase", "rebase-merge", "fast-forward-only"}},
 					"update_style":                          map[string]any{"type": "string", "enum": []string{"merge", "rebase"}},
@@ -145,6 +148,7 @@ func globalPolicyAndPoolToolDefinitions(namingSchema map[string]any) []toolDefin
 					"pr_commands_enabled":                   map[string]any{"type": "boolean"},
 					"require_approvals_before_enqueue":      map[string]any{"type": "boolean"},
 					"auto_ready_skip_failed_ci":             map[string]any{"type": "boolean"},
+					"preempt_on_urgent":                     map[string]any{"type": "boolean"},
 					"freeze_windows":                        policyFreezeWindowsSchema(),
 					"author_priority_weights":               map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000}},
 					"bot_authors":                           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
@@ -205,6 +209,7 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		Repo                               string                     `json:"repo"`
 		Paused                             *bool                      `json:"paused"`
 		DryRun                             *bool                      `json:"dry_run"`
+		PolicyDryRun                       *bool                      `json:"policy_dry_run"`
 		EnrollmentMode                     *string                    `json:"enrollment_mode"`
 		MergeMethod                        *string                    `json:"merge_method"`
 		UpdateStyle                        *string                    `json:"update_style"`
@@ -223,6 +228,7 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		PRCommandsEnabled                  *bool                      `json:"pr_commands_enabled"`
 		RequireApprovalsBeforeEnqueue      *bool                      `json:"require_approvals_before_enqueue"`
 		AutoReadySkipFailedCI              *bool                      `json:"auto_ready_skip_failed_ci"`
+		PreemptOnUrgent                    *bool                      `json:"preempt_on_urgent"`
 		FreezeWindows                      *[]generated.FreezeWindow  `json:"freeze_windows"`
 		AuthorPriorityWeights              *map[string]int            `json:"author_priority_weights"`
 		BotAuthors                         *[]string                  `json:"bot_authors"`
@@ -244,9 +250,14 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 	if !ok {
 		return nil, fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
 	}
-	return s.client.PatchRepoOverride(ctx, owner, repo, railclient.RepoOverridePatch{
+	preview := a.DryRun != nil && *a.DryRun
+	policyDryRun := a.PolicyDryRun
+	if policyDryRun == nil && a.DryRun != nil && !*a.DryRun {
+		policyDryRun = a.DryRun
+	}
+	patch := railclient.RepoOverridePatch{
 		Paused:                             a.Paused,
-		DryRun:                             a.DryRun,
+		DryRun:                             policyDryRun,
 		EnrollmentMode:                     a.EnrollmentMode,
 		MergeMethod:                        a.MergeMethod,
 		UpdateStyle:                        a.UpdateStyle,
@@ -265,6 +276,7 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		PRCommandsEnabled:                  a.PRCommandsEnabled,
 		RequireApprovalsBeforeEnqueue:      a.RequireApprovalsBeforeEnqueue,
 		AutoReadySkipFailedCI:              a.AutoReadySkipFailedCI,
+		PreemptOnUrgent:                    a.PreemptOnUrgent,
 		FreezeWindows:                      a.FreezeWindows,
 		AuthorPriorityWeights:              a.AuthorPriorityWeights,
 		BotAuthors:                         a.BotAuthors,
@@ -278,13 +290,18 @@ func (s *Server) callSetRepoOverride(ctx context.Context, rawArgs json.RawMessag
 		RunnerBackpressureEnabled:          a.RunnerBackpressureEnabled,
 		RunnerBackpressureWaitingThreshold: a.RunnerBackpressureWaitingThreshold,
 		Naming:                             a.Naming,
-	})
+	}
+	if preview {
+		return s.dryRunSetRepoOverride(ctx, owner, repo, patch)
+	}
+	return s.client.PatchRepoOverride(ctx, owner, repo, patch)
 }
 
 func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (any, error) {
 	var a struct {
 		Enabled                            *bool                      `json:"enabled"`
 		DryRun                             *bool                      `json:"dry_run"`
+		PolicyDryRun                       *bool                      `json:"policy_dry_run"`
 		EnrollmentMode                     *string                    `json:"enrollment_mode"`
 		MergeMethod                        *string                    `json:"merge_method"`
 		UpdateStyle                        *string                    `json:"update_style"`
@@ -300,6 +317,7 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		PRCommandsEnabled                  *bool                      `json:"pr_commands_enabled"`
 		RequireApprovalsBeforeEnqueue      *bool                      `json:"require_approvals_before_enqueue"`
 		AutoReadySkipFailedCI              *bool                      `json:"auto_ready_skip_failed_ci"`
+		PreemptOnUrgent                    *bool                      `json:"preempt_on_urgent"`
 		FreezeWindows                      *[]generated.FreezeWindow  `json:"freeze_windows"`
 		AuthorPriorityWeights              *map[string]int            `json:"author_priority_weights"`
 		BotAuthors                         *[]string                  `json:"bot_authors"`
@@ -318,9 +336,14 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
 		return nil, err
 	}
-	return s.client.PatchGlobalPolicy(ctx, railclient.PolicyPatch{
+	preview := a.DryRun != nil && *a.DryRun
+	policyDryRun := a.PolicyDryRun
+	if policyDryRun == nil && a.DryRun != nil && !*a.DryRun {
+		policyDryRun = a.DryRun
+	}
+	patch := railclient.PolicyPatch{
 		Enabled:                            a.Enabled,
-		DryRun:                             a.DryRun,
+		DryRun:                             policyDryRun,
 		EnrollmentMode:                     a.EnrollmentMode,
 		MergeMethod:                        a.MergeMethod,
 		UpdateStyle:                        a.UpdateStyle,
@@ -336,6 +359,7 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		PRCommandsEnabled:                  a.PRCommandsEnabled,
 		RequireApprovalsBeforeEnqueue:      a.RequireApprovalsBeforeEnqueue,
 		AutoReadySkipFailedCI:              a.AutoReadySkipFailedCI,
+		PreemptOnUrgent:                    a.PreemptOnUrgent,
 		FreezeWindows:                      a.FreezeWindows,
 		AuthorPriorityWeights:              a.AuthorPriorityWeights,
 		BotAuthors:                         a.BotAuthors,
@@ -350,7 +374,11 @@ func (s *Server) callPatchPolicy(ctx context.Context, rawArgs json.RawMessage) (
 		Naming:                             a.Naming,
 		RepoAllowlist:                      a.RepoAllowlist,
 		RepoDenylist:                       a.RepoDenylist,
-	})
+	}
+	if preview {
+		return s.dryRunPatchPolicy(ctx, patch)
+	}
+	return s.client.PatchGlobalPolicy(ctx, patch)
 }
 
 func (s *Server) callUpsertPool(ctx context.Context, rawArgs json.RawMessage) (any, error) {

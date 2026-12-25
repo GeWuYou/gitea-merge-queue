@@ -162,7 +162,8 @@ func renderMetrics(
 		writeRunnerMetrics(&b, runnermon.Snapshot{})
 	}
 	writeEventMetrics(&b, eventsByKind, repoKindCounts)
-	writeOutcomeAndLeadMetrics(&b, ejectByCat, whByOutcome, durationSamples)
+	writeOutcomeMetrics(&b, ejectByCat, whByOutcome)
+	writeLatencyMetrics(&b, durationSamples, openItems, now)
 	writeOperationalMetrics(&b, storageStats, hasStorageStats, sseSubscribers)
 	writeRuntimeMetrics(&b)
 
@@ -318,6 +319,7 @@ func writeEventMetrics(b *strings.Builder, eventsByKind map[string]int, repoKind
 		string(domain.QueueEventBatchMerged),
 		string(domain.QueueEventBatchFallback),
 		string(domain.QueueEventBatchAborted),
+		string(domain.QueueEventBatchPreempted),
 		string(domain.QueueEventTrainPromoted),
 		string(domain.QueueEventTrainCascadeAborted),
 	}
@@ -348,7 +350,7 @@ func writeEventMetrics(b *strings.Builder, eventsByKind map[string]int, repoKind
 	}
 }
 
-func writeOutcomeAndLeadMetrics(b *strings.Builder, ejectByCat map[domain.EjectCategory]int, whByOutcome map[string]int, completed30d []store.CompletedDurationSample) {
+func writeOutcomeMetrics(b *strings.Builder, ejectByCat map[domain.EjectCategory]int, whByOutcome map[string]int) {
 	fmt.Fprintf(b, "# HELP mergerail_ejected_by_category_total Retained ejected PR count by root-cause category in SQLite.\n")
 	fmt.Fprintf(b, "# TYPE mergerail_ejected_by_category_total gauge\n")
 	allCats := []domain.EjectCategory{
@@ -364,47 +366,6 @@ func writeOutcomeAndLeadMetrics(b *strings.Builder, ejectByCat map[domain.EjectC
 	fmt.Fprintf(b, "# TYPE mergerail_webhook_deliveries_total gauge\n")
 	for _, out := range []string{"accepted", "ignored", "invalid_signature", "bad_request"} {
 		fmt.Fprintf(b, "mergerail_webhook_deliveries_total{outcome=\"%s\"} %d\n", out, whByOutcome[out])
-	}
-
-	var leadSamples []int
-	var leadSum, waitSum, waitCount, ciSum, ciCount int
-	for _, it := range completed30d {
-		if it.State != domain.StateMerged || !it.MergedByQueue {
-			continue
-		}
-		if sec := it.LeadTimeSec(); sec != nil {
-			leadSamples = append(leadSamples, *sec)
-			leadSum += *sec
-		}
-		if sec := it.WaitTimeSec(); sec != nil {
-			waitSum += *sec
-			waitCount++
-		}
-		if sec := it.CITimeSec(); sec != nil {
-			ciSum += *sec
-			ciCount++
-		}
-	}
-	if len(leadSamples) > 0 {
-		sort.Ints(leadSamples)
-		avg := float64(leadSum) / float64(len(leadSamples))
-		p50 := leadSamples[(len(leadSamples)-1)/2]
-		fmt.Fprintf(b, "# HELP mergerail_lead_time_seconds_avg Average end-to-end merge lead time in seconds (30d).\n")
-		fmt.Fprintf(b, "# TYPE mergerail_lead_time_seconds_avg gauge\n")
-		fmt.Fprintf(b, "mergerail_lead_time_seconds_avg %.1f\n", avg)
-		fmt.Fprintf(b, "# HELP mergerail_lead_time_seconds_p50 Median (P50) end-to-end merge lead time in seconds (30d).\n")
-		fmt.Fprintf(b, "# TYPE mergerail_lead_time_seconds_p50 gauge\n")
-		fmt.Fprintf(b, "mergerail_lead_time_seconds_p50 %d\n", p50)
-	}
-	if waitCount > 0 {
-		fmt.Fprintf(b, "# HELP mergerail_wait_time_seconds_avg Average queue wait time before promotion in seconds (30d).\n")
-		fmt.Fprintf(b, "# TYPE mergerail_wait_time_seconds_avg gauge\n")
-		fmt.Fprintf(b, "mergerail_wait_time_seconds_avg %.1f\n", float64(waitSum)/float64(waitCount))
-	}
-	if ciCount > 0 {
-		fmt.Fprintf(b, "# HELP mergerail_ci_time_seconds_avg Average CI verification time in seconds (30d).\n")
-		fmt.Fprintf(b, "# TYPE mergerail_ci_time_seconds_avg gauge\n")
-		fmt.Fprintf(b, "mergerail_ci_time_seconds_avg %.1f\n", float64(ciSum)/float64(ciCount))
 	}
 }
 

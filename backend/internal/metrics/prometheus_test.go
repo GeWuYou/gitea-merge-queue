@@ -303,3 +303,106 @@ func TestPrometheusScrapeCacheSlimDurationsAndOperationalGauges(t *testing.T) {
 		t.Fatalf("expected 2 ListOpenQueueItems calls after TTL expiry, got %d", counting.listOpenCalls.Load())
 	}
 }
+
+func TestPrometheusP95LatencyAndOldestQueuedAge(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "metrics-p95.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	// Seed 20 merged items with deterministic lead/wait/ci durations:
+	// i=1..20 -> wait=10*i, ci=20*i, lead=30*i.
+	// P50 (10th of 20): wait=100, ci=200, lead=300.
+	// P95 (19th of 20): wait=190, ci=380, lead=570.
+	for i := 1; i <= 20; i++ {
+		waitDur := time.Duration(10*i) * time.Second
+		ciDur := time.Duration(20*i) * time.Second
+		leadDur := waitDur + ciDur
+		completed := now.Add(-time.Duration(i) * time.Minute)
+		enqueued := completed.Add(-leadDur)
+		promoted := enqueued.Add(waitDur)
+		if _, err := st.UpsertQueueItem(ctx, domain.QueueItem{
+			RepoFullName:   "acme/app",
+			PRNumber:       i,
+			BaseBranch:     "main",
+			HeadBranch:     "feat/p",
+			HeadSHA:        "sha",
+			Title:          "Merged PR",
+			State:          domain.StateMerged,
+			MergedByQueue:  true,
+			EnqueuedAt:     enqueued,
+			PromotedAt:     promoted,
+			CIStartedAt:    promoted,
+			CompletedAt:    completed,
+			StateEnteredAt: completed,
+			UpdatedAt:      completed,
+		}); err != nil {
+			t.Fatalf("seed merged item %d: %v", i, err)
+		}
+	}
+	// Seed 2 open waiting items (QUEUED age 420s, WAITING_DEP age 900s) and 1 active head (age 1800s, ignored).
+	for _, it := range []domain.QueueItem{
+		{
+			RepoFullName: "acme/app", PRNumber: 101, BaseBranch: "main", HeadBranch: "q1", HeadSHA: "s1",
+			State: domain.StateQueued, EnqueuedAt: now.Add(-420 * time.Second), StateEnteredAt: now, UpdatedAt: now,
+		},
+		{
+			RepoFullName: "acme/app", PRNumber: 102, BaseBranch: "main", HeadBranch: "q2", HeadSHA: "s2",
+			State: domain.StateWaitingDep, EnqueuedAt: now.Add(-900 * time.Second), StateEnteredAt: now, UpdatedAt: now,
+		},
+		{
+			RepoFullName: "acme/app", PRNumber: 103, BaseBranch: "main", HeadBranch: "q3", HeadSHA: "s3",
+			State: domain.StateWaitingCI, EnqueuedAt: now.Add(-1800 * time.Second), StateEnteredAt: now, UpdatedAt: now,
+		},
+	} {
+		if _, err := st.UpsertQueueItem(ctx, it); err != nil {
+			t.Fatalf("seed open item %d: %v", it.PRNumber, err)
+		}
+	}
+
+	if got := metrics.P50([]int{30, 10, 20}); got != 20 {
+		t.Fatalf("expected P50=20, got %d", got)
+	}
+	if got := metrics.P95([]int{10, 20, 30, 40, 50, 60, 70, 80, 90, 100}); got != 100 {
+		t.Fatalf("expected P95=100, got %d", got)
+	}
+	if got := metrics.Percentile(nil, 95); got != 0 {
+		t.Fatalf("expected Percentile(nil)=0, got %d", got)
+	}
+
+	fc := noopForge{}
+	pm, err := policy.NewManager(ctx, st, fc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := scheduler.NewEngine(st, fc, pm, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r := gin.New()
+	r.GET("/metrics", metrics.NewHandlerWithOptions("v1.0.0-test", "gitea", st, pm, eng, metrics.Options{
+		CacheTTL: -1,
+		Now:      func() time.Time { return now },
+	}))
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"mergerail_lead_time_seconds_p50 300",
+		"mergerail_lead_time_p95_seconds 570",
+		"mergerail_wait_time_p50_seconds 100",
+		"mergerail_wait_time_p95_seconds 190",
+		"mergerail_ci_time_p50_seconds 200",
+		"mergerail_ci_time_p95_seconds 380",
+		"mergerail_oldest_queued_age_seconds 900",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("expected %q in /metrics output:\n%s", want, body)
+		}
+	}
+}

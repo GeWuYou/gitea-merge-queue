@@ -1,11 +1,9 @@
-import { DatabaseBackup, Shield, Wrench } from 'lucide-react'
+import { Shield, Wrench } from 'lucide-react'
 import type { SystemBackupResponse, SystemLogLevel, SystemSettings, UserRole } from '@/api/client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { AppSelect, Input, Label, Switch } from '@/components/ui/controls'
-import { formatBytes, formatDateTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
+import { BackupsAndBundleSection } from './BackupsAndBundleSection'
 
 export function SettingsSecuritySection({
   form,
@@ -162,38 +160,12 @@ export function SettingsMaintenanceSection({
         </div>
       </DomainCard>
 
-      <DomainCard
-        title={t.settings.maintenance.backupTitle}
-        description={t.settings.maintenance.backupDesc}
-        icon={DatabaseBackup}
-        contentClassName={backupResult ? undefined : 'hidden'}
-        actions={
-          <Button type="button" size="sm" variant="outline" disabled={backupPending} onClick={onCreateBackup}>
-            <DatabaseBackup className="h-3.5 w-3.5" />
-            <span>{backupPending ? t.settings.maintenance.backingUp : t.settings.maintenance.backupBtn}</span>
-          </Button>
-        }
-      >
-        {backupResult && (
-          <div
-            data-testid="sqlite-backup-result"
-            className="rounded-xl border border-[var(--app-success-border)] bg-[var(--app-success-soft)]/50 p-3.5 flex flex-wrap items-center gap-3 text-xs"
-          >
-            <span className="font-mono font-medium text-[var(--app-fg)] break-all">
-              {t.settings.maintenance.backupResultFile.replace('{filename}', backupResult.filename)}
-            </span>
-            <Badge variant="neutral">
-              {t.settings.maintenance.backupResultSize.replace('{size}', formatBytes(backupResult.size_bytes, locale))}
-            </Badge>
-            <span className="text-[var(--app-fg-muted)]">
-              {t.settings.maintenance.backupResultTime.replace(
-                '{time}',
-                formatDateTime(backupResult.created_at, locale),
-              )}
-            </span>
-          </div>
-        )}
-      </DomainCard>
+      <BackupsAndBundleSection
+        locale={locale}
+        backupResult={backupResult}
+        backupPending={backupPending}
+        onCreateBackup={onCreateBackup}
+      />
     </>
   )
 }

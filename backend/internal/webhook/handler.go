@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -195,127 +194,156 @@ func (h *Handler) WithCommandHandler(fn CommandHandler) *Handler {
 	return h
 }
 
-func (h *Handler) record(event, eventType, action, repo, outcome, msg string) {
-	if h.recorder == nil {
-		return
-	}
-	if event == "" {
-		event = "unknown"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := h.recorder.AppendWebhookDelivery(ctx, domain.WebhookDelivery{
-		Event:        event,
-		EventType:    eventType,
-		Action:       action,
-		RepoFullName: repo,
-		Outcome:      outcome,
-		Message:      msg,
-		CreatedAt:    time.Now().UTC(),
-	}); err != nil {
-		h.logger.Debug("record webhook delivery failed", "outcome", outcome, "error", err)
-	}
-}
-
 // Handle processes POST /webhook without blocking Forge delivery (Gitea & Forgejo).
 func (h *Handler) Handle(c *gin.Context) {
+	startedAt := time.Now()
 	event := strings.ToLower(firstHeader(c, "X-Forgejo-Event", "X-Gitea-Event"))
 	eventType := strings.ToLower(firstHeader(c, "X-Forgejo-Event-Type", "X-Gitea-Event-Type"))
 	deliveryID := firstHeader(c, "X-Forgejo-Delivery", "X-Gitea-Delivery", "X-GitHub-Delivery")
-	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxWebhookBodyBytes+1))
-	if err != nil {
-		h.record(event, eventType, "", "", "bad_request", "unable to read webhook body")
-		h.writer.WriteError(c, http.StatusBadRequest, "bad_request", "unable to read webhook body")
-		return
-	}
-	if len(body) > maxWebhookBodyBytes {
-		h.record(event, eventType, "", "", "bad_request", "webhook payload exceeds 2 MiB limit")
-		h.writer.WriteError(c, http.StatusRequestEntityTooLarge, "payload_too_large", "webhook payload exceeds 2 MiB limit")
-		return
-	}
-	sig := firstHeader(c, "X-Forgejo-Signature", "X-Gitea-Signature", "X-Hub-Signature-256")
-	if !VerifySignature(h.secret, body, sig) {
-		h.handleInvalidSignature(c, event, eventType)
+	body, ok := h.readAndVerifyBody(c, deliveryID, event, eventType, startedAt)
+	if !ok {
 		return
 	}
 
+	storedPayload := redactAndBoundPayload(body)
 	if event == "ping" || len(body) == 0 {
-		h.record(event, eventType, "", "", "ignored", "pong")
+		h.recordDelivery(deliveryRecordMeta{
+			deliveryID: deliveryID, event: event, eventType: eventType,
+			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
+			message: "pong", payloadJSON: storedPayload,
+		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "pong"})
 		return
 	}
 
 	var payload giteaWebhookPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
-		h.record(event, eventType, "", "", "bad_request", "invalid json payload")
+		h.recordDelivery(deliveryRecordMeta{
+			deliveryID: deliveryID, event: event, eventType: eventType,
+			outcome: "bad_request", httpStatus: http.StatusBadRequest, startedAt: startedAt,
+			message: "invalid json payload",
+		})
 		h.writer.WriteError(c, http.StatusBadRequest, "invalid_payload", "invalid json payload")
 		return
 	}
 
 	owner, repo, repoName := extractPayloadRepo(payload)
 	if owner != "" && repo != "" && h.repoFilter != nil && !h.repoFilter(repoName) {
-		h.record(event, eventType, payload.Action, repoName, "ignored", "repository not managed")
+		h.recordDelivery(deliveryRecordMeta{
+			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
+			message: "repository not managed", payloadJSON: storedPayload,
+		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "repository not managed"})
 		return
 	}
 	if h.isBotSelfEvent(event, eventType, payload) {
-		h.record(event, eventType, payload.Action, repoName, "ignored", "ignored bot self-event")
+		h.recordDelivery(deliveryRecordMeta{
+			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
+			message: "ignored bot self-event", payloadJSON: storedPayload,
+		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored bot self-event"})
 		return
 	}
 
 	if owner == "" || repo == "" {
-		h.record(event, eventType, payload.Action, "", "ignored", "no repository in payload")
+		h.recordDelivery(deliveryRecordMeta{
+			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action,
+			outcome: "ignored", httpStatus: http.StatusAccepted, startedAt: startedAt,
+			message: "no repository in payload", payloadJSON: storedPayload,
+		})
 		c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
 		return
 	}
-	if h.dispatchPRCommentIfPresent(c, event, eventType, deliveryID, owner, repo, repoName, payload) {
+	if h.dispatchPRCommentIfPresent(c, event, eventType, deliveryID, owner, repo, repoName, payload, storedPayload, startedAt) {
 		return
 	}
 	burstSHA := extractBurstSHA(payload)
 	if h.shouldCoalesceBurstDelivery(event, eventType, payload.Action, repoName, burstSHA) {
 		h.logger.Debug("webhook burst coalesced",
-			"event", event,
-			"event_type", eventType,
-			"action", payload.Action,
-			"repo", repoName,
-			"sha", burstSHA,
+			"event", event, "event_type", eventType, "action", payload.Action, "repo", repoName, "sha", burstSHA,
 		)
 		c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation coalesced"})
 		return
 	}
-	h.notifier.NotifyRepo(owner, repo)
+	if h.notifier != nil {
+		h.notifier.NotifyRepo(owner, repo)
+	}
 	h.logger.Info("webhook accepted",
-		"event", event,
-		"event_type", eventType,
-		"action", payload.Action,
-		"repo", repoName,
+		"event", event, "event_type", eventType, "action", payload.Action, "repo", repoName,
 	)
-	h.record(event, eventType, payload.Action, repoName, "accepted", "reconciliation queued")
+	h.recordDelivery(deliveryRecordMeta{
+		deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+		outcome: "accepted", httpStatus: http.StatusAccepted, startedAt: startedAt,
+		message: "reconciliation queued", payloadJSON: storedPayload,
+	})
 	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
+}
+
+func (h *Handler) readAndVerifyBody(c *gin.Context, deliveryID, event, eventType string, startedAt time.Time) ([]byte, bool) {
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxWebhookBodyBytes+1))
+	if err != nil {
+		h.recordDelivery(deliveryRecordMeta{
+			deliveryID: deliveryID, event: event, eventType: eventType,
+			outcome: "bad_request", httpStatus: http.StatusBadRequest, startedAt: startedAt,
+			message: "unable to read webhook body",
+		})
+		h.writer.WriteError(c, http.StatusBadRequest, "bad_request", "unable to read webhook body")
+		return nil, false
+	}
+	if len(body) > maxWebhookBodyBytes {
+		h.recordDelivery(deliveryRecordMeta{
+			deliveryID: deliveryID, event: event, eventType: eventType,
+			outcome: "bad_request", httpStatus: http.StatusRequestEntityTooLarge, startedAt: startedAt,
+			message: "webhook payload exceeds 2 MiB limit",
+		})
+		h.writer.WriteError(c, http.StatusRequestEntityTooLarge, "payload_too_large", "webhook payload exceeds 2 MiB limit")
+		return nil, false
+	}
+	sig := firstHeader(c, "X-Forgejo-Signature", "X-Gitea-Signature", "X-Hub-Signature-256")
+	if !VerifySignature(h.secret, body, sig) {
+		h.handleInvalidSignature(c, deliveryID, event, eventType, startedAt)
+		return nil, false
+	}
+	return body, true
 }
 
 func (h *Handler) dispatchPRCommentIfPresent(
 	c *gin.Context,
 	event, eventType, deliveryID, owner, repo, repoName string,
 	payload giteaWebhookPayload,
+	storedPayload string,
+	startedAt time.Time,
 ) bool {
 	prComment, isComment := extractPRCommentEvent(event, eventType, owner, repo, payload)
 	if !isComment {
 		if isNonCreatedPRComment(event, eventType, payload) {
-			h.record(event, eventType, payload.Action, repoName, "ignored", "ignored non-command PR comment")
+			h.recordDelivery(deliveryRecordMeta{
+				deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+				outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
+				message: "ignored non-command PR comment", payloadJSON: storedPayload,
+			})
 			c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored non-command PR comment"})
 			return true
 		}
 		return false
 	}
 	if !isMergeRailCommand(prComment.Body) {
-		h.record(event, eventType, payload.Action, repoName, "ignored", "ignored non-command PR comment")
+		h.recordDelivery(deliveryRecordMeta{
+			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
+			message: "ignored non-command PR comment", payloadJSON: storedPayload,
+		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored non-command PR comment"})
 		return true
 	}
 	if h.isDuplicateCommentDelivery(repoName, prComment.CommentID, deliveryID) {
-		h.record(event, eventType, payload.Action, repoName, "ignored", "duplicate comment delivery")
+		h.recordDelivery(deliveryRecordMeta{
+			deliveryID: deliveryID, event: event, eventType: eventType, action: payload.Action, repo: repoName,
+			outcome: "ignored", httpStatus: http.StatusOK, startedAt: startedAt,
+			message: "duplicate comment delivery", payloadJSON: storedPayload,
+		})
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "duplicate comment delivery"})
 		return true
 	}
@@ -395,8 +423,12 @@ func (h *Handler) shouldCoalesceBurstDelivery(event, eventType, action, repoName
 	return false
 }
 
-func (h *Handler) handleInvalidSignature(c *gin.Context, event, eventType string) {
-	h.record(event, eventType, "", "", "invalid_signature", "webhook signature verification failed")
+func (h *Handler) handleInvalidSignature(c *gin.Context, deliveryID, event, eventType string, startedAt time.Time) {
+	h.recordDelivery(deliveryRecordMeta{
+		deliveryID: deliveryID, event: event, eventType: eventType,
+		outcome: "invalid_signature", httpStatus: http.StatusUnauthorized, startedAt: startedAt,
+		message: "webhook signature verification failed",
+	})
 	if h.eventNotifier != nil {
 		h.eventNotifier.Notify(
 			domain.NotifyEventWebhookSignatureError,
@@ -409,79 +441,4 @@ func (h *Handler) handleInvalidSignature(c *gin.Context, event, eventType string
 		)
 	}
 	h.writer.WriteError(c, http.StatusUnauthorized, "invalid_signature", "webhook signature verification failed")
-}
-
-// isBotSelfEvent ignores comment or label events authored by the bot itself to prevent self-loops.
-func (h *Handler) isBotSelfEvent(event, eventType string, payload giteaWebhookPayload) bool {
-	botLogin := h.notifier.BotLogin()
-	if botLogin == "" {
-		return false
-	}
-	sender := ""
-	if payload.Sender != nil {
-		sender = payload.Sender.Login
-		if sender == "" {
-			sender = payload.Sender.Username
-		}
-	}
-	commentAuthor := ""
-	if payload.Comment != nil && payload.Comment.User != nil {
-		commentAuthor = payload.Comment.User.Login
-		if commentAuthor == "" {
-			commentAuthor = payload.Comment.User.Username
-		}
-	}
-	isBot := (sender != "" && strings.EqualFold(sender, botLogin)) ||
-		(commentAuthor != "" && strings.EqualFold(commentAuthor, botLogin))
-	if !isBot {
-		return false
-	}
-	return event == "issue_comment" ||
-		event == "pull_request_comment" ||
-		eventType == "pull_request_comment" ||
-		eventType == "pull_request_label" ||
-		payload.Action == "label_updated" ||
-		payload.Action == "label_cleared"
-}
-
-func (h *Handler) isDuplicateCommentDelivery(repoName string, commentID int64, deliveryID string) bool {
-	var keys []string
-	if d := strings.TrimSpace(deliveryID); d != "" {
-		keys = append(keys, "delivery:"+strings.ToLower(d))
-	}
-	if commentID > 0 {
-		keys = append(keys, "comment:"+strings.ToLower(repoName)+"|"+strconv.FormatInt(commentID, 10))
-	}
-	if len(keys) == 0 {
-		return false
-	}
-	nowFn := h.now
-	if nowFn == nil {
-		nowFn = func() time.Time { return time.Now().UTC() }
-	}
-	now := nowFn()
-	h.commentDedupMu.Lock()
-	defer h.commentDedupMu.Unlock()
-	if h.commentDedup == nil {
-		h.commentDedup = make(map[string]time.Time)
-	}
-	for _, k := range keys {
-		if ts, ok := h.commentDedup[k]; ok && now.Sub(ts) < commentDedupWindow {
-			return true
-		}
-	}
-	if len(h.commentDedup) >= maxCommentDedupKeys {
-		for k, ts := range h.commentDedup {
-			if now.Sub(ts) >= commentDedupWindow {
-				delete(h.commentDedup, k)
-			}
-		}
-		if len(h.commentDedup) >= maxCommentDedupKeys {
-			clear(h.commentDedup)
-		}
-	}
-	for _, k := range keys {
-		h.commentDedup[k] = now
-	}
-	return false
 }

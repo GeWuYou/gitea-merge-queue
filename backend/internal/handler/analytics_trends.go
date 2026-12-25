@@ -2,7 +2,6 @@ package handler
 
 import (
 	"math"
-	"sort"
 	"strings"
 	"time"
 
@@ -159,14 +158,4 @@ func avgIntPtr(vals []int) *int {
 	}
 	avg := int(math.Round(float64(sum) / float64(len(vals))))
 	return &avg
-}
-
-func p50IntPtr(vals []int) *int {
-	if len(vals) == 0 {
-		return nil
-	}
-	cp := append([]int(nil), vals...)
-	sort.Ints(cp)
-	p50 := cp[(len(cp)-1)/2]
-	return &p50
 }

@@ -18,6 +18,7 @@ const maxDeferredConflictKeys = 256
 type trainState struct {
 	mu                  sync.Mutex
 	bisectCaps          map[string]int
+	bisectMeta          map[string]serialBisectMeta
 	deferredConflicts   map[string]struct{}
 	retryNotBefore      map[string]time.Time
 	batchTimeoutRetries map[string]int
@@ -26,6 +27,7 @@ type trainState struct {
 func newTrainState() *trainState {
 	return &trainState{
 		bisectCaps:          make(map[string]int),
+		bisectMeta:          make(map[string]serialBisectMeta),
 		deferredConflicts:   make(map[string]struct{}),
 		retryNotBefore:      make(map[string]time.Time),
 		batchTimeoutRetries: make(map[string]int),
@@ -54,6 +56,7 @@ func (e *Engine) setBisectCap(fullName, baseBranch string, capSize int) {
 	defer ts.mu.Unlock()
 	if capSize <= 0 {
 		delete(ts.bisectCaps, key)
+		delete(ts.bisectMeta, key)
 	} else {
 		ts.bisectCaps[key] = capSize
 	}
@@ -277,6 +280,11 @@ func indexActiveSerialHeadsByBase(items []domain.QueueItem) map[string]*domain.Q
 }
 
 func resolveSpeculativeTrainParent(branchBatches []domain.QueueBatch, serialHead *domain.QueueItem, depth int) (trainParentSpec, bool) {
+	for _, b := range branchBatches {
+		if b.CandidateKind == domain.CandidateKindBisect {
+			return trainParentSpec{}, false
+		}
+	}
 	sort.Slice(branchBatches, func(i, j int) bool {
 		if branchBatches[i].TrainPosition != branchBatches[j].TrainPosition {
 			return branchBatches[i].TrainPosition < branchBatches[j].TrainPosition
@@ -320,6 +328,7 @@ func (e *Engine) selectEligibleTrainCandidates(eff domain.EffectivePolicy, fullN
 			eligible = append(eligible, cand)
 		}
 	}
+	eligible, _ = isolatePriorityLaneCandidates(eligible)
 	eligible = isolateBatchCandidatesByAuthorClass(eff, eligible)
 	if len(eligible) > maxSize {
 		eligible = eligible[:maxSize]
@@ -399,7 +408,7 @@ func (e *Engine) listTrailingBatches(ctx context.Context, fullName, baseBranch s
 	}
 	var trailing []domain.QueueBatch
 	for _, b := range batches {
-		if b.BaseBranch == baseBranch && b.TrainPosition > minPosition {
+		if b.BaseBranch == baseBranch && b.TrainPosition > minPosition && b.CandidateKind != domain.CandidateKindBisect {
 			trailing = append(trailing, b)
 		}
 	}

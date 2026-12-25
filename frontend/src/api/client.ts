@@ -24,6 +24,9 @@ import type {
   CreateAPITokenResponse,
   CreateRoleRequest,
   DiagnosticBriefResponse,
+  DiagnosticsBundleRequest,
+  DiagnosticsBundleResponse,
+  FlakyJobsResponse,
   ForgeProbeResponse,
   GlobalPolicy,
   HealthResponse,
@@ -42,6 +45,8 @@ import type {
   PasskeyListResponse,
   PasskeyView,
   PermissionListResponse,
+  PolicySimulateRequest,
+  PolicySimulationResponse,
   QueueHistoryResponse,
   QueueItemDiagnostics,
   QueueListResponse,
@@ -59,6 +64,7 @@ import type {
   SecurityAuditResult,
   SetRolePermissionsRequest,
   SyncLabelsResponse,
+  SystemBackupListResponse,
   SystemBackupResponse,
   SystemSettingsResponse,
   SystemSettingsUpdateRequest,
@@ -68,6 +74,8 @@ import type {
   UpdateUserRequest,
   UserListResponse,
   UserProfile,
+  WebhookDeliveryDetail,
+  WebhookDeliveryListResponse,
 } from './types'
 
 export * from './types'
@@ -214,6 +222,8 @@ export const api = {
     }),
   revokeAPIToken: (id: string) =>
     request<ActionResult>(`/api/v1/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  rotateAPIToken: (id: string) =>
+    request<CreateAPITokenResponse>(`/api/v1/auth/tokens/${encodeURIComponent(id)}/rotate`, { method: 'POST' }),
   listUsers: () => request<UserListResponse>('/api/v1/users'),
   updateUser: (id: string, body: UpdateUserRequest) =>
     request<UserProfile>(`/api/v1/users/${encodeURIComponent(id)}`, {
@@ -229,6 +239,23 @@ export const api = {
 
   getDiagnosticBrief: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string }) =>
     request<DiagnosticBriefResponse>(`/api/v1/diagnostics/brief${buildQuery(params)}`),
+  createDiagnosticsBundle: (body?: DiagnosticsBundleRequest) =>
+    request<DiagnosticsBundleResponse>('/api/v1/diagnostics/bundle', {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    }),
+  getFlakyJobs: (params?: { window?: string; repo?: string; limit?: number }) =>
+    request<FlakyJobsResponse>(`/api/v1/analytics/flaky-jobs${buildQuery(params)}`),
+  listWebhookDeliveries: (params?: {
+    repo?: string
+    event?: string
+    outcome?: string
+    limit?: number
+    offset?: number
+  }) => request<WebhookDeliveryListResponse>(`/api/v1/webhooks/deliveries${buildQuery(params)}`),
+  getWebhookDelivery: (id: number) => request<WebhookDeliveryDetail>(`/api/v1/webhooks/deliveries/${id}`),
+  replayWebhookDelivery: (id: number) =>
+    request<ActionResult>(`/api/v1/webhooks/deliveries/${id}/replay`, { method: 'POST' }),
   getOverview: () => request<OverviewResponse>('/api/v1/overview'),
   listRunners: () => request<RunnerTopologyResponse>('/api/v1/runners'),
   getAnalytics: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string; tzOffsetMin?: number }) =>
@@ -309,6 +336,8 @@ export const api = {
     request<ActionResult>(`/api/v1/policies/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
       method: 'DELETE',
     }),
+  simulatePolicy: (body: PolicySimulateRequest) =>
+    request<PolicySimulationResponse>('/api/v1/policies/simulate', { method: 'POST', body: JSON.stringify(body) }),
 
   listRepos: () => request<RepoDiagnosticsListResponse>('/api/v1/repos'),
   listAvailableRepos: (q?: string) => {
@@ -375,6 +404,8 @@ export const api = {
     }),
   probeForgeConnection: () => request<ForgeProbeResponse>('/api/v1/system/settings/probe-forge', { method: 'POST' }),
   createSystemBackup: () => request<SystemBackupResponse>('/api/v1/system/settings/backup', { method: 'POST' }),
+  listSystemBackups: (verify?: boolean) =>
+    request<SystemBackupListResponse>(`/api/v1/system/backups${verify ? '?verify=true' : ''}`),
   sendTestNotification: () => request<NotifyTestResponse>('/api/v1/system/settings/notify/test', { method: 'POST' }),
   listNotificationChannels: () => request<NotificationChannelListResponse>('/api/v1/notifications/channels'),
   createNotificationChannel: (body: NotificationChannelRequest) =>

@@ -10,16 +10,135 @@ import (
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
 
+const webhookDeliverySelectCols = `id, delivery_id, event, event_type, action, repo_full_name, outcome, http_status, duration_ms, message, payload_json, replayed_at, replayed_by, created_at`
+
+func scanWebhookDelivery(scanner interface{ Scan(...any) error }) (domain.WebhookDelivery, error) {
+	var d domain.WebhookDelivery
+	var replayedAtStr, createdAtStr string
+	if err := scanner.Scan(
+		&d.ID, &d.DeliveryID, &d.Event, &d.EventType, &d.Action,
+		&d.RepoFullName, &d.Outcome, &d.HTTPStatus, &d.DurationMS,
+		&d.Message, &d.PayloadJSON, &replayedAtStr, &d.ReplayedBy, &createdAtStr,
+	); err != nil {
+		return domain.WebhookDelivery{}, err
+	}
+	if t := parseOptionalTime(replayedAtStr); !t.IsZero() {
+		d.ReplayedAt = &t
+	}
+	d.CreatedAt = parseTime(createdAtStr)
+	return d, nil
+}
+
 // AppendWebhookDelivery records an inbound webhook delivery outcome.
 func (s *Store) AppendWebhookDelivery(ctx context.Context, d domain.WebhookDelivery) error {
 	if d.CreatedAt.IsZero() {
 		d.CreatedAt = time.Now().UTC()
 	}
+	var replayedAtStr string
+	if d.ReplayedAt != nil && !d.ReplayedAt.IsZero() {
+		replayedAtStr = formatTime(*d.ReplayedAt)
+	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO webhook_deliveries (event, event_type, action, repo_full_name, outcome, message, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		d.Event, d.EventType, d.Action, d.RepoFullName, d.Outcome, d.Message, formatTime(d.CreatedAt))
+		INSERT INTO webhook_deliveries (
+			delivery_id, event, event_type, action, repo_full_name, outcome,
+			http_status, duration_ms, message, payload_json, replayed_at, replayed_by, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.DeliveryID, d.Event, d.EventType, d.Action, d.RepoFullName, d.Outcome,
+		d.HTTPStatus, d.DurationMS, d.Message, d.PayloadJSON, replayedAtStr, d.ReplayedBy, formatTime(d.CreatedAt))
 	return err
+}
+
+// ListWebhookDeliveries returns paginated inbound webhook deliveries ordered newest-first.
+func (s *Store) ListWebhookDeliveries(ctx context.Context, filter domain.WebhookDeliveryFilter) ([]domain.WebhookDelivery, int, error) {
+	var conds []string
+	var args []any
+
+	if repo := strings.TrimSpace(filter.Repo); repo != "" {
+		if strings.Contains(repo, "/") {
+			conds = append(conds, "repo_full_name = ? COLLATE NOCASE")
+		} else {
+			conds = append(conds, "instr(lower(repo_full_name), lower(?)) > 0")
+		}
+		args = append(args, repo)
+	}
+	if ev := strings.ToLower(strings.TrimSpace(filter.Event)); ev != "" {
+		conds = append(conds, "event = ?")
+		args = append(args, ev)
+	}
+	if outcome := strings.ToLower(strings.TrimSpace(filter.Outcome)); outcome != "" {
+		conds = append(conds, "outcome = ?")
+		args = append(args, outcome)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM webhook_deliveries `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := normalizePageLimit(filter.Limit, 50, 200, false)
+	queryArgs := append(append([]any{}, args...), limit, max(filter.Offset, 0))
+	//nolint:gosec // G202: WHERE clause composed strictly from static parameterized predicates
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+webhookDeliverySelectCols+`
+		FROM webhook_deliveries `+where+`
+		ORDER BY id DESC
+		LIMIT ? OFFSET ?`, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := make([]domain.WebhookDelivery, 0)
+	for rows.Next() {
+		d, scanErr := scanWebhookDelivery(rows)
+		if scanErr != nil {
+			return nil, 0, scanErr
+		}
+		items = append(items, d)
+	}
+	return items, total, rows.Err()
+}
+
+// GetWebhookDelivery returns one recorded webhook delivery by ID, or nil when not found.
+func (s *Store) GetWebhookDelivery(ctx context.Context, id int64) (*domain.WebhookDelivery, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT `+webhookDeliverySelectCols+`
+		FROM webhook_deliveries
+		WHERE id = ?
+		LIMIT 1`, id)
+	d, err := scanWebhookDelivery(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+// MarkWebhookDeliveryReplayed records operator replay metadata on an existing webhook delivery.
+func (s *Store) MarkWebhookDeliveryReplayed(ctx context.Context, id int64, actor string, at time.Time) error {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE webhook_deliveries
+		SET replayed_at = ?, replayed_by = ?
+		WHERE id = ?`,
+		formatTime(at.UTC()), strings.TrimSpace(actor), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 // LatestAcceptedWebhookDelivery returns the last recorded acceptance for one repository.
@@ -27,24 +146,19 @@ func (s *Store) LatestAcceptedWebhookDelivery(ctx context.Context, repoFullName 
 	if repoFullName == "" {
 		return nil, nil
 	}
-	var delivery domain.WebhookDelivery
-	var createdAt string
-	err := s.db.QueryRowContext(ctx, `
-		SELECT id, event, event_type, action, repo_full_name, outcome, message, created_at
+	row := s.db.QueryRowContext(ctx, `
+		SELECT `+webhookDeliverySelectCols+`
 		FROM webhook_deliveries
 		WHERE repo_full_name = ? COLLATE NOCASE AND outcome = 'accepted'
 		ORDER BY id DESC
-		LIMIT 1`, repoFullName).Scan(
-		&delivery.ID, &delivery.Event, &delivery.EventType, &delivery.Action,
-		&delivery.RepoFullName, &delivery.Outcome, &delivery.Message, &createdAt,
-	)
+		LIMIT 1`, repoFullName)
+	delivery, err := scanWebhookDelivery(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	delivery.CreatedAt = parseTime(createdAt)
 	return &delivery, nil
 }
 

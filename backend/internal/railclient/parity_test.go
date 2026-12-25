@@ -167,9 +167,9 @@ func newSystemSettingsTestServer(putAttempts *atomic.Int32) *httptest.Server {
 			_ = json.NewEncoder(w).Encode(generated.UpdateInfoResponse{CurrentVersion: "v1.0.0", LatestTag: &tag, UpdateAvailable: true})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/system/update/apply":
 			w.WriteHeader(http.StatusAccepted)
-			_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-1", State: generated.Pulling, TargetVersion: "v1.1.0"})
+			_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-1", State: generated.UpdateOperationStatePulling, TargetVersion: "v1.1.0"})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/system/update/status":
-			_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-1", State: generated.Succeeded, Progress: 100})
+			_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-1", State: generated.UpdateOperationStateSucceeded, Progress: 100})
 		default:
 			http.NotFound(w, r)
 		}
@@ -209,10 +209,10 @@ func TestClientSystemSettingsCASAndServerUpdate(t *testing.T) {
 		t.Fatalf("CheckSystemUpdate: %+v err=%v", chk, err)
 	}
 	target := "v1.1.0"
-	if op, err := cli.ApplySystemUpdate(ctx, generated.ApplyUpdateRequest{TargetVersion: &target}); err != nil || op.State != generated.Pulling {
+	if op, err := cli.ApplySystemUpdate(ctx, generated.ApplyUpdateRequest{TargetVersion: &target}); err != nil || op.State != generated.UpdateOperationStatePulling {
 		t.Fatalf("ApplySystemUpdate: %+v err=%v", op, err)
 	}
-	if st, err := cli.GetSystemUpdateStatus(ctx); err != nil || st.State != generated.Succeeded {
+	if st, err := cli.GetSystemUpdateStatus(ctx); err != nil || st.State != generated.UpdateOperationStateSucceeded {
 		t.Fatalf("GetSystemUpdateStatus: %+v err=%v", st, err)
 	}
 }

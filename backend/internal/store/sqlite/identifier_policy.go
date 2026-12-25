@@ -32,6 +32,9 @@ var IdentifierPolicies = map[string]idguard.TablePolicy{
 	},
 	"queue_batches": {
 		Kind: idguard.KindEntity,
+		TextReferences: map[string]string{
+			"bisect_parent_id": "Optional parent queue_batches UUIDv7 identifier for bisect sub-candidates (empty for non-bisect batches).",
+		},
 	},
 	"audit_events": {
 		Kind: idguard.KindEntity,
@@ -64,6 +67,9 @@ var IdentifierPolicies = map[string]idguard.TablePolicy{
 	"webhook_deliveries": {
 		Kind:   idguard.KindInternal,
 		Reason: "High-churn 30-day rolling webhook delivery telemetry never exposed as a public resource ID.",
+		TextReferences: map[string]string{
+			"delivery_id": "External Forge webhook delivery correlation ID (X-Forgejo-Delivery, X-Gitea-Delivery, or X-GitHub-Delivery).",
+		},
 	},
 	"notification_deliveries": {
 		Kind:   idguard.KindInternal,

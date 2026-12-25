@@ -151,7 +151,8 @@ func (s *Server) ListRepoOverrides(ctx context.Context, _ generated.ListRepoOver
 
 // UpsertRepoOverride creates or updates a per-repository policy override.
 func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.UpsertRepoOverrideRequestObject) (generated.UpsertRepoOverrideResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	fullName := request.Owner + "/" + request.Repo
+	actor, err := s.authorizeRepo(ctx, auth.CapPoliciesWrite, fullName)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +160,7 @@ func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.Upser
 	if request.Body == nil {
 		return nil, domain.ErrInvalidPolicy
 	}
-	ov := fromRepoOverrideDTO(request.Owner+"/"+request.Repo, *request.Body)
+	ov := fromRepoOverrideDTO(fullName, *request.Body)
 	saved, err := s.policy.UpsertRepoOverride(ctx, ov)
 	if err != nil {
 		return nil, err
@@ -179,12 +180,12 @@ func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.Upser
 
 // DeleteRepoOverride deletes a per-repository policy override.
 func (s *Server) DeleteRepoOverride(ctx context.Context, request generated.DeleteRepoOverrideRequestObject) (generated.DeleteRepoOverrideResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapPoliciesWrite)
+	fullName := request.Owner + "/" + request.Repo
+	actor, err := s.authorizeRepo(ctx, auth.CapPoliciesWrite, fullName)
 	if err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
-	fullName := request.Owner + "/" + request.Repo
 	if err := s.policy.DeleteRepoOverride(ctx, fullName); err != nil {
 		return nil, err
 	}

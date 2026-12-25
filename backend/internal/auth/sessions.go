@@ -116,7 +116,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: newExp,
-		Actor:            s.resolveActorFromUserWithCap(ctx, *user, "jwt", rotated.FamilyID, "web", "", nil),
+		Actor:            s.resolveActorFromUserWithScope(ctx, *user, "jwt", rotated.FamilyID, "web", "", nil, rotated.AllowedRepos),
 	}, nil
 }
 

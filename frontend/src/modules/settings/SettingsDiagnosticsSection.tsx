@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/controls'
 import { getMessages, type Locale } from '@/locales'
+import { WebhookDeliveriesSection } from './WebhookDeliveriesSection'
 
 export function SettingsDiagnosticsSection({
   data,
@@ -142,6 +143,8 @@ export function SettingsDiagnosticsSection({
           </div>
         )}
       </DomainCard>
+
+      <WebhookDeliveriesSection locale={locale} />
     </>
   )
 }

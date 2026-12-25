@@ -107,17 +107,18 @@ func (s *Service) issueMCPOAuthSession(
 	}
 
 	if _, err := s.store.CreateAuthSession(ctx, domain.AuthSession{
-		FamilyID:    familyID,
-		UserID:      user.ID,
-		TokenHash:   hashSecret(rawRefresh),
-		ExpiresAt:   refreshExp,
-		UserAgent:   ua,
-		IP:          ip,
-		CreatedAt:   now,
-		SessionKind: "mcp",
-		ClientName:  consumed.ClientName,
-		RoleCap:     consumed.ApprovedRole,
-		Scopes:      consumed.ApprovedScopes,
+		FamilyID:     familyID,
+		UserID:       user.ID,
+		TokenHash:    hashSecret(rawRefresh),
+		ExpiresAt:    refreshExp,
+		UserAgent:    ua,
+		IP:           ip,
+		CreatedAt:    now,
+		SessionKind:  "mcp",
+		ClientName:   consumed.ClientName,
+		RoleCap:      consumed.ApprovedRole,
+		Scopes:       consumed.ApprovedScopes,
+		AllowedRepos: consumed.AllowedRepos,
 	}); err != nil {
 		return TokenPair{}, err
 	}
@@ -158,7 +159,7 @@ func (s *Service) issueMCPOAuthSession(
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
-		Actor:            s.resolveActorFromUserWithCap(ctx, user, "jwt", familyID, "mcp", consumed.ApprovedRole, consumed.ApprovedScopes),
+		Actor:            s.resolveActorFromUserWithScope(ctx, user, "jwt", familyID, "mcp", consumed.ApprovedRole, consumed.ApprovedScopes, consumed.AllowedRepos),
 	}, nil
 }
 
@@ -237,7 +238,7 @@ func (s *Service) RefreshMCPOAuthToken(
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: rotated.ExpiresAt,
-		Actor:            s.resolveActorFromUserWithCap(ctx, *user, "jwt", rotated.FamilyID, "mcp", rotated.RoleCap, rotated.Scopes),
+		Actor:            s.resolveActorFromUserWithScope(ctx, *user, "jwt", rotated.FamilyID, "mcp", rotated.RoleCap, rotated.Scopes, rotated.AllowedRepos),
 	}, nil, nil
 }
 

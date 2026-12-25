@@ -84,6 +84,10 @@ type QueueBatch struct {
 	ParentBatchID        string            `json:"parent_batch_id,omitempty"`
 	TrainPosition        int               `json:"train_position,omitempty"`
 	InitialTrainPosition int               `json:"initial_train_position,omitempty"`
+	CandidateKind        CandidateKind     `json:"candidate_kind,omitempty"`
+	BisectParentID       string            `json:"bisect_parent_id,omitempty"`
+	BisectSide           string            `json:"bisect_side,omitempty"`
+	BisectDepth          int               `json:"bisect_depth,omitempty"`
 	BatchBranch          string            `json:"batch_branch"`
 	BatchPRNumber        int               `json:"batch_pr_number"`
 	BatchPRURL           string            `json:"batch_pr_url,omitempty"`
@@ -219,14 +223,20 @@ func (it QueueItem) CITimeSec() *int {
 
 // WebhookDelivery records a single received Gitea webhook delivery outcome.
 type WebhookDelivery struct {
-	ID           int64     `json:"id"`
-	Event        string    `json:"event"`
-	EventType    string    `json:"event_type"`
-	Action       string    `json:"action"`
-	RepoFullName string    `json:"repo_full_name"`
-	Outcome      string    `json:"outcome"`
-	Message      string    `json:"message"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           int64      `json:"id"`
+	DeliveryID   string     `json:"delivery_id,omitempty"`
+	Event        string     `json:"event"`
+	EventType    string     `json:"event_type"`
+	Action       string     `json:"action"`
+	RepoFullName string     `json:"repo_full_name"`
+	Outcome      string     `json:"outcome"`
+	HTTPStatus   int        `json:"http_status,omitempty"`
+	DurationMS   int64      `json:"duration_ms,omitempty"`
+	Message      string     `json:"message"`
+	PayloadJSON  string     `json:"payload_json,omitempty"`
+	ReplayedAt   *time.Time `json:"replayed_at,omitempty"`
+	ReplayedBy   string     `json:"replayed_by,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
 }
 
 // WebhookStats aggregates webhook delivery health over a rolling window.
@@ -339,17 +349,19 @@ type AuthSession struct {
 	ClientName    string    `json:"client_name,omitempty"`
 	RoleCap       string    `json:"role_cap,omitempty"`
 	Scopes        []string  `json:"scopes,omitempty"`
+	AllowedRepos  []string  `json:"allowed_repos,omitempty"`
 }
 
 // AuthSessionFamilyStatus describes the active state and scope caps of a session family.
 type AuthSessionFamilyStatus struct {
-	FamilyID    string
-	UserID      string
-	Active      bool
-	SessionKind string
-	ClientName  string
-	RoleCap     string
-	Scopes      []string
+	FamilyID     string
+	UserID       string
+	Active       bool
+	SessionKind  string
+	ClientName   string
+	RoleCap      string
+	Scopes       []string
+	AllowedRepos []string
 }
 
 // CLIAuthRequestStatus represents the lifecycle state of a CLI/MCP browser authorization request.
@@ -392,6 +404,7 @@ type CLIAuthRequest struct {
 	ApprovedUserID      string               `json:"approved_user_id,omitempty"`
 	ApprovedRole        string               `json:"approved_role,omitempty"`
 	ApprovedScopes      []string             `json:"approved_scopes,omitempty"`
+	AllowedRepos        []string             `json:"allowed_repos,omitempty"`
 	ApprovedExpiresDays int                  `json:"approved_expires_in_days,omitempty"`
 	AuthCodeHash        string               `json:"-"`
 	AuthCodeExpiresAt   time.Time            `json:"auth_code_expires_at,omitempty"`
@@ -412,18 +425,19 @@ func (r CLIAuthRequest) Mode() string {
 
 // APIToken represents a revocable service/automation API token (mrk_...).
 type APIToken struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	UserID      string     `json:"user_id"`
-	Username    string     `json:"username,omitempty"`
-	Role        string     `json:"role"`
-	Scopes      []string   `json:"scopes"`
-	TokenPrefix string     `json:"token_prefix"`
-	TokenHash   string     `json:"-"`
-	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
-	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	UserID       string     `json:"user_id"`
+	Username     string     `json:"username,omitempty"`
+	Role         string     `json:"role"`
+	Scopes       []string   `json:"scopes"`
+	AllowedRepos []string   `json:"allowed_repos,omitempty"`
+	TokenPrefix  string     `json:"token_prefix"`
+	TokenHash    string     `json:"-"`
+	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	RevokedAt    *time.Time `json:"revoked_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
 }
 
 // PasskeyCredential represents a WebAuthn / FIDO2 discoverable passkey bound to a console user.

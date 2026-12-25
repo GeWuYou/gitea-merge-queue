@@ -1,11 +1,14 @@
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Cpu, FolderCog, Sliders } from 'lucide-react'
+import { Cpu, FolderCog, Play, Sliders } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { GlobalPolicyTab } from './GlobalPolicyTab'
 import { parsePoliciesTab } from './policyHelpers'
+import { PolicySimulatorDialog } from './PolicySimulatorDialog'
 import { RepoOverridesTab } from './RepoOverridesTab'
 import { RunnerPoolsTab } from './RunnerPoolsTab'
 
@@ -15,6 +18,7 @@ export function PoliciesPage() {
   const { can } = useAuthCapabilities()
   const canWritePolicies = can('policies.write')
   const [searchParams, setSearchParams] = useSearchParams()
+  const [simulatorOpen, setSimulatorOpen] = useState(false)
   const activeTab = parsePoliciesTab(searchParams.get('tab'))
 
   function handleTabChange(nextTab: string) {
@@ -31,7 +35,22 @@ export function PoliciesPage() {
 
   return (
     <div className="min-w-0 space-y-4 sm:space-y-6">
-      <PageHeader title={t.policies.title} description={t.policies.subtitle} />
+      <PageHeader
+        title={t.policies.title}
+        description={t.policies.subtitle}
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="open-policy-simulator-btn"
+            onClick={() => setSimulatorOpen(true)}
+          >
+            <Play className="h-3.5 w-3.5" />
+            <span>{t.policies.simulateBtn}</span>
+          </Button>
+        }
+      />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4 sm:space-y-5">
         <TabsList>
@@ -61,6 +80,8 @@ export function PoliciesPage() {
           <RepoOverridesTab canWritePolicies={canWritePolicies} />
         </TabsContent>
       </Tabs>
+
+      <PolicySimulatorDialog open={simulatorOpen} onOpenChange={setSimulatorOpen} />
     </div>
   )
 }

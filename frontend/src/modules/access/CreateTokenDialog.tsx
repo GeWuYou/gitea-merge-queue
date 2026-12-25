@@ -52,6 +52,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
   const [scopePreset, setScopePreset] = useState<ScopePreset>('all')
   const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>('90')
   const [customDays, setCustomDays] = useState('60')
+  const [allowedReposText, setAllowedReposText] = useState('')
   const [createdPlain, setCreatedPlain] = useState<string | null>(null)
 
   const parsedCustomDays = Number(customDays)
@@ -64,10 +65,15 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
   const createTokenMut = useMutation({
     mutationFn: () => {
       const scopes = [...(SCOPE_PRESET_MAP[scopePreset] ?? [])]
+      const allowedRepos = allowedReposText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
       return api.createAPIToken({
         name: tokenName.trim(),
         role: tokenRole,
         scopes,
+        allowed_repos: allowedRepos.length > 0 ? allowedRepos : undefined,
         expires_in_days: Math.max(0, Number(resolvedExpiresDays) || 0),
       })
     },
@@ -84,6 +90,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
     setScopePreset('all')
     setExpiryChoice('90')
     setCustomDays('60')
+    setAllowedReposText('')
     setCreatedPlain(null)
     onOpenChange(false)
   }
@@ -220,6 +227,19 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
                   ))
                 )}
               </div>
+            </div>
+
+            {/* Allowed Repositories (optional glob list) */}
+            <div className="space-y-1.5">
+              <Label htmlFor="create-token-allowed-repos">{t.access.tokenAllowedRepos}</Label>
+              <Input
+                id="create-token-allowed-repos"
+                value={allowedReposText}
+                onChange={(e) => setAllowedReposText(e.target.value)}
+                placeholder={t.access.tokenAllowedReposPlaceholder}
+                className="font-mono text-xs"
+              />
+              <p className="text-xs text-[var(--app-fg-muted)] m-0">{t.access.tokenAllowedReposHint}</p>
             </div>
 
             {/* Expiry Pills */}

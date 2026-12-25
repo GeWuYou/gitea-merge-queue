@@ -185,10 +185,10 @@ func registerCLIParitySystemRoutes(routes map[string]http.HandlerFunc, now time.
 	}
 	routes["POST /api/v1/system/update/apply"] = func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-42", State: generated.Pulling, FromVersion: "v1.0.0", TargetVersion: "v1.3.0", Message: "pulling"})
+		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-42", State: generated.UpdateOperationStatePulling, FromVersion: "v1.0.0", TargetVersion: "v1.3.0", Message: "pulling"})
 	}
 	routes["GET /api/v1/system/update/status"] = func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-42", State: generated.Succeeded, Progress: 100, FromVersion: "v1.0.0", TargetVersion: "v1.3.0", Message: "done"})
+		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-42", State: generated.UpdateOperationStateSucceeded, Progress: 100, FromVersion: "v1.0.0", TargetVersion: "v1.3.0", Message: "done"})
 	}
 	routes["GET /api/v1/policies/global"] = func(w http.ResponseWriter, _ *http.Request) {
 		prCmd := true

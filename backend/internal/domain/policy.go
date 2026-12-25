@@ -64,6 +64,7 @@ type GlobalPolicy struct {
 	PRCommandsEnabled                  bool            `json:"pr_commands_enabled" yaml:"pr_commands_enabled"`
 	RequireApprovalsBeforeEnqueue      bool            `json:"require_approvals_before_enqueue" yaml:"require_approvals_before_enqueue" toml:"require_approvals_before_enqueue"`
 	AutoReadySkipFailedCI              bool            `json:"auto_ready_skip_failed_ci" yaml:"auto_ready_skip_failed_ci"`
+	PreemptOnUrgent                    bool            `json:"preempt_on_urgent" yaml:"preempt_on_urgent" toml:"preempt_on_urgent"`
 	FreezeWindows                      []FreezeWindow  `json:"freeze_windows,omitempty" yaml:"freeze_windows,omitempty" toml:"freeze_windows,omitempty"`
 	SupersededMainWorkflow             []string        `json:"superseded_main_workflows" yaml:"superseded_main_workflows"`
 	BatchEnabled                       bool            `json:"batch_enabled" yaml:"batch_enabled"`
@@ -119,6 +120,7 @@ type RepoOverride struct {
 	PRCommandsEnabled                  *bool           `json:"pr_commands_enabled,omitempty" yaml:"pr_commands_enabled,omitempty" toml:"pr_commands_enabled"`
 	RequireApprovalsBeforeEnqueue      *bool           `json:"require_approvals_before_enqueue,omitempty" yaml:"require_approvals_before_enqueue,omitempty" toml:"require_approvals_before_enqueue"`
 	AutoReadySkipFailedCI              *bool           `json:"auto_ready_skip_failed_ci,omitempty" yaml:"auto_ready_skip_failed_ci,omitempty" toml:"auto_ready_skip_failed_ci"`
+	PreemptOnUrgent                    *bool           `json:"preempt_on_urgent,omitempty" yaml:"preempt_on_urgent,omitempty" toml:"preempt_on_urgent"`
 	FreezeWindows                      []FreezeWindow  `json:"freeze_windows,omitempty" yaml:"freeze_windows,omitempty" toml:"freeze_windows,omitempty"`
 	AuthorPriorityWeights              map[string]int  `json:"author_priority_weights,omitempty" yaml:"author_priority_weights,omitempty" toml:"author_priority_weights"`
 	BotAuthors                         []string        `json:"bot_authors,omitempty" yaml:"bot_authors,omitempty" toml:"bot_authors"`
@@ -302,6 +304,7 @@ func (e *EffectivePolicy) applyCoreOverride(o *RepoOverride) {
 	overridePtr(&e.PRCommandsEnabled, o.PRCommandsEnabled)
 	overridePtr(&e.RequireApprovalsBeforeEnqueue, o.RequireApprovalsBeforeEnqueue)
 	overridePtr(&e.AutoReadySkipFailedCI, o.AutoReadySkipFailedCI)
+	overridePtr(&e.PreemptOnUrgent, o.PreemptOnUrgent)
 	if len(o.FreezeWindows) > 0 {
 		e.FreezeWindows = cloneFreezeWindows(o.FreezeWindows)
 	}

@@ -5,7 +5,7 @@ import { api, type GlobalPolicy } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { AppSelect, Input, Label } from '@/components/ui/controls'
-import { SettingSwitchList, type SettingSwitchRowItem } from '@/components/ui/SettingSwitchList'
+import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
 import { StickyFormSaveBar } from '@/components/ui/StickyFormSaveBar'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
@@ -15,6 +15,7 @@ import { FreezeWindowsSection } from './FreezeWindowsSection'
 import { GlobalPolicyAdvancedSection } from './GlobalPolicyAdvancedSection'
 import { NamingPolicySection } from './NamingPolicySection'
 import {
+  buildGlobalSwitchItems,
   csvToList,
   formatPriorityWeights,
   normalizeGlobalBaseline,
@@ -60,6 +61,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
     (base: GlobalPolicy, priorityWeights: Record<string, number>, authorPriorityWeights: Record<string, number>) => ({
       ...base,
       require_approvals_before_enqueue: Boolean(base.require_approvals_before_enqueue),
+      preempt_on_urgent: Boolean(base.preempt_on_urgent),
       freeze_windows: base.freeze_windows ?? [],
       naming: normalizeNamingTemplates(base.naming),
       repo_allowlist: csvToList(allowText),
@@ -140,48 +142,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
 
   if (!form) return null
 
-  const switchItems: SettingSwitchRowItem[] = [
-    {
-      id: 'policy-enabled',
-      label: t.policies.enabled,
-      description: t.policies.enabledHint,
-      checked: form.enabled,
-      disabled: !canWritePolicies,
-      onCheckedChange: (v) => setForm({ ...form, enabled: v }),
-    },
-    {
-      id: 'policy-dry-run',
-      label: t.policies.dryRun,
-      description: t.policies.dryRunHint,
-      checked: form.dry_run,
-      disabled: !canWritePolicies,
-      onCheckedChange: (v) => setForm({ ...form, dry_run: v }),
-    },
-    {
-      id: 'policy-cancel-main',
-      label: t.policies.cancelMainCI,
-      description: t.policies.cancelMainCIHint,
-      checked: form.cancel_superseded_main_ci,
-      disabled: !canWritePolicies,
-      onCheckedChange: (v) => setForm({ ...form, cancel_superseded_main_ci: v }),
-    },
-    {
-      id: 'policy-cancel-queued',
-      label: t.policies.cancelQueuedPRCI,
-      description: t.policies.cancelQueuedPRCIHint,
-      checked: Boolean(form.cancel_queued_pr_ci),
-      disabled: !canWritePolicies,
-      onCheckedChange: (v) => setForm({ ...form, cancel_queued_pr_ci: v }),
-    },
-    {
-      id: 'policy-require-approvals',
-      label: t.policies.requireApprovals,
-      description: t.policies.requireApprovalsHint,
-      checked: Boolean(form.require_approvals_before_enqueue),
-      disabled: !canWritePolicies,
-      onCheckedChange: (v) => setForm({ ...form, require_approvals_before_enqueue: v }),
-    },
-  ]
+  const switchItems = buildGlobalSwitchItems(form, canWritePolicies, t.policies, setForm)
 
   return (
     <form onSubmit={handleSaveGlobal} className="space-y-4 sm:space-y-6">

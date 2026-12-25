@@ -184,7 +184,7 @@ func (s *Server) buildAvailableRepoDTO(ctx context.Context, gp domain.GlobalPoli
 
 // SyncRepoLabels creates any missing standard MergeRail labels in a repository.
 func (s *Server) SyncRepoLabels(ctx context.Context, request generated.SyncRepoLabelsRequestObject) (generated.SyncRepoLabelsResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapReposWrite); err != nil {
+	if _, err := s.authorizeRepo(ctx, auth.CapReposWrite, request.Owner+"/"+request.Repo); err != nil {
 		return nil, err
 	}
 	created, existing, err := s.engine.SyncRepoLabels(requestContext(ctx), request.Owner, request.Repo)
@@ -202,7 +202,7 @@ func (s *Server) SyncRepoLabels(ctx context.Context, request generated.SyncRepoL
 
 // EnableRepoBatchPrerequisites enables fast-forward-only and manual merge settings required for batching.
 func (s *Server) EnableRepoBatchPrerequisites(ctx context.Context, request generated.EnableRepoBatchPrerequisitesRequestObject) (generated.EnableRepoBatchPrerequisitesResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapReposWrite); err != nil {
+	if _, err := s.authorizeRepo(ctx, auth.CapReposWrite, request.Owner+"/"+request.Repo); err != nil {
 		return nil, err
 	}
 	if _, err := s.engine.EnableBatchPrerequisites(requestContext(ctx), request.Owner, request.Repo); err != nil {

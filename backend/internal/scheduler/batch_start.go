@@ -3,7 +3,6 @@ package scheduler
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -20,11 +19,6 @@ const (
 	batchAttemptStarted
 	batchAttemptBlocked
 )
-
-type baseBatchGroup struct {
-	base       string
-	candidates []domain.QueueItem
-}
 
 // tryStartBatch attempts to build and launch a speculative batch for eligible queued PRs
 // across all eligible base branches in deterministic priority order.
@@ -78,6 +72,9 @@ func (e *Engine) tryStartBatchForBase(
 		e.scheduleDelayedWake(owner, repo, retryWait)
 		return batchAttemptNone, true
 	}
+	if g.urgent {
+		return e.tryStartUrgentPriorityBatch(ctx, owner, repo, fullName, repoInfo, eff, g, activeBatches, commitStyle)
+	}
 	waitForMembers, shouldWait := e.shouldWaitForBatchMembers(eff, chosenCandidates[0], prByNum, now)
 	if len(chosenCandidates) == 1 && (!shouldWait || e.loneCandidateHasPassedCI(ctx, owner, repo, chosenBase, eff, chosenCandidates[0], prByNum, now)) {
 		return batchAttemptNone, false
@@ -92,15 +89,22 @@ func (e *Engine) tryStartBatchForBase(
 		return batchAttemptNone, true
 	}
 	maxSize := eff.EffectiveBatchMaxSize()
+	opts := candidateOpts{
+		BaseBranch: chosenBase, AllowManualMerge: repoInfo.AllowManualMerge, ReserveSlot: true,
+	}
 	if bisectCap := e.getBisectCap(fullName, chosenBase); bisectCap >= 2 && bisectCap < maxSize {
 		maxSize = bisectCap
+		opts.CandidateKind = domain.CandidateKindBisect
+		opts.BisectSide = "left"
+		if meta, ok := e.getSerialBisectMeta(fullName, chosenBase); ok {
+			opts.BisectParentID = meta.parentID
+			opts.BisectDepth = meta.depth
+		}
 	}
 	if len(chosenCandidates) > maxSize {
 		chosenCandidates = chosenCandidates[:maxSize]
 	}
-	if !e.startCandidateWithOpts(ctx, owner, repo, eff, chosenCandidates, candidateOpts{
-		BaseBranch: chosenBase, AllowManualMerge: repoInfo.AllowManualMerge, ReserveSlot: true,
-	}) {
+	if !e.startCandidateWithOpts(ctx, owner, repo, eff, chosenCandidates, opts) {
 		return batchAttemptNone, false
 	}
 	if afterBatches, err := e.store.ListActiveBatchesByRepo(ctx, fullName); err == nil && len(afterBatches) > len(activeBatches) {
@@ -122,57 +126,6 @@ func (e *Engine) loneCandidateHasPassedCI(
 	}
 	eval, err := EvaluateChecks(ctx, e.forge, owner, repo, chosenBase, candidate.HeadSHA, candidate.EnqueuedAt, eff, now)
 	return err == nil && eval.Outcome == ChecksPassed
-}
-
-func selectBatchCandidatesByBase(eff domain.EffectivePolicy, reloaded []domain.QueueItem, activeBatches []domain.QueueBatch) (string, []domain.QueueItem) {
-	groups := selectOrderedBatchBaseGroups(eff, reloaded, activeBatches)
-	if len(groups) == 0 {
-		return "", nil
-	}
-	return groups[0].base, groups[0].candidates
-}
-
-func selectOrderedBatchBaseGroups(eff domain.EffectivePolicy, reloaded []domain.QueueItem, activeBatches []domain.QueueBatch) []baseBatchGroup {
-	// Group QUEUED non-force-serial items by baseBranch, skipping branches with active heads/batches.
-	activeBase := make(map[string]bool)
-	for _, it := range reloaded {
-		if it.State.IsActive() {
-			activeBase[it.BaseBranch] = true
-		}
-	}
-	for _, b := range activeBatches {
-		activeBase[b.BaseBranch] = true
-	}
-
-	byBase := make(map[string][]domain.QueueItem)
-	for _, it := range reloaded {
-		if it.State != domain.StateQueued || it.ForceSerial || activeBase[it.BaseBranch] {
-			continue
-		}
-		byBase[it.BaseBranch] = append(byBase[it.BaseBranch], it)
-	}
-	if len(byBase) == 0 {
-		return nil
-	}
-
-	groups := make([]baseBatchGroup, 0, len(byBase))
-	for base, list := range byBase {
-		sort.Slice(list, func(i, j int) bool { return domain.PriorityLess(list[i], list[j]) })
-		isolated := isolateBatchCandidatesByAuthorClass(eff, list)
-		if len(isolated) > 0 {
-			groups = append(groups, baseBatchGroup{base: base, candidates: isolated})
-		}
-	}
-	sort.Slice(groups, func(i, j int) bool {
-		if domain.PriorityLess(groups[i].candidates[0], groups[j].candidates[0]) {
-			return true
-		}
-		if domain.PriorityLess(groups[j].candidates[0], groups[i].candidates[0]) {
-			return false
-		}
-		return groups[i].base < groups[j].base
-	})
-	return groups
 }
 
 // startCandidate uses the same build, review, and CI lifecycle for combined and
@@ -262,6 +215,10 @@ func (e *Engine) reserveCandidateBatch(
 		ParentBatchID:        opts.ParentBatchID,
 		TrainPosition:        opts.TrainPosition,
 		InitialTrainPosition: opts.TrainPosition,
+		CandidateKind:        deriveCandidateKind(opts, len(chosenCandidates)),
+		BisectParentID:       opts.BisectParentID,
+		BisectSide:           opts.BisectSide,
+		BisectDepth:          opts.BisectDepth,
 		State:                domain.BatchBuilding,
 		MemberPRs:            extractPRNumbers(chosenCandidates),
 		CreatedAt:            now,
@@ -351,7 +308,7 @@ func (e *Engine) makeBuildBatchRequest(
 		BaseSHA:                baseSHA,
 		BatchBranch:            batchRow.BatchBranch,
 		CommitStyle:            commitStyle,
-		SingleCandidate:        opts.Single || opts.TrainPosition > 0,
+		SingleCandidate:        opts.Single || opts.TrainPosition > 0 || opts.CandidateKind == domain.CandidateKindPriority || opts.CandidateKind == domain.CandidateKindBisect,
 		AllowBaseConflictDefer: opts.AllowBaseConflictDefer,
 		AuthorName:             botLogin,
 		AuthorEmail:            botLogin + "@noreply.localhost",
@@ -405,7 +362,7 @@ func (e *Engine) handleCandidateBuildFeedback(
 
 func hasEnoughCandidateMembers(opts candidateOpts, included int) bool {
 	minIncluded := 2
-	if opts.Single || opts.TrainPosition > 0 {
+	if opts.Single || opts.TrainPosition > 0 || opts.CandidateKind == domain.CandidateKindPriority || opts.CandidateKind == domain.CandidateKindBisect {
 		minIncluded = 1
 	}
 	return included >= minIncluded
@@ -441,6 +398,7 @@ func (e *Engine) openAndActivateCandidatePR(
 	}
 	includedPRs := batchRow.MemberPRs
 	finalKind := deriveCandidateKind(opts, len(buildRes.Included))
+	batchRow.CandidateKind = finalKind
 	prTitle, prBody := buildCandidatePRTitleAndBody(eff, batchRow, finalKind, opts.BaseBranch, baseSHA, buildRes.Included, candByPR)
 	batchPR, err := e.forge.CreatePull(ctx, owner, repo, prTitle, prBody, batchRow.BatchBranch, opts.BaseBranch, labelIDs)
 	if err != nil {

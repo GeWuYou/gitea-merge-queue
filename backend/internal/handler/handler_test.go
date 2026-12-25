@@ -194,7 +194,7 @@ func assertPopulatedAnalyticsResponse(t *testing.T, r http.Handler) {
 	if popResp.Summary.AutomatedActions != 5 || popResp.Summary.AvgLeadTimeSec == nil || *popResp.Summary.AvgLeadTimeSec != 480 {
 		t.Fatalf("unexpected automated_actions or lead time: %+v", popResp.Summary)
 	}
-	if len(popResp.Trends) != 24 || len(popResp.EjectionReasons) != 1 || popResp.EjectionReasons[0].Category != generated.Conflict {
+	if len(popResp.Trends) != 24 || len(popResp.EjectionReasons) != 1 || popResp.EjectionReasons[0].Category != generated.EjectCategoryConflict {
 		t.Fatalf("unexpected trends/ejections: trends=%d reasons=%+v", len(popResp.Trends), popResp.EjectionReasons)
 	}
 	if popResp.Webhook.Received24H != 1 || popResp.Webhook.Accepted24H != 1 {

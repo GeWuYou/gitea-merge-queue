@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -68,29 +67,29 @@ func (s *Service) authenticateStandardJWT(ctx context.Context, raw string) (*Act
 	if err != nil || user == nil || user.Disabled {
 		return nil, domain.ErrUnauthorized
 	}
-	sessionKind, roleCap, scopes, err := s.resolveStandardSessionFamily(ctx, claims.SessionID, user.ID)
+	sessionKind, roleCap, scopes, allowedRepos, err := s.resolveStandardSessionFamily(ctx, claims.SessionID, user.ID)
 	if err != nil {
 		return nil, err
 	}
-	a := s.resolveActorFromUserWithCap(ctx, *user, "jwt", claims.SessionID, sessionKind, roleCap, scopes)
+	a := s.resolveActorFromUserWithScope(ctx, *user, "jwt", claims.SessionID, sessionKind, roleCap, scopes, allowedRepos)
 	return &a, nil
 }
 
-func (s *Service) resolveStandardSessionFamily(ctx context.Context, sessionID, userID string) (string, string, []string, error) {
+func (s *Service) resolveStandardSessionFamily(ctx context.Context, sessionID, userID string) (string, string, []string, []string, error) {
 	if sessionID == "" {
-		return "web", "", nil, nil
+		return "web", "", nil, nil, nil
 	}
 	fam, err := s.store.GetAuthSessionFamilyStatus(ctx, sessionID)
 	if err != nil || fam == nil || !fam.Active {
-		return "", "", nil, domain.ErrUnauthorized
+		return "", "", nil, nil, domain.ErrUnauthorized
 	}
 	if fam.UserID != "" && fam.UserID != userID {
-		return "", "", nil, domain.ErrUnauthorized
+		return "", "", nil, nil, domain.ErrUnauthorized
 	}
 	if fam.SessionKind == "mcp" {
-		return "", "", nil, domain.ErrUnauthorized
+		return "", "", nil, nil, domain.ErrUnauthorized
 	}
-	return fam.SessionKind, fam.RoleCap, fam.Scopes, nil
+	return fam.SessionKind, fam.RoleCap, fam.Scopes, fam.AllowedRepos, nil
 }
 
 // AuthenticateMCPRequest resolves the Actor for Streamable HTTP /mcp requests.
@@ -153,7 +152,7 @@ func (s *Service) authenticateMCPJWT(ctx context.Context, raw, expectedResource 
 	if fam.UserID != "" && fam.UserID != user.ID {
 		return nil, domain.ErrUnauthorized
 	}
-	a := s.resolveActorFromUserWithCap(ctx, *user, "jwt", claims.SessionID, "mcp", fam.RoleCap, fam.Scopes)
+	a := s.resolveActorFromUserWithScope(ctx, *user, "jwt", claims.SessionID, "mcp", fam.RoleCap, fam.Scopes, fam.AllowedRepos)
 	return &a, nil
 }
 
@@ -214,7 +213,7 @@ func (s *Service) authenticateAPITokenWithTouch(ctx context.Context, raw string,
 		_ = s.store.TouchAPIToken(ctx, tok.ID, s.now())
 	}
 	// Effective role/capabilities cannot exceed token role or owner's current role.
-	a := s.resolveActorFromUserWithCap(ctx, *owner, "api_token", "", "", tok.Role, tok.Scopes)
+	a := s.resolveActorFromUserWithScope(ctx, *owner, "api_token", "", "", tok.Role, tok.Scopes, tok.AllowedRepos)
 	return &a, nil
 }
 
@@ -297,49 +296,7 @@ func (s *Service) CreateServiceAPIToken(
 	scopes []string,
 	expiresInDays int,
 ) (domain.APIToken, string, error) {
-	name = strings.TrimSpace(name)
-	cleanScopes, err := s.validateServiceTokenRequest(ctx, actor, name, role, scopes)
-	if err != nil {
-		return domain.APIToken{}, "", err
-	}
-	userID := actor.UserID
-	if userID == "" {
-		u, err := s.store.EnsureBreakGlassUser(ctx)
-		if err != nil {
-			return domain.APIToken{}, "", err
-		}
-		userID = u.ID
-	}
-	rawBytes, err := randomBytes(24)
-	if err != nil {
-		return domain.APIToken{}, "", err
-	}
-	plain := APITokenPrefix + hex.EncodeToString(rawBytes)
-	prefix := plain[:12]
-
-	var expPtr *time.Time
-	if expiresInDays > 0 {
-		if expiresInDays > 365 {
-			expiresInDays = 365
-		}
-		exp := s.now().Add(time.Duration(expiresInDays) * 24 * time.Hour)
-		expPtr = &exp
-	}
-	created, err := s.store.CreateAPIToken(ctx, domain.APIToken{
-		Name:        name,
-		UserID:      userID,
-		Username:    actor.Username,
-		Role:        string(role),
-		Scopes:      cleanScopes,
-		TokenPrefix: prefix,
-		TokenHash:   hashSecret(plain),
-		ExpiresAt:   expPtr,
-		CreatedAt:   s.now(),
-	})
-	if err != nil {
-		return domain.APIToken{}, "", err
-	}
-	return created, plain, nil
+	return s.CreateScopedAPIToken(ctx, actor, name, role, scopes, nil, expiresInDays)
 }
 
 func (s *Service) validateServiceTokenRequest(ctx context.Context, actor Actor, name string, role Role, scopes []string) ([]string, error) {

@@ -151,13 +151,13 @@ var (
 		},
 		{
 			Kind:        CandidateKindBisect,
-			Status:      RegistryStatusReserved,
-			Description: "Reserved for bisection isolation sub-candidates.",
+			Status:      RegistryStatusActive,
+			Description: "Bisection isolation sub-candidate split from a failing batch.",
 		},
 		{
 			Kind:        CandidateKindPriority,
-			Status:      RegistryStatusReserved,
-			Description: "Reserved for expedited/preempting priority candidates.",
+			Status:      RegistryStatusActive,
+			Description: "Expedited priority lane candidate isolating urgent PRs.",
 		},
 		{
 			Kind:        CandidateKindRollback,

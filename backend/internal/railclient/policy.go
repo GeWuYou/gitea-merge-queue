@@ -29,6 +29,7 @@ type PolicyPatch struct {
 	PRCommandsEnabled                  *bool
 	RequireApprovalsBeforeEnqueue      *bool
 	AutoReadySkipFailedCI              *bool
+	PreemptOnUrgent                    *bool
 	FreezeWindows                      *[]generated.FreezeWindow
 	AuthorPriorityWeights              *map[string]int
 	BotAuthors                         *[]string
@@ -67,6 +68,7 @@ type RepoOverridePatch struct {
 	PRCommandsEnabled                  *bool
 	RequireApprovalsBeforeEnqueue      *bool
 	AutoReadySkipFailedCI              *bool
+	PreemptOnUrgent                    *bool
 	FreezeWindows                      *[]generated.FreezeWindow
 	AuthorPriorityWeights              *map[string]int
 	BotAuthors                         *[]string
@@ -82,6 +84,22 @@ type RepoOverridePatch struct {
 	Naming                             *generated.NamingTemplates
 }
 
+// ApplyGlobalPolicyPatch returns a copy of cur with all non-nil fields from patch applied.
+func ApplyGlobalPolicyPatch(cur generated.GlobalPolicy, patch PolicyPatch) generated.GlobalPolicy {
+	next := cur
+	applyGlobalPolicyCorePatch(&next, patch)
+	applyGlobalPolicyBatchPatch(&next, patch)
+	return next
+}
+
+// ApplyRepoOverridePatch returns a copy of cur with all non-nil fields from patch applied.
+func ApplyRepoOverridePatch(cur generated.RepoOverride, patch RepoOverridePatch) generated.RepoOverride {
+	next := cur
+	applyRepoOverrideCorePatch(&next, patch)
+	applyRepoOverrideBatchPatch(&next, patch)
+	return next
+}
+
 // PatchGlobalPolicy fetches the current GlobalPolicy, applies non-nil fields from patch,
 // and saves with automatic CAS retry on HTTP 409 version conflicts.
 func (c *Client) PatchGlobalPolicy(ctx context.Context, patch PolicyPatch) (generated.GlobalPolicy, error) {
@@ -90,9 +108,8 @@ func (c *Client) PatchGlobalPolicy(ctx context.Context, patch PolicyPatch) (gene
 		if err != nil {
 			return generated.GlobalPolicy{}, err
 		}
-		applyGlobalPolicyCorePatch(&cur, patch)
-		applyGlobalPolicyBatchPatch(&cur, patch)
-		saved, err := c.UpdateGlobalPolicy(ctx, cur)
+		next := ApplyGlobalPolicyPatch(cur, patch)
+		saved, err := c.UpdateGlobalPolicy(ctx, next)
 		if err == nil {
 			return saved, nil
 		}
@@ -137,6 +154,7 @@ func applyGlobalPolicyCorePatch(cur *generated.GlobalPolicy, patch PolicyPatch) 
 	copyPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
 	copyPtr(&cur.RequireApprovalsBeforeEnqueue, patch.RequireApprovalsBeforeEnqueue)
 	copyPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyPtr(&cur.PreemptOnUrgent, patch.PreemptOnUrgent)
 	copyFreezeWindowsPtr(&cur.FreezeWindows, patch.FreezeWindows)
 	copyIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
 	copySlicePtr(&cur.BotAuthors, patch.BotAuthors)
@@ -259,6 +277,7 @@ func applyRepoOverrideCorePatch(cur *generated.RepoOverride, patch RepoOverrideP
 	copyPtr(&cur.PrCommandsEnabled, patch.PRCommandsEnabled)
 	copyPtr(&cur.RequireApprovalsBeforeEnqueue, patch.RequireApprovalsBeforeEnqueue)
 	copyPtr(&cur.AutoReadySkipFailedCi, patch.AutoReadySkipFailedCI)
+	copyPtr(&cur.PreemptOnUrgent, patch.PreemptOnUrgent)
 	copyFreezeWindowsPtr(&cur.FreezeWindows, patch.FreezeWindows)
 	copyIntMapPtr(&cur.AuthorPriorityWeights, patch.AuthorPriorityWeights)
 	copySlicePtr(&cur.BotAuthors, patch.BotAuthors)

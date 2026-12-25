@@ -166,7 +166,7 @@ func (s *Service) RefreshCLI(ctx context.Context, rawRefreshToken, userAgent, ip
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: rotated.ExpiresAt,
-		Actor:            s.resolveActorFromUserWithCap(ctx, *user, "jwt", rotated.FamilyID, "cli", rotated.RoleCap, rotated.Scopes),
+		Actor:            s.resolveActorFromUserWithScope(ctx, *user, "jwt", rotated.FamilyID, "cli", rotated.RoleCap, rotated.Scopes, rotated.AllowedRepos),
 	}, nil
 }
 
@@ -200,17 +200,18 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 	}
 
 	if _, err := s.store.CreateAuthSession(ctx, domain.AuthSession{
-		FamilyID:    familyID,
-		UserID:      user.ID,
-		TokenHash:   hashSecret(rawRefresh),
-		ExpiresAt:   refreshExp,
-		UserAgent:   ua,
-		IP:          ip,
-		CreatedAt:   now,
-		SessionKind: "cli",
-		ClientName:  req.ClientName,
-		RoleCap:     req.ApprovedRole,
-		Scopes:      req.ApprovedScopes,
+		FamilyID:     familyID,
+		UserID:       user.ID,
+		TokenHash:    hashSecret(rawRefresh),
+		ExpiresAt:    refreshExp,
+		UserAgent:    ua,
+		IP:           ip,
+		CreatedAt:    now,
+		SessionKind:  "cli",
+		ClientName:   req.ClientName,
+		RoleCap:      req.ApprovedRole,
+		Scopes:       req.ApprovedScopes,
+		AllowedRepos: req.AllowedRepos,
 	}); err != nil {
 		return TokenPair{}, err
 	}
@@ -248,7 +249,7 @@ func (s *Service) issueCLISessionFromRequest(ctx context.Context, req domain.CLI
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
-		Actor:            s.resolveActorFromUserWithCap(ctx, *user, "jwt", familyID, "cli", req.ApprovedRole, req.ApprovedScopes),
+		Actor:            s.resolveActorFromUserWithScope(ctx, *user, "jwt", familyID, "cli", req.ApprovedRole, req.ApprovedScopes, req.AllowedRepos),
 	}, nil
 }
 

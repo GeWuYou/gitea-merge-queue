@@ -58,7 +58,7 @@ describe('SettingsPage admin workspace', () => {
         disabled: false,
         created_at: '2026-01-01T00:00:00Z',
       },
-      capabilities: ['dashboard.read', 'users.manage'],
+      capabilities: ['dashboard.read', 'users.manage', 'queues.operate'],
     })
     vi.spyOn(api, 'getSystemUpdate').mockResolvedValue({
       current_version: 'v0.12.0',
@@ -77,6 +77,8 @@ describe('SettingsPage admin workspace', () => {
     })
     vi.spyOn(api, 'listNotificationChannels').mockResolvedValue({ channels: [] })
     vi.spyOn(api, 'listNotificationDeliveries').mockResolvedValue({ deliveries: [], total: 0 })
+    vi.spyOn(api, 'listWebhookDeliveries').mockResolvedValue({ deliveries: [], total: 0 })
+    vi.spyOn(api, 'listSystemBackups').mockResolvedValue({ backup_dir: '/data/backups', backups: [] })
   })
 
   afterEach(() => {
@@ -351,5 +353,130 @@ describe('SettingsPage admin workspace', () => {
     expect(banner).toHaveTextContent('v0.10.0')
     expect(banner).toHaveTextContent('v0.12.0')
     expect(banner).toHaveTextContent('docker compose --profile self-update pull mergerail-updater')
+  })
+
+  it('inspects and replays inbound webhook deliveries and verifies backups + downloads diagnostic bundle', async () => {
+    vi.spyOn(api, 'getSystemSettings').mockResolvedValue(makeSettingsResponse())
+    vi.spyOn(api, 'listWebhookDeliveries').mockResolvedValue({
+      total: 1,
+      deliveries: [
+        {
+          id: 42,
+          delivery_id: 'wh-42',
+          event: 'pull_request',
+          action: 'synchronize',
+          repo_full_name: 'acme/app',
+          outcome: 'accepted',
+          http_status: 200,
+          message: 'queued',
+          has_payload: true,
+          created_at: '2026-12-25T10:00:00Z',
+        },
+      ],
+    })
+    vi.spyOn(api, 'getWebhookDelivery').mockResolvedValue({
+      id: 42,
+      delivery_id: 'wh-42',
+      event: 'pull_request',
+      action: 'synchronize',
+      repo_full_name: 'acme/app',
+      outcome: 'accepted',
+      http_status: 200,
+      message: 'queued',
+      payload_json: '{"action":"synchronize","redacted":true}',
+      created_at: '2026-12-25T10:00:00Z',
+    })
+    const replaySpy = vi.spyOn(api, 'replayWebhookDelivery').mockResolvedValue({ ok: true, message: 'replayed' })
+    const listBackupsSpy = vi.spyOn(api, 'listSystemBackups').mockImplementation(async (verify) => ({
+      backup_dir: '/data/backups',
+      backups: [
+        {
+          name: 'mergerail-backup-20261225.db',
+          kind: 'manual',
+          size_bytes: 102400,
+          modified_at: '2026-12-25T09:00:00Z',
+          age_sec: 3600,
+          quick_check: verify ? 'ok' : 'skipped',
+        },
+      ],
+    }))
+    const bundleSpy = vi.spyOn(api, 'createDiagnosticsBundle').mockResolvedValue({
+      generated_at: '2026-12-25T12:00:00Z',
+      version: 'v0.16.0',
+      window: '7d',
+      redacted: true,
+      overview: {
+        version: 'v0.16.0',
+        bot_login: 'mr-bot',
+        forge_type: 'gitea',
+        forge_url: 'https://forge.example.invalid',
+        global_enabled: true,
+        global_dry_run: false,
+        active_heads: 0,
+        total_queued: 0,
+        merged_24h: 0,
+        ejected_24h: 0,
+        managed_repos: 1,
+        pools: [],
+      },
+      diagnostic_brief: {} as never,
+      analytics: {} as never,
+      flaky_jobs: { window: '7d', generated_at: '2026-12-25T12:00:00Z', jobs: [] },
+      runners: {
+        probe_scope: 'unavailable',
+        observed_at: '2026-12-25T12:00:00Z',
+        online_count: 0,
+        offline_count: 0,
+        stale_count: 0,
+        waiting_jobs_total: 0,
+        running_jobs_total: 0,
+        max_wait_sec: 0,
+        runners: [],
+        label_backlogs: [],
+        repo_backlogs: [],
+      },
+      recent_events: [],
+    })
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <QueryClientProvider client={client}>
+          <SettingsPage />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    // Webhook Delivery Inspector
+    const whList = await screen.findByTestId('webhook-deliveries-list')
+    expect(whList).toHaveTextContent('pull_request.synchronize')
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Payload' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('webhook-payload-42')).toHaveTextContent('"redacted": true')
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Replay' }))
+    await waitFor(() => {
+      expect(replaySpy).toHaveBeenCalledWith(42)
+    })
+
+    // Backups & Diagnostic Bundle
+    fireEvent.click(screen.getByRole('button', { name: 'Maintenance & Logging' }))
+    const backupList = await screen.findByTestId('system-backups-list')
+    expect(backupList).toHaveTextContent('mergerail-backup-20261225.db')
+    expect(backupList).toHaveTextContent('Not Checked')
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Verify integrity' }))
+    await waitFor(() => {
+      expect(listBackupsSpy).toHaveBeenCalledWith(true)
+      expect(screen.getByTestId('system-backups-list')).toHaveTextContent('Integrity OK')
+    })
+
+    fireEvent.click(screen.getByTestId('download-diagnostics-bundle-btn'))
+    await waitFor(() => {
+      expect(bundleSpy).toHaveBeenCalledWith({ window: '7d', repo: undefined })
+      expect(createObjectURL).toHaveBeenCalled()
+    })
   })
 })

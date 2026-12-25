@@ -17,6 +17,36 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ActiveBatchViewCandidateKind.
+const (
+	ActiveBatchViewCandidateKindBatch    ActiveBatchViewCandidateKind = "batch"
+	ActiveBatchViewCandidateKindBisect   ActiveBatchViewCandidateKind = "bisect"
+	ActiveBatchViewCandidateKindPriority ActiveBatchViewCandidateKind = "priority"
+	ActiveBatchViewCandidateKindRollback ActiveBatchViewCandidateKind = "rollback"
+	ActiveBatchViewCandidateKindSingle   ActiveBatchViewCandidateKind = "single"
+	ActiveBatchViewCandidateKindTrain    ActiveBatchViewCandidateKind = "train"
+)
+
+// Valid indicates whether the value is a known member of the ActiveBatchViewCandidateKind enum.
+func (e ActiveBatchViewCandidateKind) Valid() bool {
+	switch e {
+	case ActiveBatchViewCandidateKindBatch:
+		return true
+	case ActiveBatchViewCandidateKindBisect:
+		return true
+	case ActiveBatchViewCandidateKindPriority:
+		return true
+	case ActiveBatchViewCandidateKindRollback:
+		return true
+	case ActiveBatchViewCandidateKindSingle:
+		return true
+	case ActiveBatchViewCandidateKindTrain:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActiveBatchViewState.
 const (
 	ActiveBatchViewStateABORTED   ActiveBatchViewState = "ABORTED"
@@ -181,19 +211,19 @@ func (e CLIAuthStartRequestCodeChallengeMethod) Valid() bool {
 
 // Defines values for CandidateKind.
 const (
-	Batch  CandidateKind = "batch"
-	Single CandidateKind = "single"
-	Train  CandidateKind = "train"
+	CandidateKindBatch  CandidateKind = "batch"
+	CandidateKindSingle CandidateKind = "single"
+	CandidateKindTrain  CandidateKind = "train"
 )
 
 // Valid indicates whether the value is a known member of the CandidateKind enum.
 func (e CandidateKind) Valid() bool {
 	switch e {
-	case Batch:
+	case CandidateKindBatch:
 		return true
-	case Single:
+	case CandidateKindSingle:
 		return true
-	case Train:
+	case CandidateKindTrain:
 		return true
 	default:
 		return false
@@ -221,39 +251,63 @@ func (e DiagnosticRecommendationSeverity) Valid() bool {
 	}
 }
 
+// Defines values for DiagnosticsBundleRequestWindow.
+const (
+	DiagnosticsBundleRequestWindowAll  DiagnosticsBundleRequestWindow = "all"
+	DiagnosticsBundleRequestWindowN24H DiagnosticsBundleRequestWindow = "24h"
+	DiagnosticsBundleRequestWindowN30D DiagnosticsBundleRequestWindow = "30d"
+	DiagnosticsBundleRequestWindowN7D  DiagnosticsBundleRequestWindow = "7d"
+)
+
+// Valid indicates whether the value is a known member of the DiagnosticsBundleRequestWindow enum.
+func (e DiagnosticsBundleRequestWindow) Valid() bool {
+	switch e {
+	case DiagnosticsBundleRequestWindowAll:
+		return true
+	case DiagnosticsBundleRequestWindowN24H:
+		return true
+	case DiagnosticsBundleRequestWindowN30D:
+		return true
+	case DiagnosticsBundleRequestWindowN7D:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EjectCategory.
 const (
-	ActivePush    EjectCategory = "active_push"
-	CiFailed      EjectCategory = "ci_failed"
-	CiMissing     EjectCategory = "ci_missing"
-	CiTimeout     EjectCategory = "ci_timeout"
-	Conflict      EjectCategory = "conflict"
-	Manual        EjectCategory = "manual"
-	MergeRejected EjectCategory = "merge_rejected"
-	Other         EjectCategory = "other"
-	UpdateFailed  EjectCategory = "update_failed"
+	EjectCategoryActivePush    EjectCategory = "active_push"
+	EjectCategoryCiFailed      EjectCategory = "ci_failed"
+	EjectCategoryCiMissing     EjectCategory = "ci_missing"
+	EjectCategoryCiTimeout     EjectCategory = "ci_timeout"
+	EjectCategoryConflict      EjectCategory = "conflict"
+	EjectCategoryManual        EjectCategory = "manual"
+	EjectCategoryMergeRejected EjectCategory = "merge_rejected"
+	EjectCategoryOther         EjectCategory = "other"
+	EjectCategoryUpdateFailed  EjectCategory = "update_failed"
 )
 
 // Valid indicates whether the value is a known member of the EjectCategory enum.
 func (e EjectCategory) Valid() bool {
 	switch e {
-	case ActivePush:
+	case EjectCategoryActivePush:
 		return true
-	case CiFailed:
+	case EjectCategoryCiFailed:
 		return true
-	case CiMissing:
+	case EjectCategoryCiMissing:
 		return true
-	case CiTimeout:
+	case EjectCategoryCiTimeout:
 		return true
-	case Conflict:
+	case EjectCategoryConflict:
 		return true
-	case Manual:
+	case EjectCategoryManual:
 		return true
-	case MergeRejected:
+	case EjectCategoryMergeRejected:
 		return true
-	case Other:
+	case EjectCategoryOther:
 		return true
-	case UpdateFailed:
+	case EjectCategoryUpdateFailed:
 		return true
 	default:
 		return false
@@ -322,16 +376,16 @@ func (e GlobalPolicyBatchCommitStyle) Valid() bool {
 
 // Defines values for GlobalPolicyBatchFallbackStrategy.
 const (
-	Bisect GlobalPolicyBatchFallbackStrategy = "bisect"
-	Serial GlobalPolicyBatchFallbackStrategy = "serial"
+	GlobalPolicyBatchFallbackStrategyBisect GlobalPolicyBatchFallbackStrategy = "bisect"
+	GlobalPolicyBatchFallbackStrategySerial GlobalPolicyBatchFallbackStrategy = "serial"
 )
 
 // Valid indicates whether the value is a known member of the GlobalPolicyBatchFallbackStrategy enum.
 func (e GlobalPolicyBatchFallbackStrategy) Valid() bool {
 	switch e {
-	case Bisect:
+	case GlobalPolicyBatchFallbackStrategyBisect:
 		return true
-	case Serial:
+	case GlobalPolicyBatchFallbackStrategySerial:
 		return true
 	default:
 		return false
@@ -701,6 +755,63 @@ func (e NotifyEventType) Valid() bool {
 	}
 }
 
+// Defines values for PolicyFieldProvenanceSource.
+const (
+	PolicyFieldProvenanceSourceDefault      PolicyFieldProvenanceSource = "default"
+	PolicyFieldProvenanceSourceDraft        PolicyFieldProvenanceSource = "draft"
+	PolicyFieldProvenanceSourceGlobal       PolicyFieldProvenanceSource = "global"
+	PolicyFieldProvenanceSourceRepoFile     PolicyFieldProvenanceSource = "repo_file"
+	PolicyFieldProvenanceSourceRepoOverride PolicyFieldProvenanceSource = "repo_override"
+)
+
+// Valid indicates whether the value is a known member of the PolicyFieldProvenanceSource enum.
+func (e PolicyFieldProvenanceSource) Valid() bool {
+	switch e {
+	case PolicyFieldProvenanceSourceDefault:
+		return true
+	case PolicyFieldProvenanceSourceDraft:
+		return true
+	case PolicyFieldProvenanceSourceGlobal:
+		return true
+	case PolicyFieldProvenanceSourceRepoFile:
+		return true
+	case PolicyFieldProvenanceSourceRepoOverride:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PolicySimulationBatchCandidateKind.
+const (
+	PolicySimulationBatchCandidateKindBatch    PolicySimulationBatchCandidateKind = "batch"
+	PolicySimulationBatchCandidateKindBisect   PolicySimulationBatchCandidateKind = "bisect"
+	PolicySimulationBatchCandidateKindPriority PolicySimulationBatchCandidateKind = "priority"
+	PolicySimulationBatchCandidateKindRollback PolicySimulationBatchCandidateKind = "rollback"
+	PolicySimulationBatchCandidateKindSingle   PolicySimulationBatchCandidateKind = "single"
+	PolicySimulationBatchCandidateKindTrain    PolicySimulationBatchCandidateKind = "train"
+)
+
+// Valid indicates whether the value is a known member of the PolicySimulationBatchCandidateKind enum.
+func (e PolicySimulationBatchCandidateKind) Valid() bool {
+	switch e {
+	case PolicySimulationBatchCandidateKindBatch:
+		return true
+	case PolicySimulationBatchCandidateKindBisect:
+		return true
+	case PolicySimulationBatchCandidateKindPriority:
+		return true
+	case PolicySimulationBatchCandidateKindRollback:
+		return true
+	case PolicySimulationBatchCandidateKindSingle:
+		return true
+	case PolicySimulationBatchCandidateKindTrain:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueueDiagnosticAction.
 const (
 	InspectCi           QueueDiagnosticAction = "inspect_ci"
@@ -866,6 +977,33 @@ func (e RegistryStatus) Valid() bool {
 	}
 }
 
+// Defines values for RepoHealthScoreGrade.
+const (
+	A RepoHealthScoreGrade = "A"
+	B RepoHealthScoreGrade = "B"
+	C RepoHealthScoreGrade = "C"
+	D RepoHealthScoreGrade = "D"
+	F RepoHealthScoreGrade = "F"
+)
+
+// Valid indicates whether the value is a known member of the RepoHealthScoreGrade enum.
+func (e RepoHealthScoreGrade) Valid() bool {
+	switch e {
+	case A:
+		return true
+	case B:
+		return true
+	case C:
+		return true
+	case D:
+		return true
+	case F:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerProbeScope.
 const (
 	RunnerProbeScopeAdmin        RunnerProbeScope = "admin"
@@ -959,6 +1097,51 @@ func (e SecurityAuditResult) Valid() bool {
 	case SecurityAuditResultFailed:
 		return true
 	case SecurityAuditResultSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SystemBackupItemKind.
+const (
+	SystemBackupItemKindManual     SystemBackupItemKind = "manual"
+	SystemBackupItemKindOther      SystemBackupItemKind = "other"
+	SystemBackupItemKindPreRestore SystemBackupItemKind = "pre_restore"
+	SystemBackupItemKindPreUpdate  SystemBackupItemKind = "pre_update"
+)
+
+// Valid indicates whether the value is a known member of the SystemBackupItemKind enum.
+func (e SystemBackupItemKind) Valid() bool {
+	switch e {
+	case SystemBackupItemKindManual:
+		return true
+	case SystemBackupItemKindOther:
+		return true
+	case SystemBackupItemKindPreRestore:
+		return true
+	case SystemBackupItemKindPreUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SystemBackupItemQuickCheck.
+const (
+	SystemBackupItemQuickCheckFailed  SystemBackupItemQuickCheck = "failed"
+	SystemBackupItemQuickCheckOk      SystemBackupItemQuickCheck = "ok"
+	SystemBackupItemQuickCheckSkipped SystemBackupItemQuickCheck = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the SystemBackupItemQuickCheck enum.
+func (e SystemBackupItemQuickCheck) Valid() bool {
+	switch e {
+	case SystemBackupItemQuickCheckFailed:
+		return true
+	case SystemBackupItemQuickCheckOk:
+		return true
+	case SystemBackupItemQuickCheckSkipped:
 		return true
 	default:
 		return false
@@ -1108,34 +1291,34 @@ func (e UpdateNamingResponseScope) Valid() bool {
 
 // Defines values for UpdateOperationState.
 const (
-	BackingUp  UpdateOperationState = "backing_up"
-	Failed     UpdateOperationState = "failed"
-	Idle       UpdateOperationState = "idle"
-	Pulling    UpdateOperationState = "pulling"
-	Recreating UpdateOperationState = "recreating"
-	RolledBack UpdateOperationState = "rolled_back"
-	Succeeded  UpdateOperationState = "succeeded"
-	Verifying  UpdateOperationState = "verifying"
+	UpdateOperationStateBackingUp  UpdateOperationState = "backing_up"
+	UpdateOperationStateFailed     UpdateOperationState = "failed"
+	UpdateOperationStateIdle       UpdateOperationState = "idle"
+	UpdateOperationStatePulling    UpdateOperationState = "pulling"
+	UpdateOperationStateRecreating UpdateOperationState = "recreating"
+	UpdateOperationStateRolledBack UpdateOperationState = "rolled_back"
+	UpdateOperationStateSucceeded  UpdateOperationState = "succeeded"
+	UpdateOperationStateVerifying  UpdateOperationState = "verifying"
 )
 
 // Valid indicates whether the value is a known member of the UpdateOperationState enum.
 func (e UpdateOperationState) Valid() bool {
 	switch e {
-	case BackingUp:
+	case UpdateOperationStateBackingUp:
 		return true
-	case Failed:
+	case UpdateOperationStateFailed:
 		return true
-	case Idle:
+	case UpdateOperationStateIdle:
 		return true
-	case Pulling:
+	case UpdateOperationStatePulling:
 		return true
-	case Recreating:
+	case UpdateOperationStateRecreating:
 		return true
-	case RolledBack:
+	case UpdateOperationStateRolledBack:
 		return true
-	case Succeeded:
+	case UpdateOperationStateSucceeded:
 		return true
-	case Verifying:
+	case UpdateOperationStateVerifying:
 		return true
 	default:
 		return false
@@ -1181,6 +1364,30 @@ func (e GetAnalyticsParamsWindow) Valid() bool {
 	case GetAnalyticsParamsWindowN30D:
 		return true
 	case GetAnalyticsParamsWindowN7D:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetFlakyJobsParamsWindow.
+const (
+	GetFlakyJobsParamsWindowAll  GetFlakyJobsParamsWindow = "all"
+	GetFlakyJobsParamsWindowN24H GetFlakyJobsParamsWindow = "24h"
+	GetFlakyJobsParamsWindowN30D GetFlakyJobsParamsWindow = "30d"
+	GetFlakyJobsParamsWindowN7D  GetFlakyJobsParamsWindow = "7d"
+)
+
+// Valid indicates whether the value is a known member of the GetFlakyJobsParamsWindow enum.
+func (e GetFlakyJobsParamsWindow) Valid() bool {
+	switch e {
+	case GetFlakyJobsParamsWindowAll:
+		return true
+	case GetFlakyJobsParamsWindowN24H:
+		return true
+	case GetFlakyJobsParamsWindowN30D:
+		return true
+	case GetFlakyJobsParamsWindowN7D:
 		return true
 	default:
 		return false
@@ -1239,8 +1446,9 @@ type APITokenListResponse struct {
 
 // APITokenView defines model for APITokenView.
 type APITokenView struct {
-	CreatedAt time.Time  `json:"created_at"`
-	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	AllowedRepos *[]string  `json:"allowed_repos,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
 
 	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
 	ID          ResourceID `json:"id"`
@@ -1264,14 +1472,20 @@ type ActionResult struct {
 
 // ActiveBatchView defines model for ActiveBatchView.
 type ActiveBatchView struct {
-	BaseBranch    string    `json:"base_branch"`
-	BaseSha       *string   `json:"base_sha,omitempty"`
-	BatchBranch   string    `json:"batch_branch"`
-	BatchHeadSha  string    `json:"batch_head_sha"`
-	BatchPrNumber int       `json:"batch_pr_number"`
-	BatchPrURL    *string   `json:"batch_pr_url,omitempty"`
-	CiTimeoutMin  *int      `json:"ci_timeout_min,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
+	BaseBranch    string  `json:"base_branch"`
+	BaseSha       *string `json:"base_sha,omitempty"`
+	BatchBranch   string  `json:"batch_branch"`
+	BatchHeadSha  string  `json:"batch_head_sha"`
+	BatchPrNumber int     `json:"batch_pr_number"`
+	BatchPrURL    *string `json:"batch_pr_url,omitempty"`
+	BisectDepth   *int    `json:"bisect_depth,omitempty"`
+
+	// BisectParentID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
+	BisectParentID *ResourceID                   `json:"bisect_parent_id,omitempty"`
+	BisectSide     *string                       `json:"bisect_side,omitempty"`
+	CandidateKind  *ActiveBatchViewCandidateKind `json:"candidate_kind,omitempty"`
+	CiTimeoutMin   *int                          `json:"ci_timeout_min,omitempty"`
+	CreatedAt      time.Time                     `json:"created_at"`
 
 	// ID Server-generated canonical lowercase RFC 9562 UUIDv7 business resource identifier; clients treat it as opaque.
 	ID               ResourceID `json:"id"`
@@ -1290,6 +1504,9 @@ type ActiveBatchView struct {
 	StateEnteredAt time.Time            `json:"state_entered_at"`
 	TrainPosition  *int                 `json:"train_position,omitempty"`
 }
+
+// ActiveBatchViewCandidateKind defines model for ActiveBatchView.CandidateKind.
+type ActiveBatchViewCandidateKind string
 
 // ActiveBatchViewState defines model for ActiveBatchView.State.
 type ActiveBatchViewState string
@@ -1335,7 +1552,13 @@ type AnalyticsSummary struct {
 	MergeSuccessRate          *float32 `json:"merge_success_rate"`
 	MergedByQueue             int      `json:"merged_by_queue"`
 	MergedExternally          int      `json:"merged_externally"`
+	OldestQueuedAgeSec        *int     `json:"oldest_queued_age_sec"`
+	P50CiTimeSec              *int     `json:"p50_ci_time_sec"`
 	P50LeadTimeSec            *int     `json:"p50_lead_time_sec"`
+	P50WaitTimeSec            *int     `json:"p50_wait_time_sec"`
+	P95CiTimeSec              *int     `json:"p95_ci_time_sec"`
+	P95LeadTimeSec            *int     `json:"p95_lead_time_sec"`
+	P95WaitTimeSec            *int     `json:"p95_wait_time_sec"`
 	PrsMergedInBatches        *int     `json:"prs_merged_in_batches,omitempty"`
 	RemovedTotal              int      `json:"removed_total"`
 	SpeculativeTrainsPromoted *int     `json:"speculative_trains_promoted,omitempty"`
@@ -1574,6 +1797,7 @@ type CandidateKindEntry struct {
 
 // CreateAPITokenRequest defines model for CreateAPITokenRequest.
 type CreateAPITokenRequest struct {
+	AllowedRepos  *[]string `json:"allowed_repos,omitempty"`
 	ExpiresInDays *int      `json:"expires_in_days,omitempty"`
 	Name          string    `json:"name"`
 	Role          UserRole  `json:"role"`
@@ -1642,6 +1866,30 @@ type DiagnosticRecommendation struct {
 // DiagnosticRecommendationSeverity defines model for DiagnosticRecommendation.Severity.
 type DiagnosticRecommendationSeverity string
 
+// DiagnosticsBundleRequest defines model for DiagnosticsBundleRequest.
+type DiagnosticsBundleRequest struct {
+	Repo   *string                         `json:"repo,omitempty"`
+	Window *DiagnosticsBundleRequestWindow `json:"window,omitempty"`
+}
+
+// DiagnosticsBundleRequestWindow defines model for DiagnosticsBundleRequest.Window.
+type DiagnosticsBundleRequestWindow string
+
+// DiagnosticsBundleResponse defines model for DiagnosticsBundleResponse.
+type DiagnosticsBundleResponse struct {
+	Analytics       AnalyticsResponse       `json:"analytics"`
+	DiagnosticBrief DiagnosticBriefResponse `json:"diagnostic_brief"`
+	FlakyJobs       FlakyJobsResponse       `json:"flaky_jobs"`
+	GeneratedAt     time.Time               `json:"generated_at"`
+	Overview        OverviewResponse        `json:"overview"`
+	RecentEvents    []AuditEvent            `json:"recent_events"`
+	Redacted        bool                    `json:"redacted"`
+	Repo            *string                 `json:"repo,omitempty"`
+	Runners         RunnerTopologyResponse  `json:"runners"`
+	Version         string                  `json:"version"`
+	Window          string                  `json:"window"`
+}
+
 // EjectCategory defines model for EjectCategory.
 type EjectCategory string
 
@@ -1700,6 +1948,24 @@ type FailedJobSummary struct {
 	LogTail    *string `json:"log_tail,omitempty"`
 	Name       string  `json:"name"`
 	URL        *string `json:"url,omitempty"`
+}
+
+// FlakyJobStat defines model for FlakyJobStat.
+type FlakyJobStat struct {
+	FailedCount   int       `json:"failed_count"`
+	JobName       string    `json:"job_name"`
+	LastSeenAt    time.Time `json:"last_seen_at"`
+	RepoFullName  string    `json:"repo_full_name"`
+	RetryCount    int       `json:"retry_count"`
+	SuggestedGlob string    `json:"suggested_glob"`
+}
+
+// FlakyJobsResponse defines model for FlakyJobsResponse.
+type FlakyJobsResponse struct {
+	GeneratedAt time.Time      `json:"generated_at"`
+	Jobs        []FlakyJobStat `json:"jobs"`
+	Repo        *string        `json:"repo,omitempty"`
+	Window      string         `json:"window"`
 }
 
 // ForgeProbeResponse defines model for ForgeProbeResponse.
@@ -1784,6 +2050,7 @@ type GlobalPolicy struct {
 	OnActivePush                       GlobalPolicyOnActivePush           `json:"on_active_push"`
 	PrCommandsEnabled                  *bool                              `json:"pr_commands_enabled,omitempty"`
 	PrStatusCommentEnabled             *bool                              `json:"pr_status_comment_enabled,omitempty"`
+	PreemptOnUrgent                    *bool                              `json:"preempt_on_urgent,omitempty"`
 	PriorityWeights                    map[string]int                     `json:"priority_weights"`
 	ReconcileActiveSec                 int                                `json:"reconcile_active_sec"`
 	ReconcileIdleSec                   int                                `json:"reconcile_idle_sec"`
@@ -2174,6 +2441,62 @@ type PermissionListResponse struct {
 	Permissions []PermissionDefinition `json:"permissions"`
 }
 
+// PolicyFieldProvenance defines model for PolicyFieldProvenance.
+type PolicyFieldProvenance struct {
+	Field  string                      `json:"field"`
+	Source PolicyFieldProvenanceSource `json:"source"`
+	Value  any                         `json:"value,omitempty"`
+}
+
+// PolicyFieldProvenanceSource defines model for PolicyFieldProvenance.Source.
+type PolicyFieldProvenanceSource string
+
+// PolicySimulateRequest defines model for PolicySimulateRequest.
+type PolicySimulateRequest struct {
+	BaseBranch    *string       `json:"base_branch,omitempty"`
+	DraftOverride *RepoOverride `json:"draft_override,omitempty"`
+	Repo          string        `json:"repo"`
+}
+
+// PolicySimulationBatch defines model for PolicySimulationBatch.
+type PolicySimulationBatch struct {
+	BaseBranch    string                             `json:"base_branch"`
+	CandidateKind PolicySimulationBatchCandidateKind `json:"candidate_kind"`
+	MemberPrs     []int                              `json:"member_prs"`
+}
+
+// PolicySimulationBatchCandidateKind defines model for PolicySimulationBatch.CandidateKind.
+type PolicySimulationBatchCandidateKind string
+
+// PolicySimulationPR defines model for PolicySimulationPR.
+type PolicySimulationPR struct {
+	Author         string  `json:"author"`
+	BaseBranch     string  `json:"base_branch"`
+	CycleDetected  *bool   `json:"cycle_detected,omitempty"`
+	DependsOn      *[]int  `json:"depends_on,omitempty"`
+	Eligible       bool    `json:"eligible"`
+	PrNumber       int     `json:"pr_number"`
+	PriorityLabel  *string `json:"priority_label,omitempty"`
+	PriorityWeight int     `json:"priority_weight"`
+	Reason         *string `json:"reason,omitempty"`
+	Title          string  `json:"title"`
+	Urgent         *bool   `json:"urgent,omitempty"`
+}
+
+// PolicySimulationResponse defines model for PolicySimulationResponse.
+type PolicySimulationResponse struct {
+	BaseBranch       string                  `json:"base_branch"`
+	BatchPreview     []PolicySimulationBatch `json:"batch_preview"`
+	EffectivePolicy  GlobalPolicy            `json:"effective_policy"`
+	EligiblePrs      []PolicySimulationPR    `json:"eligible_prs"`
+	FreezeActive     bool                    `json:"freeze_active"`
+	FreezeWindowName *string                 `json:"freeze_window_name,omitempty"`
+	OpenPrsEvaluated int                     `json:"open_prs_evaluated"`
+	Provenance       []PolicyFieldProvenance `json:"provenance"`
+	RejectedPrs      []PolicySimulationPR    `json:"rejected_prs"`
+	RepoFullName     string                  `json:"repo_full_name"`
+}
+
 // PoolStatus defines model for PoolStatus.
 type PoolStatus struct {
 	ActiveCount  int      `json:"active_count"`
@@ -2369,20 +2692,21 @@ type RenamePasskeyRequest struct {
 
 // RepoAnalytics defines model for RepoAnalytics.
 type RepoAnalytics struct {
-	ActiveCount      int            `json:"active_count"`
-	AvgLeadTimeSec   *int           `json:"avg_lead_time_sec"`
-	BranchUpdates    int            `json:"branch_updates"`
-	CancelledMainCi  int            `json:"cancelled_main_ci"`
-	DryRun           bool           `json:"dry_run"`
-	Ejected          int            `json:"ejected"`
-	EnrollmentMode   EnrollmentMode `json:"enrollment_mode"`
-	MergedByQueue    int            `json:"merged_by_queue"`
-	MergedExternally int            `json:"merged_externally"`
-	Paused           bool           `json:"paused"`
-	PoolName         string         `json:"pool_name"`
-	QueuedCount      int            `json:"queued_count"`
-	RepoFullName     string         `json:"repo_full_name"`
-	SuccessRate      *float32       `json:"success_rate"`
+	ActiveCount      int              `json:"active_count"`
+	AvgLeadTimeSec   *int             `json:"avg_lead_time_sec"`
+	BranchUpdates    int              `json:"branch_updates"`
+	CancelledMainCi  int              `json:"cancelled_main_ci"`
+	DryRun           bool             `json:"dry_run"`
+	Ejected          int              `json:"ejected"`
+	EnrollmentMode   EnrollmentMode   `json:"enrollment_mode"`
+	HealthScore      *RepoHealthScore `json:"health_score,omitempty"`
+	MergedByQueue    int              `json:"merged_by_queue"`
+	MergedExternally int              `json:"merged_externally"`
+	Paused           bool             `json:"paused"`
+	PoolName         string           `json:"pool_name"`
+	QueuedCount      int              `json:"queued_count"`
+	RepoFullName     string           `json:"repo_full_name"`
+	SuccessRate      *float32         `json:"success_rate"`
 }
 
 // RepoDiagnostic defines model for RepoDiagnostic.
@@ -2418,6 +2742,23 @@ type RepoDiagnosticsListResponse struct {
 	Repos []RepoDiagnostic `json:"repos"`
 }
 
+// RepoHealthFactor defines model for RepoHealthFactor.
+type RepoHealthFactor struct {
+	Code    string `json:"code"`
+	Delta   int    `json:"delta"`
+	Summary string `json:"summary"`
+}
+
+// RepoHealthScore defines model for RepoHealthScore.
+type RepoHealthScore struct {
+	Factors []RepoHealthFactor   `json:"factors"`
+	Grade   RepoHealthScoreGrade `json:"grade"`
+	Score   int                  `json:"score"`
+}
+
+// RepoHealthScoreGrade defines model for RepoHealthScore.Grade.
+type RepoHealthScoreGrade string
+
 // RepoOverride defines model for RepoOverride.
 type RepoOverride struct {
 	AuthorPriorityWeights              *map[string]int  `json:"author_priority_weights"`
@@ -2447,6 +2788,7 @@ type RepoOverride struct {
 	Paused                             bool             `json:"paused"`
 	PrCommandsEnabled                  *bool            `json:"pr_commands_enabled"`
 	PrStatusCommentEnabled             *bool            `json:"pr_status_comment_enabled"`
+	PreemptOnUrgent                    *bool            `json:"preempt_on_urgent"`
 	RepoFullName                       string           `json:"repo_full_name"`
 	RequireApprovalsBeforeEnqueue      *bool            `json:"require_approvals_before_enqueue"`
 	RequiredChecksMode                 *string          `json:"required_checks_mode,omitempty"`
@@ -2625,6 +2967,29 @@ type SetRolePermissionsRequest struct {
 type SyncLabelsResponse struct {
 	Created  []string `json:"created"`
 	Existing []string `json:"existing"`
+}
+
+// SystemBackupItem defines model for SystemBackupItem.
+type SystemBackupItem struct {
+	AgeSec      int64                      `json:"age_sec"`
+	CheckDetail *string                    `json:"check_detail,omitempty"`
+	Kind        SystemBackupItemKind       `json:"kind"`
+	ModifiedAt  time.Time                  `json:"modified_at"`
+	Name        string                     `json:"name"`
+	QuickCheck  SystemBackupItemQuickCheck `json:"quick_check"`
+	SizeBytes   int64                      `json:"size_bytes"`
+}
+
+// SystemBackupItemKind defines model for SystemBackupItem.Kind.
+type SystemBackupItemKind string
+
+// SystemBackupItemQuickCheck defines model for SystemBackupItem.QuickCheck.
+type SystemBackupItemQuickCheck string
+
+// SystemBackupListResponse defines model for SystemBackupListResponse.
+type SystemBackupListResponse struct {
+	BackupDir string             `json:"backup_dir"`
+	Backups   []SystemBackupItem `json:"backups"`
 }
 
 // SystemBackupResponse defines model for SystemBackupResponse.
@@ -2828,6 +3193,48 @@ type UserProfile struct {
 // UserRole defines model for UserRole.
 type UserRole string
 
+// WebhookDeliveryDetail defines model for WebhookDeliveryDetail.
+type WebhookDeliveryDetail struct {
+	Action       *string    `json:"action,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	DeliveryID   *string    `json:"delivery_id,omitempty"`
+	DurationMs   *int64     `json:"duration_ms,omitempty"`
+	Event        string     `json:"event"`
+	EventType    *string    `json:"event_type,omitempty"`
+	HTTPStatus   *int       `json:"http_status,omitempty"`
+	ID           int64      `json:"id"`
+	Message      string     `json:"message"`
+	Outcome      string     `json:"outcome"`
+	PayloadJSON  *string    `json:"payload_json,omitempty"`
+	ReplayedAt   *time.Time `json:"replayed_at,omitempty"`
+	ReplayedBy   *string    `json:"replayed_by,omitempty"`
+	RepoFullName *string    `json:"repo_full_name,omitempty"`
+}
+
+// WebhookDeliveryListResponse defines model for WebhookDeliveryListResponse.
+type WebhookDeliveryListResponse struct {
+	Deliveries []WebhookDeliverySummary `json:"deliveries"`
+	Total      int                      `json:"total"`
+}
+
+// WebhookDeliverySummary defines model for WebhookDeliverySummary.
+type WebhookDeliverySummary struct {
+	Action       *string    `json:"action,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	DeliveryID   *string    `json:"delivery_id,omitempty"`
+	DurationMs   *int64     `json:"duration_ms,omitempty"`
+	Event        string     `json:"event"`
+	EventType    *string    `json:"event_type,omitempty"`
+	HasPayload   *bool      `json:"has_payload,omitempty"`
+	HTTPStatus   *int       `json:"http_status,omitempty"`
+	ID           int64      `json:"id"`
+	Message      string     `json:"message"`
+	Outcome      string     `json:"outcome"`
+	ReplayedAt   *time.Time `json:"replayed_at,omitempty"`
+	ReplayedBy   *string    `json:"replayed_by,omitempty"`
+	RepoFullName *string    `json:"repo_full_name,omitempty"`
+}
+
 // WebhookTelemetry defines model for WebhookTelemetry.
 type WebhookTelemetry struct {
 	Accepted24H    int        `json:"accepted_24h"`
@@ -2859,6 +3266,16 @@ type GetAnalyticsParams struct {
 
 // GetAnalyticsParamsWindow defines parameters for GetAnalytics.
 type GetAnalyticsParamsWindow string
+
+// GetFlakyJobsParams defines parameters for GetFlakyJobs.
+type GetFlakyJobsParams struct {
+	Window *GetFlakyJobsParamsWindow `form:"window,omitempty" json:"window,omitempty"`
+	Repo   *string                   `form:"repo,omitempty" json:"repo,omitempty"`
+	Limit  *int                      `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetFlakyJobsParamsWindow defines parameters for GetFlakyJobs.
+type GetFlakyJobsParamsWindow string
 
 // ListSecurityAuditLogsParams defines parameters for ListSecurityAuditLogs.
 type ListSecurityAuditLogsParams struct {
@@ -2937,6 +3354,20 @@ type ListAvailableReposParams struct {
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
+// ListSystemBackupsParams defines parameters for ListSystemBackups.
+type ListSystemBackupsParams struct {
+	Verify *bool `form:"verify,omitempty" json:"verify,omitempty"`
+}
+
+// ListWebhookDeliveriesParams defines parameters for ListWebhookDeliveries.
+type ListWebhookDeliveriesParams struct {
+	Repo    *string `form:"repo,omitempty" json:"repo,omitempty"`
+	Event   *string `form:"event,omitempty" json:"event,omitempty"`
+	Outcome *string `form:"outcome,omitempty" json:"outcome,omitempty"`
+	Limit   *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset  *int    `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // ExchangeCLIAuthCodeJSONRequestBody defines body for ExchangeCLIAuthCode for application/json ContentType.
 type ExchangeCLIAuthCodeJSONRequestBody = CLIAuthExchangeRequest
 
@@ -2967,6 +3398,9 @@ type RenamePasskeyJSONRequestBody = RenamePasskeyRequest
 // CreateAPITokenJSONRequestBody defines body for CreateAPIToken for application/json ContentType.
 type CreateAPITokenJSONRequestBody = CreateAPITokenRequest
 
+// CreateDiagnosticsBundleJSONRequestBody defines body for CreateDiagnosticsBundle for application/json ContentType.
+type CreateDiagnosticsBundleJSONRequestBody = DiagnosticsBundleRequest
+
 // UpdateNamingJSONRequestBody defines body for UpdateNaming for application/json ContentType.
 type UpdateNamingJSONRequestBody = UpdateNamingRequest
 
@@ -2987,6 +3421,9 @@ type UpsertRunnerPoolJSONRequestBody = RunnerPool
 
 // UpsertRepoOverrideJSONRequestBody defines body for UpsertRepoOverride for application/json ContentType.
 type UpsertRepoOverrideJSONRequestBody = RepoOverride
+
+// SimulatePolicyJSONRequestBody defines body for SimulatePolicy for application/json ContentType.
+type SimulatePolicyJSONRequestBody = PolicySimulateRequest
 
 // EjectQueueItemJSONRequestBody defines body for EjectQueueItem for application/json ContentType.
 type EjectQueueItemJSONRequestBody = EjectRequest
@@ -3020,6 +3457,9 @@ type ServerInterface interface {
 	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
 	// (GET /api/v1/analytics)
 	GetAnalytics(c *gin.Context, params GetAnalyticsParams)
+	// GetFlakyJobs Aggregated flaky CI job leaderboard with suggested retry glob patterns
+	// (GET /api/v1/analytics/flaky-jobs)
+	GetFlakyJobs(c *gin.Context, params GetFlakyJobsParams)
 	// ListSecurityAuditLogs List append-only security and administrative audit logs (admin only)
 	// (GET /api/v1/audit-logs)
 	ListSecurityAuditLogs(c *gin.Context, params ListSecurityAuditLogsParams)
@@ -3092,9 +3532,15 @@ type ServerInterface interface {
 	// RevokeAPIToken Revoke a service API token
 	// (DELETE /api/v1/auth/tokens/{id})
 	RevokeAPIToken(c *gin.Context, id ResourceID)
+	// RotateAPIToken Rotate an active service API token, minting a new secret and revoking the old token
+	// (POST /api/v1/auth/tokens/{id}/rotate)
+	RotateAPIToken(c *gin.Context, id ResourceID)
 	// GetDiagnosticBrief Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
 	// (GET /api/v1/diagnostics/brief)
 	GetDiagnosticBrief(c *gin.Context, params GetDiagnosticBriefParams)
+	// CreateDiagnosticsBundle Generate a redacted JSON diagnostic bundle for offline triage and support
+	// (POST /api/v1/diagnostics/bundle)
+	CreateDiagnosticsBundle(c *gin.Context)
 	// ListEvents List merge queue state transition events with optional filtering
 	// (GET /api/v1/events)
 	ListEvents(c *gin.Context, params ListEventsParams)
@@ -3158,6 +3604,9 @@ type ServerInterface interface {
 	// UpsertRepoOverride Create or update a per-repository policy override (hot-reloaded)
 	// (PUT /api/v1/policies/repos/{owner}/{repo})
 	UpsertRepoOverride(c *gin.Context, owner OwnerParam, repo RepoParam)
+	// SimulatePolicy Read-only dry-run simulation of effective 4-layer policy, PR eligibility, dependency cycles, and batch grouping
+	// (POST /api/v1/policies/simulate)
+	SimulatePolicy(c *gin.Context)
 	// ListQueues List active and queued items grouped by repository
 	// (GET /api/v1/queues)
 	ListQueues(c *gin.Context)
@@ -3239,6 +3688,9 @@ type ServerInterface interface {
 	// ListRunners Cached live Forge Actions runner topology, label backlogs, and repository queue pressure
 	// (GET /api/v1/runners)
 	ListRunners(c *gin.Context)
+	// ListSystemBackups List SQLite backups stored in the managed backups directory with optional integrity checks (admin only)
+	// (GET /api/v1/system/backups)
+	ListSystemBackups(c *gin.Context, params ListSystemBackupsParams)
 	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
 	// (GET /api/v1/system/settings)
 	GetSystemSettings(c *gin.Context)
@@ -3281,6 +3733,15 @@ type ServerInterface interface {
 	// UpdateUser Update a console user's role or disabled status (admin only)
 	// (PATCH /api/v1/users/{id})
 	UpdateUser(c *gin.Context, id ResourceID)
+	// ListWebhookDeliveries List recent inbound Forge webhook deliveries for dead-letter inspection
+	// (GET /api/v1/webhooks/deliveries)
+	ListWebhookDeliveries(c *gin.Context, params ListWebhookDeliveriesParams)
+	// GetWebhookDelivery Inspect one recorded inbound webhook delivery including redacted payload
+	// (GET /api/v1/webhooks/deliveries/{id})
+	GetWebhookDelivery(c *gin.Context, id int64)
+	// ReplayWebhookDelivery Replay a stored inbound webhook delivery payload (operator only)
+	// (POST /api/v1/webhooks/deliveries/{id}/replay)
+	ReplayWebhookDelivery(c *gin.Context, id int64)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -3333,6 +3794,49 @@ func (siw *ServerInterfaceWrapper) GetAnalytics(c *gin.Context) {
 	}
 
 	siw.Handler.GetAnalytics(c, params)
+}
+
+// GetFlakyJobs operation middleware
+func (siw *ServerInterfaceWrapper) GetFlakyJobs(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetFlakyJobsParams
+
+	// ------------- Optional query parameter "window" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "window", c.Request.URL.Query(), &params.Window, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter window: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "repo" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "repo", c.Request.URL.Query(), &params.Repo, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetFlakyJobs(c, params)
 }
 
 // ListSecurityAuditLogs operation middleware
@@ -3817,6 +4321,31 @@ func (siw *ServerInterfaceWrapper) RevokeAPIToken(c *gin.Context) {
 	siw.Handler.RevokeAPIToken(c, id)
 }
 
+// RotateAPIToken operation middleware
+func (siw *ServerInterfaceWrapper) RotateAPIToken(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RotateAPIToken(c, id)
+}
+
 // GetDiagnosticBrief operation middleware
 func (siw *ServerInterfaceWrapper) GetDiagnosticBrief(c *gin.Context) {
 
@@ -3850,6 +4379,19 @@ func (siw *ServerInterfaceWrapper) GetDiagnosticBrief(c *gin.Context) {
 	}
 
 	siw.Handler.GetDiagnosticBrief(c, params)
+}
+
+// CreateDiagnosticsBundle operation middleware
+func (siw *ServerInterfaceWrapper) CreateDiagnosticsBundle(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateDiagnosticsBundle(c)
 }
 
 // ListEvents operation middleware
@@ -4363,6 +4905,19 @@ func (siw *ServerInterfaceWrapper) UpsertRepoOverride(c *gin.Context) {
 	}
 
 	siw.Handler.UpsertRepoOverride(c, owner, repo)
+}
+
+// SimulatePolicy operation middleware
+func (siw *ServerInterfaceWrapper) SimulatePolicy(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SimulatePolicy(c)
 }
 
 // ListQueues operation middleware
@@ -5166,6 +5721,33 @@ func (siw *ServerInterfaceWrapper) ListRunners(c *gin.Context) {
 	siw.Handler.ListRunners(c)
 }
 
+// ListSystemBackups operation middleware
+func (siw *ServerInterfaceWrapper) ListSystemBackups(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSystemBackupsParams
+
+	// ------------- Optional query parameter "verify" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "verify", c.Request.URL.Query(), &params.Verify, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter verify: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListSystemBackups(c, params)
+}
+
 // GetSystemSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetSystemSettings(c *gin.Context) {
 
@@ -5384,6 +5966,115 @@ func (siw *ServerInterfaceWrapper) UpdateUser(c *gin.Context) {
 	siw.Handler.UpdateUser(c, id)
 }
 
+// ListWebhookDeliveries operation middleware
+func (siw *ServerInterfaceWrapper) ListWebhookDeliveries(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWebhookDeliveriesParams
+
+	// ------------- Optional query parameter "repo" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "repo", c.Request.URL.Query(), &params.Repo, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter repo: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "event" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "event", c.Request.URL.Query(), &params.Event, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter event: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "outcome" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "outcome", c.Request.URL.Query(), &params.Outcome, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter outcome: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", c.Request.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter offset: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListWebhookDeliveries(c, params)
+}
+
+// GetWebhookDelivery operation middleware
+func (siw *ServerInterfaceWrapper) GetWebhookDelivery(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWebhookDelivery(c, id)
+}
+
+// ReplayWebhookDelivery operation middleware
+func (siw *ServerInterfaceWrapper) ReplayWebhookDelivery(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ReplayWebhookDelivery(c, id)
+}
+
 // GinServerOptions provides options for the Gin server.
 type GinServerOptions struct {
 	BaseURL      string
@@ -5422,6 +6113,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/auth/tokens", wrapper.ListAPITokens)
 	router.POST(options.BaseURL+"/api/v1/auth/tokens", wrapper.CreateAPIToken)
 	router.DELETE(options.BaseURL+"/api/v1/auth/tokens/:id", wrapper.RevokeAPIToken)
+	router.POST(options.BaseURL+"/api/v1/auth/tokens/:id/rotate", wrapper.RotateAPIToken)
 	router.POST(options.BaseURL+"/api/v1/auth/passkeys/login/begin", wrapper.BeginPasskeyLogin)
 	router.POST(options.BaseURL+"/api/v1/auth/passkeys/login/finish", wrapper.FinishPasskeyLogin)
 	router.GET(options.BaseURL+"/api/v1/auth/passkeys", wrapper.ListPasskeys)
@@ -5451,6 +6143,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/overview", wrapper.GetOverview)
 	router.GET(options.BaseURL+"/api/v1/runners", wrapper.ListRunners)
 	router.GET(options.BaseURL+"/api/v1/analytics", wrapper.GetAnalytics)
+	router.GET(options.BaseURL+"/api/v1/analytics/flaky-jobs", wrapper.GetFlakyJobs)
 	router.GET(options.BaseURL+"/api/v1/queues", wrapper.ListQueues)
 	router.GET(options.BaseURL+"/api/v1/queues/history", wrapper.ListQueueHistory)
 	router.POST(options.BaseURL+"/api/v1/queues/reconcile-all", wrapper.ReconcileAllRepos)
@@ -5471,11 +6164,16 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/policies/repos", wrapper.ListRepoOverrides)
 	router.DELETE(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.DeleteRepoOverride)
 	router.PUT(options.BaseURL+"/api/v1/policies/repos/:owner/:repo", wrapper.UpsertRepoOverride)
+	router.POST(options.BaseURL+"/api/v1/policies/simulate", wrapper.SimulatePolicy)
 	router.GET(options.BaseURL+"/api/v1/naming/catalog", wrapper.GetNamingCatalog)
 	router.POST(options.BaseURL+"/api/v1/naming/preview", wrapper.PreviewNaming)
 	router.PATCH(options.BaseURL+"/api/v1/naming", wrapper.UpdateNaming)
 	router.POST(options.BaseURL+"/api/v1/queues/:owner/:repo/batch/abort", wrapper.AbortRepoBatch)
 	router.GET(options.BaseURL+"/api/v1/diagnostics/brief", wrapper.GetDiagnosticBrief)
+	router.POST(options.BaseURL+"/api/v1/diagnostics/bundle", wrapper.CreateDiagnosticsBundle)
+	router.GET(options.BaseURL+"/api/v1/webhooks/deliveries", wrapper.ListWebhookDeliveries)
+	router.GET(options.BaseURL+"/api/v1/webhooks/deliveries/:id", wrapper.GetWebhookDelivery)
+	router.POST(options.BaseURL+"/api/v1/webhooks/deliveries/:id/replay", wrapper.ReplayWebhookDelivery)
 	router.GET(options.BaseURL+"/api/v1/repos", wrapper.ListRepos)
 	router.GET(options.BaseURL+"/api/v1/repos/available", wrapper.ListAvailableRepos)
 	router.DELETE(options.BaseURL+"/api/v1/repos/:owner/:repo/link", wrapper.UnlinkRepo)
@@ -5492,6 +6190,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PUT(options.BaseURL+"/api/v1/system/settings", wrapper.UpdateSystemSettings)
 	router.POST(options.BaseURL+"/api/v1/system/settings/probe-forge", wrapper.ProbeForgeConnection)
 	router.POST(options.BaseURL+"/api/v1/system/settings/backup", wrapper.CreateSystemBackup)
+	router.GET(options.BaseURL+"/api/v1/system/backups", wrapper.ListSystemBackups)
 	router.POST(options.BaseURL+"/api/v1/system/settings/notify/test", wrapper.SendTestNotification)
 	router.GET(options.BaseURL+"/api/v1/notifications/channels", wrapper.ListNotificationChannels)
 	router.POST(options.BaseURL+"/api/v1/notifications/channels", wrapper.CreateNotificationChannel)
@@ -5512,6 +6211,28 @@ type GetAnalyticsResponseObject interface {
 type GetAnalytics200JSONResponse AnalyticsResponse
 
 func (response GetAnalytics200JSONResponse) VisitGetAnalyticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFlakyJobsRequestObject struct {
+	Params GetFlakyJobsParams
+}
+
+type GetFlakyJobsResponseObject interface {
+	VisitGetFlakyJobsResponse(w http.ResponseWriter) error
+}
+
+type GetFlakyJobs200JSONResponse FlakyJobsResponse
+
+func (response GetFlakyJobs200JSONResponse) VisitGetFlakyJobsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -6297,6 +7018,70 @@ func (response RevokeAPIToken200JSONResponse) VisitRevokeAPITokenResponse(w http
 	return err
 }
 
+type RotateAPITokenRequestObject struct {
+	ID ResourceID `json:"id"`
+}
+
+type RotateAPITokenResponseObject interface {
+	VisitRotateAPITokenResponse(w http.ResponseWriter) error
+}
+
+type RotateAPIToken200JSONResponse CreateAPITokenResponse
+
+func (response RotateAPIToken200JSONResponse) VisitRotateAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateAPIToken403JSONResponse ErrorResponse
+
+func (response RotateAPIToken403JSONResponse) VisitRotateAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateAPIToken404JSONResponse ErrorResponse
+
+func (response RotateAPIToken404JSONResponse) VisitRotateAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateAPIToken409JSONResponse ErrorResponse
+
+func (response RotateAPIToken409JSONResponse) VisitRotateAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetDiagnosticBriefRequestObject struct {
 	Params GetDiagnosticBriefParams
 }
@@ -6315,6 +7100,42 @@ func (response GetDiagnosticBrief200JSONResponse) VisitGetDiagnosticBriefRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDiagnosticsBundleRequestObject struct {
+	Body *CreateDiagnosticsBundleJSONRequestBody
+}
+
+type CreateDiagnosticsBundleResponseObject interface {
+	VisitCreateDiagnosticsBundleResponse(w http.ResponseWriter) error
+}
+
+type CreateDiagnosticsBundle200JSONResponse DiagnosticsBundleResponse
+
+func (response CreateDiagnosticsBundle200JSONResponse) VisitCreateDiagnosticsBundleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDiagnosticsBundle403JSONResponse ErrorResponse
+
+func (response CreateDiagnosticsBundle403JSONResponse) VisitCreateDiagnosticsBundleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7069,6 +7890,56 @@ func (response UpsertRepoOverride200JSONResponse) VisitUpsertRepoOverrideRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulatePolicyRequestObject struct {
+	Body *SimulatePolicyJSONRequestBody
+}
+
+type SimulatePolicyResponseObject interface {
+	VisitSimulatePolicyResponse(w http.ResponseWriter) error
+}
+
+type SimulatePolicy200JSONResponse PolicySimulationResponse
+
+func (response SimulatePolicy200JSONResponse) VisitSimulatePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulatePolicy400JSONResponse ErrorResponse
+
+func (response SimulatePolicy400JSONResponse) VisitSimulatePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SimulatePolicy403JSONResponse ErrorResponse
+
+func (response SimulatePolicy403JSONResponse) VisitSimulatePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7979,6 +8850,42 @@ func (response ListRunners200JSONResponse) VisitListRunnersResponse(w http.Respo
 	return err
 }
 
+type ListSystemBackupsRequestObject struct {
+	Params ListSystemBackupsParams
+}
+
+type ListSystemBackupsResponseObject interface {
+	VisitListSystemBackupsResponse(w http.ResponseWriter) error
+}
+
+type ListSystemBackups200JSONResponse SystemBackupListResponse
+
+func (response ListSystemBackups200JSONResponse) VisitListSystemBackupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSystemBackups403JSONResponse ErrorResponse
+
+func (response ListSystemBackups403JSONResponse) VisitListSystemBackupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSystemSettingsRequestObject struct {
 }
 
@@ -8546,11 +9453,150 @@ func (response UpdateUser409JSONResponse) VisitUpdateUserResponse(w http.Respons
 	return err
 }
 
+type ListWebhookDeliveriesRequestObject struct {
+	Params ListWebhookDeliveriesParams
+}
+
+type ListWebhookDeliveriesResponseObject interface {
+	VisitListWebhookDeliveriesResponse(w http.ResponseWriter) error
+}
+
+type ListWebhookDeliveries200JSONResponse WebhookDeliveryListResponse
+
+func (response ListWebhookDeliveries200JSONResponse) VisitListWebhookDeliveriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebhookDeliveryRequestObject struct {
+	ID int64 `json:"id"`
+}
+
+type GetWebhookDeliveryResponseObject interface {
+	VisitGetWebhookDeliveryResponse(w http.ResponseWriter) error
+}
+
+type GetWebhookDelivery200JSONResponse WebhookDeliveryDetail
+
+func (response GetWebhookDelivery200JSONResponse) VisitGetWebhookDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebhookDelivery403JSONResponse ErrorResponse
+
+func (response GetWebhookDelivery403JSONResponse) VisitGetWebhookDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWebhookDelivery404JSONResponse ErrorResponse
+
+func (response GetWebhookDelivery404JSONResponse) VisitGetWebhookDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplayWebhookDeliveryRequestObject struct {
+	ID int64 `json:"id"`
+}
+
+type ReplayWebhookDeliveryResponseObject interface {
+	VisitReplayWebhookDeliveryResponse(w http.ResponseWriter) error
+}
+
+type ReplayWebhookDelivery200JSONResponse ActionResult
+
+func (response ReplayWebhookDelivery200JSONResponse) VisitReplayWebhookDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplayWebhookDelivery400JSONResponse ErrorResponse
+
+func (response ReplayWebhookDelivery400JSONResponse) VisitReplayWebhookDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplayWebhookDelivery403JSONResponse ErrorResponse
+
+func (response ReplayWebhookDelivery403JSONResponse) VisitReplayWebhookDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplayWebhookDelivery404JSONResponse ErrorResponse
+
+func (response ReplayWebhookDelivery404JSONResponse) VisitReplayWebhookDeliveryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetAnalytics Time-windowed impact analytics, throughput trends, repo breakdown, ejection causes, and webhook/runtime pulse
 	// (GET /api/v1/analytics)
 	GetAnalytics(ctx context.Context, request GetAnalyticsRequestObject) (GetAnalyticsResponseObject, error)
+	// GetFlakyJobs Aggregated flaky CI job leaderboard with suggested retry glob patterns
+	// (GET /api/v1/analytics/flaky-jobs)
+	GetFlakyJobs(ctx context.Context, request GetFlakyJobsRequestObject) (GetFlakyJobsResponseObject, error)
 	// ListSecurityAuditLogs List append-only security and administrative audit logs (admin only)
 	// (GET /api/v1/audit-logs)
 	ListSecurityAuditLogs(ctx context.Context, request ListSecurityAuditLogsRequestObject) (ListSecurityAuditLogsResponseObject, error)
@@ -8623,9 +9669,15 @@ type StrictServerInterface interface {
 	// RevokeAPIToken Revoke a service API token
 	// (DELETE /api/v1/auth/tokens/{id})
 	RevokeAPIToken(ctx context.Context, request RevokeAPITokenRequestObject) (RevokeAPITokenResponseObject, error)
+	// RotateAPIToken Rotate an active service API token, minting a new secret and revoking the old token
+	// (POST /api/v1/auth/tokens/{id}/rotate)
+	RotateAPIToken(ctx context.Context, request RotateAPITokenRequestObject) (RotateAPITokenResponseObject, error)
 	// GetDiagnosticBrief Compact AI-oriented operational brief with metrics, policies, repo health, and tuning recommendations
 	// (GET /api/v1/diagnostics/brief)
 	GetDiagnosticBrief(ctx context.Context, request GetDiagnosticBriefRequestObject) (GetDiagnosticBriefResponseObject, error)
+	// CreateDiagnosticsBundle Generate a redacted JSON diagnostic bundle for offline triage and support
+	// (POST /api/v1/diagnostics/bundle)
+	CreateDiagnosticsBundle(ctx context.Context, request CreateDiagnosticsBundleRequestObject) (CreateDiagnosticsBundleResponseObject, error)
 	// ListEvents List merge queue state transition events with optional filtering
 	// (GET /api/v1/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
@@ -8689,6 +9741,9 @@ type StrictServerInterface interface {
 	// UpsertRepoOverride Create or update a per-repository policy override (hot-reloaded)
 	// (PUT /api/v1/policies/repos/{owner}/{repo})
 	UpsertRepoOverride(ctx context.Context, request UpsertRepoOverrideRequestObject) (UpsertRepoOverrideResponseObject, error)
+	// SimulatePolicy Read-only dry-run simulation of effective 4-layer policy, PR eligibility, dependency cycles, and batch grouping
+	// (POST /api/v1/policies/simulate)
+	SimulatePolicy(ctx context.Context, request SimulatePolicyRequestObject) (SimulatePolicyResponseObject, error)
 	// ListQueues List active and queued items grouped by repository
 	// (GET /api/v1/queues)
 	ListQueues(ctx context.Context, request ListQueuesRequestObject) (ListQueuesResponseObject, error)
@@ -8770,6 +9825,9 @@ type StrictServerInterface interface {
 	// ListRunners Cached live Forge Actions runner topology, label backlogs, and repository queue pressure
 	// (GET /api/v1/runners)
 	ListRunners(ctx context.Context, request ListRunnersRequestObject) (ListRunnersResponseObject, error)
+	// ListSystemBackups List SQLite backups stored in the managed backups directory with optional integrity checks (admin only)
+	// (GET /api/v1/system/backups)
+	ListSystemBackups(ctx context.Context, request ListSystemBackupsRequestObject) (ListSystemBackupsResponseObject, error)
 	// GetSystemSettings Read dynamic instance system settings and read-only runtime diagnostics (admin only)
 	// (GET /api/v1/system/settings)
 	GetSystemSettings(ctx context.Context, request GetSystemSettingsRequestObject) (GetSystemSettingsResponseObject, error)
@@ -8812,6 +9870,15 @@ type StrictServerInterface interface {
 	// UpdateUser Update a console user's role or disabled status (admin only)
 	// (PATCH /api/v1/users/{id})
 	UpdateUser(ctx context.Context, request UpdateUserRequestObject) (UpdateUserResponseObject, error)
+	// ListWebhookDeliveries List recent inbound Forge webhook deliveries for dead-letter inspection
+	// (GET /api/v1/webhooks/deliveries)
+	ListWebhookDeliveries(ctx context.Context, request ListWebhookDeliveriesRequestObject) (ListWebhookDeliveriesResponseObject, error)
+	// GetWebhookDelivery Inspect one recorded inbound webhook delivery including redacted payload
+	// (GET /api/v1/webhooks/deliveries/{id})
+	GetWebhookDelivery(ctx context.Context, request GetWebhookDeliveryRequestObject) (GetWebhookDeliveryResponseObject, error)
+	// ReplayWebhookDelivery Replay a stored inbound webhook delivery payload (operator only)
+	// (POST /api/v1/webhooks/deliveries/{id}/replay)
+	ReplayWebhookDelivery(ctx context.Context, request ReplayWebhookDeliveryRequestObject) (ReplayWebhookDeliveryResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -8893,6 +9960,32 @@ func (sh *strictHandler) GetAnalytics(ctx *gin.Context, params GetAnalyticsParam
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetAnalyticsResponseObject); ok {
 		if err := validResponse.VisitGetAnalyticsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetFlakyJobs operation middleware
+func (sh *strictHandler) GetFlakyJobs(ctx *gin.Context, params GetFlakyJobsParams) {
+	var request GetFlakyJobsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetFlakyJobs(ctx, request.(GetFlakyJobsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFlakyJobs")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetFlakyJobsResponseObject); ok {
+		if err := validResponse.VisitGetFlakyJobsResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -9672,6 +10765,32 @@ func (sh *strictHandler) RevokeAPIToken(ctx *gin.Context, id ResourceID) {
 	}
 }
 
+// RotateAPIToken operation middleware
+func (sh *strictHandler) RotateAPIToken(ctx *gin.Context, id ResourceID) {
+	var request RotateAPITokenRequestObject
+
+	request.ID = id
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.RotateAPIToken(ctx, request.(RotateAPITokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RotateAPIToken")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RotateAPITokenResponseObject); ok {
+		if err := validResponse.VisitRotateAPITokenResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetDiagnosticBrief operation middleware
 func (sh *strictHandler) GetDiagnosticBrief(ctx *gin.Context, params GetDiagnosticBriefParams) {
 	var request GetDiagnosticBriefRequestObject
@@ -9691,6 +10810,51 @@ func (sh *strictHandler) GetDiagnosticBrief(ctx *gin.Context, params GetDiagnost
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetDiagnosticBriefResponseObject); ok {
 		if err := validResponse.VisitGetDiagnosticBriefResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateDiagnosticsBundle operation middleware
+func (sh *strictHandler) CreateDiagnosticsBundle(ctx *gin.Context) {
+	var request CreateDiagnosticsBundleRequestObject
+
+	var body CreateDiagnosticsBundleJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(ctx, err)
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.CreateDiagnosticsBundle(ctx, request.(CreateDiagnosticsBundleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateDiagnosticsBundle")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(CreateDiagnosticsBundleResponseObject); ok {
+		if err := validResponse.VisitCreateDiagnosticsBundleResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -10343,6 +11507,48 @@ func (sh *strictHandler) UpsertRepoOverride(ctx *gin.Context, owner OwnerParam, 
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(UpsertRepoOverrideResponseObject); ok {
 		if err := validResponse.VisitUpsertRepoOverrideResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SimulatePolicy operation middleware
+func (sh *strictHandler) SimulatePolicy(ctx *gin.Context) {
+	var request SimulatePolicyRequestObject
+
+	var body SimulatePolicyJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.SimulatePolicy(ctx, request.(SimulatePolicyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SimulatePolicy")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(SimulatePolicyResponseObject); ok {
+		if err := validResponse.VisitSimulatePolicyResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -11154,6 +12360,32 @@ func (sh *strictHandler) ListRunners(ctx *gin.Context) {
 	}
 }
 
+// ListSystemBackups operation middleware
+func (sh *strictHandler) ListSystemBackups(ctx *gin.Context, params ListSystemBackupsParams) {
+	var request ListSystemBackupsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ListSystemBackups(ctx, request.(ListSystemBackupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSystemBackups")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListSystemBackupsResponseObject); ok {
+		if err := validResponse.VisitListSystemBackupsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetSystemSettings operation middleware
 func (sh *strictHandler) GetSystemSettings(ctx *gin.Context) {
 	var request GetSystemSettingsRequestObject
@@ -11564,6 +12796,84 @@ func (sh *strictHandler) UpdateUser(ctx *gin.Context, id ResourceID) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(UpdateUserResponseObject); ok {
 		if err := validResponse.VisitUpdateUserResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWebhookDeliveries operation middleware
+func (sh *strictHandler) ListWebhookDeliveries(ctx *gin.Context, params ListWebhookDeliveriesParams) {
+	var request ListWebhookDeliveriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ListWebhookDeliveries(ctx, request.(ListWebhookDeliveriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWebhookDeliveries")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListWebhookDeliveriesResponseObject); ok {
+		if err := validResponse.VisitListWebhookDeliveriesResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWebhookDelivery operation middleware
+func (sh *strictHandler) GetWebhookDelivery(ctx *gin.Context, id int64) {
+	var request GetWebhookDeliveryRequestObject
+
+	request.ID = id
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetWebhookDelivery(ctx, request.(GetWebhookDeliveryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWebhookDelivery")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetWebhookDeliveryResponseObject); ok {
+		if err := validResponse.VisitGetWebhookDeliveryResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReplayWebhookDelivery operation middleware
+func (sh *strictHandler) ReplayWebhookDelivery(ctx *gin.Context, id int64) {
+	var request ReplayWebhookDeliveryRequestObject
+
+	request.ID = id
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.ReplayWebhookDelivery(ctx, request.(ReplayWebhookDeliveryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReplayWebhookDelivery")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ReplayWebhookDeliveryResponseObject); ok {
+		if err := validResponse.VisitReplayWebhookDeliveryResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

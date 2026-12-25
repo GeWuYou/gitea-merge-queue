@@ -36,6 +36,7 @@ const SECURITY_AUDIT_ACTION_META = {
   'access.user_deleted': { category: 'access', tone: 'warning' },
   'access.session_revoked': { category: 'access', tone: 'warning' },
   'access.api_token_created': { category: 'access', tone: 'info' },
+  'access.api_token_rotated': { category: 'access', tone: 'warning' },
   'access.api_token_revoked': { category: 'access', tone: 'warning' },
   'policy.global_updated': { category: 'policy', tone: 'info' },
   'policy.pool_updated': { category: 'policy', tone: 'info' },
@@ -56,6 +57,8 @@ const SECURITY_AUDIT_ACTION_META = {
   'system.notify_channel_created': { category: 'system', tone: 'success' },
   'system.notify_channel_updated': { category: 'system', tone: 'info' },
   'system.notify_channel_deleted': { category: 'system', tone: 'warning' },
+  'system.webhook_delivery_replayed': { category: 'system', tone: 'info' },
+  'system.diagnostics_bundle_created': { category: 'system', tone: 'info' },
 } as const satisfies Record<string, { category: SecurityAuditCategory; tone: AuditTone }>
 
 export type SecurityAuditAction = keyof typeof SECURITY_AUDIT_ACTION_META

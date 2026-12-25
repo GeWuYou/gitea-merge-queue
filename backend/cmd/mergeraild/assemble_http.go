@@ -83,6 +83,7 @@ func assembleHTTP(
 				Body:      ev.Body,
 			})
 		})
+	apiSrv.WithWebhookReplayer(wh)
 	var webHandler http.Handler
 	if cfg.WebEnabled {
 		webHandler = webui.NewHandler()

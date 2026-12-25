@@ -9,6 +9,9 @@ import (
 )
 
 func deriveCandidateKind(opts candidateOpts, memberCount int) domain.CandidateKind {
+	if opts.CandidateKind != "" {
+		return opts.CandidateKind
+	}
 	if opts.TrainPosition > 0 {
 		return domain.CandidateKindTrain
 	}

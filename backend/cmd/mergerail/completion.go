@@ -60,7 +60,7 @@ _mergerail_completions() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-  local top_cmds="auth diagnose overview analytics queues repos policy naming pools runners events audit users roles permissions sessions tokens passkeys settings notify server-update mcp update upgrade self-update completion version help"
+  local top_cmds="auth diagnose overview analytics queues repos policy naming pools runners events audit webhooks users roles permissions sessions tokens passkeys settings system notify server-update mcp update upgrade self-update completion version help"
 
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${top_cmds} --url --token --json --version -v --help -h" -- "${cur}") )
@@ -70,7 +70,13 @@ _mergerail_completions() {
   cmd="${COMP_WORDS[1]}"
   case "${cmd}" in
     auth)
-      COMPREPLY=( $(compgen -W "login status logout" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "login status logout tokens" -- "${cur}") )
+      ;;
+    diagnose)
+      COMPREPLY=( $(compgen -W "bundle" -- "${cur}") )
+      ;;
+    analytics)
+      COMPREPLY=( $(compgen -W "flaky-jobs" -- "${cur}") )
       ;;
     queues)
       COMPREPLY=( $(compgen -W "list history diagnose wait reconcile-all reconcile pause resume abort-batch retry rerun-failed promote eject" -- "${cur}") )
@@ -80,7 +86,7 @@ _mergerail_completions() {
       ;;
     policy)
       if [[ ${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=( $(compgen -W "get set repo" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "get set simulate repo" -- "${cur}") )
       elif [[ "${COMP_WORDS[2]}" == "repo" ]]; then
         COMPREPLY=( $(compgen -W "list get set delete" -- "${cur}") )
       fi
@@ -97,6 +103,9 @@ _mergerail_completions() {
     audit)
       COMPREPLY=( $(compgen -W "list" -- "${cur}") )
       ;;
+    webhooks)
+      COMPREPLY=( $(compgen -W "list get replay" -- "${cur}") )
+      ;;
     users)
       COMPREPLY=( $(compgen -W "list get create update delete" -- "${cur}") )
       ;;
@@ -110,13 +119,16 @@ _mergerail_completions() {
       COMPREPLY=( $(compgen -W "list revoke" -- "${cur}") )
       ;;
     tokens)
-      COMPREPLY=( $(compgen -W "list create revoke" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "list create rotate revoke" -- "${cur}") )
       ;;
     passkeys)
       COMPREPLY=( $(compgen -W "list rename delete" -- "${cur}") )
       ;;
     settings)
-      COMPREPLY=( $(compgen -W "get set probe-forge backup notify-test" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "get set probe-forge backup backups notify-test" -- "${cur}") )
+      ;;
+    system)
+      COMPREPLY=( $(compgen -W "backups" -- "${cur}") )
       ;;
     notify)
       if [[ ${COMP_CWORD} -eq 2 ]]; then
@@ -159,6 +171,7 @@ _mergerail() {
     'runners:Inspect live Forge Actions runner topology and job backlogs'
     'events:List queue transition events'
     'audit:List security and administrative audit logs'
+    'webhooks:Inspect and replay inbound Forge webhook deliveries'
     'users:Manage console users and roles'
     'roles:Manage built-in and custom RBAC roles'
     'permissions:List canonical RBAC capability catalog'
@@ -166,6 +179,7 @@ _mergerail() {
     'tokens:Manage static Service API tokens'
     'passkeys:Manage registered passkeys'
     'settings:Read and update instance system settings and run ops checks'
+    'system:Inspect and verify managed SQLite system backups'
     'notify:Manage multi-channel notification destinations and delivery ledger'
     'server-update:Inspect, check, and apply server self-updates'
     'mcp:Start built-in stdio MCP server'
@@ -192,21 +206,25 @@ _mergerail() {
       ;;
     args)
       case "$line[1]" in
-        auth) _values 'subcommand' login status logout ;;
+        auth) _values 'subcommand' login status logout tokens ;;
+        diagnose) _values 'subcommand' bundle ;;
+        analytics) _values 'subcommand' flaky-jobs ;;
         queues) _values 'subcommand' list history diagnose wait reconcile-all reconcile pause resume abort-batch retry rerun-failed promote eject ;;
         repos) _values 'subcommand' list available link unlink sync-labels enable-batch-prereqs ;;
-        policy) _values 'subcommand' get set repo ;;
+        policy) _values 'subcommand' get set simulate repo ;;
         naming) _values 'subcommand' show preview set ;;
         pools) _values 'subcommand' list upsert delete ;;
         runners) _values 'subcommand' list ;;
         audit) _values 'subcommand' list ;;
+        webhooks) _values 'subcommand' list get replay ;;
         users) _values 'subcommand' list get create update delete ;;
         roles) _values 'subcommand' list get create update delete set-permissions ;;
         permissions) _values 'subcommand' list ;;
         sessions) _values 'subcommand' list revoke ;;
-        tokens) _values 'subcommand' list create revoke ;;
+        tokens) _values 'subcommand' list create rotate revoke ;;
         passkeys) _values 'subcommand' list rename delete ;;
-        settings) _values 'subcommand' get set probe-forge backup notify-test ;;
+        settings) _values 'subcommand' get set probe-forge backup backups notify-test ;;
+        system) _values 'subcommand' backups ;;
         notify) _values 'subcommand' channels deliveries ;;
         server-update) _values 'subcommand' info check apply status ;;
         update|upgrade|self-update)
@@ -229,7 +247,7 @@ compdef _mergerail mergerail
 
 const fishCompletionScript = `# fish completion for mergerail
 complete -c mergerail -f
-set -l top_cmds auth diagnose overview analytics queues repos policy naming pools runners events audit users roles permissions sessions tokens passkeys settings notify server-update mcp update upgrade self-update completion version help
+set -l top_cmds auth diagnose overview analytics queues repos policy naming pools runners events audit webhooks users roles permissions sessions tokens passkeys settings system notify server-update mcp update upgrade self-update completion version help
 
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "auth" -d "Authenticate CLI"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "diagnose" -d "Fetch AI diagnostic brief"
@@ -243,6 +261,7 @@ complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "pools" 
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "runners" -d "Inspect live Forge runners and job backlogs"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "events" -d "List queue events"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "audit" -d "List security audit logs"
+complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "webhooks" -d "Inspect and replay inbound webhook deliveries"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "users" -d "Manage console users"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "roles" -d "Manage RBAC roles"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "permissions" -d "List RBAC capabilities"
@@ -250,6 +269,7 @@ complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "session
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "tokens" -d "Manage Service API tokens"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "passkeys" -d "Manage passkeys"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "settings" -d "Manage instance system settings"
+complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "system" -d "Manage SQLite system backups"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "notify" -d "Manage multi-channel notifications"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "server-update" -d "Manage server self-updates"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "mcp" -d "Start stdio MCP server"
@@ -258,21 +278,25 @@ complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "complet
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "version" -d "Show build version"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "help" -d "Show help"
 
-complete -c mergerail -n "__fish_seen_subcommand_from auth" -a "login status logout"
+complete -c mergerail -n "__fish_seen_subcommand_from auth" -a "login status logout tokens"
+complete -c mergerail -n "__fish_seen_subcommand_from diagnose" -a "bundle"
+complete -c mergerail -n "__fish_seen_subcommand_from analytics" -a "flaky-jobs"
 complete -c mergerail -n "__fish_seen_subcommand_from queues" -a "list history diagnose wait reconcile-all reconcile pause resume abort-batch retry rerun-failed promote eject"
 complete -c mergerail -n "__fish_seen_subcommand_from repos" -a "list available link unlink sync-labels enable-batch-prereqs"
-complete -c mergerail -n "__fish_seen_subcommand_from policy" -a "get set repo"
+complete -c mergerail -n "__fish_seen_subcommand_from policy" -a "get set simulate repo"
 complete -c mergerail -n "__fish_seen_subcommand_from naming" -a "show preview set"
 complete -c mergerail -n "__fish_seen_subcommand_from pools" -a "list upsert delete"
 complete -c mergerail -n "__fish_seen_subcommand_from runners" -a "list"
 complete -c mergerail -n "__fish_seen_subcommand_from audit" -a "list"
+complete -c mergerail -n "__fish_seen_subcommand_from webhooks" -a "list get replay"
 complete -c mergerail -n "__fish_seen_subcommand_from users" -a "list get create update delete"
 complete -c mergerail -n "__fish_seen_subcommand_from roles" -a "list get create update delete set-permissions"
 complete -c mergerail -n "__fish_seen_subcommand_from permissions" -a "list"
 complete -c mergerail -n "__fish_seen_subcommand_from sessions" -a "list revoke"
-complete -c mergerail -n "__fish_seen_subcommand_from tokens" -a "list create revoke"
+complete -c mergerail -n "__fish_seen_subcommand_from tokens" -a "list create rotate revoke"
 complete -c mergerail -n "__fish_seen_subcommand_from passkeys" -a "list rename delete"
-complete -c mergerail -n "__fish_seen_subcommand_from settings" -a "get set probe-forge backup notify-test"
+complete -c mergerail -n "__fish_seen_subcommand_from settings" -a "get set probe-forge backup backups notify-test"
+complete -c mergerail -n "__fish_seen_subcommand_from system" -a "backups"
 complete -c mergerail -n "__fish_seen_subcommand_from notify" -a "channels deliveries"
 complete -c mergerail -n "__fish_seen_subcommand_from server-update" -a "info check apply status"
 complete -c mergerail -n "__fish_seen_subcommand_from completion" -a "bash zsh fish powershell"
@@ -287,7 +311,7 @@ const powershellCompletionScript = `# PowerShell completion for mergerail
 Register-ArgumentCompleter -Native -CommandName mergerail -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
     $tokens = $commandAst.CommandElements | ForEach-Object { $_.Extent.Text }
-    $topCmds = @('auth','diagnose','overview','analytics','queues','repos','policy','naming','pools','runners','events','audit','users','roles','permissions','sessions','tokens','passkeys','settings','notify','server-update','mcp','update','upgrade','self-update','completion','version','help')
+    $topCmds = @('auth','diagnose','overview','analytics','queues','repos','policy','naming','pools','runners','events','audit','webhooks','users','roles','permissions','sessions','tokens','passkeys','settings','system','notify','server-update','mcp','update','upgrade','self-update','completion','version','help')
     if ($tokens.Count -le 2) {
         $topCmds | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
             [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
@@ -295,21 +319,25 @@ Register-ArgumentCompleter -Native -CommandName mergerail -ScriptBlock {
         return
     }
     $subMap = @{
-        'auth'       = @('login','status','logout')
+        'auth'       = @('login','status','logout','tokens')
+        'diagnose'   = @('bundle')
+        'analytics'  = @('flaky-jobs')
         'queues'     = @('list','history','diagnose','wait','reconcile-all','reconcile','pause','resume','abort-batch','retry','rerun-failed','promote','eject')
         'repos'      = @('list','available','link','unlink','sync-labels','enable-batch-prereqs')
-        'policy'        = @('get','set','repo')
+        'policy'        = @('get','set','simulate','repo')
         'naming'        = @('show','preview','set')
         'pools'         = @('list','upsert','delete')
         'runners'       = @('list')
         'audit'         = @('list')
+        'webhooks'      = @('list','get','replay')
         'users'         = @('list','get','create','update','delete')
         'roles'         = @('list','get','create','update','delete','set-permissions')
         'permissions'   = @('list')
         'sessions'      = @('list','revoke')
-        'tokens'        = @('list','create','revoke')
+        'tokens'        = @('list','create','rotate','revoke')
         'passkeys'      = @('list','rename','delete')
-        'settings'      = @('get','set','probe-forge','backup','notify-test')
+        'settings'      = @('get','set','probe-forge','backup','backups','notify-test')
+        'system'        = @('backups')
         'notify'        = @('channels','deliveries')
         'server-update' = @('info','check','apply','status')
         'completion' = @('bash','zsh','fish','powershell')

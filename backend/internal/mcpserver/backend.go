@@ -81,6 +81,14 @@ type Backend interface {
 	CheckSystemUpdate(ctx context.Context) (generated.UpdateInfoResponse, error)
 	ApplySystemUpdate(ctx context.Context, req generated.ApplyUpdateRequest) (generated.UpdateOperationStatus, error)
 	GetSystemUpdateStatus(ctx context.Context) (generated.UpdateOperationStatus, error)
+	GetFlakyJobs(ctx context.Context, window, repo string, limit int) (generated.FlakyJobsResponse, error)
+	SimulatePolicy(ctx context.Context, req generated.PolicySimulateRequest) (generated.PolicySimulationResponse, error)
+	ListWebhookDeliveries(ctx context.Context, query railclient.WebhookDeliveryQuery) (generated.WebhookDeliveryListResponse, error)
+	GetWebhookDelivery(ctx context.Context, id int64) (generated.WebhookDeliveryDetail, error)
+	ReplayWebhookDelivery(ctx context.Context, id int64) (generated.ActionResult, error)
+	RotateAPIToken(ctx context.Context, id string) (generated.CreateAPITokenResponse, error)
+	ListSystemBackups(ctx context.Context, verify bool) (generated.SystemBackupListResponse, error)
+	CreateDiagnosticsBundle(ctx context.Context, req generated.DiagnosticsBundleRequest) (generated.DiagnosticsBundleResponse, error)
 }
 
 var _ Backend = (*railclient.Client)(nil)

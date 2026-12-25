@@ -9,6 +9,7 @@ import (
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
 	"github.com/GeWuYou/mergerail/internal/domain"
+	"github.com/GeWuYou/mergerail/internal/metrics"
 )
 
 // GetAnalytics returns throughput, latency, trend, ejection, and webhook analytics for the requested window.
@@ -58,6 +59,7 @@ func (s *Server) computeAnalytics(ctx context.Context, window, repoFilter string
 	whStats, _ := s.store.GetWebhookStats(ctx, now.Add(-24*time.Hour))
 
 	summary := buildAnalyticsSummary(events, completed)
+	summary.OldestQueuedAgeSec = computeOldestQueuedAgePtr(openItems, repoFilter, now)
 	s.populateBatchAnalytics(ctx, since, repoFilter, &summary)
 	bucketUnit, trends := buildAnalyticsTrends(window, now, firstAt, tzOffsetMin, events)
 	repoList, managedRepos, pausedRepos := s.buildRepoAnalytics(knownRepos, openItems, events, completed, repoFilter)
@@ -191,13 +193,18 @@ func populateLatencySummary(summary *generated.AnalyticsSummary, completed []dom
 	summary.LeadTimeSamples = len(leadVals)
 	if len(leadVals) > 0 {
 		summary.AvgLeadTimeSec = avgIntPtr(leadVals)
-		summary.P50LeadTimeSec = p50IntPtr(leadVals)
+		summary.P50LeadTimeSec = intPtr(metrics.P50(leadVals))
+		summary.P95LeadTimeSec = intPtr(metrics.P95(leadVals))
 	}
 	if len(waitVals) > 0 {
 		summary.AvgWaitTimeSec = avgIntPtr(waitVals)
+		summary.P50WaitTimeSec = intPtr(metrics.P50(waitVals))
+		summary.P95WaitTimeSec = intPtr(metrics.P95(waitVals))
 	}
 	if len(ciVals) > 0 {
 		summary.AvgCiTimeSec = avgIntPtr(ciVals)
+		summary.P50CiTimeSec = intPtr(metrics.P50(ciVals))
+		summary.P95CiTimeSec = intPtr(metrics.P95(ciVals))
 	}
 }
 
@@ -343,6 +350,7 @@ func finalizeRepoAnalyticsList(repoMap map[string]*repoAgg) []generated.RepoAnal
 		if len(agg.leadTimes) > 0 {
 			item.AvgLeadTimeSec = avgIntPtr(agg.leadTimes)
 		}
+		item.HealthScore = computeRepoHealthScore(agg, item.SuccessRate, item.AvgLeadTimeSec)
 		repoList = append(repoList, item)
 	}
 	sort.Slice(repoList, func(i, j int) bool {

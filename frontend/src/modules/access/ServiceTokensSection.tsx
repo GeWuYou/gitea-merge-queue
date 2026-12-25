@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, KeyRound, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { APITokenView, UserRole } from '@/api/client'
 import { AppDataTable, type DataTableColumn } from '@/components/data'
 import { Badge } from '@/components/ui/badge'
@@ -33,20 +33,25 @@ interface ServiceTokensSectionProps {
   tokens: readonly APITokenView[]
   onCreateClick: () => void
   onRevokeToken: (id: string) => void
+  onRotateToken?: (id: string) => void
   isRevoking?: boolean
+  isRotating?: boolean
 }
 
 export function ServiceTokensSection({
   tokens,
   onCreateClick,
   onRevokeToken,
+  onRotateToken,
   isRevoking = false,
+  isRotating = false,
 }: ServiceTokensSectionProps) {
   const { locale } = useUIStore()
   const t = getMessages(locale)
 
   const [filter, setFilter] = useState<'active' | 'all'>('active')
   const [pendingRevoke, setPendingRevoke] = useState<APITokenView | null>(null)
+  const [pendingRotate, setPendingRotate] = useState<APITokenView | null>(null)
 
   const activeTokens = tokens.filter((tok) => !tok.revoked_at)
   const visibleTokens = filter === 'active' ? activeTokens : tokens
@@ -63,18 +68,14 @@ export function ServiceTokensSection({
     return t.access.tokenScopesCount.replace('{count}', String(scopes.length))
   }
 
-  const statusDotClass = (status: TokenHealthStatus) => {
-    switch (status) {
-      case 'active':
-        return 'bg-[var(--app-success)]'
-      case 'expiring':
-        return 'bg-[var(--app-warning)]'
-      case 'expired':
-        return 'bg-[var(--app-danger)]'
-      case 'revoked':
-        return 'bg-[var(--app-fg-faint)]'
-    }
-  }
+  const statusDotClass = (status: TokenHealthStatus) =>
+    status === 'active'
+      ? 'bg-[var(--app-success)]'
+      : status === 'expiring'
+        ? 'bg-[var(--app-warning)]'
+        : status === 'expired'
+          ? 'bg-[var(--app-danger)]'
+          : 'bg-[var(--app-fg-faint)]'
 
   const renderStatusBadge = (status: TokenHealthStatus) => {
     if (status === 'expiring') return <Badge variant="warning">{t.access.tokenStatusExpiring}</Badge>
@@ -158,9 +159,20 @@ export function ServiceTokensSection({
       key: 'access',
       label: t.access.tokensColAccess,
       render: (tok) => (
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={roleBadgeVariant(tok.role)}>{roleLabel(tok.role)}</Badge>
-          {renderScopePopover(tok)}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={roleBadgeVariant(tok.role)}>{roleLabel(tok.role)}</Badge>
+            {renderScopePopover(tok)}
+          </div>
+          {tok.allowed_repos && tok.allowed_repos.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1" data-testid={`token-allowed-repos-${tok.id}`}>
+              {tok.allowed_repos.map((pat) => (
+                <Badge key={pat} variant="info" className="font-mono text-[10px] px-1.5 py-0">
+                  {pat}
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
       ),
     },
@@ -198,10 +210,30 @@ export function ServiceTokensSection({
         tok.revoked_at ? (
           <span className="text-xs text-[var(--app-fg-faint)]">—</span>
         ) : (
-          <Button type="button" size="sm" variant="danger" onClick={() => setPendingRevoke(tok)} disabled={isRevoking}>
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>{t.access.tokenRevoke}</span>
-          </Button>
+          <div className="inline-flex items-center justify-end gap-1.5">
+            {onRotateToken && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPendingRotate(tok)}
+                disabled={isRotating || isRevoking}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>{t.access.tokenRotate}</span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="danger"
+              onClick={() => setPendingRevoke(tok)}
+              disabled={isRevoking || isRotating}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{t.access.tokenRevoke}</span>
+            </Button>
+          </div>
         ),
     },
   ]
@@ -313,6 +345,11 @@ export function ServiceTokensSection({
                     </Badge>
                     <Badge variant={roleBadgeVariant(tok.role)}>{roleLabel(tok.role)}</Badge>
                     {renderScopePopover(tok)}
+                    {(tok.allowed_repos ?? []).map((pat) => (
+                      <Badge key={pat} variant="info" className="font-mono text-[10px]">
+                        {pat}
+                      </Badge>
+                    ))}
                   </div>
                 </div>
 
@@ -330,17 +367,32 @@ export function ServiceTokensSection({
                 </div>
 
                 {!revoked && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="danger"
-                    className="w-full"
-                    onClick={() => setPendingRevoke(tok)}
-                    disabled={isRevoking}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>{t.access.tokenRevoke}</span>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onRotateToken && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="flex-1"
+                        onClick={() => setPendingRotate(tok)}
+                        disabled={isRotating || isRevoking}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>{t.access.tokenRotate}</span>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      className="flex-1"
+                      onClick={() => setPendingRevoke(tok)}
+                      disabled={isRevoking || isRotating}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{t.access.tokenRevoke}</span>
+                    </Button>
+                  </div>
                 )}
               </article>
             )
@@ -350,9 +402,7 @@ export function ServiceTokensSection({
 
       <ConfirmDialog
         open={Boolean(pendingRevoke)}
-        onOpenChange={(open) => {
-          if (!open) setPendingRevoke(null)
-        }}
+        onOpenChange={(open) => !open && setPendingRevoke(null)}
         danger
         loading={isRevoking}
         title={t.access.tokenRevokeConfirmTitle}
@@ -366,9 +416,28 @@ export function ServiceTokensSection({
         confirmLabel={t.access.tokenRevoke}
         cancelLabel={t.status.cancel}
         onConfirm={() => {
-          if (!pendingRevoke) return
-          onRevokeToken(pendingRevoke.id)
+          if (pendingRevoke) onRevokeToken(pendingRevoke.id)
           setPendingRevoke(null)
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingRotate)}
+        onOpenChange={(open) => !open && setPendingRotate(null)}
+        loading={isRotating}
+        title={t.access.tokenRotateConfirmTitle}
+        description={
+          pendingRotate
+            ? t.access.tokenRotateConfirmDesc
+                .replace('{name}', pendingRotate.name)
+                .replace('{prefix}', pendingRotate.token_prefix)
+            : ''
+        }
+        confirmLabel={t.access.tokenRotate}
+        cancelLabel={t.status.cancel}
+        onConfirm={() => {
+          if (pendingRotate && onRotateToken) onRotateToken(pendingRotate.id)
+          setPendingRotate(null)
         }}
       />
     </>

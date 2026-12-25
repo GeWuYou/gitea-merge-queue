@@ -140,7 +140,8 @@ func repoAndOperateToolDefinitions() []toolDefinition {
 					"bot_permission":             map[string]any{"type": "string", "enum": []string{"write", "admin"}},
 					"enrollment_mode":            map[string]any{"type": "string", "enum": []string{"", "label", "auto_ready"}},
 					"pool_name":                  map[string]any{"type": "string"},
-					"dry_run":                    map[string]any{"type": "boolean"},
+					"dry_run":                    map[string]any{"type": "boolean", "description": "When true, preview linking changes without mutating policy or Forge state"},
+					"policy_dry_run":             map[string]any{"type": "boolean", "description": "Set the linked repository's merge-queue dry_run override"},
 					"sync_labels":                map[string]any{"type": "boolean"},
 					"enable_batch_prerequisites": map[string]any{"type": "boolean"},
 				},
@@ -315,6 +316,7 @@ func (s *Server) callLinkRepo(ctx context.Context, rawArgs json.RawMessage) (any
 		EnrollmentMode           *string `json:"enrollment_mode"`
 		PoolName                 *string `json:"pool_name"`
 		DryRun                   *bool   `json:"dry_run"`
+		PolicyDryRun             *bool   `json:"policy_dry_run"`
 		SyncLabels               *bool   `json:"sync_labels"`
 		EnableBatchPrerequisites *bool   `json:"enable_batch_prerequisites"`
 	}
@@ -325,10 +327,15 @@ func (s *Server) callLinkRepo(ctx context.Context, rawArgs json.RawMessage) (any
 	if !ok {
 		return nil, fmt.Errorf("invalid repo %q: expected owner/repo", a.Repo)
 	}
+	preview := a.DryRun != nil && *a.DryRun
+	policyDryRun := a.PolicyDryRun
+	if policyDryRun == nil && a.DryRun != nil && !*a.DryRun {
+		policyDryRun = a.DryRun
+	}
 	req := generated.LinkRepoRequest{
 		GrantBotCollaborator:     a.GrantBotCollaborator,
 		PoolName:                 a.PoolName,
-		DryRun:                   a.DryRun,
+		DryRun:                   policyDryRun,
 		SyncLabels:               a.SyncLabels,
 		EnableBatchPrerequisites: a.EnableBatchPrerequisites,
 	}
@@ -339,6 +346,9 @@ func (s *Server) callLinkRepo(ctx context.Context, rawArgs json.RawMessage) (any
 	if a.EnrollmentMode != nil {
 		em := generated.LinkRepoRequestEnrollmentMode(*a.EnrollmentMode)
 		req.EnrollmentMode = &em
+	}
+	if preview {
+		return s.dryRunLinkRepo(ctx, owner, repo, req)
 	}
 	return s.client.LinkRepo(ctx, owner, repo, req)
 }

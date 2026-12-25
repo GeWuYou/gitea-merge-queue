@@ -92,13 +92,14 @@ func (e *Engine) advanceActiveBatches(
 			e.advanceSingleBatch(ctx, owner, repo, repoInfo, eff, batch, prByNum, itemByPR)
 		}
 	}
-	e.advanceTrailingBatches(ctx, owner, repo, eff, prByNum, itemByPR)
+	e.advanceTrailingBatches(ctx, owner, repo, repoInfo, eff, prByNum, itemByPR)
 	return true
 }
 
 func (e *Engine) advanceTrailingBatches(
 	ctx context.Context,
 	owner, repo string,
+	repoInfo forge.Repository,
 	eff domain.EffectivePolicy,
 	prByNum map[int]forge.PullRequest,
 	itemByPR map[int]domain.QueueItem,
@@ -119,6 +120,10 @@ func (e *Engine) advanceTrailingBatches(
 		branchList := freshByBranch[base]
 		for _, batch := range branchList {
 			if batch.TrainPosition <= 0 {
+				continue
+			}
+			if batch.CandidateKind == domain.CandidateKindBisect {
+				e.advanceParallelBisectBatch(ctx, owner, repo, repoInfo, eff, batch, branchList, prByNum, itemByPR)
 				continue
 			}
 			if e.advanceTrailingBatch(ctx, owner, repo, eff, batch, branchList, prByNum, itemByPR) {
@@ -313,7 +318,7 @@ func (e *Engine) stepBatchWaitingCI(
 		e.logger.Warn("evaluate batch checks failed", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 		return
 	}
-	verifiedOnly := e.usesVerifiedFastForward(eff) || len(batch.MemberPRs) == 1
+	verifiedOnly := e.usesVerifiedBatchChecks(eff, batch)
 	eval, retried := e.applyJobResilience(ctx, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, verifiedOnly, batch.StateEnteredAt, eff, eval, now)
 	if retried {
 		batch.StateEnteredAt = now
@@ -348,7 +353,7 @@ func (e *Engine) stepBatchWaitingCI(
 }
 
 func (e *Engine) evaluateBatchChecks(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, batch domain.QueueBatch, now time.Time) (CheckEvaluation, error) {
-	if e.usesVerifiedFastForward(eff) || len(batch.MemberPRs) == 1 {
+	if e.usesVerifiedBatchChecks(eff, batch) {
 		return evaluateVerifiedChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, batch.StateEnteredAt, eff, now)
 	}
 	return EvaluateChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.StateEnteredAt, eff, now)

@@ -28,18 +28,25 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 	if request.Params.Repo != nil {
 		repoFilter = strings.TrimSpace(*request.Params.Repo)
 	}
-
-	analyticsResp, err := s.computeAnalytics(ctx, window, repoFilter, 0)
+	brief, err := s.computeDiagnosticBrief(ctx, window, repoFilter)
 	if err != nil {
 		return nil, err
+	}
+	return generated.GetDiagnosticBrief200JSONResponse(brief), nil
+}
+
+func (s *Server) computeDiagnosticBrief(ctx context.Context, window, repoFilter string) (generated.DiagnosticBriefResponse, error) {
+	analyticsResp, err := s.computeAnalytics(ctx, window, repoFilter, 0)
+	if err != nil {
+		return generated.DiagnosticBriefResponse{}, err
 	}
 	queues, err := s.computeLiveQueues(ctx, repoFilter)
 	if err != nil {
-		return nil, err
+		return generated.DiagnosticBriefResponse{}, err
 	}
 	diags, acceptedWebhook, err := s.loadDiagnosticRepoEvidence(ctx, repoFilter)
 	if err != nil {
-		return nil, err
+		return generated.DiagnosticBriefResponse{}, err
 	}
 	repoDTOs := make([]generated.RepoDiagnostic, 0, len(diags))
 	for _, d := range diags {
@@ -48,7 +55,7 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 
 	poolViews, err := s.buildDiagnosticPoolViews(ctx)
 	if err != nil {
-		return nil, err
+		return generated.DiagnosticBriefResponse{}, err
 	}
 
 	botLogin := ""
@@ -59,8 +66,11 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 	gp := s.policy.Global()
 	now := time.Now().UTC()
 	runnerTopo := s.currentRunnerTopologyDTO()
+	apiTokens, _ := s.store.ListAPITokens(ctx, "")
+	recs := buildDiagnosticRecommendations(gp, analyticsResp, diags, runnerTopo)
+	recs = appendExpiringTokenRecommendations(recs, apiTokens, now)
 
-	return generated.GetDiagnosticBrief200JSONResponse{
+	return generated.DiagnosticBriefResponse{
 		GeneratedAt:         now,
 		Version:             s.version,
 		BotLogin:            botLogin,
@@ -75,7 +85,7 @@ func (s *Server) GetDiagnosticBrief(ctx context.Context, request generated.GetDi
 		RunnerTopology:      &runnerTopo,
 		AnalyticsSummary:    analyticsResp.Summary,
 		EjectionReasons:     analyticsResp.EjectionReasons,
-		Recommendations:     buildDiagnosticRecommendations(gp, analyticsResp, diags, runnerTopo),
+		Recommendations:     recs,
 	}, nil
 }
 

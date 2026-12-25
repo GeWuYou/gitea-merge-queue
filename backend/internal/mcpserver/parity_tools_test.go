@@ -147,10 +147,10 @@ func registerParityToolsSystemRoutes(routes map[string]http.HandlerFunc) {
 	}
 	routes["POST /api/v1/system/update/apply"] = func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.Pulling})
+		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.UpdateOperationStatePulling})
 	}
 	routes["GET /api/v1/system/update/status"] = func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.Succeeded})
+		_ = json.NewEncoder(w).Encode(generated.UpdateOperationStatus{OperationID: "op-9", State: generated.UpdateOperationStateSucceeded})
 	}
 	routes["GET /api/v1/policies/global"] = func(w http.ResponseWriter, _ *http.Request) {
 		prCmd := true

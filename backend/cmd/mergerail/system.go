@@ -28,10 +28,12 @@ func runSettings(ctx context.Context, opts globalOpts, args []string, stdout, st
 		return runSettingsProbeForge(ctx, cli, opts, args[1:], stdout, stderr)
 	case "backup":
 		return runSettingsBackup(ctx, cli, opts, args[1:], stdout, stderr)
+	case "backups":
+		return runSettingsBackups(ctx, cli, opts, args[1:], stdout, stderr)
 	case "notify-test":
 		return runSettingsNotifyTest(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown settings subcommand %q (expected: get|set|probe-forge|backup|notify-test)", args[0])
+		return fmt.Errorf("unknown settings subcommand %q (expected: get|set|probe-forge|backup|backups|notify-test)", args[0])
 	}
 }
 
