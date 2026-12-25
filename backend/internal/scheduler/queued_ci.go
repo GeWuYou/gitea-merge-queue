@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	preemptCancelCooldown = 90 * time.Second
-	retriggerGracePeriod  = 30 * time.Second
+	preemptCancelCooldown   = 5 * time.Minute
+	auditedCancelTTL        = 24 * time.Hour
+	maxAuditedCancelEntries = 1024
+	retriggerGracePeriod    = 30 * time.Second
 )
 
 type preemptedCIRetriggerResult int
@@ -57,6 +59,33 @@ func (e *Engine) markCancelledRun(repoFullName string, runID int64, now time.Tim
 		}
 	}
 	e.cancelledRuns[key] = now.Add(preemptCancelCooldown)
+}
+
+func (e *Engine) markAuditedCancelledRun(repoFullName string, runID int64, now time.Time) bool {
+	if runID <= 0 {
+		return true
+	}
+	key := strings.ToLower(repoFullName) + "#" + strconv.FormatInt(runID, 10)
+	e.auditedCancelledMu.Lock()
+	defer e.auditedCancelledMu.Unlock()
+	if e.auditedCancelled == nil {
+		e.auditedCancelled = make(map[string]time.Time)
+	}
+	if exp, ok := e.auditedCancelled[key]; ok && now.Before(exp) {
+		return false
+	}
+	if len(e.auditedCancelled) >= maxAuditedCancelEntries {
+		for k, exp := range e.auditedCancelled {
+			if !now.Before(exp) {
+				delete(e.auditedCancelled, k)
+			}
+		}
+		if len(e.auditedCancelled) >= maxAuditedCancelEntries {
+			clear(e.auditedCancelled)
+		}
+	}
+	e.auditedCancelled[key] = now.Add(auditedCancelTTL)
+	return true
 }
 
 func (e *Engine) markRetriggerGrace(repoFullName, headSHA string, now time.Time) {
@@ -109,7 +138,7 @@ func (e *Engine) cancelPreemptedRepoQueuedCI(ctx context.Context, owner, repo st
 		return
 	}
 
-	runs, err := e.forge.ListActionRuns(ctx, owner, repo, 30)
+	runs, err := listActionRunsCached(ctx, e.forge, owner, repo, 30)
 	if err != nil {
 		e.logger.Debug("list action runs for queued PR cancellation failed", "repo", owner+"/"+repo, "error", err)
 		return
@@ -125,7 +154,11 @@ func (e *Engine) cancelPreemptedRepoQueuedCI(ctx context.Context, owner, repo st
 				"repo", fullName, "pr", item.PRNumber, "run_id", r.ID, "error", err)
 			continue
 		}
+		invalidateActionRunsCache(ctx)
 		e.markCancelledRun(fullName, r.ID, now)
+		if !e.markAuditedCancelledRun(fullName, r.ID, now) {
+			continue
+		}
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{
 			RepoFullName:  fullName,
 			PRNumber:      item.PRNumber,
@@ -217,7 +250,7 @@ func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, p
 		return preemptedNone
 	}
 
-	runs, err := e.forge.ListActionRuns(ctx, owner, repo, 30)
+	runs, err := listActionRunsCached(ctx, e.forge, owner, repo, 30)
 	if err != nil {
 		e.logger.Warn("list action runs for preempted CI rerun failed", "repo", fullName, "pr", prNumber, "error", err)
 		return preemptedNone
@@ -238,6 +271,7 @@ func (e *Engine) retriggerPreemptedCI(ctx context.Context, owner, repo string, p
 			e.logger.Warn("rerun preempted PR CI failed", "repo", fullName, "pr", prNumber, "run_id", r.ID, "error", err)
 			continue
 		}
+		invalidateActionRunsCache(ctx)
 		e.markRetriggerGrace(fullName, headSHA, now)
 		retriggered++
 		_ = e.store.AppendEvent(ctx, domain.AuditEvent{

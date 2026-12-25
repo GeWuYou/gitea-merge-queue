@@ -228,7 +228,7 @@ func evaluateVerifiedChecks(
 	if err != nil {
 		return CheckEvaluation{}, err
 	}
-	runs, err := client.ListActionRuns(ctx, owner, repo, 50)
+	runs, err := listActionRunsCached(ctx, client, owner, repo, 50)
 	if err != nil {
 		return CheckEvaluation{}, err
 	}

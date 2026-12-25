@@ -76,6 +76,8 @@ func formatRunnerState(r generated.ForgeRunnerView) string {
 		return "busy"
 	case r.Online:
 		return "online"
+	case r.ObservedOnly || strings.EqualFold(r.Status, "unverified"):
+		return "unverified"
 	case r.Stale:
 		return "stale"
 	default:

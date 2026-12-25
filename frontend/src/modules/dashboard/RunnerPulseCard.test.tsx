@@ -82,6 +82,18 @@ describe('RunnerPulseCard', () => {
               ephemeral: false,
               observed_only: true,
             },
+            {
+              id: 8,
+              name: 'worker-quiet',
+              scope: 'observed',
+              labels: ['ci-heavy'],
+              status: 'unverified',
+              busy: false,
+              online: false,
+              stale: false,
+              ephemeral: false,
+              observed_only: true,
+            },
           ],
           label_backlogs: [],
           repo_backlogs: [],
@@ -90,6 +102,8 @@ describe('RunnerPulseCard', () => {
     )
 
     expect(screen.getByText('worker-7')).toBeInTheDocument()
+    expect(screen.getByText('worker-quiet')).toBeInTheDocument()
+    expect(screen.queryByText(/offline|离线/i)).not.toBeInTheDocument()
     expect(screen.queryByTestId('runner-stale-badge')).not.toBeInTheDocument()
   })
 })

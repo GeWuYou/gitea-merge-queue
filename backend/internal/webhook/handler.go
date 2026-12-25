@@ -214,8 +214,25 @@ func (h *Handler) Handle(c *gin.Context) {
 	if h.dispatchPRCommentIfPresent(c, event, eventType, deliveryID, owner, repo, repoName, payload) {
 		return
 	}
+	if h.shouldCoalesceBurstDelivery(event, eventType, payload.Action, repoName, payload.SHA) {
+		h.logger.Debug("webhook burst coalesced",
+			"event", event,
+			"event_type", eventType,
+			"action", payload.Action,
+			"repo", repoName,
+			"sha", payload.SHA,
+		)
+		c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation coalesced"})
+		return
+	}
 	h.notifier.NotifyRepo(owner, repo)
-	h.recordAcceptedRepoEvent(event, eventType, payload, repoName)
+	h.logger.Info("webhook accepted",
+		"event", event,
+		"event_type", eventType,
+		"action", payload.Action,
+		"repo", repoName,
+	)
+	h.record(event, eventType, payload.Action, repoName, "accepted", "reconciliation queued")
 	c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation queued"})
 }
 
@@ -243,30 +260,18 @@ func (h *Handler) dispatchPRCommentIfPresent(
 	return false
 }
 
-func (h *Handler) recordAcceptedRepoEvent(event, eventType string, payload giteaWebhookPayload, repoName string) {
-	if h.shouldCoalesceStatusDelivery(event, repoName, payload.SHA) {
-		h.logger.Debug("webhook status burst coalesced",
-			"event", event,
-			"repo", repoName,
-			"sha", payload.SHA,
-		)
-		return
-	}
-	h.logger.Info("webhook accepted",
-		"event", event,
-		"event_type", eventType,
-		"action", payload.Action,
-		"repo", repoName,
-	)
-	h.record(event, eventType, payload.Action, repoName, "accepted", "reconciliation queued")
-}
-
-func (h *Handler) shouldCoalesceStatusDelivery(event, repoName, sha string) bool {
-	if event != "status" {
-		return false
-	}
-	sha = strings.TrimSpace(sha)
-	if sha == "" {
+func (h *Handler) shouldCoalesceBurstDelivery(event, eventType, action, repoName, sha string) bool {
+	var key string
+	switch {
+	case event == "status":
+		sha = strings.TrimSpace(sha)
+		if sha == "" {
+			return false
+		}
+		key = "status|" + strings.ToLower(repoName) + "|" + strings.ToLower(sha)
+	case event == "workflow_run" || eventType == "workflow_run":
+		key = "workflow_run|" + strings.ToLower(repoName) + "|" + strings.ToLower(strings.TrimSpace(sha)) + "|" + strings.ToLower(strings.TrimSpace(action))
+	default:
 		return false
 	}
 	nowFn := h.now
@@ -274,7 +279,6 @@ func (h *Handler) shouldCoalesceStatusDelivery(event, repoName, sha string) bool
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 	now := nowFn()
-	key := strings.ToLower(repoName) + "|" + strings.ToLower(sha)
 	h.statusBurstMu.Lock()
 	defer h.statusBurstMu.Unlock()
 	if h.statusBurst == nil {

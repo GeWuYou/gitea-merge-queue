@@ -16,6 +16,7 @@ const maxConflictChecks = 3
 // reconcileRepoLocked synchronizes open labeled PRs with SQLite and advances the active head state machine.
 // Caller must hold the per-repo mutex.
 func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) error {
+	ctx = withActionRunsCache(ctx)
 	fullName := owner + "/" + repo
 	if !e.policy.Global().IsRepoAllowed(fullName) {
 		return nil

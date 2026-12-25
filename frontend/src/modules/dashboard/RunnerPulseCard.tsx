@@ -120,14 +120,17 @@ export function RunnerPulseCard({ topology, isLoading }: RunnerPulseCardProps) {
           {visibleRunners.length > 0 && (
             <div className="space-y-1.5">
               {visibleRunners.map((r) => {
+                const isObservedUnverified = !r.online && (r.observed_only || r.status === 'unverified')
                 const variant = r.online ? (r.busy ? 'warning' : 'success') : r.stale ? 'danger' : 'neutral'
                 const label = r.online
                   ? r.busy
                     ? t.dashboard.runnerPulseBusy
                     : t.dashboard.runnerPulseIdle
-                  : r.stale
-                    ? t.dashboard.runnerPulseStale
-                    : t.dashboard.runnerPulseOffline
+                  : isObservedUnverified
+                    ? t.dashboard.runnerPulseUnverified
+                    : r.stale
+                      ? t.dashboard.runnerPulseStale
+                      : t.dashboard.runnerPulseOffline
                 return (
                   <div
                     key={`${r.id}-${r.name}`}

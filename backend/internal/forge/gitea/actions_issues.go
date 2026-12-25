@@ -68,11 +68,12 @@ func (c *Client) ListActionRuns(ctx context.Context, owner, repo string, limit i
 	return out, nil
 }
 
-// ListActionRunJobs lists the jobs belonging to a workflow run (paginated up to 100 jobs).
+// ListActionRunJobs lists the jobs belonging to a workflow run (paginated up to 300 jobs,
+// keeping the latest attempt per job name when Gitea returns historical rerun rows).
 func (c *Client) ListActionRunJobs(ctx context.Context, owner, repo string, runID int64) ([]forge.ActionJob, error) {
 	const limit = 50
 	out := make([]forge.ActionJob, 0)
-	for page := 1; page <= 2; page++ {
+	for page := 1; page <= 6; page++ {
 		var raw struct {
 			Jobs []struct {
 				ID          int64    `json:"id"`
@@ -113,7 +114,41 @@ func (c *Client) ListActionRunJobs(ctx context.Context, owner, repo string, runI
 			break
 		}
 	}
-	return out, nil
+	return dedupeActionJobsByLatestAttempt(out), nil
+}
+
+func dedupeActionJobsByLatestAttempt(jobs []forge.ActionJob) []forge.ActionJob {
+	if len(jobs) <= 1 {
+		return jobs
+	}
+	bestIdxByName := make(map[string]int, len(jobs))
+	bestIdxByID := make(map[int64]int, len(jobs))
+	for i, j := range jobs {
+		key := strings.ToLower(strings.TrimSpace(j.Name))
+		if key != "" {
+			if prev, exists := bestIdxByName[key]; !exists || j.ID > jobs[prev].ID || (j.ID == jobs[prev].ID && i > prev) {
+				bestIdxByName[key] = i
+			}
+			continue
+		}
+		if j.ID > 0 {
+			bestIdxByID[j.ID] = i
+		}
+	}
+	res := make([]forge.ActionJob, 0, len(jobs))
+	for i, j := range jobs {
+		key := strings.ToLower(strings.TrimSpace(j.Name))
+		if key != "" {
+			if bestIdxByName[key] == i {
+				res = append(res, j)
+			}
+			continue
+		}
+		if j.ID <= 0 || bestIdxByID[j.ID] == i {
+			res = append(res, j)
+		}
+	}
+	return res
 }
 
 func parseOptionalRFC3339(raw string) time.Time {
@@ -122,9 +157,15 @@ func parseOptionalRFC3339(raw string) time.Time {
 		return time.Time{}
 	}
 	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		if !t.After(time.Unix(0, 0).UTC()) {
+			return time.Time{}
+		}
 		return t.UTC()
 	}
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		if !t.After(time.Unix(0, 0).UTC()) {
+			return time.Time{}
+		}
 		return t.UTC()
 	}
 	return time.Time{}

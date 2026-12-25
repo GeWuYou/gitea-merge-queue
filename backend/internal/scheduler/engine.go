@@ -74,8 +74,10 @@ type Engine struct {
 
 	train *trainState
 
-	cancelledRunsMu sync.Mutex
-	cancelledRuns   map[string]time.Time
+	cancelledRunsMu    sync.Mutex
+	cancelledRuns      map[string]time.Time
+	auditedCancelledMu sync.Mutex
+	auditedCancelled   map[string]time.Time
 
 	retriggerGraceMu sync.Mutex
 	retriggerGrace   map[string]time.Time
@@ -89,9 +91,13 @@ type Engine struct {
 	runnerOfflineNotifyMu   sync.Mutex
 	lastRunnerOfflineNotify time.Time
 
-	wakeCh chan string
-	wakeMu sync.Mutex
-	queued map[string]struct{}
+	wakeCh            chan string
+	wakeMu            sync.Mutex
+	queued            map[string]struct{}
+	reconciling       map[string]bool
+	dirty             map[string]bool
+	wakeTimers        map[string]*time.Timer
+	wakeCoalesceDelay time.Duration
 
 	botMu    sync.RWMutex
 	botUser  forge.User
@@ -129,11 +135,16 @@ func NewEngine(
 		repoLocks:         make(map[string]*sync.Mutex),
 		train:             newTrainState(),
 		cancelledRuns:     make(map[string]time.Time),
+		auditedCancelled:  make(map[string]time.Time),
 		retriggerGrace:    make(map[string]time.Time),
 		flakyRetries:      make(map[string]flakyRetryEntry),
 		manualRetryBypass: make(map[string]string),
 		wakeCh:            make(chan string, 256),
 		queued:            make(map[string]struct{}),
+		reconciling:       make(map[string]bool),
+		dirty:             make(map[string]bool),
+		wakeTimers:        make(map[string]*time.Timer),
+		wakeCoalesceDelay: 300 * time.Millisecond,
 	}
 	if comments, ok := fc.(forge.StatusComments); ok {
 		e.prStatuses = newPRStatusPublisher(comments, nil)
@@ -279,6 +290,12 @@ func (e *Engine) Start(ctx context.Context) {
 
 	// Trigger immediate initial discovery pass.
 	go e.DiscoverAndNotify(ctx)
+
+	// Stop any pending debounce timers on shutdown.
+	go func() {
+		<-ctx.Done()
+		e.stopWakeTimers()
+	}()
 }
 
 func (e *Engine) workerLoop(ctx context.Context) {
@@ -428,66 +445,4 @@ func hasMatchingBranchProtection(bps []forge.BranchProtection, defaultBranch str
 		}
 	}
 	return false
-}
-
-// NotifyRepo queues a debounced asynchronous reconciliation for owner/repo.
-func (e *Engine) NotifyRepo(owner, repo string) {
-	fullName := strings.TrimSpace(owner) + "/" + strings.TrimSpace(repo)
-	key := strings.ToLower(fullName)
-	e.wakeMu.Lock()
-	if _, exists := e.queued[key]; exists {
-		e.wakeMu.Unlock()
-		return
-	}
-	e.queued[key] = struct{}{}
-	e.wakeMu.Unlock()
-
-	select {
-	case e.wakeCh <- fullName:
-	default:
-		e.wakeMu.Lock()
-		delete(e.queued, key)
-		e.wakeMu.Unlock()
-	}
-}
-
-func (e *Engine) scheduleDelayedWake(owner, repo string, delay time.Duration) {
-	go func() {
-		select {
-		case <-e.baseCtx.Done():
-			return
-		case <-time.After(delay):
-			e.NotifyRepo(owner, repo)
-		}
-	}()
-}
-
-// ReconcileRepo synchronously reconciles a single repository under its per-repo mutex.
-func (e *Engine) ReconcileRepo(ctx context.Context, owner, repo string) error {
-	mu := e.repoMutex(owner + "/" + repo)
-	mu.Lock()
-	defer mu.Unlock()
-	err := e.reconcileRepoLocked(ctx, owner, repo)
-	if err == nil {
-		e.statsMu.Lock()
-		e.lastReconcileAt = e.now()
-		cb := e.onReconciled
-		e.statsMu.Unlock()
-		if cb != nil {
-			cb()
-		}
-	}
-	return err
-}
-
-func (e *Engine) repoMutex(fullName string) *sync.Mutex {
-	key := strings.ToLower(fullName)
-	e.repoLocksMu.Lock()
-	defer e.repoLocksMu.Unlock()
-	mu, ok := e.repoLocks[key]
-	if !ok {
-		mu = &sync.Mutex{}
-		e.repoLocks[key] = mu
-	}
-	return mu
 }

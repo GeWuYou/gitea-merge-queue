@@ -176,7 +176,7 @@ func TestWebhookStatusBurstCoalescing(t *testing.T) {
 		return rec.Code
 	}
 
-	// Burst of 3 status webhooks for the same repo|sha within 500ms: all wake NotifyRepo, only 1 DB delivery recorded.
+	// Burst of 3 status webhooks for the same repo|sha within 500ms: coalesced to 1 wakeup and 1 DB delivery.
 	if code := sendStatus("abc123"); code != http.StatusAccepted {
 		t.Fatalf("expected 202, got %d", code)
 	}
@@ -188,28 +188,55 @@ func TestWebhookStatusBurstCoalescing(t *testing.T) {
 	if code := sendStatus("abc123"); code != http.StatusAccepted {
 		t.Fatalf("expected 202 on 3rd burst event, got %d", code)
 	}
-	if len(spy.notified) != 3 {
-		t.Fatalf("expected NotifyRepo called for all 3 status events, got %d", len(spy.notified))
+	if len(spy.notified) != 1 {
+		t.Fatalf("expected coalesced status burst to wake NotifyRepo once, got %d", len(spy.notified))
 	}
 	if len(recSpy.deliveries) != 1 {
 		t.Fatalf("expected 3 burst status deliveries coalesced to 1 DB write, got %d", len(recSpy.deliveries))
 	}
 
-	// Different SHA within the same window records immediately.
+	// Different SHA within the same window wakes and records immediately.
 	if code := sendStatus("def456"); code != http.StatusAccepted {
 		t.Fatalf("expected 202 for different SHA, got %d", code)
 	}
-	if len(recSpy.deliveries) != 2 {
-		t.Fatalf("expected different SHA to record a new delivery, got %d", len(recSpy.deliveries))
+	if len(spy.notified) != 2 || len(recSpy.deliveries) != 2 {
+		t.Fatalf("expected different SHA to wake and record a new delivery, got notified=%d deliveries=%d", len(spy.notified), len(recSpy.deliveries))
 	}
 
-	// Original SHA after 500ms window elapses records again.
+	// Original SHA after 500ms window elapses wakes and records again.
 	now = now.Add(500 * time.Millisecond)
 	if code := sendStatus("abc123"); code != http.StatusAccepted {
 		t.Fatalf("expected 202 after window elapsed, got %d", code)
 	}
-	if len(recSpy.deliveries) != 3 {
-		t.Fatalf("expected delivery recorded after 500ms coalesce window elapsed, got %d", len(recSpy.deliveries))
+	if len(spy.notified) != 3 || len(recSpy.deliveries) != 3 {
+		t.Fatalf("expected wakeup and delivery after 500ms coalesce window elapsed, got notified=%d deliveries=%d", len(spy.notified), len(recSpy.deliveries))
+	}
+
+	// Rapid duplicate workflow_run events with same repo/sha/action also coalesce.
+	sendWorkflowRun := func(action string) int {
+		body := []byte(`{"action":"` + action + `","sha":"wf123","repository":{"full_name":"acme/app"},"sender":{"login":"ci-bot"}}`)
+		req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(body))
+		req.Header.Set("X-Gitea-Event", "workflow_run")
+		req.Header.Set("X-Gitea-Signature", sign("secret", body))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := sendWorkflowRun("in_progress"); code != http.StatusAccepted {
+		t.Fatalf("expected 202 for workflow_run, got %d", code)
+	}
+	now = now.Add(150 * time.Millisecond)
+	if code := sendWorkflowRun("in_progress"); code != http.StatusAccepted {
+		t.Fatalf("expected 202 for duplicate workflow_run, got %d", code)
+	}
+	if len(spy.notified) != 4 || len(recSpy.deliveries) != 4 {
+		t.Fatalf("expected duplicate workflow_run coalesced, got notified=%d deliveries=%d", len(spy.notified), len(recSpy.deliveries))
+	}
+	if code := sendWorkflowRun("completed"); code != http.StatusAccepted {
+		t.Fatalf("expected 202 for completed workflow_run, got %d", code)
+	}
+	if len(spy.notified) != 5 || len(recSpy.deliveries) != 5 {
+		t.Fatalf("expected distinct workflow_run action to wake immediately, got notified=%d deliveries=%d", len(spy.notified), len(recSpy.deliveries))
 	}
 }
 

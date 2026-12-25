@@ -95,8 +95,14 @@ func computeRunJobTiming(jobs []forge.ActionJob, stageStart, now time.Time) (wai
 	if len(jobs) == 0 {
 		return false, 0, time.Time{}
 	}
+	epoch := time.Unix(0, 0).UTC()
 	for _, j := range jobs {
-		if !j.StartedAt.IsZero() && (execStartedAt.IsZero() || j.StartedAt.Before(execStartedAt)) {
+		// Ignore jobs that already completed before this stage/rerun attempt began
+		// (e.g. Gitea rerun-failed-jobs copies prior-attempt passed jobs with old started_at).
+		if strings.EqualFold(j.Status, "completed") && !j.CompletedAt.IsZero() && j.CompletedAt.Before(stageStart) {
+			continue
+		}
+		if !j.StartedAt.IsZero() && j.StartedAt.After(epoch) && (execStartedAt.IsZero() || j.StartedAt.Before(execStartedAt)) {
 			execStartedAt = j.StartedAt
 		}
 	}

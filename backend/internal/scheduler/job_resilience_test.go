@@ -293,3 +293,50 @@ func TestManualRerunFailed(t *testing.T) {
 		t.Fatalf("expected rerun-failed called for run 800, got %v", ff.rerunFailedIDs)
 	}
 }
+
+func TestSplitCITimeoutIgnoresEpochSentinelAndStaleRerunJobs(t *testing.T) {
+	ctx := context.Background()
+	eng, st, ff, curNow := newJobResilienceEnv(t, func(gp *domain.GlobalPolicy) {
+		gp.CITimeoutMin = 150
+		gp.CIQueueWaitTimeoutMin = 120
+	})
+	ff.addPR("acme/app", forge.PullRequest{
+		Number: 20, Title: "Multi-job Aruhaia-like PR", State: "open", Mergeable: true,
+		BaseBranch: "main", BaseSHA: "base-sha", MergeBase: "base-sha",
+		HeadBranch: "feat/multi", HeadSHA: "head-20",
+		Labels: []forge.Label{{ID: 1, Name: "merge-queue"}},
+	})
+	ff.runs["acme/app"] = []forge.ActionRun{{
+		ID: 900, RunNumber: 50, Path: "ci.yaml", Event: "pull_request",
+		Status: "in_progress", HeadSHA: "head-20", PullNumbers: []int{20},
+	}}
+	// Simulate Gitea returning 1970-01-01T00:00:00Z for an unstarted downstream job AND
+	// prior-attempt completed jobs from 4 hours earlier after a rerun-failed-jobs reset.
+	ff.runJobs = map[int64][]forge.ActionJob{
+		900: {
+			{ID: 901, Name: "lint", Status: "completed", Conclusion: "success", StartedAt: curNow.Add(-4 * time.Hour), CompletedAt: curNow.Add(-3*time.Hour - 50*time.Minute)},
+			{ID: 902, Name: "e2e-admin", Status: "in_progress", StartedAt: curNow.Add(-2 * time.Second)},
+			{ID: 903, Name: "e2e-layout", Status: "queued", StartedAt: time.Unix(0, 0).UTC()},
+		},
+	}
+
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatal(err)
+	}
+	it, err := st.GetOpenQueueItem(ctx, "acme/app", 20)
+	if err != nil || it == nil || it.State != domain.StateWaitingCI {
+		t.Fatalf("expected PR #20 to remain WAITING_CI (not falsely timed out), got %+v err=%v", it, err)
+	}
+
+	// If only the rerun job is queued (not yet started) while prior passed jobs completed hours ago,
+	// waitingForRunner must be true (no premature execution timeout).
+	ff.runJobs[900][1] = forge.ActionJob{ID: 902, Name: "e2e-admin", Status: "queued", StartedAt: time.Unix(0, 0).UTC()}
+	*curNow = curNow.Add(15 * time.Second)
+	if err := eng.ReconcileRepo(ctx, "acme", "app"); err != nil {
+		t.Fatal(err)
+	}
+	it, err = st.GetOpenQueueItem(ctx, "acme/app", 20)
+	if err != nil || it == nil || !it.CIObservation.WaitingForRunner {
+		t.Fatalf("expected PR #20 waiting for runner after stale jobs ignored, got %+v err=%v", it, err)
+	}
+}
