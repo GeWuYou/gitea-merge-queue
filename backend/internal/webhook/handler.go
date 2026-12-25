@@ -2,7 +2,6 @@
 package webhook
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -100,6 +99,12 @@ type Handler struct {
 	statusBurst    map[string]time.Time
 	commentDedupMu sync.Mutex
 	commentDedup   map[string]time.Time
+
+	cmdMu       sync.Mutex
+	cmdBaseCtx  context.Context
+	cmdCancel   context.CancelFunc
+	cmdStopping bool
+	cmdWG       sync.WaitGroup
 }
 
 // NewHandler creates a Gitea webhook handler.
@@ -107,6 +112,7 @@ func NewHandler(secret string, notifier Notifier, writer *httpresponse.Writer, l
 	if logger == nil {
 		logger = slog.Default()
 	}
+	baseCtx, cancel := context.WithCancel(context.Background())
 	return &Handler{
 		secret:       secret,
 		notifier:     notifier,
@@ -115,6 +121,49 @@ func NewHandler(secret string, notifier Notifier, writer *httpresponse.Writer, l
 		now:          func() time.Time { return time.Now().UTC() },
 		statusBurst:  make(map[string]time.Time),
 		commentDedup: make(map[string]time.Time),
+		cmdBaseCtx:   baseCtx,
+		cmdCancel:    cancel,
+	}
+}
+
+// WithContext binds asynchronous PR comment command goroutines to parent ctx.
+func (h *Handler) WithContext(ctx context.Context) *Handler {
+	if ctx == nil {
+		return h
+	}
+	h.cmdMu.Lock()
+	if h.cmdCancel != nil {
+		h.cmdCancel()
+	}
+	h.cmdBaseCtx, h.cmdCancel = context.WithCancel(ctx)
+	h.cmdMu.Unlock()
+	return h
+}
+
+// Shutdown stops spawning new PR comment command goroutines and waits for in-flight
+// commands to finish until ctx expires, cancelling any remaining commands on timeout.
+func (h *Handler) Shutdown(ctx context.Context) error {
+	h.cmdMu.Lock()
+	h.cmdStopping = true
+	cancel := h.cmdCancel
+	h.cmdMu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		h.cmdWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		if cancel != nil {
+			cancel()
+		}
+		return nil
+	case <-ctx.Done():
+		if cancel != nil {
+			cancel()
+		}
+		return ctx.Err()
 	}
 }
 
@@ -251,13 +300,34 @@ func (h *Handler) dispatchPRCommentIfPresent(
 		return true
 	}
 	if h.commandHandler != nil {
-		go func(ev PRCommentEvent) {
-			cmdCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			h.commandHandler(cmdCtx, ev)
-		}(prComment)
+		h.startCommand(prComment)
 	}
 	return false
+}
+
+func (h *Handler) startCommand(ev PRCommentEvent) {
+	h.cmdMu.Lock()
+	if h.cmdStopping {
+		h.cmdMu.Unlock()
+		return
+	}
+	parent := h.cmdBaseCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	if parent.Err() != nil {
+		h.cmdMu.Unlock()
+		return
+	}
+	h.cmdWG.Add(1)
+	h.cmdMu.Unlock()
+
+	go func() {
+		defer h.cmdWG.Done()
+		cmdCtx, cancel := context.WithTimeout(parent, 20*time.Second)
+		defer cancel()
+		h.commandHandler(cmdCtx, ev)
+	}()
 }
 
 func (h *Handler) shouldCoalesceBurstDelivery(event, eventType, action, repoName, sha string) bool {
@@ -317,17 +387,6 @@ func (h *Handler) handleInvalidSignature(c *gin.Context, event, eventType string
 	h.writer.WriteError(c, http.StatusUnauthorized, "invalid_signature", "webhook signature verification failed")
 }
 
-func extractPayloadRepo(payload giteaWebhookPayload) (string, string, string) {
-	if payload.Repository == nil {
-		return "", "", ""
-	}
-	owner, repo := extractOwnerRepo(payload.Repository.FullName, payload.Repository.Name, payload.Repository.Owner)
-	if owner == "" || repo == "" {
-		return owner, repo, ""
-	}
-	return owner, repo, owner + "/" + repo
-}
-
 // isBotSelfEvent ignores comment or label events authored by the bot itself to prevent self-loops.
 func (h *Handler) isBotSelfEvent(event, eventType string, payload giteaWebhookPayload) bool {
 	botLogin := h.notifier.BotLogin()
@@ -359,45 +418,6 @@ func (h *Handler) isBotSelfEvent(event, eventType string, payload giteaWebhookPa
 		eventType == "pull_request_label" ||
 		payload.Action == "label_updated" ||
 		payload.Action == "label_cleared"
-}
-
-func extractPRCommentEvent(event, eventType, owner, repo string, payload giteaWebhookPayload) (PRCommentEvent, bool) {
-	isCommentEvent := event == "issue_comment" || event == "pull_request_comment" || eventType == "pull_request_comment"
-	if !isCommentEvent || !strings.EqualFold(strings.TrimSpace(payload.Action), "created") {
-		return PRCommentEvent{}, false
-	}
-	if payload.Issue == nil || payload.Issue.Number <= 0 || payload.Comment == nil {
-		return PRCommentEvent{}, false
-	}
-	if !payload.IsPull && !isNonNullJSON(payload.Issue.PullRequest) {
-		return PRCommentEvent{}, false
-	}
-	author := ""
-	if payload.Comment.User != nil {
-		author = strings.TrimSpace(payload.Comment.User.Login)
-		if author == "" {
-			author = strings.TrimSpace(payload.Comment.User.Username)
-		}
-	}
-	if author == "" && payload.Sender != nil {
-		author = strings.TrimSpace(payload.Sender.Login)
-		if author == "" {
-			author = strings.TrimSpace(payload.Sender.Username)
-		}
-	}
-	return PRCommentEvent{
-		Owner:     owner,
-		Repo:      repo,
-		PRNumber:  payload.Issue.Number,
-		CommentID: payload.Comment.ID,
-		Author:    author,
-		Body:      payload.Comment.Body,
-	}, true
-}
-
-func isNonNullJSON(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 }
 
 func (h *Handler) isDuplicateCommentDelivery(repoName string, commentID int64, deliveryID string) bool {
@@ -440,30 +460,4 @@ func (h *Handler) isDuplicateCommentDelivery(repoName string, commentID int64, d
 		h.commentDedup[k] = now
 	}
 	return false
-}
-
-func firstHeader(c *gin.Context, names ...string) string {
-	for _, name := range names {
-		if v := strings.TrimSpace(c.GetHeader(name)); v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
-func extractOwnerRepo(fullName, name string, ownerObj *struct {
-	Login    string `json:"login"`
-	Username string `json:"username"`
-}) (string, string) {
-	if parts := strings.SplitN(strings.TrimSpace(fullName), "/", 2); len(parts) == 2 && parts[0] != "" && parts[1] != "" {
-		return parts[0], parts[1]
-	}
-	owner := ""
-	if ownerObj != nil {
-		owner = ownerObj.Login
-		if owner == "" {
-			owner = ownerObj.Username
-		}
-	}
-	return strings.TrimSpace(owner), strings.TrimSpace(name)
 }

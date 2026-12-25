@@ -374,3 +374,42 @@ func testMCPOAuthDenyAndAudits(
 		t.Fatalf("expected zero queue audit_events from MCP OAuth flows, got total=%d err=%v", total, err)
 	}
 }
+
+func TestOAuthRegisterGlobalAndPerIPRateLimit(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "oauth_dcr_rate.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	base := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	svc, err := NewService(ctx, st, Options{AdminToken: "admin-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.now = func() time.Time { return base }
+
+	// Single IP hits per-IP cap at 15/min; extra denied calls must not drain global 30/min budget.
+	for i := range 15 {
+		if ok, _ := svc.AllowOAuthRegisterRate("198.51.100.1"); !ok {
+			t.Fatalf("IP1 call %d expected allowed", i+1)
+		}
+	}
+	for range 20 {
+		if ok, _ := svc.AllowOAuthRegisterRate("198.51.100.1"); ok {
+			t.Fatal("IP1 above per-IP limit must be denied")
+		}
+	}
+
+	// Second IP can still use the remaining 15 slots of the 30/min global cap.
+	for i := range 15 {
+		if ok, _ := svc.AllowOAuthRegisterRate("198.51.100.2"); !ok {
+			t.Fatalf("IP2 call %d expected allowed", i+1)
+		}
+	}
+	// Third fresh IP must be blocked by the 30/min global cap.
+	if ok, retry := svc.AllowOAuthRegisterRate("198.51.100.3"); ok || retry < 1 {
+		t.Fatalf("IP3 expected denied by global DCR rate limit, ok=%v retry=%d", ok, retry)
+	}
+}

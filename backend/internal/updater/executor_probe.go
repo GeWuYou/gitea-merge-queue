@@ -16,11 +16,14 @@ import (
 const (
 	executorHealthProbeTimeout = 2 * time.Second
 	executorHealthCacheTTL     = 60 * time.Second
+	executorUnhealthyCacheTTL  = 10 * time.Second
 )
 
 type cachedExecutorHealth struct {
 	checkedAt time.Time
+	healthy   bool
 	version   string
+	reason    string
 }
 
 func writeStatusAtomically(stateDir string, st OperationStatus) error {
@@ -92,15 +95,26 @@ func deriveExecutorHealthURL(executorURL string) string {
 	return u.String()
 }
 
-func (s *Service) cachedOrProbeExecutorVersion(ctx context.Context) string {
+func isExecutorHealthCacheFresh(cached *cachedExecutorHealth) bool {
+	if cached == nil {
+		return false
+	}
+	ttl := executorHealthCacheTTL
+	if !cached.healthy {
+		ttl = executorUnhealthyCacheTTL
+	}
+	return time.Since(cached.checkedAt) < ttl
+}
+
+func (s *Service) cachedOrProbeExecutorHealth(ctx context.Context) (healthy bool, version string, reason string) {
 	if s.opts.ExecutorMode != "sidecar" || strings.TrimSpace(s.opts.ExecutorURL) == "" {
-		return ""
+		return true, "", ""
 	}
 	s.mu.RLock()
 	cached := s.execHealth
 	s.mu.RUnlock()
-	if cached != nil && time.Since(cached.checkedAt) < executorHealthCacheTTL {
-		return cached.version
+	if isExecutorHealthCacheFresh(cached) {
+		return cached.healthy, cached.version, cached.reason
 	}
 
 	s.execProbeMu.Lock()
@@ -109,24 +123,26 @@ func (s *Service) cachedOrProbeExecutorVersion(ctx context.Context) string {
 	s.mu.RLock()
 	cached = s.execHealth
 	s.mu.RUnlock()
-	if cached != nil && time.Since(cached.checkedAt) < executorHealthCacheTTL {
-		return cached.version
+	if isExecutorHealthCacheFresh(cached) {
+		return cached.healthy, cached.version, cached.reason
 	}
 
-	ver := s.probeExecutorHealthVersion(ctx)
+	ok, ver, errReason := s.probeExecutorHealth(ctx)
 	s.mu.Lock()
 	s.execHealth = &cachedExecutorHealth{
 		checkedAt: time.Now().UTC(),
+		healthy:   ok,
 		version:   ver,
+		reason:    errReason,
 	}
 	s.mu.Unlock()
-	return ver
+	return ok, ver, errReason
 }
 
-func (s *Service) probeExecutorHealthVersion(ctx context.Context) string {
+func (s *Service) probeExecutorHealth(ctx context.Context) (bool, string, string) {
 	healthURL := deriveExecutorHealthURL(s.opts.ExecutorURL)
 	if healthURL == "" {
-		return ""
+		return false, "", "updater sidecar health URL is invalid"
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -135,25 +151,25 @@ func (s *Service) probeExecutorHealthVersion(ctx context.Context) string {
 	defer cancel()
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, healthURL, nil)
 	if err != nil {
-		return ""
+		return false, "", fmt.Sprintf("updater sidecar health probe request failed: %v", err)
 	}
 	resp, err := s.opts.HTTPClient.Do(req)
 	if err != nil {
-		return ""
+		return false, "", fmt.Sprintf("updater sidecar unreachable: %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return ""
+		return false, "", fmt.Sprintf("updater sidecar health probe returned HTTP %d", resp.StatusCode)
 	}
 	var payload struct {
 		Status  string `json:"status"`
 		Version string `json:"version"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&payload); err != nil {
-		return ""
+		return false, "", fmt.Sprintf("updater sidecar health response invalid: %v", err)
 	}
 	if payload.Status != "" && !strings.EqualFold(payload.Status, "ok") {
-		return ""
+		return false, "", fmt.Sprintf("updater sidecar reported unhealthy status %q", payload.Status)
 	}
-	return strings.TrimSpace(payload.Version)
+	return true, strings.TrimSpace(payload.Version), ""
 }

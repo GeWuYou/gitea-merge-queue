@@ -26,6 +26,7 @@ func (s *Server) UpdateGlobalPolicy(ctx context.Context, request generated.Updat
 	if err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	if request.Body == nil {
 		return generated.UpdateGlobalPolicy400JSONResponse{
 			Code:      "bad_request",
@@ -85,6 +86,7 @@ func (s *Server) UpsertRunnerPool(ctx context.Context, request generated.UpsertR
 	if err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	if request.Body == nil {
 		return nil, domain.ErrInvalidPolicy
 	}
@@ -117,6 +119,7 @@ func (s *Server) DeleteRunnerPool(ctx context.Context, request generated.DeleteR
 	if err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	if err := s.policy.DeletePool(ctx, request.Name); err != nil {
 		return nil, err
 	}
@@ -152,6 +155,7 @@ func (s *Server) UpsertRepoOverride(ctx context.Context, request generated.Upser
 	if err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	if request.Body == nil {
 		return nil, domain.ErrInvalidPolicy
 	}
@@ -179,6 +183,7 @@ func (s *Server) DeleteRepoOverride(ctx context.Context, request generated.Delet
 	if err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	fullName := request.Owner + "/" + request.Repo
 	if err := s.policy.DeleteRepoOverride(ctx, fullName); err != nil {
 		return nil, err

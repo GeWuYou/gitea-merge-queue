@@ -11,7 +11,7 @@ import (
 )
 
 func requireInteractiveConsentActor(actor Actor) error {
-	if actor.AuthMethod == "api_token" || actor.SessionKind == "cli" || actor.SessionKind == "mcp" {
+	if IsNonInteractiveActor(&actor) {
 		return fmt.Errorf("%w: CLI authorization requests may only be approved or denied from an interactive browser session", domain.ErrForbidden)
 	}
 	return nil

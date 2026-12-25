@@ -2,11 +2,14 @@ package gitops
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func runGitCmd(t *testing.T, dir string, args ...string) string {
@@ -123,4 +126,61 @@ func TestPruneRepoCacheAndListCacheDirs(t *testing.T) {
 	if err != nil || len(entriesAfter) != 0 {
 		t.Fatalf("expected 0 cache dirs after remove, got %+v err=%v", entriesAfter, err)
 	}
+}
+
+func assertStaleGCPIDRemoved(t *testing.T, repoDir, pidPath, label, content string, now time.Time) {
+	t.Helper()
+	if err := os.WriteFile(pidPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := cleanStaleGCPID(repoDir, now)
+	if err != nil || !removed {
+		t.Fatalf("expected %s gc.pid removed, got removed=%v err=%v", label, removed, err)
+	}
+	if _, statErr := os.Stat(pidPath); !os.IsNotExist(statErr) {
+		t.Fatalf("expected %s gc.pid deleted, statErr=%v", label, statErr)
+	}
+}
+
+func TestCleanStaleGCPIDAndGracefulCancel(t *testing.T) {
+	tmp := t.TempDir()
+	gitDir := filepath.Join(tmp, ".git")
+	if err := os.MkdirAll(gitDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	pidPath := filepath.Join(gitDir, "gc.pid")
+	host, _ := os.Hostname()
+	now := time.Now().UTC()
+
+	assertStaleGCPIDRemoved(t, tmp, pidPath, "dead-pid", fmt.Sprintf("9999999 %s\n", host), now)
+	assertStaleGCPIDRemoved(t, tmp, pidPath, "own-pid", fmt.Sprintf("%d %s\n", os.Getpid(), host), now)
+	assertStaleGCPIDRemoved(t, tmp, pidPath, "different-host", "12345 old-container-hostname\n", now)
+	assertStaleGCPIDRemoved(t, tmp, pidPath, "corrupt", "not-a-pid\n", now)
+
+	testCleanStaleGCPIDNonGitProcess(t, tmp, pidPath, host, now)
+
+	cmd := exec.CommandContext(context.Background(), "git", "version")
+	configureGracefulCancel(cmd)
+	if cmd.WaitDelay != 5*time.Second {
+		t.Fatalf("expected WaitDelay=5s, got %v", cmd.WaitDelay)
+	}
+	if runtime.GOOS != "windows" && cmd.Cancel == nil {
+		t.Fatal("expected non-nil graceful Cancel hook on Unix")
+	}
+}
+
+func testCleanStaleGCPIDNonGitProcess(t *testing.T, repoDir, pidPath, host string, now time.Time) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return
+	}
+	sleepCmd := exec.Command("sleep", "5")
+	if err := sleepCmd.Start(); err != nil {
+		return
+	}
+	t.Cleanup(func() {
+		_ = sleepCmd.Process.Kill()
+		_ = sleepCmd.Wait()
+	})
+	assertStaleGCPIDRemoved(t, repoDir, pidPath, "non-git-live-pid", fmt.Sprintf("%d %s\n", sleepCmd.Process.Pid, host), now)
 }

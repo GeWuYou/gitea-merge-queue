@@ -314,3 +314,67 @@ func TestWebhookPRCommentCommandDispatchAndDedup(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+func TestWebhookShutdownDrainsInFlightCommands(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	spy := &spyNotifier{bot: "mergerail-bot"}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	finished := make(chan struct{})
+
+	h := NewHandler("secret", spy, httpresponse.NewWriter(nil), nil).
+		WithCommandHandler(func(_ context.Context, _ PRCommentEvent) {
+			close(started)
+			<-release
+			close(finished)
+		})
+
+	r := gin.New()
+	r.POST("/webhook", h.Handle)
+
+	body := []byte(`{"action":"created","is_pull":true,"repository":{"full_name":"acme/app"},"sender":{"login":"alice"},"issue":{"number":42,"pull_request":{"merged":false}},"comment":{"id":777,"body":"/mergerail status","user":{"login":"alice"}}}`)
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(body))
+	req.Header.Set("X-Gitea-Event", "issue_comment")
+	req.Header.Set("X-Gitea-Delivery", "drain-1")
+	req.Header.Set("X-Gitea-Signature", sign("secret", body))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", rec.Code)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("command goroutine did not start")
+	}
+
+	shutdownDone := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		shutdownDone <- h.Shutdown(ctx)
+	}()
+
+	select {
+	case err := <-shutdownDone:
+		t.Fatalf("Shutdown returned before in-flight command completed: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(release)
+	select {
+	case err := <-shutdownDone:
+		if err != nil {
+			t.Fatalf("Shutdown failed: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Shutdown timed out after releasing command")
+	}
+
+	select {
+	case <-finished:
+	default:
+		t.Fatal("expected in-flight command finished before Shutdown returned")
+	}
+}

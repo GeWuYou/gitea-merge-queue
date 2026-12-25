@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -585,5 +586,152 @@ func TestExecutorWriteStatusConcurrentRace(t *testing.T) {
 	}
 	if len(matches) != 0 {
 		t.Fatalf("expected zero leftover temp status files, got %v", matches)
+	}
+}
+
+func TestExecutorReadyVerificationAndFallback(t *testing.T) {
+	// 1. /api/v1/ready returns 503 twice then 200 ready -> probe succeeds after retry.
+	var readyHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/health":
+			_, _ = w.Write([]byte(`{"status":"ok","version":"v0.2.0"}`))
+		case "/api/v1/ready":
+			if readyHits.Add(1) < 3 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"code":"not_ready"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"ready","db_ok":true,"forge_ok":true}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	exec := &Executor{
+		healthClient:  srv.Client(),
+		healthURL:     srv.URL + "/api/v1/health",
+		healthTimeout: 2 * time.Second,
+		pollInterval:  10 * time.Millisecond,
+	}
+	if err := exec.waitForHealthyVersion(context.Background(), "0.2.0"); err != nil {
+		t.Fatalf("expected ready verification to pass on 3rd attempt, got %v", err)
+	}
+	if got := readyHits.Load(); got != 3 {
+		t.Fatalf("expected 3 /api/v1/ready probes, got %d", got)
+	}
+
+	// 2. /api/v1/ready stays 503 -> waitForHealthyVersion fails so caller rolls back.
+	notReadySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/health":
+			_, _ = w.Write([]byte(`{"status":"ok","version":"v0.2.0"}`))
+		case "/api/v1/ready":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer notReadySrv.Close()
+
+	exec2 := &Executor{
+		healthClient:  notReadySrv.Client(),
+		healthURL:     notReadySrv.URL + "/api/v1/health",
+		healthTimeout: 120 * time.Millisecond,
+		pollInterval:  15 * time.Millisecond,
+	}
+	if err := exec2.waitForHealthyVersion(context.Background(), "0.2.0"); err == nil {
+		t.Fatal("expected persistent 503 on /api/v1/ready to fail health verification")
+	}
+
+	// 3. /api/v1/ready returns 404 (legacy target) -> falls back gracefully to /api/v1/health.
+	legacySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/health" {
+			_, _ = w.Write([]byte(`{"status":"ok","version":"v0.2.0"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer legacySrv.Close()
+
+	exec3 := &Executor{
+		healthClient:  legacySrv.Client(),
+		healthURL:     legacySrv.URL + "/api/v1/health",
+		healthTimeout: time.Second,
+		pollInterval:  10 * time.Millisecond,
+	}
+	if err := exec3.waitForHealthyVersion(context.Background(), "0.2.0"); err != nil {
+		t.Fatalf("expected 404 /api/v1/ready to fall back to /api/v1/health, got %v", err)
+	}
+}
+
+func TestExecutorStartAsyncAndWaitDrainsInFlightUpdate(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	dockerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			close(started)
+			<-release
+			_, _ = w.Write([]byte(`{"ApiVersion":"1.51"}`))
+			return
+		}
+		// Return error after version check so Execute completes quickly once released.
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer dockerSrv.Close()
+
+	digest := "sha256:" + strings.Repeat("9", 64)
+	exec := &Executor{
+		docker:          NewDockerClientWithHTTP(dockerSrv.URL, dockerSrv.Client()),
+		healthClient:    dockerSrv.Client(),
+		targetContainer: "mergerail",
+		allowedImage:    "ghcr.io/gewuyou/mergerail",
+		healthURL:       dockerSrv.URL + "/api/v1/health",
+		stateDir:        t.TempDir(),
+		logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	payload := updater.ApplyPayload{
+		OperationID:   "op-drain",
+		FromVersion:   "v0.1.0",
+		TargetVersion: "0.2.0",
+		TargetTag:     "v0.2.0",
+		ImageRef:      "ghcr.io/gewuyou/mergerail@" + digest,
+		ImageDigest:   digest,
+	}
+	if !exec.StartAsync(payload) {
+		t.Fatal("expected StartAsync to accept initial payload")
+	}
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("async update did not start")
+	}
+
+	waitDone := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		waitDone <- exec.Wait(ctx)
+	}()
+
+	select {
+	case err := <-waitDone:
+		t.Fatalf("Wait returned while update was still in flight: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	// After Wait has started, new StartAsync must be rejected.
+	if exec.StartAsync(payload) {
+		t.Fatal("expected StartAsync rejected while shutting down")
+	}
+
+	close(release)
+	select {
+	case err := <-waitDone:
+		if err != nil {
+			t.Fatalf("Wait failed: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Wait timed out after releasing in-flight update")
 	}
 }

@@ -160,3 +160,50 @@ func TestLoadFailFastOnMalformedEnvValues(t *testing.T) {
 		}
 	})
 }
+
+func TestTrustedProxiesConfig(t *testing.T) {
+	t.Run("defaults to loopback proxies", func(t *testing.T) {
+		cfg := loadConfigWithProxies(t, "")
+		if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0] != "127.0.0.1" || cfg.TrustedProxies[1] != "::1" {
+			t.Fatalf("expected loopback defaults, got %v", cfg.TrustedProxies)
+		}
+	})
+
+	for _, disableVal := range []string{"none", "NONE", "off", "Off"} {
+		t.Run("disable_"+disableVal, func(t *testing.T) {
+			if cfg := loadConfigWithProxies(t, disableVal); cfg.TrustedProxies != nil {
+				t.Fatalf("expected nil TrustedProxies for %q, got %v", disableVal, cfg.TrustedProxies)
+			}
+		})
+	}
+
+	t.Run("custom IPs and CIDRs", func(t *testing.T) {
+		cfg := loadConfigWithProxies(t, "10.0.0.0/8, 172.16.0.5, fd00::/8")
+		if len(cfg.TrustedProxies) != 3 || cfg.TrustedProxies[0] != "10.0.0.0/8" || cfg.TrustedProxies[1] != "172.16.0.5" || cfg.TrustedProxies[2] != "fd00::/8" {
+			t.Fatalf("unexpected custom proxies: %v", cfg.TrustedProxies)
+		}
+	})
+
+	for _, badVal := range []string{"not-an-ip", "10.0.0.0/99", "127.0.0.1,bad"} {
+		t.Run("reject_invalid_"+badVal, func(t *testing.T) {
+			t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
+			t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+			t.Setenv("MERGERAIL_TRUSTED_PROXIES", badVal)
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected validation error for MERGERAIL_TRUSTED_PROXIES=%q", badVal)
+			}
+		})
+	}
+}
+
+func loadConfigWithProxies(t *testing.T, proxies string) Config {
+	t.Helper()
+	t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
+	t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+	t.Setenv("MERGERAIL_TRUSTED_PROXIES", proxies)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load(%q): %v", proxies, err)
+	}
+	return cfg
+}

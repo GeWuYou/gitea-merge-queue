@@ -52,15 +52,11 @@ func TestPasskeyRPDerivationChallengesAndGuards(t *testing.T) {
 		t.Fatalf("expected merged PublicURL and TrustedOrigins, got %v", origins)
 	}
 
-	// API token actors must be blocked from registering passkeys.
 	user, err := st.EnsureBreakGlassUser(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	apiActor := Actor{UserID: user.ID, Username: user.Username, Role: RoleAdmin, AuthMethod: "api_token"}
-	if _, _, err := svc.BeginPasskeyRegistration(ctx, apiActor, req); !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("expected ErrForbidden for api_token passkey registration, got %v", err)
-	}
+	assertNonInteractivePasskeyRegBlocked(ctx, t, svc, user, req)
 
 	// Interactive user can begin registration and receives residentKey=required.
 	webActor := Actor{UserID: user.ID, Username: user.Username, Role: RoleAdmin, AuthMethod: "jwt"}
@@ -110,5 +106,21 @@ func TestPasskeyRPDerivationChallengesAndGuards(t *testing.T) {
 	}
 	if !svc.PasskeyAvailable(ctx) {
 		t.Fatal("expected PasskeyAvailable=true after storing active user passkey")
+	}
+}
+
+func assertNonInteractivePasskeyRegBlocked(ctx context.Context, t *testing.T, svc *Service, user domain.User, req *http.Request) {
+	t.Helper()
+	for _, blocked := range []Actor{
+		{UserID: user.ID, Username: user.Username, Role: RoleAdmin, AuthMethod: "api_token"},
+		{UserID: user.ID, Username: user.Username, Role: RoleViewer, AuthMethod: "jwt", SessionKind: "cli"},
+		{UserID: user.ID, Username: user.Username, Role: RoleViewer, AuthMethod: "jwt", SessionKind: "mcp"},
+	} {
+		if _, _, err := svc.BeginPasskeyRegistration(ctx, blocked, req); !errors.Is(err, domain.ErrForbidden) {
+			t.Fatalf("expected ErrForbidden for %s/%s passkey registration begin, got %v", blocked.AuthMethod, blocked.SessionKind, err)
+		}
+		if _, err := svc.FinishPasskeyRegistration(ctx, blocked, "ch-1", "Key", []byte(`{}`)); !errors.Is(err, domain.ErrForbidden) {
+			t.Fatalf("expected ErrForbidden for %s/%s passkey registration finish, got %v", blocked.AuthMethod, blocked.SessionKind, err)
+		}
 	}
 }

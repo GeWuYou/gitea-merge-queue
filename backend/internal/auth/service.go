@@ -66,24 +66,27 @@ type SettingsProvider interface {
 // Service coordinates dual-token issuance, refresh rotation with reuse detection,
 // Gitea OAuth2, break-glass MERGERAIL_ADMIN_TOKEN, and revocable service API tokens.
 type Service struct {
-	store                store.Store
-	opts                 Options
-	jwtSecret            []byte
-	httpClient           *http.Client
-	logger               *slog.Logger
-	settingsMu           sync.RWMutex
-	settings             SettingsProvider
-	loginLimiter         *RateLimiter
-	refreshLimiter       *RateLimiter
-	cliStartLimiter      *RateLimiter
-	cliExchangeLimiter   *RateLimiter
-	cliPollLimiter       *RateLimiter
-	cliRefreshLimiter    *RateLimiter
-	oauthRegisterLimiter *RateLimiter
-	oauthTokenLimiter    *RateLimiter
-	passkeys             *passkeyChallengeStore
-	now                  func() time.Time
-	trustedOrigins       map[string]bool
+	store                      store.Store
+	opts                       Options
+	jwtSecret                  []byte
+	httpClient                 *http.Client
+	logger                     *slog.Logger
+	settingsMu                 sync.RWMutex
+	settings                   SettingsProvider
+	loginLimiter               *RateLimiter
+	refreshLimiter             *RateLimiter
+	cliStartLimiter            *RateLimiter
+	cliExchangeLimiter         *RateLimiter
+	cliPollLimiter             *RateLimiter
+	cliRefreshLimiter          *RateLimiter
+	oauthRegisterLimiter       *RateLimiter
+	oauthRegisterGlobalLimiter *RateLimiter
+	oauthTokenLimiter          *RateLimiter
+	adminBearerAuditMu         sync.Mutex
+	adminBearerAuditAt         map[string]time.Time
+	passkeys                   *passkeyChallengeStore
+	now                        func() time.Time
+	trustedOrigins             map[string]bool
 }
 
 // NewService initializes the auth service, loading or persisting a random HS256 secret when needed.
@@ -99,22 +102,24 @@ func NewService(ctx context.Context, st store.Store, opts Options) (*Service, er
 	}
 
 	return &Service{
-		store:                st,
-		opts:                 opts,
-		jwtSecret:            secretBytes,
-		httpClient:           httpClient,
-		logger:               opts.Logger,
-		loginLimiter:         NewRateLimiter(15, time.Minute),
-		refreshLimiter:       NewRateLimiter(45, time.Minute),
-		cliStartLimiter:      NewRateLimiter(15, time.Minute),
-		cliExchangeLimiter:   NewRateLimiter(30, time.Minute),
-		cliPollLimiter:       NewRateLimiter(60, time.Minute),
-		cliRefreshLimiter:    NewRateLimiter(45, time.Minute),
-		oauthRegisterLimiter: NewRateLimiter(15, time.Minute),
-		oauthTokenLimiter:    NewRateLimiter(45, time.Minute),
-		passkeys:             newPasskeyChallengeStore(),
-		now:                  func() time.Time { return time.Now().UTC() },
-		trustedOrigins:       buildTrustedOrigins(opts.TrustedOrigins, opts.PublicURL),
+		store:                      st,
+		opts:                       opts,
+		jwtSecret:                  secretBytes,
+		httpClient:                 httpClient,
+		logger:                     opts.Logger,
+		loginLimiter:               NewRateLimiter(15, time.Minute),
+		refreshLimiter:             NewRateLimiter(45, time.Minute),
+		cliStartLimiter:            NewRateLimiter(15, time.Minute),
+		cliExchangeLimiter:         NewRateLimiter(30, time.Minute),
+		cliPollLimiter:             NewRateLimiter(60, time.Minute),
+		cliRefreshLimiter:          NewRateLimiter(45, time.Minute),
+		oauthRegisterLimiter:       NewRateLimiter(15, time.Minute),
+		oauthRegisterGlobalLimiter: NewRateLimiter(30, time.Minute),
+		oauthTokenLimiter:          NewRateLimiter(45, time.Minute),
+		adminBearerAuditAt:         make(map[string]time.Time),
+		passkeys:                   newPasskeyChallengeStore(),
+		now:                        func() time.Time { return time.Now().UTC() },
+		trustedOrigins:             buildTrustedOrigins(opts.TrustedOrigins, opts.PublicURL),
 	}, nil
 }
 

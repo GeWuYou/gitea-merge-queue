@@ -16,17 +16,19 @@ import (
 const maxDeferredConflictKeys = 256
 
 type trainState struct {
-	mu                sync.Mutex
-	bisectCaps        map[string]int
-	deferredConflicts map[string]struct{}
-	retryNotBefore    map[string]time.Time
+	mu                  sync.Mutex
+	bisectCaps          map[string]int
+	deferredConflicts   map[string]struct{}
+	retryNotBefore      map[string]time.Time
+	batchTimeoutRetries map[string]int
 }
 
 func newTrainState() *trainState {
 	return &trainState{
-		bisectCaps:        make(map[string]int),
-		deferredConflicts: make(map[string]struct{}),
-		retryNotBefore:    make(map[string]time.Time),
+		bisectCaps:          make(map[string]int),
+		deferredConflicts:   make(map[string]struct{}),
+		retryNotBefore:      make(map[string]time.Time),
+		batchTimeoutRetries: make(map[string]int),
 	}
 }
 
@@ -323,6 +325,7 @@ func (e *Engine) promoteSpeculativeTrain(
 ) {
 	fullName := owner + "/" + repo
 	e.clearDeferredConflictsForBranch(fullName, baseBranch)
+	e.clearBatchTimeoutRetriesForBranch(fullName, baseBranch)
 	trailing := e.listTrailingBatches(ctx, fullName, baseBranch, 0)
 	if len(trailing) == 0 {
 		return

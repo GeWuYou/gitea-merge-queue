@@ -121,6 +121,9 @@ func (s *Server) RevokeAuthSession(ctx context.Context, request generated.Revoke
 	}
 	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
 	if !isAdmin {
+		if auth.IsNonInteractiveActor(actor) {
+			return nil, fmt.Errorf("%w: revoking sessions requires an interactive web session or users.manage capability", domain.ErrForbidden)
+		}
 		// Verify session belongs to the caller before revoking.
 		own, err := s.store.ListActiveAuthSessions(ctx, actor.UserID)
 		if err != nil {
@@ -228,6 +231,9 @@ func (s *Server) RevokeAPIToken(ctx context.Context, request generated.RevokeAPI
 		return nil, domain.ErrNotFound
 	}
 	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
+	if !isAdmin && auth.IsNonInteractiveActor(actor) {
+		return nil, fmt.Errorf("%w: revoking API tokens requires an interactive web session or users.manage capability", domain.ErrForbidden)
+	}
 	if err := s.store.RevokeAPIToken(ctx, request.ID, actor.UserID, isAdmin); err != nil {
 		return nil, err
 	}

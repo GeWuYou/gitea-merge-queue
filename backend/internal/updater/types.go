@@ -112,6 +112,7 @@ type Info struct {
 	ExecutorMode              string
 	ExecutorVersion           string
 	ExecutorUpdateRecommended bool
+	ExecutorError             string
 	CanApply                  bool
 	ActiveHeads               int
 	LastCheckedAt             *time.Time

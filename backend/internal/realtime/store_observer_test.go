@@ -3,12 +3,14 @@ package realtime
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/store"
+	"github.com/GeWuYou/mergerail/internal/store/sqlite"
 )
 
 type stubStore struct {
@@ -222,4 +224,147 @@ func assertAccessOpsPublishes(t *testing.T, obs store.Store, sub *Subscriber) {
 		t.Fatalf("TouchUserLastLogin failed: %v", err)
 	}
 	assertNoPublish(t, sub, "RotateAuthSession/TouchUserLastLogin")
+}
+
+type maintenanceStubStore struct {
+	stubStore
+	walCalled      bool
+	optimizeCalled bool
+	pruneItems     int64
+	pruneBatches   int64
+	sizeCapRes     store.DBSizeCapResult
+}
+
+func (m *maintenanceStubStore) CheckpointWAL(_ context.Context) error {
+	m.walCalled = true
+	return m.err
+}
+
+func (m *maintenanceStubStore) PruneTerminalQueueHistory(_ context.Context, _ time.Time) (int64, int64, error) {
+	return m.pruneItems, m.pruneBatches, m.err
+}
+
+func (m *maintenanceStubStore) EnforceDBSizeCap(_ context.Context, _ int64, _ time.Time) (store.DBSizeCapResult, error) {
+	return m.sizeCapRes, m.err
+}
+
+func (m *maintenanceStubStore) Optimize(_ context.Context) error {
+	m.optimizeCalled = true
+	return m.err
+}
+
+func TestObserveStoreForwardsMaintenanceInterfaces(t *testing.T) {
+	ctx := context.Background()
+	broker := NewBroker(WithCoalesceWindow(0))
+	defer broker.Close()
+
+	all := make(map[Topic]bool, len(AllTopics()))
+	for _, tp := range AllTopics() {
+		all[tp] = true
+	}
+	sub, err := broker.Subscribe(all)
+	if err != nil {
+		t.Fatalf("Subscribe failed: %v", err)
+	}
+	defer broker.Unsubscribe(sub)
+
+	assertSQLiteMaintenanceForwarding(ctx, t, broker, sub)
+	assertStubMaintenanceForwarding(ctx, t, broker, sub)
+	assertPlainMaintenanceNoOps(ctx, t, broker, sub)
+}
+
+func assertSQLiteMaintenanceForwarding(ctx context.Context, t *testing.T, broker *Broker, sub *Subscriber) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "observer.db")
+	st, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("sqlite.Open failed: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	obs := ObserveStore(st, broker)
+	cp, ok := obs.(store.WALCheckpointer)
+	if !ok {
+		t.Fatal("observedStore must satisfy store.WALCheckpointer")
+	}
+	hm, ok := obs.(store.HistoryMaintainer)
+	if !ok {
+		t.Fatal("observedStore must satisfy store.HistoryMaintainer")
+	}
+
+	if err := cp.CheckpointWAL(ctx); err != nil {
+		t.Fatalf("CheckpointWAL failed: %v", err)
+	}
+	if err := hm.Optimize(ctx); err != nil {
+		t.Fatalf("Optimize failed: %v", err)
+	}
+
+	aged := time.Now().UTC().Add(-400 * 24 * time.Hour)
+	if _, err := st.UpsertQueueItem(ctx, domain.QueueItem{
+		RepoFullName:   "acme/app",
+		PRNumber:       1,
+		BaseBranch:     "main",
+		HeadBranch:     "feat/old",
+		HeadSHA:        "abc123",
+		State:          domain.StateMerged,
+		EnqueuedAt:     aged,
+		StateEnteredAt: aged,
+		CompletedAt:    aged,
+		UpdatedAt:      aged,
+	}); err != nil {
+		t.Fatalf("seed aged queue item: %v", err)
+	}
+
+	prunedItems, prunedBatches, err := hm.PruneTerminalQueueHistory(ctx, time.Now().UTC().Add(-30*24*time.Hour))
+	if err != nil || prunedItems != 1 || prunedBatches != 0 {
+		t.Fatalf("PruneTerminalQueueHistory = (%d, %d, %v), want (1, 0, nil)", prunedItems, prunedBatches, err)
+	}
+	assertPublishedTopics(t, sub, "PruneTerminalQueueHistory", []Topic{TopicAnalytics, TopicEvents, TopicOverview, TopicQueues})
+
+	prunedItems, prunedBatches, err = hm.PruneTerminalQueueHistory(ctx, time.Now().UTC().Add(-30*24*time.Hour))
+	if err != nil || prunedItems != 0 || prunedBatches != 0 {
+		t.Fatalf("expected no-op second prune, got items=%d batches=%d err=%v", prunedItems, prunedBatches, err)
+	}
+	assertNoPublish(t, sub, "PruneTerminalQueueHistory no-op")
+
+	if _, err := hm.EnforceDBSizeCap(ctx, 512<<20, time.Now().UTC().Add(-7*24*time.Hour)); err != nil {
+		t.Fatalf("EnforceDBSizeCap failed: %v", err)
+	}
+	assertNoPublish(t, sub, "EnforceDBSizeCap under cap")
+}
+
+func assertStubMaintenanceForwarding(ctx context.Context, t *testing.T, broker *Broker, sub *Subscriber) {
+	t.Helper()
+	mStub := &maintenanceStubStore{
+		sizeCapRes: store.DBSizeCapResult{PrunedAudits: 3},
+	}
+	mObs := ObserveStore(mStub, broker)
+	if err := mObs.(store.WALCheckpointer).CheckpointWAL(ctx); err != nil || !mStub.walCalled {
+		t.Fatalf("stub CheckpointWAL failed: called=%v err=%v", mStub.walCalled, err)
+	}
+	if err := mObs.(store.HistoryMaintainer).Optimize(ctx); err != nil || !mStub.optimizeCalled {
+		t.Fatalf("stub Optimize failed: called=%v err=%v", mStub.optimizeCalled, err)
+	}
+	if _, err := mObs.(store.HistoryMaintainer).EnforceDBSizeCap(ctx, 1024, time.Now().UTC()); err != nil {
+		t.Fatalf("stub EnforceDBSizeCap failed: %v", err)
+	}
+	assertPublishedTopics(t, sub, "EnforceDBSizeCap pruned", []Topic{TopicAnalytics, TopicEvents, TopicOverview, TopicQueues})
+}
+
+func assertPlainMaintenanceNoOps(ctx context.Context, t *testing.T, broker *Broker, sub *Subscriber) {
+	t.Helper()
+	plainObs := ObserveStore(&stubStore{}, broker)
+	if err := plainObs.(store.WALCheckpointer).CheckpointWAL(ctx); err != nil {
+		t.Fatalf("plain CheckpointWAL err = %v", err)
+	}
+	if items, batches, err := plainObs.(store.HistoryMaintainer).PruneTerminalQueueHistory(ctx, time.Now().UTC()); err != nil || items != 0 || batches != 0 {
+		t.Fatalf("plain PruneTerminalQueueHistory = (%d, %d, %v)", items, batches, err)
+	}
+	if res, err := plainObs.(store.HistoryMaintainer).EnforceDBSizeCap(ctx, 1024, time.Now().UTC()); err != nil || res != (store.DBSizeCapResult{}) {
+		t.Fatalf("plain EnforceDBSizeCap = (%+v, %v)", res, err)
+	}
+	if err := plainObs.(store.HistoryMaintainer).Optimize(ctx); err != nil {
+		t.Fatalf("plain Optimize err = %v", err)
+	}
+	assertNoPublish(t, sub, "plain optional no-ops")
 }

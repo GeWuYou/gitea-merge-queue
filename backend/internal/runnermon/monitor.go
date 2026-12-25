@@ -134,7 +134,11 @@ type Monitor struct {
 	refreshing  bool
 	baseCtx     context.Context
 
-	startOnce sync.Once
+	startOnce  sync.Once
+	bgMu       sync.Mutex
+	bgStopping bool
+	stopCancel context.CancelFunc
+	bgWG       sync.WaitGroup
 }
 
 // New constructs a runner topology Monitor.
@@ -168,18 +172,75 @@ func New(opts Options) *Monitor {
 	}
 }
 
-// Start runs the background periodic refresh loop until ctx is cancelled.
+func (m *Monitor) startBg(fn func()) bool {
+	m.bgMu.Lock()
+	if m.bgStopping {
+		m.bgMu.Unlock()
+		return false
+	}
+	m.bgWG.Add(1)
+	m.bgMu.Unlock()
+	go func() {
+		defer m.bgWG.Done()
+		fn()
+	}()
+	return true
+}
+
+// Start runs the background periodic refresh loop until ctx is cancelled or Close is called.
 func (m *Monitor) Start(ctx context.Context) {
 	if m == nil {
 		return
 	}
 	m.startOnce.Do(func() {
+		runCtx, cancel := context.WithCancel(ctx)
+		m.bgMu.Lock()
+		m.stopCancel = cancel
+		stopping := m.bgStopping
+		m.bgMu.Unlock()
+		if stopping {
+			cancel()
+			return
+		}
 		m.mu.Lock()
-		m.baseCtx = ctx
+		m.baseCtx = runCtx
 		m.mu.Unlock()
-		go m.triggerRefresh(ctx)
-		go m.loop(ctx)
+		m.startBg(func() { m.triggerRefresh(runCtx) })
+		m.startBg(func() { m.loop(runCtx) })
 	})
+}
+
+// Close stops background refresh scheduling and cancels any in-flight refresh loop.
+func (m *Monitor) Close() {
+	if m == nil {
+		return
+	}
+	m.bgMu.Lock()
+	m.bgStopping = true
+	cancel := m.stopCancel
+	m.bgMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// Wait stops the monitor and waits for all background refresh goroutines to exit until ctx expires.
+func (m *Monitor) Wait(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	m.Close()
+	done := make(chan struct{})
+	go func() {
+		m.bgWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (m *Monitor) loop(ctx context.Context) {
@@ -210,7 +271,7 @@ func (m *Monitor) Snapshot() Snapshot {
 	m.mu.RUnlock()
 
 	if stale && !refreshing && m.inspector != nil && ctx != nil && ctx.Err() == nil {
-		go m.triggerRefresh(ctx)
+		m.startBg(func() { m.triggerRefresh(ctx) })
 	}
 	return snap
 }

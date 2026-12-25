@@ -132,9 +132,16 @@ func normalizeResourceHost(scheme, rawHost string) string {
 	return host
 }
 
-// AllowOAuthRegisterRate checks per-IP sliding-window rate limit for RFC 7591 client registration.
+// AllowOAuthRegisterRate checks per-IP and global sliding-window rate limits for RFC 7591 client registration.
 func (s *Service) AllowOAuthRegisterRate(ip string) (bool, int) {
-	return s.oauthRegisterLimiter.Allow(ip, s.now())
+	now := s.now()
+	if ok, retry := s.oauthRegisterLimiter.Allow(ip, now); !ok {
+		return false, retry
+	}
+	if ok, retry := s.oauthRegisterGlobalLimiter.Allow("global", now); !ok {
+		return false, retry
+	}
+	return true, 0
 }
 
 // AllowOAuthTokenRate checks per-IP sliding-window rate limit for OAuth 2.1 token exchange/refresh.

@@ -11,6 +11,11 @@ services:
       - ./data:/data
       - ./config.yaml:/config/config.yaml:ro
     mem_limit: 512m
+    stop_grace_period: 30s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: "json-file"
       options:
@@ -41,6 +46,11 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./data:/data
     mem_limit: 64m
+    stop_grace_period: 30s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: "json-file"
       options:

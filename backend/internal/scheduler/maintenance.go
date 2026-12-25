@@ -43,7 +43,7 @@ func (e *Engine) maybeScheduleRetentionPrune(ctx context.Context, now time.Time)
 		return
 	}
 	webhookDays, auditDays, secAuditDays := e.resolveRetentionDays()
-	go e.runPeriodicMaintenance(ctx, now, webhookDays, auditDays, secAuditDays)
+	e.startBg(func() { e.runPeriodicMaintenance(ctx, now, webhookDays, auditDays, secAuditDays) })
 }
 
 func (e *Engine) runPeriodicMaintenance(ctx context.Context, runNow time.Time, whDays, audDays, secDays int) {

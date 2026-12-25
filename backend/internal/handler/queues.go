@@ -20,7 +20,8 @@ func (s *Server) ListQueues(ctx context.Context, _ generated.ListQueuesRequestOb
 	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
 		return nil, err
 	}
-	queues, err := s.computeLiveQueues(requestContext(ctx), "")
+	ctx = requestContext(ctx)
+	queues, err := s.computeLiveQueues(ctx, "")
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +73,7 @@ func (s *Server) GetRepoQueue(ctx context.Context, request generated.GetRepoQueu
 	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	fullName := request.Owner + "/" + request.Repo
 	items, err := s.store.ListOpenQueueItemsByRepo(ctx, fullName)
 	if err != nil {
@@ -95,6 +97,7 @@ func (s *Server) PauseRepo(ctx context.Context, request generated.PauseRepoReque
 	if err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	fullName := request.Owner + "/" + request.Repo
 	if err := s.policy.SetRepoPaused(ctx, fullName, true); err != nil {
 		return nil, err
@@ -118,6 +121,7 @@ func (s *Server) ResumeRepo(ctx context.Context, request generated.ResumeRepoReq
 	if err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	fullName := request.Owner + "/" + request.Repo
 	if err := s.policy.SetRepoPaused(ctx, fullName, false); err != nil {
 		return nil, err
@@ -141,6 +145,7 @@ func (s *Server) EjectQueueItem(ctx context.Context, request generated.EjectQueu
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	reason := ""
 	if request.Body != nil && request.Body.Reason != nil {
 		reason = *request.Body.Reason
@@ -156,6 +161,7 @@ func (s *Server) PromoteQueueItem(ctx context.Context, request generated.Promote
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	if err := s.engine.ManualPromote(ctx, request.Owner, request.Repo, request.Pr); err != nil {
 		return nil, err
 	}
@@ -167,6 +173,7 @@ func (s *Server) AbortRepoBatch(ctx context.Context, request generated.AbortRepo
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	if err := s.engine.ManualAbortBatch(ctx, request.Owner, request.Repo); err != nil {
 		return nil, err
 	}
@@ -178,6 +185,7 @@ func (s *Server) ListQueueHistory(ctx context.Context, request generated.ListQue
 	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	filter := store.HistoryFilter{Limit: 30}
 	if request.Params.Repo != nil {
 		filter.RepoFullName = *request.Params.Repo
@@ -265,6 +273,7 @@ func (s *Server) RetryQueueItem(ctx context.Context, request generated.RetryQueu
 	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	err := s.engine.ManualRetry(ctx, request.Owner, request.Repo, request.Pr)
 	if err != nil {
 		reqID := diagnostics.RequestID(ctx)
@@ -306,7 +315,8 @@ func (s *Server) RerunFailedQueueItem(ctx context.Context, request generated.Rer
 	if err != nil {
 		return nil, err
 	}
-	err = s.engine.ManualRerunFailed(requestContext(ctx), request.Owner, request.Repo, request.Pr)
+	ctx = requestContext(ctx)
+	err = s.engine.ManualRerunFailed(ctx, request.Owner, request.Repo, request.Pr)
 	if err != nil {
 		reqID := diagnostics.RequestID(ctx)
 		switch {

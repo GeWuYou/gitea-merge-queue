@@ -289,11 +289,11 @@ func (e *Engine) finishSerialMerge(ctx context.Context, owner, repo string, eff 
 	remaining, err := e.store.ListOpenQueueItemsByRepo(ctx, item.RepoFullName)
 	if err == nil && len(remaining) > 0 {
 		if !eff.DryRun && eff.CancelSupersededMainCI && mergeSHA != "" {
-			bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
-			go func() {
+			e.startBg(func() {
+				bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
 				defer cancel()
 				e.cancelSupersededMainCI(bgCtx, owner, repo, item.BaseBranch, mergeSHA, item.PRNumber, eff.SupersededMainWorkflow)
-			}()
+			})
 		}
 		e.NotifyRepo(owner, repo)
 	}

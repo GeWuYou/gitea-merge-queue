@@ -413,7 +413,7 @@ func (s *Service) snapshot(ctx context.Context, activeHeads int) Info {
 	cleanupOldArtifacts := s.cleanupOldArtifacts
 	s.mu.RUnlock()
 
-	executorVer := s.cachedOrProbeExecutorVersion(ctx)
+	execHealthy, executorVer, execErr := s.cachedOrProbeExecutorHealth(ctx)
 	op := s.ReadStatus()
 	info := Info{
 		CurrentVersion:            s.opts.Build.Version,
@@ -425,6 +425,7 @@ func (s *Service) snapshot(ctx context.Context, activeHeads int) Info {
 		ExecutorMode:              s.opts.ExecutorMode,
 		ExecutorVersion:           executorVer,
 		ExecutorUpdateRecommended: executorVer != "" && IsNewer(executorVer, s.opts.Build.Version),
+		ExecutorError:             execErr,
 		ActiveHeads:               activeHeads,
 		Operation:                 op,
 	}
@@ -443,6 +444,12 @@ func (s *Service) snapshot(ctx context.Context, activeHeads int) Info {
 		info.UpdateAvailable = IsNewer(s.opts.Build.Version, c.latestVersion)
 	}
 	executorReady := s.opts.ExecutorMode != "disabled" && strings.TrimSpace(s.opts.ExecutorURL) != ""
+	if s.opts.ExecutorMode == "sidecar" && !execHealthy {
+		executorReady = false
+		if info.CheckError == "" && execErr != "" {
+			info.CheckError = execErr
+		}
+	}
 	info.CanApply = executorReady && info.ManifestVerified && info.UpdateAvailable
 	return info
 }
