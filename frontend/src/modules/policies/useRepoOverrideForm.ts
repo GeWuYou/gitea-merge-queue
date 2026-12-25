@@ -31,6 +31,7 @@ export function useRepoOverrideForm() {
   const [cancelMain, setCancelMain] = useState<TriSelectValue>('inherit')
   const [cancelQueued, setCancelQueued] = useState<TriSelectValue>('inherit')
   const [batchEnabled, setBatchEnabled] = useState<TriSelectValue>('inherit')
+  const [preemptOnUrgent, setPreemptOnUrgent] = useState<TriSelectValue>('inherit')
   const [prStatusComment, setPRStatusComment] = useState<TriSelectValue>('inherit')
   const [prCommandsEnabled, setPRCommandsEnabled] = useState<TriSelectValue>('inherit')
   const [autoReadySkipFailedCI, setAutoReadySkipFailedCI] = useState<TriSelectValue>('inherit')
@@ -59,6 +60,7 @@ export function useRepoOverrideForm() {
     setCancelMain('inherit')
     setCancelQueued('inherit')
     setBatchEnabled('inherit')
+    setPreemptOnUrgent('inherit')
     setPRStatusComment('inherit')
     setPRCommandsEnabled('inherit')
     setAutoReadySkipFailedCI('inherit')
@@ -89,6 +91,7 @@ export function useRepoOverrideForm() {
     setCancelMain(triBoolToSelect(ov.cancel_superseded_main_ci))
     setCancelQueued(triBoolToSelect(ov.cancel_queued_pr_ci))
     setBatchEnabled(triBoolToSelect(ov.batch_enabled))
+    setPreemptOnUrgent(triBoolToSelect(ov.preempt_on_urgent))
     setPRStatusComment(triBoolToSelect(ov.pr_status_comment_enabled))
     setPRCommandsEnabled(triBoolToSelect(ov.pr_commands_enabled))
     setAutoReadySkipFailedCI(triBoolToSelect(ov.auto_ready_skip_failed_ci))
@@ -130,6 +133,7 @@ export function useRepoOverrideForm() {
         cancelMain,
         cancelQueued,
         batchEnabled,
+        preemptOnUrgent,
         prStatusComment,
         prCommandsEnabled,
         autoReadySkipFailedCI,
@@ -179,6 +183,8 @@ export function useRepoOverrideForm() {
     setCancelQueued,
     batchEnabled,
     setBatchEnabled,
+    preemptOnUrgent,
+    setPreemptOnUrgent,
     prStatusComment,
     setPRStatusComment,
     prCommandsEnabled,

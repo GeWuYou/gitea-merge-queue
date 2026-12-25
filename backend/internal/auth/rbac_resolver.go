@@ -205,6 +205,16 @@ func (s *Service) resolveActorFromUserWithCap(
 	authMethod, familyID, sessionKind, roleCap string,
 	scopes []string,
 ) Actor {
+	return s.resolveActorFromUserWithScope(ctx, u, authMethod, familyID, sessionKind, roleCap, scopes, nil)
+}
+
+func (s *Service) resolveActorFromUserWithScope(
+	ctx context.Context,
+	u domain.User,
+	authMethod, familyID, sessionKind, roleCap string,
+	scopes []string,
+	allowedRepos []string,
+) Actor {
 	cache := s.loadRoleCache(ctx)
 	normUser := domain.NormalizeRoleSlug(u.Role)
 	userRole := Role(normUser)
@@ -222,6 +232,11 @@ func (s *Service) resolveActorFromUserWithCap(
 		}
 	}
 	caps = intersectCapabilities(caps, scopes)
+	var reposCopy []string
+	if len(allowedRepos) > 0 {
+		reposCopy = make([]string, len(allowedRepos))
+		copy(reposCopy, allowedRepos)
+	}
 	return Actor{
 		UserID:          u.ID,
 		Username:        u.Username,
@@ -233,5 +248,6 @@ func (s *Service) resolveActorFromUserWithCap(
 		SessionKind:     sessionKind,
 		Scopes:          caps,
 		Capabilities:    caps,
+		AllowedRepos:    reposCopy,
 	}
 }

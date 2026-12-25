@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { FolderGit2, X } from 'lucide-react'
-import type { RepoAnalytics } from '@/api/client'
+import type { RepoAnalytics, RepoHealthScore } from '@/api/client'
 import { AppDataTable, AppTableColumnSettings, useTableColumnSettings, type DataTableColumn } from '@/components/data'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,18 @@ import { EmptyState } from '@/components/ui/controls'
 import { cn, formatDuration, formatNumber, formatPercent } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+
+function healthBadgeVariant(grade: RepoHealthScore['grade']): 'success' | 'warning' | 'danger' {
+  if (grade === 'A' || grade === 'B') return 'success'
+  if (grade === 'C') return 'warning'
+  return 'danger'
+}
+
+function formatHealthTooltip(health: RepoHealthScore, perfectLabel: string): string {
+  const deductions = health.factors.filter((f) => f.delta < 0).slice(0, 3)
+  if (deductions.length === 0) return perfectLabel
+  return deductions.map((f) => `${f.summary} (${f.delta})`).join(' · ')
+}
 
 interface RepoImpactCardProps {
   repos: RepoAnalytics[]
@@ -52,6 +64,28 @@ export function RepoImpactCard({ repos, selectedRepo, onSelectRepo, isLoading }:
             </div>
           </div>
         ),
+      },
+      {
+        key: 'health',
+        label: t.dashboard.repoColHealth,
+        align: 'center',
+        cellClassName: 'whitespace-nowrap',
+        render: (r) => {
+          if (!r.health_score) {
+            return <span className="text-xs text-[var(--app-fg-faint)]">—</span>
+          }
+          const tip = formatHealthTooltip(r.health_score, t.dashboard.repoHealthPerfect)
+          return (
+            <Badge
+              variant={healthBadgeVariant(r.health_score.grade)}
+              className="font-mono tabular-nums text-[11px]"
+              title={tip}
+              data-testid="repo-health-badge"
+            >
+              {r.health_score.grade} · {r.health_score.score}
+            </Badge>
+          )
+        },
       },
       {
         key: 'merged',
@@ -181,6 +215,15 @@ export function RepoImpactCard({ repos, selectedRepo, onSelectRepo, isLoading }:
                   {r.repo_full_name}
                 </span>
                 <div className="flex items-center flex-wrap justify-end gap-1 shrink-0">
+                  {r.health_score && (
+                    <Badge
+                      variant={healthBadgeVariant(r.health_score.grade)}
+                      className="font-mono tabular-nums text-[10px] px-1.5 py-0"
+                      title={formatHealthTooltip(r.health_score, t.dashboard.repoHealthPerfect)}
+                    >
+                      {r.health_score.grade} · {r.health_score.score}
+                    </Badge>
+                  )}
                   <Badge
                     variant={r.enrollment_mode === 'auto_ready' ? 'info' : 'neutral'}
                     className="text-[10px] px-1.5 py-0"

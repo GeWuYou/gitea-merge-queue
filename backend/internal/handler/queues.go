@@ -70,11 +70,11 @@ func (s *Server) computeLiveQueues(ctx context.Context, repoFilter string) ([]ge
 
 // GetRepoQueue returns the active merge queue view for a single repository.
 func (s *Server) GetRepoQueue(ctx context.Context, request generated.GetRepoQueueRequestObject) (generated.GetRepoQueueResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
+	fullName := request.Owner + "/" + request.Repo
+	if _, err := s.authorizeRepo(ctx, auth.CapQueuesRead, fullName); err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
-	fullName := request.Owner + "/" + request.Repo
 	items, err := s.store.ListOpenQueueItemsByRepo(ctx, fullName)
 	if err != nil {
 		return nil, err
@@ -84,7 +84,7 @@ func (s *Server) GetRepoQueue(ctx context.Context, request generated.GetRepoQueu
 
 // ReconcileRepo triggers an immediate reconciliation pass for a repository queue.
 func (s *Server) ReconcileRepo(ctx context.Context, request generated.ReconcileRepoRequestObject) (generated.ReconcileRepoResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+	if _, err := s.authorizeRepo(ctx, auth.CapQueuesOperate, request.Owner+"/"+request.Repo); err != nil {
 		return nil, err
 	}
 	s.engine.NotifyRepo(request.Owner, request.Repo)
@@ -93,12 +93,12 @@ func (s *Server) ReconcileRepo(ctx context.Context, request generated.ReconcileR
 
 // PauseRepo pauses merge queue execution for a repository.
 func (s *Server) PauseRepo(ctx context.Context, request generated.PauseRepoRequestObject) (generated.PauseRepoResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapQueuesOperate)
+	fullName := request.Owner + "/" + request.Repo
+	actor, err := s.authorizeRepo(ctx, auth.CapQueuesOperate, fullName)
 	if err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
-	fullName := request.Owner + "/" + request.Repo
 	if err := s.policy.SetRepoPaused(ctx, fullName, true); err != nil {
 		return nil, err
 	}
@@ -123,12 +123,12 @@ func (s *Server) PauseRepo(ctx context.Context, request generated.PauseRepoReque
 
 // ResumeRepo resumes merge queue execution for a repository.
 func (s *Server) ResumeRepo(ctx context.Context, request generated.ResumeRepoRequestObject) (generated.ResumeRepoResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapQueuesOperate)
+	fullName := request.Owner + "/" + request.Repo
+	actor, err := s.authorizeRepo(ctx, auth.CapQueuesOperate, fullName)
 	if err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
-	fullName := request.Owner + "/" + request.Repo
 	if err := s.policy.SetRepoPaused(ctx, fullName, false); err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (s *Server) ResumeRepo(ctx context.Context, request generated.ResumeRepoReq
 
 // EjectQueueItem removes a pull request from a repository queue with an optional reason.
 func (s *Server) EjectQueueItem(ctx context.Context, request generated.EjectQueueItemRequestObject) (generated.EjectQueueItemResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+	if _, err := s.authorizeRepo(ctx, auth.CapQueuesOperate, request.Owner+"/"+request.Repo); err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
@@ -164,7 +164,7 @@ func (s *Server) EjectQueueItem(ctx context.Context, request generated.EjectQueu
 
 // PromoteQueueItem moves a queued pull request to the front of its repository queue.
 func (s *Server) PromoteQueueItem(ctx context.Context, request generated.PromoteQueueItemRequestObject) (generated.PromoteQueueItemResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+	if _, err := s.authorizeRepo(ctx, auth.CapQueuesOperate, request.Owner+"/"+request.Repo); err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
@@ -176,7 +176,7 @@ func (s *Server) PromoteQueueItem(ctx context.Context, request generated.Promote
 
 // AbortRepoBatch aborts an active speculative batch for a repository.
 func (s *Server) AbortRepoBatch(ctx context.Context, request generated.AbortRepoBatchRequestObject) (generated.AbortRepoBatchResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+	if _, err := s.authorizeRepo(ctx, auth.CapQueuesOperate, request.Owner+"/"+request.Repo); err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
@@ -276,7 +276,7 @@ func (s *Server) ReconcileAllRepos(ctx context.Context, _ generated.ReconcileAll
 
 // RetryQueueItem retries or re-enqueues a pull request in a repository queue.
 func (s *Server) RetryQueueItem(ctx context.Context, request generated.RetryQueueItemRequestObject) (generated.RetryQueueItemResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesOperate); err != nil {
+	if _, err := s.authorizeRepo(ctx, auth.CapQueuesOperate, request.Owner+"/"+request.Repo); err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
@@ -317,7 +317,8 @@ func (s *Server) RetryQueueItem(ctx context.Context, request generated.RetryQueu
 
 // RerunFailedQueueItem triggers a rerun of failed CI Actions jobs for an active queue item or its active batch.
 func (s *Server) RerunFailedQueueItem(ctx context.Context, request generated.RerunFailedQueueItemRequestObject) (generated.RerunFailedQueueItemResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapQueuesOperate)
+	fullName := request.Owner + "/" + request.Repo
+	actor, err := s.authorizeRepo(ctx, auth.CapQueuesOperate, fullName)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +352,6 @@ func (s *Server) RerunFailedQueueItem(ctx context.Context, request generated.Rer
 			return nil, err
 		}
 	}
-	fullName := request.Owner + "/" + request.Repo
 	prStr := strconv.Itoa(request.Pr)
 	s.recordSecurityAudit(ctx, actor, domain.SecurityAuditLog{
 		Category:      domain.AuditCategoryRepo,
@@ -382,32 +382,7 @@ func (s *Server) buildRepoQueueView(ctx context.Context, fullName string, items 
 	if batches, bErr := s.store.ListActiveBatchesByRepo(ctx, fullName); bErr == nil && len(batches) > 0 {
 		activeBatches = make([]generated.ActiveBatchView, 0, len(batches))
 		for _, b := range batches {
-			members := append([]int(nil), b.MemberPRs...)
-			if members == nil {
-				members = []int{}
-			}
-			view := generated.ActiveBatchView{
-				ID:                  b.ID,
-				RepoFullName:        b.RepoFullName,
-				BaseBranch:          b.BaseBranch,
-				BaseSha:             strPtrOrNil(b.BaseSHA),
-				ParentBatchID:       strPtrOrNil(b.ParentBatchID),
-				TrainPosition:       intPtr(b.TrainPosition),
-				BatchBranch:         b.BatchBranch,
-				BatchPrNumber:       b.BatchPRNumber,
-				BatchPrURL:          strPtrOrNil(s.rewritePublicURL(b.BatchPRURL)),
-				BatchHeadSha:        b.BatchHeadSHA,
-				State:               generated.ActiveBatchViewState(b.State),
-				MemberPrs:           members,
-				LastCiSummary:       strPtrOrNil(b.LastCISummary),
-				LastCiSummaryKey:    strPtrOrNil(b.LastCISummaryKey),
-				LastCiSummaryParams: localizedParamsPtr(b.LastCISummaryParams),
-				LastCiURL:           strPtrOrNil(s.rewritePublicURL(b.LastCIURL)),
-				CiTimeoutMin:        intPtr(eff.CITimeoutMin),
-				CreatedAt:           b.CreatedAt,
-				StateEnteredAt:      b.StateEnteredAt,
-			}
-			activeBatches = append(activeBatches, view)
+			activeBatches = append(activeBatches, s.toActiveBatchViewDTO(b, eff.CITimeoutMin))
 		}
 		head := activeBatches[0]
 		activeBatch = &head

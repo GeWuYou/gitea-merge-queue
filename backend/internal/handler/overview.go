@@ -17,15 +17,23 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 		return nil, err
 	}
 	ctx = requestContext(ctx)
+	ov, err := s.computeOverview(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return generated.GetOverview200JSONResponse(ov), nil
+}
+
+func (s *Server) computeOverview(ctx context.Context) (generated.OverviewResponse, error) {
 	gp := s.policy.Global()
 	pools := s.policy.Pools()
 	openItems, err := s.store.ListOpenQueueItems(ctx)
 	if err != nil {
-		return nil, err
+		return generated.OverviewResponse{}, err
 	}
 	activeBatches, err := s.store.ListActiveBatches(ctx)
 	if err != nil {
-		return nil, err
+		return generated.OverviewResponse{}, err
 	}
 	resolvePool := func(repo string) *domain.RunnerPool { return policy.ResolveRunnerPool(pools, repo) }
 	since := time.Now().UTC().Add(-24 * time.Hour)
@@ -74,7 +82,7 @@ func (s *Server) GetOverview(ctx context.Context, _ generated.GetOverviewRequest
 	if u, ok := s.engine.BotUser(); ok {
 		botLogin = u.Login
 	}
-	return generated.GetOverview200JSONResponse{
+	return generated.OverviewResponse{
 		Version:            s.version,
 		BotLogin:           botLogin,
 		ForgeType:          s.forgeType,

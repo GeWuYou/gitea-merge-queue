@@ -23,21 +23,21 @@ type linkRepoOptions struct {
 
 // LinkRepo associates a forge repository with MergeRail and applies optional collaborator, pool, and label setup.
 func (s *Server) LinkRepo(ctx context.Context, request generated.LinkRepoRequestObject) (generated.LinkRepoResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapReposWrite)
+	owner := strings.TrimSpace(request.Owner)
+	repoName := strings.TrimSpace(request.Repo)
+	fullName := owner + "/" + repoName
+	actor, err := s.authorizeRepo(ctx, auth.CapReposWrite, fullName)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.authorize(ctx, auth.CapPoliciesWrite); err != nil {
+	if _, err := s.authorizeRepo(ctx, auth.CapPoliciesWrite, fullName); err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
 
-	owner := strings.TrimSpace(request.Owner)
-	repoName := strings.TrimSpace(request.Repo)
 	if owner == "" || repoName == "" || strings.ContainsAny(owner+repoName, " \t\r\n") {
 		return nil, fmt.Errorf("%w: invalid owner/repo", domain.ErrInvalidPolicy)
 	}
-	fullName := owner + "/" + repoName
 
 	opts, err := parseLinkRepoOptions(request.Body)
 	if err != nil {
@@ -262,21 +262,21 @@ func (s *Server) applyLinkedRepoSideEffects(
 
 // UnlinkRepo disconnects a repository from MergeRail management without deleting historical records.
 func (s *Server) UnlinkRepo(ctx context.Context, request generated.UnlinkRepoRequestObject) (generated.UnlinkRepoResponseObject, error) {
-	actor, err := s.authorize(ctx, auth.CapReposWrite)
+	owner := strings.TrimSpace(request.Owner)
+	repoName := strings.TrimSpace(request.Repo)
+	fullName := owner + "/" + repoName
+	actor, err := s.authorizeRepo(ctx, auth.CapReposWrite, fullName)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.authorize(ctx, auth.CapPoliciesWrite); err != nil {
+	if _, err := s.authorizeRepo(ctx, auth.CapPoliciesWrite, fullName); err != nil {
 		return nil, err
 	}
 	ctx = requestContext(ctx)
 
-	owner := strings.TrimSpace(request.Owner)
-	repoName := strings.TrimSpace(request.Repo)
 	if owner == "" || repoName == "" {
 		return nil, fmt.Errorf("%w: invalid owner/repo", domain.ErrInvalidPolicy)
 	}
-	fullName := owner + "/" + repoName
 
 	if err := s.updateGlobalPolicyWithRetry(ctx, func(gp *domain.GlobalPolicy) bool {
 		return denyRepoInGlobalPolicy(gp, fullName)

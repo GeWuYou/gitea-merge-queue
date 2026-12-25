@@ -3,11 +3,13 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.admin_token_login': 'Signed in via MERGERAIL_ADMIN_TOKEN (dual-token session issued)',
   'audit_summary.api_token_created': 'Created service API token "{name}" ({prefix}..., role={role})',
   'audit_summary.api_token_revoked': 'Revoked service API token {id}',
+  'audit_summary.api_token_rotated': 'Rotated service API token "{name}" ({old_prefix}... -> {new_prefix}...)',
   'audit_summary.batch_prereqs_enabled': 'Enabled batch-mode merge prerequisites for {repo}',
   'audit_summary.cli_approved':
     'Approved CLI session for "{client}" (mode={mode}, role={role}, ttl={ttl_days}d, scopes={scopes})',
   'audit_summary.cli_denied': 'Denied CLI authorization request {id} for "{client}"',
   'audit_summary.cli_exchanged': 'Issued CLI session {family} for "{client}" (mode={mode}, role={role}, ip={ip})',
+  'audit_summary.diagnostics_bundle_created': 'Generated redacted diagnostic bundle (window={window}, repo={repo})',
   'audit_summary.global_policy_updated':
     'Updated global policy to v{version} (enabled={enabled}, dry_run={dry_run}, batch={batch})',
   'audit_summary.login_failed': 'Sign-in failed (method={method}, reason={reason})',
@@ -54,6 +56,7 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.token_replay_revoked': 'Revoked {kind} session family {family} after refresh token replay from {ip}',
   'audit_summary.user_created': 'Created user {username} with role={role}',
   'audit_summary.user_deleted': 'Deleted user {username} (role={role})',
+  'audit_summary.webhook_delivery_replayed': 'Replayed inbound webhook delivery #{id} ({event}, {repo})',
 
   // CI evaluation & observation summaries (ci.*)
   'ci.actions_run_concluded': 'Actions run #{run} ({path}) concluded with {conclusion}',
@@ -105,6 +108,7 @@ export const RUNTIME_MESSAGES_EN = {
   'event_msg.batch_member_deferred':
     'Deferred PR #{pr} from {ref} due to conflict with unmerged predecessor ({reason})',
   'event_msg.batch_merged': 'Merged {ref} ({prs}) via fast-forward-only (sha={sha})',
+  'event_msg.batch_preempted': 'Preempted {ref} for urgent PR #{pr}',
   'event_msg.batch_timeout_retry':
     'Candidate {ref} ({prs}) CI timed out ({reason}); requeuing for retry without bisecting',
   'event_msg.behind_base': 'PR is behind {base} ({sha}); updating branch',

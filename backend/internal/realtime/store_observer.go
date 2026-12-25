@@ -427,3 +427,58 @@ func (s *observedStore) StorageStats(ctx context.Context) (store.StorageStats, e
 	}
 	return store.StorageStats{}, nil
 }
+
+func (s *observedStore) FindAPITokenByID(ctx context.Context, id string) (*domain.APIToken, error) {
+	if f, ok := s.Store.(interface {
+		FindAPITokenByID(context.Context, string) (*domain.APIToken, error)
+	}); ok {
+		return f.FindAPITokenByID(ctx, id)
+	}
+	return nil, nil
+}
+
+func (s *observedStore) ListWebhookDeliveries(ctx context.Context, filter domain.WebhookDeliveryFilter) ([]domain.WebhookDelivery, int, error) {
+	if f, ok := s.Store.(interface {
+		ListWebhookDeliveries(context.Context, domain.WebhookDeliveryFilter) ([]domain.WebhookDelivery, int, error)
+	}); ok {
+		return f.ListWebhookDeliveries(ctx, filter)
+	}
+	return []domain.WebhookDelivery{}, 0, nil
+}
+
+func (s *observedStore) GetWebhookDelivery(ctx context.Context, id int64) (*domain.WebhookDelivery, error) {
+	if f, ok := s.Store.(interface {
+		GetWebhookDelivery(context.Context, int64) (*domain.WebhookDelivery, error)
+	}); ok {
+		return f.GetWebhookDelivery(ctx, id)
+	}
+	return nil, nil
+}
+
+func (s *observedStore) MarkWebhookDeliveryReplayed(ctx context.Context, id int64, actor string, at time.Time) error {
+	if f, ok := s.Store.(interface {
+		MarkWebhookDeliveryReplayed(context.Context, int64, string, time.Time) error
+	}); ok {
+		err := f.MarkWebhookDeliveryReplayed(ctx, id, actor, at)
+		if err == nil {
+			s.broker.Publish(TopicOverview, TopicAnalytics, TopicRepos)
+		}
+		return err
+	}
+	return domain.ErrNotFound
+}
+
+func (s *observedStore) ApproveCLIAuthRequestWithRepos(
+	ctx context.Context, id, userID, role string, scopes, allowedRepos []string, expiresInDays int, authCodeHash string, authCodeExpiresAt time.Time,
+) (domain.CLIAuthRequest, error) {
+	if f, ok := s.Store.(interface {
+		ApproveCLIAuthRequestWithRepos(context.Context, string, string, string, []string, []string, int, string, time.Time) (domain.CLIAuthRequest, error)
+	}); ok {
+		out, err := f.ApproveCLIAuthRequestWithRepos(ctx, id, userID, role, scopes, allowedRepos, expiresInDays, authCodeHash, authCodeExpiresAt)
+		if err == nil {
+			s.broker.Publish(TopicAccess)
+		}
+		return out, err
+	}
+	return s.ApproveCLIAuthRequest(ctx, id, userID, role, scopes, expiresInDays, authCodeHash, authCodeExpiresAt)
+}

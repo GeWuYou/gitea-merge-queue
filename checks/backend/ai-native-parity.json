@@ -17,6 +17,10 @@
       "cli": "tokens create",
       "mcp": "mq_create_token"
     },
+    "createDiagnosticsBundle": {
+      "cli": "diagnose bundle",
+      "mcp": "mq_create_diagnostics_bundle"
+    },
     "createNotificationChannel": {
       "cli": "notify channels create",
       "mcp": "mq_create_notify_channel"
@@ -73,6 +77,10 @@
       "cli": "diagnose",
       "mcp": "mq_diagnose"
     },
+    "getFlakyJobs": {
+      "cli": "analytics flaky-jobs",
+      "mcp": "mq_get_flaky_jobs"
+    },
     "getGlobalPolicy": {
       "cli": "policy get",
       "mcp": "mq_get_policy"
@@ -112,6 +120,10 @@
     "getUser": {
       "cli": "users get",
       "mcp": "mq_get_user"
+    },
+    "getWebhookDelivery": {
+      "cli": "webhooks get",
+      "mcp": "mq_get_webhook_delivery"
     },
     "linkRepo": {
       "cli": "repos link",
@@ -181,9 +193,17 @@
       "cli": "audit list",
       "mcp": "mq_list_audit_logs"
     },
+    "listSystemBackups": {
+      "cli": "system backups",
+      "mcp": "mq_list_system_backups"
+    },
     "listUsers": {
       "cli": "users list",
       "mcp": "mq_list_users"
+    },
+    "listWebhookDeliveries": {
+      "cli": "webhooks list",
+      "mcp": "mq_list_webhook_deliveries"
     },
     "pauseRepo": {
       "cli": "queues pause",
@@ -213,6 +233,10 @@
       "cli": "passkeys rename",
       "mcp": "mq_rename_passkey"
     },
+    "replayWebhookDelivery": {
+      "cli": "webhooks replay",
+      "mcp": "mq_replay_webhook_delivery"
+    },
     "rerunFailedQueueItem": {
       "cli": "queues rerun-failed",
       "mcp": "mq_operate_queue"
@@ -233,6 +257,10 @@
       "cli": "sessions revoke",
       "mcp": "mq_revoke_session"
     },
+    "rotateAPIToken": {
+      "cli": "tokens rotate",
+      "mcp": "mq_rotate_api_token"
+    },
     "sendTestNotification": {
       "cli": "settings notify-test",
       "mcp": "mq_test_notify"
@@ -240,6 +268,10 @@
     "setRolePermissions": {
       "cli": "roles set-permissions",
       "mcp": "mq_set_role_permissions"
+    },
+    "simulatePolicy": {
+      "cli": "policy simulate",
+      "mcp": "mq_simulate_policy"
     },
     "syncRepoLabels": {
       "cli": "repos sync-labels",

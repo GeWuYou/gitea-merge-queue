@@ -175,6 +175,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/tokens/{id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate an active service API token, minting a new secret and revoking the old token */
+        post: operations["rotateAPIToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/passkeys/login/begin": {
         parameters: {
             query?: never;
@@ -556,6 +573,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/flaky-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Aggregated flaky CI job leaderboard with suggested retry glob patterns */
+        get: operations["getFlakyJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/queues": {
         parameters: {
             query?: never;
@@ -848,6 +882,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/policies/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read-only dry-run simulation of effective 4-layer policy, PR eligibility, dependency cycles, and batch grouping */
+        post: operations["simulatePolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/naming/catalog": {
         parameters: {
             query?: never;
@@ -927,6 +978,74 @@ export interface paths {
         get: operations["getDiagnosticBrief"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/diagnostics/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate a redacted JSON diagnostic bundle for offline triage and support */
+        post: operations["createDiagnosticsBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent inbound Forge webhook deliveries for dead-letter inspection */
+        get: operations["listWebhookDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/deliveries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect one recorded inbound webhook delivery including redacted payload */
+        get: operations["getWebhookDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/deliveries/{id}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replay a stored inbound webhook delivery payload (operator only) */
+        post: operations["replayWebhookDelivery"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1167,6 +1286,23 @@ export interface paths {
         put?: never;
         /** Create a timestamped WAL-consistent SQLite backup in the managed backups directory (admin only) */
         post: operations["createSystemBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List SQLite backups stored in the managed backups directory with optional integrity checks (admin only) */
+        get: operations["listSystemBackups"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1542,6 +1678,7 @@ export interface components {
             username: string;
             role: components["schemas"]["UserRole"];
             scopes: string[];
+            allowed_repos?: string[];
             token_prefix: string;
             /** Format: date-time */
             last_used_at?: string;
@@ -1559,6 +1696,7 @@ export interface components {
             name: string;
             role: components["schemas"]["UserRole"];
             scopes?: string[];
+            allowed_repos?: string[];
             expires_in_days?: number;
         };
         CreateAPITokenResponse: {
@@ -1719,6 +1857,11 @@ export interface components {
             base_sha?: string;
             parent_batch_id?: components["schemas"]["ResourceID"];
             train_position?: number;
+            /** @enum {string} */
+            candidate_kind?: "batch" | "train" | "single" | "bisect" | "priority" | "rollback";
+            bisect_parent_id?: components["schemas"]["ResourceID"];
+            bisect_side?: string;
+            bisect_depth?: number;
             batch_branch: string;
             batch_pr_number: number;
             batch_pr_url?: string;
@@ -1789,8 +1932,14 @@ export interface components {
             automation_rate?: number | null;
             avg_lead_time_sec?: number | null;
             p50_lead_time_sec?: number | null;
+            p95_lead_time_sec?: number | null;
             avg_wait_time_sec?: number | null;
+            p50_wait_time_sec?: number | null;
+            p95_wait_time_sec?: number | null;
             avg_ci_time_sec?: number | null;
+            p50_ci_time_sec?: number | null;
+            p95_ci_time_sec?: number | null;
+            oldest_queued_age_sec?: number | null;
             batches_created?: number;
             batches_merged?: number;
             batches_fallback?: number;
@@ -1828,6 +1977,7 @@ export interface components {
             cancelled_main_ci: number;
             success_rate?: number | null;
             avg_lead_time_sec?: number | null;
+            health_score?: components["schemas"]["RepoHealthScore"];
         };
         EjectionReasonStat: {
             category: components["schemas"]["EjectCategory"];
@@ -1909,6 +2059,7 @@ export interface components {
             pr_commands_enabled?: boolean;
             require_approvals_before_enqueue?: boolean;
             auto_ready_skip_failed_ci?: boolean;
+            preempt_on_urgent?: boolean;
             freeze_windows?: components["schemas"]["FreezeWindow"][];
             superseded_main_workflows: string[];
             batch_enabled?: boolean;
@@ -1968,6 +2119,7 @@ export interface components {
             pr_commands_enabled?: boolean | null;
             require_approvals_before_enqueue?: boolean | null;
             auto_ready_skip_failed_ci?: boolean | null;
+            preempt_on_urgent?: boolean | null;
             freeze_windows?: components["schemas"]["FreezeWindow"][];
             author_priority_weights?: {
                 [key: string]: number;
@@ -2573,6 +2725,156 @@ export interface components {
             deliveries: components["schemas"]["NotificationDelivery"][];
             total: number;
         };
+        RepoHealthFactor: {
+            code: string;
+            delta: number;
+            summary: string;
+        };
+        RepoHealthScore: {
+            score: number;
+            /** @enum {string} */
+            grade: "A" | "B" | "C" | "D" | "F";
+            factors: components["schemas"]["RepoHealthFactor"][];
+        };
+        FlakyJobStat: {
+            job_name: string;
+            repo_full_name: string;
+            retry_count: number;
+            failed_count: number;
+            suggested_glob: string;
+            /** Format: date-time */
+            last_seen_at: string;
+        };
+        FlakyJobsResponse: {
+            window: string;
+            repo?: string;
+            /** Format: date-time */
+            generated_at: string;
+            jobs: components["schemas"]["FlakyJobStat"][];
+        };
+        PolicyFieldProvenance: {
+            field: string;
+            value?: unknown;
+            /** @enum {string} */
+            source: "default" | "global" | "repo_file" | "repo_override" | "draft";
+        };
+        PolicySimulationPR: {
+            pr_number: number;
+            title: string;
+            author: string;
+            base_branch: string;
+            eligible: boolean;
+            reason?: string;
+            priority_weight: number;
+            priority_label?: string;
+            depends_on?: number[];
+            cycle_detected?: boolean;
+            urgent?: boolean;
+        };
+        PolicySimulationBatch: {
+            base_branch: string;
+            /** @enum {string} */
+            candidate_kind: "batch" | "train" | "single" | "bisect" | "priority" | "rollback";
+            member_prs: number[];
+        };
+        PolicySimulateRequest: {
+            repo: string;
+            base_branch?: string;
+            draft_override?: components["schemas"]["RepoOverride"];
+        };
+        PolicySimulationResponse: {
+            repo_full_name: string;
+            base_branch: string;
+            effective_policy: components["schemas"]["GlobalPolicy"];
+            provenance: components["schemas"]["PolicyFieldProvenance"][];
+            open_prs_evaluated: number;
+            eligible_prs: components["schemas"]["PolicySimulationPR"][];
+            rejected_prs: components["schemas"]["PolicySimulationPR"][];
+            batch_preview: components["schemas"]["PolicySimulationBatch"][];
+            freeze_active: boolean;
+            freeze_window_name?: string;
+        };
+        WebhookDeliverySummary: {
+            /** Format: int64 */
+            id: number;
+            delivery_id?: string;
+            event: string;
+            event_type?: string;
+            action?: string;
+            repo_full_name?: string;
+            outcome: string;
+            http_status?: number;
+            /** Format: int64 */
+            duration_ms?: number;
+            message: string;
+            has_payload?: boolean;
+            /** Format: date-time */
+            replayed_at?: string;
+            replayed_by?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        WebhookDeliveryDetail: {
+            /** Format: int64 */
+            id: number;
+            delivery_id?: string;
+            event: string;
+            event_type?: string;
+            action?: string;
+            repo_full_name?: string;
+            outcome: string;
+            http_status?: number;
+            /** Format: int64 */
+            duration_ms?: number;
+            message: string;
+            payload_json?: string;
+            /** Format: date-time */
+            replayed_at?: string;
+            replayed_by?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        WebhookDeliveryListResponse: {
+            deliveries: components["schemas"]["WebhookDeliverySummary"][];
+            total: number;
+        };
+        SystemBackupItem: {
+            name: string;
+            /** @enum {string} */
+            kind: "manual" | "pre_update" | "pre_restore" | "other";
+            /** Format: int64 */
+            size_bytes: number;
+            /** Format: date-time */
+            modified_at: string;
+            /** Format: int64 */
+            age_sec: number;
+            /** @enum {string} */
+            quick_check: "ok" | "failed" | "skipped";
+            check_detail?: string;
+        };
+        SystemBackupListResponse: {
+            backup_dir: string;
+            backups: components["schemas"]["SystemBackupItem"][];
+        };
+        DiagnosticsBundleRequest: {
+            /** @enum {string} */
+            window?: "24h" | "7d" | "30d" | "all";
+            repo?: string;
+        };
+        DiagnosticsBundleResponse: {
+            /** Format: date-time */
+            generated_at: string;
+            version: string;
+            window: string;
+            repo?: string;
+            redacted: boolean;
+            overview: components["schemas"]["OverviewResponse"];
+            diagnostic_brief: components["schemas"]["DiagnosticBriefResponse"];
+            analytics: components["schemas"]["AnalyticsResponse"];
+            flaky_jobs: components["schemas"]["FlakyJobsResponse"];
+            runners: components["schemas"]["RunnerTopologyResponse"];
+            recent_events: components["schemas"]["AuditEvent"][];
+        };
     };
     responses: never;
     parameters: {
@@ -2859,6 +3161,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+        };
+    };
+    rotateAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rotated API token (new plaintext secret shown once) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateAPITokenResponse"];
+                };
+            };
+            /** @description Interactive web session or token management permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description API token not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description API token is already revoked or expired */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -3820,6 +4171,30 @@ export interface operations {
             };
         };
     };
+    getFlakyJobs: {
+        parameters: {
+            query?: {
+                window?: "24h" | "7d" | "30d" | "all";
+                repo?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Flaky CI job leaderboard */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlakyJobsResponse"];
+                };
+            };
+        };
+    };
     listQueues: {
         parameters: {
             query?: never;
@@ -4367,6 +4742,48 @@ export interface operations {
             };
         };
     };
+    simulatePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicySimulateRequest"];
+            };
+        };
+        responses: {
+            /** @description Read-only policy simulation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicySimulationResponse"];
+                };
+            };
+            /** @description Invalid simulation request or draft override */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Insufficient permission or repository outside credential scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getNamingCatalog: {
         parameters: {
             query?: {
@@ -4516,6 +4933,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiagnosticBriefResponse"];
+                };
+            };
+        };
+    };
+    createDiagnosticsBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DiagnosticsBundleRequest"];
+            };
+        };
+        responses: {
+            /** @description Redacted diagnostic bundle snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticsBundleResponse"];
+                };
+            };
+            /** @description Insufficient permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listWebhookDeliveries: {
+        parameters: {
+            query?: {
+                repo?: string;
+                event?: string;
+                outcome?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated inbound webhook deliveries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDeliveryListResponse"];
+                };
+            };
+        };
+    };
+    getWebhookDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded inbound webhook delivery detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDeliveryDetail"];
+                };
+            };
+            /** @description Repository outside credential scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Webhook delivery not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replayWebhookDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhook delivery replayed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Stored payload missing, truncated, or invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Queue operator capability or repository access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Webhook delivery not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -4983,6 +5548,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemBackupResponse"];
+                };
+            };
+            /** @description Administrator capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listSystemBackups: {
+        parameters: {
+            query?: {
+                verify?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Managed SQLite backups list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemBackupListResponse"];
                 };
             };
             /** @description Administrator capability required */

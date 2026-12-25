@@ -167,6 +167,10 @@ func dispatchCommand(ctx context.Context, opts globalOpts, cmd string, subArgs [
 		return runPasskeys(ctx, opts, subArgs, stdout, stderr)
 	case "settings":
 		return runSettings(ctx, opts, subArgs, stdout, stderr)
+	case "system":
+		return runSystem(ctx, opts, subArgs, stdout, stderr)
+	case "webhooks":
+		return runWebhooks(ctx, opts, subArgs, stdout, stderr)
 	case "notify":
 		return runNotify(ctx, opts, subArgs, stdout, stderr)
 	case "server-update":
@@ -198,7 +202,7 @@ var commandHelpUsage = map[string]string{ //nolint:gosec // G101: CLI help text 
 	"auth":          "Usage: mergerail auth <login|status|logout> [flags]\nRun `mergerail auth login --help` for login options.",
 	"queues":        "Usage: mergerail queues <list|history|diagnose|wait|reconcile-all|reconcile|pause|resume|abort-batch|retry|rerun-failed|promote|eject> [args...]",
 	"repos":         "Usage: mergerail repos <list|available|link|unlink|sync-labels|enable-batch-prereqs> [args...]",
-	"policy":        "Usage: mergerail policy <get|set|repo> [args...]",
+	"policy":        "Usage: mergerail policy <get|set|simulate|repo> [args...]",
 	"naming":        "Usage: mergerail naming <show|preview|set> [flags]",
 	"pools":         "Usage: mergerail pools <list|upsert|delete> [args...]",
 	"runners":       "Usage: mergerail runners list [--json]",
@@ -207,9 +211,11 @@ var commandHelpUsage = map[string]string{ //nolint:gosec // G101: CLI help text 
 	"roles":         "Usage: mergerail roles <list|get|create|update|delete|set-permissions> [args...]",
 	"permissions":   "Usage: mergerail permissions [list] [--json]",
 	"sessions":      "Usage: mergerail sessions <list|revoke> [args...]",
-	"tokens":        "Usage: mergerail tokens <list|create|revoke> [args...]",
+	"tokens":        "Usage: mergerail tokens <list|create|rotate|revoke> [args...]",
 	"passkeys":      "Usage: mergerail passkeys <list|rename|delete> [args...]",
-	"settings":      "Usage: mergerail settings <get|set|probe-forge|backup|notify-test> [args...]",
+	"settings":      "Usage: mergerail settings <get|set|probe-forge|backup|backups|notify-test> [args...]",
+	"system":        "Usage: mergerail system backups [--verify] [--json]",
+	"webhooks":      "Usage: mergerail webhooks <list|get|replay> [args...]",
 	"notify":        "Usage: mergerail notify <channels (list|create|update|delete|test)|deliveries> [args...]",
 	"server-update": "Usage: mergerail server-update <info|check|apply|status> [args...]",
 }
@@ -282,6 +288,8 @@ func runAuth(ctx context.Context, opts globalOpts, args []string, stdout, stderr
 		return runAuthStatus(ctx, opts, args[1:], stdout, stderr)
 	case "logout":
 		return runAuthLogout(ctx, opts, stdout)
+	case "tokens":
+		return runTokens(ctx, opts, args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown auth subcommand %q", args[0])
 	}
@@ -304,6 +312,9 @@ func runMCP(ctx context.Context, opts globalOpts, args []string, stderr io.Write
 }
 
 func runDiagnose(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "bundle" {
+		return runDiagnoseBundle(ctx, opts, args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("diagnose", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	window := fs.String("window", "7d", "Time window: 24h, 7d, 30d, all")
@@ -375,6 +386,9 @@ func runOverview(ctx context.Context, opts globalOpts, args []string, stdout, st
 }
 
 func runAnalytics(ctx context.Context, opts globalOpts, args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "flaky-jobs" {
+		return runAnalyticsFlakyJobs(ctx, opts, args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("analytics", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	window := fs.String("window", "7d", "Time window: 24h, 7d, 30d, all")
@@ -443,24 +457,26 @@ Usage:
 
 Commands:
   auth       login | status | logout
-  diagnose   Fetch AI-ready diagnostic brief and recommendations
+  diagnose   Fetch AI-ready diagnostic brief (or 'diagnose bundle' for redacted export)
   overview   Show queue overview and runner pool utilization
-  analytics  Show merge queue analytics summary and repo breakdown
+  analytics  Show merge queue analytics summary (or 'analytics flaky-jobs' leaderboard)
   queues     list | history | diagnose | wait | reconcile-all | reconcile | pause | resume | abort-batch | retry | rerun-failed | promote | eject
   repos      list | available | link | unlink | sync-labels | enable-batch-prereqs
-  policy     get | set | repo (list | get | set | delete)
+  policy     get | set | simulate | repo (list | get | set | delete)
   naming     show | preview | set (AI-native reference registry & templates)
   pools          list | upsert | delete
   runners        list (live Forge runner topology and job backlog)
   events         list queue transition events (supports --cursor)
   audit          list security & administrative audit logs (supports --cursor)
+  webhooks       list | get | replay inbound Forge webhook deliveries
   users          list | get | create | update | delete
   roles          list | get | create | update | delete | set-permissions
   permissions    list canonical RBAC capability catalog
   sessions       list | revoke
-  tokens         list | create | revoke
+  tokens         list | create | rotate | revoke
   passkeys       list | rename | delete
-  settings       get | set | probe-forge | backup | notify-test
+  settings       get | set | probe-forge | backup | backups | notify-test
+  system         backups (list and optionally verify managed SQLite backups)
   notify         channels (list | create | update | delete | test) | deliveries
   server-update  info | check | apply | status
   mcp            Start built-in stdio MCP server (JSON-RPC 2.0)

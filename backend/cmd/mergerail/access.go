@@ -215,10 +215,12 @@ func runTokens(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return runTokensList(ctx, cli, opts, args[1:], stdout, stderr)
 	case "create":
 		return runTokensCreate(ctx, cli, opts, args[1:], stdout, stderr)
+	case "rotate":
+		return runTokensRotate(ctx, cli, opts, args[1:], stdout, stderr)
 	case "revoke":
 		return runTokensRevoke(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown tokens subcommand %q (expected: list|create|revoke)", args[0])
+		return fmt.Errorf("unknown tokens subcommand %q (expected: list|create|rotate|revoke)", args[0])
 	}
 }
 
@@ -253,6 +255,7 @@ func runTokensCreate(ctx context.Context, cli *railclient.Client, opts globalOpt
 	name := fs.String("name", "", "Token name")
 	role := fs.String("role", "viewer", "Role: viewer|operator|admin")
 	scopesCSV := fs.String("scopes", "", "Optional comma-separated capability scopes")
+	allowedReposCSV := fs.String("allowed-repos", "", "Optional comma-separated owner/repo glob patterns")
 	expDays := fs.Int("expires-days", 90, "Expiration in days (0 = never)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
 	if err := fs.Parse(args); err != nil {
@@ -271,6 +274,10 @@ func runTokensCreate(ctx context.Context, cli *railclient.Client, opts globalOpt
 	if strings.TrimSpace(*scopesCSV) != "" {
 		sc := splitCSV(*scopesCSV)
 		req.Scopes = &sc
+	}
+	if strings.TrimSpace(*allowedReposCSV) != "" {
+		repos := splitCSV(*allowedReposCSV)
+		req.AllowedRepos = &repos
 	}
 	res, err := cli.CreateAPIToken(ctx, req)
 	if err != nil {

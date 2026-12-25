@@ -186,6 +186,39 @@ func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSyste
 	}, nil
 }
 
+// ListSystemBackups lists SQLite backup archives in the managed backups directory with optional integrity checks.
+func (s *Server) ListSystemBackups(ctx context.Context, request generated.ListSystemBackupsRequestObject) (generated.ListSystemBackupsResponseObject, error) {
+	ctx = requestContext(ctx)
+	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {
+		if isErr(err, domain.ErrForbidden) {
+			return generated.ListSystemBackups403JSONResponse(buildErrorResponse(ctx, "forbidden", err.Error())), nil
+		}
+		return nil, err
+	}
+	verify := request.Params.Verify != nil && *request.Params.Verify
+	backupDir := s.resolveSafeBackupDir()
+	items, err := backupfile.ListBackups(backupDir, verify)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]generated.SystemBackupItem, 0, len(items))
+	for _, b := range items {
+		out = append(out, generated.SystemBackupItem{
+			Name:        b.Name,
+			Kind:        generated.SystemBackupItemKind(b.Kind),
+			SizeBytes:   b.SizeBytes,
+			ModifiedAt:  b.ModifiedAt,
+			AgeSec:      b.AgeSec,
+			QuickCheck:  generated.SystemBackupItemQuickCheck(b.QuickCheck),
+			CheckDetail: strPtrOrNil(b.CheckDetail),
+		})
+	}
+	return generated.ListSystemBackups200JSONResponse{
+		BackupDir: backupDir,
+		Backups:   out,
+	}, nil
+}
+
 // SendTestNotification sends a test webhook notification using current settings.
 func (s *Server) SendTestNotification(ctx context.Context, _ generated.SendTestNotificationRequestObject) (generated.SendTestNotificationResponseObject, error) {
 	if _, err := s.authorize(ctx, auth.CapUsersManage); err != nil {

@@ -61,6 +61,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 	if eff.DryRun {
 		return nil
 	}
+	e.maybePreemptForUrgent(ctx, owner, repo, eff)
 	if err := e.runPromotionLoop(ctx, owner, repo, repoInfo, eff, prByNum); err != nil {
 		return err
 	}

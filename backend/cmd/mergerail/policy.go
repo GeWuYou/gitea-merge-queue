@@ -23,10 +23,12 @@ func runPolicy(ctx context.Context, opts globalOpts, args []string, stdout, stde
 		return runPolicyGet(ctx, cli, opts, args[1:], stdout, stderr)
 	case "set":
 		return runPolicySet(ctx, cli, opts, args[1:], stdout, stderr)
+	case "simulate":
+		return runPolicySimulate(ctx, cli, opts, args[1:], stdout, stderr)
 	case "repo":
 		return runPolicyRepo(ctx, cli, opts, args[1:], stdout, stderr)
 	default:
-		return fmt.Errorf("unknown policy subcommand %q (expected: get|set|repo)", args[0])
+		return fmt.Errorf("unknown policy subcommand %q (expected: get|set|simulate|repo)", args[0])
 	}
 }
 
@@ -91,6 +93,7 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 	prCommands := fs.String("pr-commands-enabled", "", "true|false")
 	requireApprovals := fs.String("require-approvals-before-enqueue", "", "true|false")
 	skipFailedCI := fs.String("auto-ready-skip-failed-ci", "", "true|false")
+	preemptUrgent := fs.String("preempt-on-urgent", "", "true|false")
 	freezeWindowsJSON := fs.String("freeze-windows", "", "JSON array of freeze window objects")
 	authorWeights := fs.String("author-priority-weights", "", "Comma-separated author=weight pairs (0..1000; lower=higher priority)")
 	botAuthors := fs.String("bot-authors", "", "Comma-separated bot author logins (e.g. renovate[bot],dependabot[bot])")
@@ -122,6 +125,7 @@ func parsePolicySetFlags(opts globalOpts, args []string, stderr io.Writer) (rail
 		{"--pr-commands-enabled", *prCommands, &patch.PRCommandsEnabled},
 		{"--require-approvals-before-enqueue", *requireApprovals, &patch.RequireApprovalsBeforeEnqueue},
 		{"--auto-ready-skip-failed-ci", *skipFailedCI, &patch.AutoReadySkipFailedCI},
+		{"--preempt-on-urgent", *preemptUrgent, &patch.PreemptOnUrgent},
 		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
 		{"--runner-backpressure-enabled", *backpressureEnabled, &patch.RunnerBackpressureEnabled},
@@ -284,6 +288,7 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	prCommands := fs.String("pr-commands-enabled", "", "true|false")
 	requireApprovals := fs.String("require-approvals-before-enqueue", "", "true|false")
 	skipFailedCI := fs.String("auto-ready-skip-failed-ci", "", "true|false")
+	preemptUrgent := fs.String("preempt-on-urgent", "", "true|false")
 	freezeWindowsJSON := fs.String("freeze-windows", "", "JSON array of freeze window objects")
 	authorWeights := fs.String("author-priority-weights", "", "Comma-separated author=weight pairs (0..1000; lower=higher priority)")
 	botAuthors := fs.String("bot-authors", "", "Comma-separated bot author logins")
@@ -306,7 +311,7 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	patch, jsonOut, err := buildPolicyRepoSetPatch(
 		paused, dryRun, enrollment, mergeMethod, updateStyle, deleteBranch, requiredChecks,
 		explicitChecks, onActivePush, ciTimeout, ciQueueWait, ciEarlyFailFast, ciFlakyMax,
-		ciFlakyMaxJobs, ciFlakyPatterns, cancelMain, cancelQueued, prCommands, requireApprovals, skipFailedCI,
+		ciFlakyMaxJobs, ciFlakyPatterns, cancelMain, cancelQueued, prCommands, requireApprovals, skipFailedCI, preemptUrgent,
 		freezeWindowsJSON, authorWeights, botAuthors, mainWorkflows, batchEnabled, batchMax, batchWait,
 		batchFallback, batchStyle, specDepth, backpressureEnabled, backpressureThreshold, *asJSON,
 	)
@@ -319,7 +324,7 @@ func buildPolicyRepoSetPatch(
 	ciTimeout, ciQueueWait *int,
 	ciEarlyFailFast *string,
 	ciFlakyMax, ciFlakyMaxJobs *int,
-	ciFlakyPatterns, cancelMain, cancelQueued, prCommands, requireApprovals, skipFailedCI,
+	ciFlakyPatterns, cancelMain, cancelQueued, prCommands, requireApprovals, skipFailedCI, preemptUrgent,
 	freezeWindowsJSON, authorWeights, botAuthors, mainWorkflows, batchEnabled *string,
 	batchMax, batchWait *int,
 	batchFallback, batchStyle *string,
@@ -337,6 +342,7 @@ func buildPolicyRepoSetPatch(
 		{"--pr-commands-enabled", *prCommands, &patch.PRCommandsEnabled},
 		{"--require-approvals-before-enqueue", *requireApprovals, &patch.RequireApprovalsBeforeEnqueue},
 		{"--auto-ready-skip-failed-ci", *skipFailedCI, &patch.AutoReadySkipFailedCI},
+		{"--preempt-on-urgent", *preemptUrgent, &patch.PreemptOnUrgent},
 		{"--ci-early-fail-fast", *ciEarlyFailFast, &patch.CIEarlyFailFast},
 		{"--batch-enabled", *batchEnabled, &patch.BatchEnabled},
 		{"--runner-backpressure-enabled", *backpressureEnabled, &patch.RunnerBackpressureEnabled},

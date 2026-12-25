@@ -3,11 +3,13 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'audit_summary.admin_token_login': '通过管理员令牌 MERGERAIL_ADMIN_TOKEN 登录（已签发双令牌会话）',
   'audit_summary.api_token_created': '创建服务 API 令牌“{name}”（{prefix}...，角色={role}）',
   'audit_summary.api_token_revoked': '吊销服务 API 令牌 {id}',
+  'audit_summary.api_token_rotated': '轮换服务 API 令牌“{name}”（{old_prefix}... -> {new_prefix}...）',
   'audit_summary.batch_prereqs_enabled': '已为仓库 {repo} 启用批次模式所需的合并策略前置项',
   'audit_summary.cli_approved':
     '批准 CLI 会话“{client}”（模式={mode}，角色={role}，有效期={ttl_days} 天，权限={scopes}）',
   'audit_summary.cli_denied': '拒绝“{client}”的 CLI 授权请求 {id}',
   'audit_summary.cli_exchanged': '已为“{client}”签发 CLI 会话 {family}（模式={mode}，角色={role}，IP={ip}）',
+  'audit_summary.diagnostics_bundle_created': '导出脱敏诊断包（窗口={window}，仓库={repo}）',
   'audit_summary.global_policy_updated': '更新全局策略至 v{version}（启用={enabled}，演练={dry_run}，批次={batch}）',
   'audit_summary.login_failed': '登录失败（方式={method}，原因={reason}）',
   'audit_summary.logout': '退出登录并吊销会话族 {family}',
@@ -49,6 +51,7 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'audit_summary.token_replay_revoked': '检测到刷新令牌重放（IP={ip}），已吊销 {kind} 会话族 {family}',
   'audit_summary.user_created': '创建用户 {username}（角色={role}）',
   'audit_summary.user_deleted': '删除用户 {username}（角色={role}）',
+  'audit_summary.webhook_delivery_replayed': '重放 Webhook 投递记录 #{id}（{event}，{repo}）',
 
   // CI evaluation & observation summaries (ci.*)
   'ci.actions_run_concluded': 'Actions 运行 #{run}（{path}）以 {conclusion} 结束',
@@ -98,6 +101,7 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'event_msg.batch_member_changed': '候选 {ref} 落地前成员 PR 状态或分支发生变化，已重新入队',
   'event_msg.batch_member_deferred': 'PR #{pr} 与候选 {ref} 中未合并前序存在冲突（{reason}），已暂缓并保留在队列',
   'event_msg.batch_merged': '已通过 fast-forward-only 合并 {ref}（{prs}，提交 {sha}）',
+  'event_msg.batch_preempted': '因紧急 PR #{pr} 抢占了候选 {ref}',
   'event_msg.batch_timeout_retry': '候选 {ref}（{prs}）CI 超时（{reason}），保持批量资格重新入队重试',
   'event_msg.behind_base': 'PR 落后于 {base}（{sha}），正在更新分支',
   'event_msg.branch_updated': '已将 PR 分支同步至 {base}（{sha}），等待 CI',

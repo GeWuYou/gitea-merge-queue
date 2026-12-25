@@ -34,8 +34,8 @@ Any drift between code and this file fails `TestNamingDocsUpToDate`.
 | `batch` | `active` | Multi-PR speculative verification batch. |
 | `train` | `active` | Speculative pipeline train slot built on an unmerged predecessor candidate. |
 | `single` | `active` | Single-PR verification candidate. |
-| `bisect` | `reserved` | Reserved for bisection isolation sub-candidates. |
-| `priority` | `reserved` | Reserved for expedited/preempting priority candidates. |
+| `bisect` | `active` | Bisection isolation sub-candidate split from a failing batch. |
+| `priority` | `active` | Expedited priority lane candidate isolating urgent PRs. |
 | `rollback` | `reserved` | Reserved for automated rollback verification candidates. |
 
 ## Frozen Forge Wire Identifiers

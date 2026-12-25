@@ -66,6 +66,7 @@ func (e *Engine) finalizeBatch(
 		MessageKey:    "event_msg.batch_merged",
 		MessageParams: map[string]string{"ref": domain.FormatCandidateRef(batch.ID), "prs": formatPRList(batch.MemberPRs), "sha": shortSHA(mergeSHA)},
 	})
+	e.abortStaleBisectSiblings(ctx, owner, repo, batch, mergeSHA, itemByPR)
 	e.promoteSpeculativeTrain(ctx, owner, repo, batch.BaseBranch, mergeSHA, itemByPR)
 	e.wakeRemainingAfterBatchMerge(ctx, owner, repo, eff, batch, mergeSHA)
 }
@@ -410,6 +411,9 @@ func (e *Engine) fallbackBatch(
 		e.scheduleDelayedWake(owner, repo, batchTimeoutRetryDelay)
 		return
 	}
+	if useBisect && e.dispatchBisectFallback(ctx, owner, repo, eff, batch, itemByPR) {
+		return
+	}
 	e.NotifyRepo(owner, repo)
 }
 
@@ -434,16 +438,6 @@ func (e *Engine) fallbackSingleMemberBatch(
 	if err := e.store.UpdateBatch(ctx, batch); err != nil {
 		e.logger.Warn("persist failed single candidate", "repo", batch.RepoFullName, "batch", batch.ID, "error", err)
 	}
-}
-
-func (e *Engine) applyFallbackBisectCap(batch domain.QueueBatch, strategy string) bool {
-	if strategy == "bisect" && len(batch.MemberPRs) >= 4 {
-		half := max(len(batch.MemberPRs)/2, 2)
-		e.setBisectCap(batch.RepoFullName, batch.BaseBranch, half)
-		return true
-	}
-	e.setBisectCap(batch.RepoFullName, batch.BaseBranch, 0)
-	return false
 }
 
 func (e *Engine) requeueFallbackMembers(

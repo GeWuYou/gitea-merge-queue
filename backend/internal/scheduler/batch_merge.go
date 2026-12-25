@@ -54,7 +54,7 @@ func (e *Engine) recheckCandidateBeforeMerge(
 	batch domain.QueueBatch,
 	itemByPR map[int]domain.QueueItem,
 ) bool {
-	if !e.usesVerifiedFastForward(eff) && len(batch.MemberPRs) != 1 {
+	if !e.usesVerifiedBatchChecks(eff, batch) {
 		return true
 	}
 	eval, err := evaluateVerifiedChecks(ctx, e.forge, owner, repo, batch.BaseBranch, batch.BatchHeadSHA, batch.BatchPRNumber, batch.StateEnteredAt, eff, e.now())

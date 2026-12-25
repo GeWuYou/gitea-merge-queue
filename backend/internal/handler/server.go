@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,11 @@ type RuntimeInfo struct {
 	EnvPRStatusRepos []string
 }
 
+// WebhookReplayer re-processes a recorded inbound webhook delivery payload.
+type WebhookReplayer interface {
+	ReplayDelivery(ctx context.Context, delivery domain.WebhookDelivery) error
+}
+
 // Server implements generated.StrictServerInterface backed by domain services.
 type Server struct {
 	version            string
@@ -48,6 +54,7 @@ type Server struct {
 	settings           *settings.Manager
 	notifier           *notify.WebhookNotifier
 	realtime           *realtime.Broker
+	webhookReplayer    WebhookReplayer
 	streamHeartbeat    time.Duration
 	streamWriteTimeout time.Duration
 	runtimeInfo        RuntimeInfo
@@ -127,6 +134,12 @@ func (s *Server) WithRealtimeBroker(b *realtime.Broker) *Server {
 // WithRunnerMonitor injects the cached live Forge runner topology monitor.
 func (s *Server) WithRunnerMonitor(m scheduler.RunnerSnapshotProvider) *Server {
 	s.runnerMon = m
+	return s
+}
+
+// WithWebhookReplayer injects the inbound webhook handler used to replay dead-letter deliveries.
+func (s *Server) WithWebhookReplayer(r WebhookReplayer) *Server {
+	s.webhookReplayer = r
 	return s
 }
 
@@ -246,6 +259,18 @@ func (s *Server) authorize(ctx context.Context, required auth.Capability) (*auth
 	}
 	if err := auth.Authorize(actor, required); err != nil {
 		return nil, err
+	}
+	return actor, nil
+}
+
+// authorizeRepo verifies required capability and that the caller's allowed_repos scope permits repoFullName.
+func (s *Server) authorizeRepo(ctx context.Context, required auth.Capability, repoFullName string) (*auth.Actor, error) {
+	actor, err := s.authorize(ctx, required)
+	if err != nil {
+		return nil, err
+	}
+	if repo := strings.TrimSpace(repoFullName); repo != "" && !actor.AllowsRepo(repo) {
+		return nil, fmt.Errorf("%w: credential is not permitted to access repository %s", domain.ErrForbidden, repo)
 	}
 	return actor, nil
 }

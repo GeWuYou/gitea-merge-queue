@@ -51,6 +51,7 @@ const (
 	QueueEventBatchConflictEjected           QueueEventKind = "batch_conflict_ejected"
 	QueueEventBatchFallback                  QueueEventKind = "batch_fallback"
 	QueueEventBatchAborted                   QueueEventKind = "batch_aborted"
+	QueueEventBatchPreempted                 QueueEventKind = "batch_preempted"
 	QueueEventTrainPromoted                  QueueEventKind = "train_promoted"
 	QueueEventTrainCascadeAborted            QueueEventKind = "train_cascade_aborted"
 	QueueEventDryRunCheck                    QueueEventKind = "dry_run_check"
@@ -127,6 +128,7 @@ const (
 	AuditActionUserDeleted               SecurityAuditAction = "access.user_deleted"
 	AuditActionSessionRevoked            SecurityAuditAction = "access.session_revoked"
 	AuditActionAPITokenCreated           SecurityAuditAction = "access.api_token_created"
+	AuditActionAPITokenRotated           SecurityAuditAction = "access.api_token_rotated"
 	AuditActionAPITokenRevoked           SecurityAuditAction = "access.api_token_revoked"
 	AuditActionPolicyGlobalUpdated       SecurityAuditAction = "policy.global_updated"
 	AuditActionPolicyPoolUpdated         SecurityAuditAction = "policy.pool_updated"
@@ -147,4 +149,6 @@ const (
 	AuditActionNotifyChannelCreated      SecurityAuditAction = "system.notify_channel_created"
 	AuditActionNotifyChannelUpdated      SecurityAuditAction = "system.notify_channel_updated"
 	AuditActionNotifyChannelDeleted      SecurityAuditAction = "system.notify_channel_deleted"
+	AuditActionWebhookDeliveryReplayed   SecurityAuditAction = "system.webhook_delivery_replayed"
+	AuditActionDiagnosticsBundleCreated  SecurityAuditAction = "system.diagnostics_bundle_created"
 )

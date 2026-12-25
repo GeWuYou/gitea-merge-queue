@@ -18,10 +18,10 @@ import (
 
 // GetQueueItemDiagnostics explains the current or historical attempt state of a queued pull request.
 func (s *Server) GetQueueItemDiagnostics(ctx context.Context, request generated.GetQueueItemDiagnosticsRequestObject) (generated.GetQueueItemDiagnosticsResponseObject, error) {
-	if _, err := s.authorize(ctx, auth.CapQueuesRead); err != nil {
+	repo := request.Owner + "/" + request.Repo
+	if _, err := s.authorizeRepo(ctx, auth.CapQueuesRead, repo); err != nil {
 		return nil, err
 	}
-	repo := request.Owner + "/" + request.Repo
 	pools := s.policy.Pools()
 	pool := policy.ResolveRunnerPool(pools, repo)
 	var attemptID string

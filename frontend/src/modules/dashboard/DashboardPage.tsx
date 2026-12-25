@@ -10,6 +10,7 @@ import { AppSelect, EmptyState, PageHeader, Skeleton } from '@/components/ui/con
 import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { EjectionBreakdownCard } from './EjectionBreakdownCard'
 import { EnginePulseCard } from './EnginePulseCard'
+import { FlakyJobsCard } from './FlakyJobsCard'
 import { LiveQueuePreviewCard } from './LiveQueuePreviewCard'
 import { PlatformImpactCard } from './PlatformImpactCard'
 import { RepoImpactCard } from './RepoImpactCard'
@@ -49,12 +50,7 @@ export function DashboardPage() {
   })
   const { data: analytics, isLoading: loadingAnalytics } = useQuery({
     queryKey: ['analytics', timeWindow, selectedRepo, tzOffsetMin],
-    queryFn: () =>
-      api.getAnalytics({
-        window: timeWindow,
-        repo: selectedRepo || undefined,
-        tzOffsetMin,
-      }),
+    queryFn: () => api.getAnalytics({ window: timeWindow, repo: selectedRepo || undefined, tzOffsetMin }),
     refetchInterval: analyticsPollMs,
   })
   const { data: queuesData, isLoading: loadingQueues } = useQuery({
@@ -64,11 +60,7 @@ export function DashboardPage() {
   })
   const { data: eventsData, isLoading: loadingEvents } = useQuery({
     queryKey: ['dashboard-recent-events', selectedRepo],
-    queryFn: () =>
-      api.listEvents({
-        repo: selectedRepo || undefined,
-        limit: 8,
-      }),
+    queryFn: () => api.listEvents({ repo: selectedRepo || undefined, limit: 8 }),
     refetchInterval: eventsPollMs,
   })
   const { data: updateInfo } = useQuery({
@@ -83,11 +75,9 @@ export function DashboardPage() {
   })
 
   const refreshAll = () => {
-    void qc.invalidateQueries({ queryKey: ['overview'] })
-    void qc.invalidateQueries({ queryKey: ['analytics'] })
-    void qc.invalidateQueries({ queryKey: ['queues'] })
-    void qc.invalidateQueries({ queryKey: ['runners'] })
-    void qc.invalidateQueries({ queryKey: ['dashboard-recent-events'] })
+    for (const key of ['overview', 'analytics', 'flaky-jobs', 'queues', 'runners', 'dashboard-recent-events']) {
+      void qc.invalidateQueries({ queryKey: [key] })
+    }
   }
 
   const { reconcileAllMut, reconcileMut, ejectMut } = useQueueControlMutations({
@@ -281,6 +271,8 @@ export function DashboardPage() {
             onSelectRepo={setSelectedRepo}
             isLoading={loadingAnalytics}
           />
+
+          <FlakyJobsCard timeWindow={timeWindow} selectedRepo={selectedRepo} refetchInterval={analyticsPollMs} />
         </div>
 
         {/* Right Breakdown, Pools, Engine Pulse & Activity Column (4 cols) */}

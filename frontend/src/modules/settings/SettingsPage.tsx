@@ -170,6 +170,7 @@ export function SettingsPage() {
     mutationFn: api.createSystemBackup,
     onSuccess: (res) => {
       setBackupResult(res)
+      void qc.invalidateQueries({ queryKey: ['system-backups'] })
       showToast('success', t.settings.maintenance.backupCreatedToast)
     },
     onError: (err: Error) => showToast('error', resolveApiErrorMessage(err, t.apiErrors)),

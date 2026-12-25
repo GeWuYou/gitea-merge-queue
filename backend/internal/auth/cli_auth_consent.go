@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 )
@@ -17,6 +18,20 @@ func requireInteractiveConsentActor(actor Actor) error {
 	return nil
 }
 
+type cliAuthRepoApprover interface {
+	ApproveCLIAuthRequestWithRepos(
+		ctx context.Context,
+		id string,
+		userID string,
+		role string,
+		scopes []string,
+		allowedRepos []string,
+		expiresInDays int,
+		authCodeHash string,
+		authCodeExpiresAt time.Time,
+	) (domain.CLIAuthRequest, error)
+}
+
 // ApproveCLIAuthRequest approves a pending CLI authorization request with strict anti-privilege-escalation checks.
 func (s *Service) ApproveCLIAuthRequest(
 	ctx context.Context,
@@ -26,7 +41,24 @@ func (s *Service) ApproveCLIAuthRequest(
 	scopes []string,
 	expiresInDays int,
 ) (CLIAuthApproveResult, error) {
+	return s.ApproveCLIAuthRequestWithRepos(ctx, id, actor, role, scopes, nil, expiresInDays)
+}
+
+// ApproveCLIAuthRequestWithRepos approves a pending CLI/MCP authorization request with optional repository globs.
+func (s *Service) ApproveCLIAuthRequestWithRepos(
+	ctx context.Context,
+	id string,
+	actor Actor,
+	role Role,
+	scopes []string,
+	allowedRepos []string,
+	expiresInDays int,
+) (CLIAuthApproveResult, error) {
 	cleanScopes, err := s.validateCLIApprovalGrant(ctx, actor, role, scopes)
+	if err != nil {
+		return CLIAuthApproveResult{}, err
+	}
+	cleanRepos, err := normalizeAllowedRepos(actor, allowedRepos)
 	if err != nil {
 		return CLIAuthApproveResult{}, err
 	}
@@ -52,10 +84,18 @@ func (s *Service) ApproveCLIAuthRequest(
 		authCodeHash = hashSecret(authCode)
 	}
 
-	updated, err := s.store.ApproveCLIAuthRequest(
-		ctx, existing.ID, userID, string(role), cleanScopes, expiresInDays,
-		authCodeHash, authCodeExpiresAt,
-	)
+	var updated domain.CLIAuthRequest
+	if approver, ok := s.store.(cliAuthRepoApprover); ok {
+		updated, err = approver.ApproveCLIAuthRequestWithRepos(
+			ctx, existing.ID, userID, string(role), cleanScopes, cleanRepos, expiresInDays,
+			authCodeHash, authCodeExpiresAt,
+		)
+	} else {
+		updated, err = s.store.ApproveCLIAuthRequest(
+			ctx, existing.ID, userID, string(role), cleanScopes, expiresInDays,
+			authCodeHash, authCodeExpiresAt,
+		)
+	}
 	if err != nil {
 		return CLIAuthApproveResult{}, err
 	}

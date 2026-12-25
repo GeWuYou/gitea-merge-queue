@@ -203,11 +203,15 @@ func (s *Server) CreateAPIToken(ctx context.Context, request generated.CreateAPI
 	if request.Body.Scopes != nil {
 		scopes = *request.Body.Scopes
 	}
+	var allowedRepos []string
+	if request.Body.AllowedRepos != nil {
+		allowedRepos = *request.Body.AllowedRepos
+	}
 	expDays := 0
 	if request.Body.ExpiresInDays != nil {
 		expDays = *request.Body.ExpiresInDays
 	}
-	created, plain, err := s.authSvc.CreateServiceAPIToken(ctx, *actor, request.Body.Name, auth.Role(request.Body.Role), scopes, expDays)
+	created, plain, err := s.authSvc.CreateScopedAPIToken(ctx, *actor, request.Body.Name, auth.Role(request.Body.Role), scopes, allowedRepos, expDays)
 	if err != nil {
 		return nil, err
 	}
@@ -219,9 +223,44 @@ func (s *Server) CreateAPIToken(ctx context.Context, request generated.CreateAPI
 		Summary:       fmt.Sprintf("Created service API token %q (%s..., role=%s)", created.Name, created.TokenPrefix, created.Role),
 		SummaryKey:    "audit_summary.api_token_created",
 		SummaryParams: map[string]string{"name": created.Name, "prefix": created.TokenPrefix, "role": created.Role},
-		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"token_id": created.ID, "name": created.Name, "token_prefix": created.TokenPrefix, "role": created.Role, "scopes": created.Scopes}),
+		MetadataJSON:  auth.MarshalAuditMetadata(map[string]any{"token_id": created.ID, "name": created.Name, "token_prefix": created.TokenPrefix, "role": created.Role, "scopes": created.Scopes, "allowed_repos": created.AllowedRepos}),
 	})
 	return generated.CreateAPIToken201JSONResponse{
+		Token:      toAPITokenDTO(created),
+		PlainToken: plain,
+	}, nil
+}
+
+// RotateAPIToken rotates an active non-revoked API token, returning the newly minted plaintext secret once.
+func (s *Server) RotateAPIToken(ctx context.Context, request generated.RotateAPITokenRequestObject) (generated.RotateAPITokenResponseObject, error) {
+	ctx = requestContext(ctx)
+	actor, err := s.authorize(ctx, auth.CapDashboardRead)
+	if err != nil {
+		if isErr(err, domain.ErrForbidden) {
+			return generated.RotateAPIToken403JSONResponse(buildErrorResponse(ctx, "forbidden", err.Error())), nil
+		}
+		return nil, err
+	}
+	if !businessid.Valid(request.ID) {
+		return generated.RotateAPIToken404JSONResponse(buildErrorResponse(ctx, "not_found", "api token not found")), nil
+	}
+	created, plain, err := s.authSvc.RotateAPIToken(ctx, *actor, request.ID)
+	if err != nil {
+		switch {
+		case isErr(err, domain.ErrForbidden):
+			httpresponse.RecordRejection(ctx, "forbidden", err)
+			return generated.RotateAPIToken403JSONResponse(buildErrorResponse(ctx, "forbidden", err.Error())), nil
+		case isErr(err, domain.ErrNotFound):
+			httpresponse.RecordRejection(ctx, "not_found", err)
+			return generated.RotateAPIToken404JSONResponse(buildErrorResponse(ctx, "not_found", err.Error())), nil
+		case isErr(err, domain.ErrVersionConflict):
+			httpresponse.RecordRejection(ctx, "token_conflict", err)
+			return generated.RotateAPIToken409JSONResponse(buildErrorResponse(ctx, "token_conflict", err.Error())), nil
+		default:
+			return nil, err
+		}
+	}
+	return generated.RotateAPIToken200JSONResponse{
 		Token:      toAPITokenDTO(created),
 		PlainToken: plain,
 	}, nil
@@ -282,17 +321,23 @@ func toAPITokenDTO(tok domain.APIToken) generated.APITokenView {
 	if scopes == nil {
 		scopes = []string{}
 	}
+	var allowedRepos *[]string
+	if len(tok.AllowedRepos) > 0 {
+		cp := append([]string(nil), tok.AllowedRepos...)
+		allowedRepos = &cp
+	}
 	return generated.APITokenView{
-		ID:          tok.ID,
-		Name:        tok.Name,
-		UserID:      tok.UserID,
-		Username:    tok.Username,
-		Role:        generated.UserRole(tok.Role),
-		Scopes:      scopes,
-		TokenPrefix: tok.TokenPrefix,
-		LastUsedAt:  tok.LastUsedAt,
-		ExpiresAt:   tok.ExpiresAt,
-		RevokedAt:   tok.RevokedAt,
-		CreatedAt:   tok.CreatedAt,
+		ID:           tok.ID,
+		Name:         tok.Name,
+		UserID:       tok.UserID,
+		Username:     tok.Username,
+		Role:         generated.UserRole(tok.Role),
+		Scopes:       scopes,
+		AllowedRepos: allowedRepos,
+		TokenPrefix:  tok.TokenPrefix,
+		LastUsedAt:   tok.LastUsedAt,
+		ExpiresAt:    tok.ExpiresAt,
+		RevokedAt:    tok.RevokedAt,
+		CreatedAt:    tok.CreatedAt,
 	}
 }

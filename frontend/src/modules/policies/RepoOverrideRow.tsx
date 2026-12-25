@@ -64,6 +64,14 @@ export function RepoOverrideRow({
             )}
           </Badge>
         )}
+        {ov.preempt_on_urgent !== null && ov.preempt_on_urgent !== undefined && (
+          <Badge variant={ov.preempt_on_urgent ? 'warning' : 'neutral'}>
+            {t.policies.badgePreemptOnUrgent.replace(
+              '{value}',
+              ov.preempt_on_urgent ? t.policies.optionTrue : t.policies.optionFalse,
+            )}
+          </Badge>
+        )}
         {ov.ci_timeout_min !== null && ov.ci_timeout_min !== undefined && (
           <Badge variant="neutral">{t.policies.badgeCiTimeout.replace('{value}', String(ov.ci_timeout_min))}</Badge>
         )}

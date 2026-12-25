@@ -116,6 +116,7 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
           value: formatNumber(rt?.managed_repos ?? overview?.managed_repos ?? 0, locale),
         },
         { label: t.dashboard.kpiDetailPausedRepos, value: formatNumber(rt?.paused_repos ?? 0, locale) },
+        { label: t.dashboard.kpiDetailOldestQueued, value: formatDuration(summary?.oldest_queued_age_sec) },
       ] satisfies KpiDetailRow[],
       icon: Activity,
       iconClass: 'bg-[var(--app-info-soft)] text-[var(--app-info)] border-[var(--app-info-border)]',
@@ -128,6 +129,7 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
       description: t.dashboard.kpiLeadTimeInfo,
       rows: [
         { label: t.dashboard.kpiDetailMedianP50, value: formatDuration(summary?.p50_lead_time_sec) },
+        { label: t.dashboard.kpiDetailP95Lead, value: formatDuration(summary?.p95_lead_time_sec) },
         { label: t.dashboard.kpiDetailSamples, value: formatNumber(summary?.lead_time_samples ?? 0, locale) },
       ] satisfies KpiDetailRow[],
       icon: Clock,
@@ -147,7 +149,10 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
       description: t.dashboard.kpiWaitVsCIInfo,
       rows: [
         { label: t.dashboard.kpiDetailAvgWait, value: formatDuration(summary?.avg_wait_time_sec) },
+        { label: t.dashboard.kpiDetailP50Wait, value: formatDuration(summary?.p50_wait_time_sec) },
+        { label: t.dashboard.kpiDetailP95Wait, value: formatDuration(summary?.p95_wait_time_sec) },
         { label: t.dashboard.kpiDetailAvgCI, value: formatDuration(summary?.avg_ci_time_sec) },
+        { label: t.dashboard.kpiDetailP95CI, value: formatDuration(summary?.p95_ci_time_sec) },
       ] satisfies KpiDetailRow[],
       icon: Timer,
       iconClass: 'bg-[var(--app-surface-muted)] text-[var(--app-fg-muted)] border-[var(--app-border)]',
@@ -261,6 +266,30 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
               )
             })}
           </div>
+
+          {(summary?.p95_lead_time_sec != null ||
+            summary?.p50_wait_time_sec != null ||
+            summary?.p95_wait_time_sec != null ||
+            summary?.oldest_queued_age_sec != null) && (
+            <div
+              data-testid="slo-latency-strip"
+              className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 px-3 py-2 text-xs"
+            >
+              <Badge variant="neutral" className="font-mono tabular-nums">
+                {t.dashboard.sloP95Lead}: {formatDuration(summary?.p95_lead_time_sec)}
+              </Badge>
+              <Badge variant="neutral" className="font-mono tabular-nums">
+                {t.dashboard.sloWaitP50P95}: {formatDuration(summary?.p50_wait_time_sec)} /{' '}
+                {formatDuration(summary?.p95_wait_time_sec)}
+              </Badge>
+              <Badge
+                variant={(summary?.oldest_queued_age_sec ?? 0) >= 3600 ? 'warning' : 'neutral'}
+                className="font-mono tabular-nums"
+              >
+                {t.dashboard.sloOldestQueued}: {formatDuration(summary?.oldest_queued_age_sec)}
+              </Badge>
+            </div>
+          )}
 
           {(generatedTimeText || observingSinceText) && (
             <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--app-fg-faint)]">

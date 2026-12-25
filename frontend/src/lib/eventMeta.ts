@@ -61,6 +61,7 @@ const QUEUE_EVENT_TONES = {
   batch_conflict_ejected: 'danger',
   batch_fallback: 'warning',
   batch_aborted: 'warning',
+  batch_preempted: 'warning',
   train_promoted: 'info',
   train_cascade_aborted: 'warning',
   dry_run_check: 'info',

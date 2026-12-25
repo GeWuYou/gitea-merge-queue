@@ -16,18 +16,18 @@ const cliAuthRequestSelectCols = `
 	id, user_code, device_code_hash, code_challenge, loopback_uri,
 	flow_kind, oauth_client_id, oauth_state, oauth_resource,
 	client_name, requested_ip, requested_preset, status,
-	approved_user_id, approved_role, approved_scopes_json, approved_expires_in_days,
+	approved_user_id, approved_role, approved_scopes_json, allowed_repos_json, approved_expires_in_days,
 	auth_code_hash, auth_code_expires_at, expires_at, created_at`
 
 func scanCLIAuthRequestRow(scanner interface{ Scan(...any) error }) (*domain.CLIAuthRequest, error) {
 	var r domain.CLIAuthRequest
 	var approvedUserID sql.NullString
-	var statusStr, scopesRaw, authCodeExp, expStr, createdStr string
+	var statusStr, scopesRaw, allowedReposRaw, authCodeExp, expStr, createdStr string
 	if err := scanner.Scan(
 		&r.ID, &r.UserCode, &r.DeviceCodeHash, &r.CodeChallenge, &r.LoopbackURI,
 		&r.FlowKind, &r.OAuthClientID, &r.OAuthState, &r.OAuthResource,
 		&r.ClientName, &r.RequestedIP, &r.RequestedPreset, &statusStr,
-		&approvedUserID, &r.ApprovedRole, &scopesRaw, &r.ApprovedExpiresDays,
+		&approvedUserID, &r.ApprovedRole, &scopesRaw, &allowedReposRaw, &r.ApprovedExpiresDays,
 		&r.AuthCodeHash, &authCodeExp, &expStr, &createdStr,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -41,6 +41,7 @@ func scanCLIAuthRequestRow(scanner interface{ Scan(...any) error }) (*domain.CLI
 	}
 	r.Status = domain.CLIAuthRequestStatus(statusStr)
 	r.ApprovedScopes = unmarshalStringSlice(scopesRaw)
+	r.AllowedRepos = unmarshalStringSlice(allowedReposRaw)
 	r.AuthCodeExpiresAt = parseOptionalTime(authCodeExp)
 	r.ExpiresAt = parseTime(expStr)
 	r.CreatedAt = parseTime(createdStr)
@@ -70,13 +71,13 @@ func (s *Store) CreateCLIAuthRequest(ctx context.Context, req domain.CLIAuthRequ
 			id, user_code, device_code_hash, code_challenge, loopback_uri,
 			flow_kind, oauth_client_id, oauth_state, oauth_resource,
 			client_name, requested_ip, requested_preset, status,
-			approved_user_id, approved_role, approved_scopes_json, approved_expires_in_days,
+			approved_user_id, approved_role, approved_scopes_json, allowed_repos_json, approved_expires_in_days,
 			auth_code_hash, auth_code_expires_at, expires_at, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		req.ID, req.UserCode, req.DeviceCodeHash, req.CodeChallenge, req.LoopbackURI,
 		req.FlowKind, req.OAuthClientID, req.OAuthState, req.OAuthResource,
 		req.ClientName, req.RequestedIP, req.RequestedPreset, string(req.Status),
-		nullIfEmpty(req.ApprovedUserID), req.ApprovedRole, marshalStringSlice(req.ApprovedScopes), req.ApprovedExpiresDays,
+		nullIfEmpty(req.ApprovedUserID), req.ApprovedRole, marshalStringSlice(req.ApprovedScopes), marshalStringSlice(req.AllowedRepos), req.ApprovedExpiresDays,
 		req.AuthCodeHash, formatOptionalTime(req.AuthCodeExpiresAt),
 		formatTime(req.ExpiresAt), formatTime(req.CreatedAt))
 	if err != nil {
@@ -120,6 +121,22 @@ func (s *Store) ApproveCLIAuthRequest(
 	authCodeHash string,
 	authCodeExpiresAt time.Time,
 ) (domain.CLIAuthRequest, error) {
+	return s.ApproveCLIAuthRequestWithRepos(ctx, id, userID, role, scopes, nil, expiresInDays, authCodeHash, authCodeExpiresAt)
+}
+
+// ApproveCLIAuthRequestWithRepos atomically approves a pending unexpired CLI authorization request
+// including optional repository glob restrictions.
+func (s *Store) ApproveCLIAuthRequestWithRepos(
+	ctx context.Context,
+	id string,
+	userID string,
+	role string,
+	scopes []string,
+	allowedRepos []string,
+	expiresInDays int,
+	authCodeHash string,
+	authCodeExpiresAt time.Time,
+) (domain.CLIAuthRequest, error) {
 	now := time.Now().UTC()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -133,11 +150,12 @@ func (s *Store) ApproveCLIAuthRequest(
 		    approved_user_id = ?,
 		    approved_role = ?,
 		    approved_scopes_json = ?,
+		    allowed_repos_json = ?,
 		    approved_expires_in_days = ?,
 		    auth_code_hash = ?,
 		    auth_code_expires_at = ?
 		WHERE id = ? AND status = 'pending' AND expires_at > ?`,
-		nullIfEmpty(userID), role, marshalStringSlice(scopes), expiresInDays,
+		nullIfEmpty(userID), role, marshalStringSlice(scopes), marshalStringSlice(allowedRepos), expiresInDays,
 		authCodeHash, formatOptionalTime(authCodeExpiresAt),
 		id, formatTime(now))
 	if err != nil {

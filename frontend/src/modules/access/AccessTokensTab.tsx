@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type APITokenView } from '@/api/client'
 import { resolveApiErrorMessage } from '@/api/clientError'
+import { Dialog, DialogContent } from '@/components/ui/controls'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { CliMcpQuickstartCard } from './CliMcpQuickstartCard'
 import { CreateTokenDialog } from './CreateTokenDialog'
 import { ServiceTokensSection } from './ServiceTokensSection'
+import { TokenCreatedRevealPanel } from './TokenCreatedRevealPanel'
 
 interface AccessTokensTabProps {
   tokens: readonly APITokenView[]
@@ -20,11 +22,22 @@ export function AccessTokensTab({ tokens, isAdmin, isOperatorOrAbove, onOpenSess
   const t = getMessages(locale)
   const qc = useQueryClient()
   const [createTokenOpen, setCreateTokenOpen] = useState(false)
+  const [rotatedPlain, setRotatedPlain] = useState<string | null>(null)
 
   const revokeTokenMut = useMutation({
     mutationFn: (id: string) => api.revokeAPIToken(id),
     onSuccess: () => {
       showToast('success', t.access.tokenRevoked)
+      void qc.invalidateQueries({ queryKey: ['access-tokens'] })
+    },
+    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
+  })
+
+  const rotateTokenMut = useMutation({
+    mutationFn: (id: string) => api.rotateAPIToken(id),
+    onSuccess: (res) => {
+      setRotatedPlain(res.plain_token)
+      showToast('success', t.access.tokenRotatedToast)
       void qc.invalidateQueries({ queryKey: ['access-tokens'] })
     },
     onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
@@ -39,7 +52,9 @@ export function AccessTokensTab({ tokens, isAdmin, isOperatorOrAbove, onOpenSess
         tokens={tokens}
         onCreateClick={() => setCreateTokenOpen(true)}
         onRevokeToken={(id) => revokeTokenMut.mutate(id)}
+        onRotateToken={(id) => rotateTokenMut.mutate(id)}
         isRevoking={revokeTokenMut.isPending}
+        isRotating={rotateTokenMut.isPending}
       />
       <CreateTokenDialog
         open={createTokenOpen}
@@ -48,6 +63,19 @@ export function AccessTokensTab({ tokens, isAdmin, isOperatorOrAbove, onOpenSess
         isAdmin={isAdmin}
         isOperatorOrAbove={isOperatorOrAbove}
       />
+      <Dialog open={Boolean(rotatedPlain)} onOpenChange={(open) => !open && setRotatedPlain(null)}>
+        <DialogContent className="w-[min(94vw,40rem)]" data-testid="rotated-token-dialog">
+          {rotatedPlain && (
+            <TokenCreatedRevealPanel
+              plainToken={rotatedPlain}
+              origin={origin}
+              title={t.access.tokenRotatedTitle}
+              description={t.access.tokenRotatedDesc}
+              onClose={() => setRotatedPlain(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

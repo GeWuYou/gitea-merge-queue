@@ -215,6 +215,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResult'
+  /api/v1/auth/tokens/{id}/rotate:
+    post:
+      tags: [auth]
+      operationId: rotateAPIToken
+      summary: Rotate an active service API token, minting a new secret and revoking the old token
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ResourceID'
+      responses:
+        '200':
+          description: Rotated API token (new plaintext secret shown once)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateAPITokenResponse'
+        '403':
+          description: Interactive web session or token management permission required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: API token not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: API token is already revoked or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/auth/passkeys/login/begin:
     post:
       tags: [auth]
@@ -971,6 +1009,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AnalyticsResponse'
+  /api/v1/analytics/flaky-jobs:
+    get:
+      tags: [overview]
+      operationId: getFlakyJobs
+      summary: Aggregated flaky CI job leaderboard with suggested retry glob patterns
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: window
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [24h, 7d, 30d, all]
+            default: 7d
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Flaky CI job leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlakyJobsResponse'
   /api/v1/queues:
     get:
       tags: [queues]
@@ -1408,6 +1481,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResult'
+  /api/v1/policies/simulate:
+    post:
+      tags: [policies]
+      operationId: simulatePolicy
+      summary: Read-only dry-run simulation of effective 4-layer policy, PR eligibility, dependency cycles, and batch grouping
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicySimulateRequest'
+      responses:
+        '200':
+          description: Read-only policy simulation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicySimulationResponse'
+        '400':
+          description: Invalid simulation request or draft override
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission or repository outside credential scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/naming/catalog:
     get:
       tags: [policies]
@@ -1537,6 +1642,153 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DiagnosticBriefResponse'
+  /api/v1/diagnostics/bundle:
+    post:
+      tags: [diagnostics]
+      operationId: createDiagnosticsBundle
+      summary: Generate a redacted JSON diagnostic bundle for offline triage and support
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiagnosticsBundleRequest'
+      responses:
+        '200':
+          description: Redacted diagnostic bundle snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticsBundleResponse'
+        '403':
+          description: Insufficient permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/webhooks/deliveries:
+    get:
+      tags: [diagnostics]
+      operationId: listWebhookDeliveries
+      summary: List recent inbound Forge webhook deliveries for dead-letter inspection
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: event
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: outcome
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated inbound webhook deliveries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryListResponse'
+  /api/v1/webhooks/deliveries/{id}:
+    get:
+      tags: [diagnostics]
+      operationId: getWebhookDelivery
+      summary: Inspect one recorded inbound webhook delivery including redacted payload
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            x-identifier-kind: historical
+            x-identifier-reason: Append-only SQLite internal ledger sequence number for webhook_deliveries rows.
+      responses:
+        '200':
+          description: Recorded inbound webhook delivery detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryDetail'
+        '403':
+          description: Repository outside credential scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Webhook delivery not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/webhooks/deliveries/{id}/replay:
+    post:
+      tags: [diagnostics]
+      operationId: replayWebhookDelivery
+      summary: Replay a stored inbound webhook delivery payload (operator only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            x-identifier-kind: historical
+            x-identifier-reason: Append-only SQLite internal ledger sequence number for webhook_deliveries rows.
+      responses:
+        '200':
+          description: Webhook delivery replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '400':
+          description: Stored payload missing, truncated, or invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Queue operator capability or repository access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Webhook delivery not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/v1/repos:
     get:
       tags: [repos]
@@ -1969,6 +2221,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SystemBackupResponse'
+        '403':
+          description: Administrator capability required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/system/backups:
+    get:
+      tags: [system]
+      operationId: listSystemBackups
+      summary: List SQLite backups stored in the managed backups directory with optional integrity checks (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: verify
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Managed SQLite backups list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemBackupListResponse'
         '403':
           description: Administrator capability required
           content:
@@ -2843,6 +3122,10 @@ components:
           type: array
           items:
             type: string
+        allowed_repos:
+          type: array
+          items:
+            type: string
         token_prefix:
           type: string
         last_used_at:
@@ -2874,6 +3157,10 @@ components:
         role:
           $ref: '#/components/schemas/UserRole'
         scopes:
+          type: array
+          items:
+            type: string
+        allowed_repos:
           type: array
           items:
             type: string
@@ -3222,6 +3509,15 @@ components:
           $ref: '#/components/schemas/ResourceID'
         train_position:
           type: integer
+        candidate_kind:
+          type: string
+          enum: [batch, train, single, bisect, priority, rollback]
+        bisect_parent_id:
+          $ref: '#/components/schemas/ResourceID'
+        bisect_side:
+          type: string
+        bisect_depth:
+          type: integer
         batch_branch:
           type: string
         batch_pr_number:
@@ -3395,10 +3691,28 @@ components:
         p50_lead_time_sec:
           type: integer
           nullable: true
+        p95_lead_time_sec:
+          type: integer
+          nullable: true
         avg_wait_time_sec:
           type: integer
           nullable: true
+        p50_wait_time_sec:
+          type: integer
+          nullable: true
+        p95_wait_time_sec:
+          type: integer
+          nullable: true
         avg_ci_time_sec:
+          type: integer
+          nullable: true
+        p50_ci_time_sec:
+          type: integer
+          nullable: true
+        p95_ci_time_sec:
+          type: integer
+          nullable: true
+        oldest_queued_age_sec:
           type: integer
           nullable: true
         batches_created:
@@ -3496,6 +3810,8 @@ components:
         avg_lead_time_sec:
           type: integer
           nullable: true
+        health_score:
+          $ref: '#/components/schemas/RepoHealthScore'
     EjectionReasonStat:
       type: object
       required: [category, count, percentage]
@@ -3703,6 +4019,8 @@ components:
           type: boolean
         auto_ready_skip_failed_ci:
           type: boolean
+        preempt_on_urgent:
+          type: boolean
         freeze_windows:
           type: array
           items:
@@ -3855,6 +4173,9 @@ components:
           type: boolean
           nullable: true
         auto_ready_skip_failed_ci:
+          type: boolean
+          nullable: true
+        preempt_on_urgent:
           type: boolean
           nullable: true
         freeze_windows:
@@ -5470,3 +5791,322 @@ components:
             $ref: '#/components/schemas/NotificationDelivery'
         total:
           type: integer
+    RepoHealthFactor:
+      type: object
+      required: [code, delta, summary]
+      properties:
+        code:
+          type: string
+        delta:
+          type: integer
+        summary:
+          type: string
+    RepoHealthScore:
+      type: object
+      required: [score, grade, factors]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        grade:
+          type: string
+          enum: [A, B, C, D, F]
+        factors:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepoHealthFactor'
+    FlakyJobStat:
+      type: object
+      required: [job_name, repo_full_name, retry_count, failed_count, suggested_glob, last_seen_at]
+      properties:
+        job_name:
+          type: string
+        repo_full_name:
+          type: string
+        retry_count:
+          type: integer
+        failed_count:
+          type: integer
+        suggested_glob:
+          type: string
+        last_seen_at:
+          type: string
+          format: date-time
+    FlakyJobsResponse:
+      type: object
+      required: [window, generated_at, jobs]
+      properties:
+        window:
+          type: string
+        repo:
+          type: string
+        generated_at:
+          type: string
+          format: date-time
+        jobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/FlakyJobStat'
+    PolicyFieldProvenance:
+      type: object
+      required: [field, source]
+      properties:
+        field:
+          type: string
+        value: {}
+        source:
+          type: string
+          enum: [default, global, repo_file, repo_override, draft]
+    PolicySimulationPR:
+      type: object
+      required: [pr_number, title, author, base_branch, eligible, priority_weight]
+      properties:
+        pr_number:
+          type: integer
+        title:
+          type: string
+        author:
+          type: string
+        base_branch:
+          type: string
+        eligible:
+          type: boolean
+        reason:
+          type: string
+        priority_weight:
+          type: integer
+        priority_label:
+          type: string
+        depends_on:
+          type: array
+          items:
+            type: integer
+        cycle_detected:
+          type: boolean
+        urgent:
+          type: boolean
+    PolicySimulationBatch:
+      type: object
+      required: [base_branch, candidate_kind, member_prs]
+      properties:
+        base_branch:
+          type: string
+        candidate_kind:
+          type: string
+          enum: [batch, train, single, bisect, priority, rollback]
+        member_prs:
+          type: array
+          items:
+            type: integer
+    PolicySimulateRequest:
+      type: object
+      required: [repo]
+      properties:
+        repo:
+          type: string
+        base_branch:
+          type: string
+        draft_override:
+          $ref: '#/components/schemas/RepoOverride'
+    PolicySimulationResponse:
+      type: object
+      required:
+        - repo_full_name
+        - base_branch
+        - effective_policy
+        - provenance
+        - open_prs_evaluated
+        - eligible_prs
+        - rejected_prs
+        - batch_preview
+        - freeze_active
+      properties:
+        repo_full_name:
+          type: string
+        base_branch:
+          type: string
+        effective_policy:
+          $ref: '#/components/schemas/GlobalPolicy'
+        provenance:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyFieldProvenance'
+        open_prs_evaluated:
+          type: integer
+        eligible_prs:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicySimulationPR'
+        rejected_prs:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicySimulationPR'
+        batch_preview:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicySimulationBatch'
+        freeze_active:
+          type: boolean
+        freeze_window_name:
+          type: string
+    WebhookDeliverySummary:
+      type: object
+      required: [id, event, outcome, message, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          x-identifier-kind: historical
+          x-identifier-reason: Append-only SQLite internal ledger sequence number for webhook_deliveries rows.
+        delivery_id:
+          type: string
+          x-identifier-kind: third-party
+          x-identifier-reason: External Forge webhook delivery header identifier (X-Forgejo-Delivery / X-Gitea-Delivery / X-GitHub-Delivery).
+        event:
+          type: string
+        event_type:
+          type: string
+        action:
+          type: string
+        repo_full_name:
+          type: string
+        outcome:
+          type: string
+        http_status:
+          type: integer
+        duration_ms:
+          type: integer
+          format: int64
+        message:
+          type: string
+        has_payload:
+          type: boolean
+        replayed_at:
+          type: string
+          format: date-time
+        replayed_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    WebhookDeliveryDetail:
+      type: object
+      required: [id, event, outcome, message, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          x-identifier-kind: historical
+          x-identifier-reason: Append-only SQLite internal ledger sequence number for webhook_deliveries rows.
+        delivery_id:
+          type: string
+          x-identifier-kind: third-party
+          x-identifier-reason: External Forge webhook delivery header identifier (X-Forgejo-Delivery / X-Gitea-Delivery / X-GitHub-Delivery).
+        event:
+          type: string
+        event_type:
+          type: string
+        action:
+          type: string
+        repo_full_name:
+          type: string
+        outcome:
+          type: string
+        http_status:
+          type: integer
+        duration_ms:
+          type: integer
+          format: int64
+        message:
+          type: string
+        payload_json:
+          type: string
+        replayed_at:
+          type: string
+          format: date-time
+        replayed_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    WebhookDeliveryListResponse:
+      type: object
+      required: [deliveries, total]
+      properties:
+        deliveries:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookDeliverySummary'
+        total:
+          type: integer
+    SystemBackupItem:
+      type: object
+      required: [name, kind, size_bytes, modified_at, age_sec, quick_check]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [manual, pre_update, pre_restore, other]
+        size_bytes:
+          type: integer
+          format: int64
+        modified_at:
+          type: string
+          format: date-time
+        age_sec:
+          type: integer
+          format: int64
+        quick_check:
+          type: string
+          enum: [ok, failed, skipped]
+        check_detail:
+          type: string
+    SystemBackupListResponse:
+      type: object
+      required: [backup_dir, backups]
+      properties:
+        backup_dir:
+          type: string
+        backups:
+          type: array
+          items:
+            $ref: '#/components/schemas/SystemBackupItem'
+    DiagnosticsBundleRequest:
+      type: object
+      properties:
+        window:
+          type: string
+          enum: [24h, 7d, 30d, all]
+        repo:
+          type: string
+    DiagnosticsBundleResponse:
+      type: object
+      required: [generated_at, version, window, redacted, overview, diagnostic_brief, analytics, flaky_jobs, runners, recent_events]
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        version:
+          type: string
+        window:
+          type: string
+        repo:
+          type: string
+        redacted:
+          type: boolean
+        overview:
+          $ref: '#/components/schemas/OverviewResponse'
+        diagnostic_brief:
+          $ref: '#/components/schemas/DiagnosticBriefResponse'
+        analytics:
+          $ref: '#/components/schemas/AnalyticsResponse'
+        flaky_jobs:
+          $ref: '#/components/schemas/FlakyJobsResponse'
+        runners:
+          $ref: '#/components/schemas/RunnerTopologyResponse'
+        recent_events:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'

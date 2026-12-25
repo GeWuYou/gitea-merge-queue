@@ -240,7 +240,7 @@ func TestBotBatchIsolation(t *testing.T) {
 
 	t.Run("bot lead PR batches with other bots without mixing in human PRs", func(t *testing.T) {
 		items := []domain.QueueItem{
-			makeItem(10, "renovate[bot]", -10, 0), // manually promoted bot at head
+			makeItem(10, "renovate[bot]", 10, 0), // high-priority non-urgent bot at head
 			makeItem(11, "alice", 50, 1),
 			makeItem(12, "dependabot[bot]", 90, 2),
 		}

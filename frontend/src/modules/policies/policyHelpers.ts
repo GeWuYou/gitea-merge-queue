@@ -1,5 +1,6 @@
 import type { GlobalPolicy, RepoOverride } from '@/api/client'
 import type { NamingTemplates } from '@/api/naming'
+import type { SettingSwitchRowItem } from '@/components/ui/SettingSwitchList'
 import type { getMessages } from '@/locales'
 
 export type PoliciesTab = 'global' | 'pools' | 'repos'
@@ -107,6 +108,7 @@ export interface RepoOverrideDraftInput {
   cancelMain: TriSelectValue
   cancelQueued: TriSelectValue
   batchEnabled: TriSelectValue
+  preemptOnUrgent: TriSelectValue
   prStatusComment: TriSelectValue
   prCommandsEnabled: TriSelectValue
   autoReadySkipFailedCI: TriSelectValue
@@ -160,6 +162,7 @@ export function buildRepoOverridePayload(input: RepoOverrideDraftInput): RepoOve
     cancel_superseded_main_ci: selectToTriBool(input.cancelMain),
     cancel_queued_pr_ci: selectToTriBool(input.cancelQueued),
     batch_enabled: selectToTriBool(input.batchEnabled),
+    preempt_on_urgent: selectToTriBool(input.preemptOnUrgent),
     pr_status_comment_enabled: selectToTriBool(input.prStatusComment),
     pr_commands_enabled: selectToTriBool(input.prCommandsEnabled),
     auto_ready_skip_failed_ci: selectToTriBool(input.autoReadySkipFailedCI),
@@ -173,6 +176,7 @@ export function normalizeGlobalBaseline(syncedGlobal: GlobalPolicy) {
   return {
     ...syncedGlobal,
     require_approvals_before_enqueue: Boolean(syncedGlobal.require_approvals_before_enqueue),
+    preempt_on_urgent: Boolean(syncedGlobal.preempt_on_urgent),
     freeze_windows: syncedGlobal.freeze_windows ?? [],
     naming: normalizeNamingTemplates(syncedGlobal.naming),
     hold_labels: syncedGlobal.hold_labels ?? [],
@@ -191,4 +195,62 @@ export function normalizeGlobalBaseline(syncedGlobal: GlobalPolicy) {
       paused: syncedGlobal.labels.paused?.trim() || undefined,
     },
   }
+}
+
+export function buildGlobalSwitchItems(
+  form: GlobalPolicy,
+  canWritePolicies: boolean,
+  policiesMsg: PoliciesMessages,
+  onChange: (next: GlobalPolicy) => void,
+): SettingSwitchRowItem[] {
+  return [
+    {
+      id: 'policy-enabled',
+      label: policiesMsg.enabled,
+      description: policiesMsg.enabledHint,
+      checked: form.enabled,
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => onChange({ ...form, enabled: v }),
+    },
+    {
+      id: 'policy-dry-run',
+      label: policiesMsg.dryRun,
+      description: policiesMsg.dryRunHint,
+      checked: form.dry_run,
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => onChange({ ...form, dry_run: v }),
+    },
+    {
+      id: 'policy-cancel-main',
+      label: policiesMsg.cancelMainCI,
+      description: policiesMsg.cancelMainCIHint,
+      checked: form.cancel_superseded_main_ci,
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => onChange({ ...form, cancel_superseded_main_ci: v }),
+    },
+    {
+      id: 'policy-cancel-queued',
+      label: policiesMsg.cancelQueuedPRCI,
+      description: policiesMsg.cancelQueuedPRCIHint,
+      checked: Boolean(form.cancel_queued_pr_ci),
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => onChange({ ...form, cancel_queued_pr_ci: v }),
+    },
+    {
+      id: 'policy-require-approvals',
+      label: policiesMsg.requireApprovals,
+      description: policiesMsg.requireApprovalsHint,
+      checked: Boolean(form.require_approvals_before_enqueue),
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => onChange({ ...form, require_approvals_before_enqueue: v }),
+    },
+    {
+      id: 'policy-preempt-urgent',
+      label: policiesMsg.preemptOnUrgent,
+      description: policiesMsg.preemptOnUrgentHint,
+      checked: Boolean(form.preempt_on_urgent),
+      disabled: !canWritePolicies,
+      onCheckedChange: (v) => onChange({ ...form, preempt_on_urgent: v }),
+    },
+  ]
 }

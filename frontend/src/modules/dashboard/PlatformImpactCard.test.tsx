@@ -28,9 +28,14 @@ const ANALYTICS: AnalyticsResponse = {
     batches_merged: 3,
     avg_lead_time_sec: 420,
     p50_lead_time_sec: 360,
+    p95_lead_time_sec: 900,
     lead_time_samples: 58,
     avg_wait_time_sec: 120,
+    p50_wait_time_sec: 90,
+    p95_wait_time_sec: 300,
     avg_ci_time_sec: 300,
+    p95_ci_time_sec: 600,
+    oldest_queued_age_sec: 1800,
     automated_actions: 90,
   },
   runtime: {
@@ -113,5 +118,11 @@ describe('PlatformImpactCard', () => {
     expect(savedPopover).toHaveTextContent('投机列车晋升')
     expect(savedPopover).toHaveTextContent('5')
     expect(savedPopover).toHaveTextContent('取代的 main CI')
+
+    // SLO latency strip renders P95 lead time, wait P50/P95, and oldest queued age.
+    const sloStrip = screen.getByTestId('slo-latency-strip')
+    expect(sloStrip).toHaveTextContent('15m')
+    expect(sloStrip).toHaveTextContent('1m 30s / 5m')
+    expect(sloStrip).toHaveTextContent('30m')
   })
 })

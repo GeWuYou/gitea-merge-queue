@@ -89,6 +89,7 @@ func credentialToolDefinitions() []toolDefinition {
 					"name":            map[string]any{"type": "string", "description": "Human-readable token name"},
 					"role":            map[string]any{"type": "string", "enum": []string{"viewer", "operator", "admin"}},
 					"scopes":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional capability scopes"},
+					"allowed_repos":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional owner/repo glob patterns restricting token repository access"},
 					"expires_in_days": map[string]any{"type": "integer", "minimum": 0, "description": "Expiration in days (omit or 0 for non-expiring)"},
 				},
 			},
@@ -223,6 +224,7 @@ func (s *Server) callCreateToken(ctx context.Context, rawArgs json.RawMessage) (
 		Name          string    `json:"name"`
 		Role          string    `json:"role"`
 		Scopes        *[]string `json:"scopes"`
+		AllowedRepos  *[]string `json:"allowed_repos"`
 		ExpiresInDays *int      `json:"expires_in_days"`
 	}
 	if err := json.Unmarshal(rawArgs, &a); err != nil {
@@ -232,9 +234,10 @@ func (s *Server) callCreateToken(ctx context.Context, rawArgs json.RawMessage) (
 		return nil, fmt.Errorf("name and role are required")
 	}
 	req := generated.CreateAPITokenRequest{
-		Name:   strings.TrimSpace(a.Name),
-		Role:   generated.UserRole(strings.TrimSpace(a.Role)),
-		Scopes: a.Scopes,
+		Name:         strings.TrimSpace(a.Name),
+		Role:         generated.UserRole(strings.TrimSpace(a.Role)),
+		Scopes:       a.Scopes,
+		AllowedRepos: a.AllowedRepos,
 	}
 	if a.ExpiresInDays != nil && *a.ExpiresInDays > 0 {
 		v := *a.ExpiresInDays

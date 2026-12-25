@@ -15,18 +15,6 @@ import (
 
 const maxBehindSoloBatchWaitSec = 10
 
-type candidateOpts struct {
-	BaseBranch             string
-	BaseSHA                string
-	BaseRef                string
-	ParentBatchID          string
-	TrainPosition          int
-	Single                 bool
-	AllowManualMerge       bool
-	AllowBaseConflictDefer bool
-	ReserveSlot            bool
-}
-
 // shouldWaitForBatchMembers computes whether a lone queued PR should wait for additional
 // PRs to form a batch. Up-to-date PRs already have Gitea Actions running in the background
 // so waiting up to batch_min_wait_sec adds near-zero wall-clock latency; behind PRs cap wait

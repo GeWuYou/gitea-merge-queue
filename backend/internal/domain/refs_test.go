@@ -40,11 +40,12 @@ func TestRefRegistryInvariants(t *testing.T) {
 		}
 		seenKind[k.Kind] = true
 	}
-	if !IsActiveCandidateKind(CandidateKindBatch) || !IsActiveCandidateKind(CandidateKindTrain) || !IsActiveCandidateKind(CandidateKindSingle) {
-		t.Fatal("expected batch, train, single to be active candidate kinds")
+	if !IsActiveCandidateKind(CandidateKindBatch) || !IsActiveCandidateKind(CandidateKindTrain) || !IsActiveCandidateKind(CandidateKindSingle) ||
+		!IsActiveCandidateKind(CandidateKindBisect) || !IsActiveCandidateKind(CandidateKindPriority) {
+		t.Fatal("expected batch, train, single, bisect, priority to be active candidate kinds")
 	}
-	if IsActiveCandidateKind(CandidateKindBisect) || IsActiveCandidateKind(CandidateKindRollback) {
-		t.Fatal("expected bisect and rollback to remain reserved")
+	if IsActiveCandidateKind(CandidateKindRollback) {
+		t.Fatal("expected rollback to remain reserved")
 	}
 
 	frozen := FrozenIdentifiers()

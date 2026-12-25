@@ -128,6 +128,13 @@ type Actor struct {
 	SessionKind     string // "web" | "cli" | ""
 	Scopes          []Capability
 	Capabilities    []Capability
+	AllowedRepos    []string
+}
+
+// AllowsRepo reports whether actor is permitted to access repoFullName.
+// An empty AllowedRepos slice means unrestricted access to all repositories.
+func (a Actor) AllowsRepo(repo string) bool {
+	return domain.MatchAnyRepoPattern(a.AllowedRepos, repo)
 }
 
 // IsNonInteractiveActor reports whether actor came from a non-interactive credential
