@@ -296,7 +296,7 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
               options={stateOptions}
             />
           }
-          trailing={<AppTableColumnSettings controller={columnSettings} />}
+          trailing={<AppTableColumnSettings controller={columnSettings} hideBelow="lg" />}
           appliedFilters={appliedFilters}
           onResetAll={() => {
             setRepoFilter('')
@@ -367,29 +367,42 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <QueueDiagnosticButton repo={item.repo_full_name} pr={item.pr_number} attemptId={item.id} />
-                {item.last_ci_url && (
-                  <Button variant="outline" size="sm" className="flex-1" asChild>
-                    <a href={item.last_ci_url} target="_blank" rel="noreferrer">
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      <span>{t.dashboard.viewCI}</span>
-                    </a>
-                  </Button>
-                )}
-                {canOperate && item.state === 'EJECTED' && (
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="flex-1"
-                    onClick={() => setRetryTarget(item)}
-                    disabled={retryMut.isPending}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>{t.queues.retry}</span>
-                  </Button>
-                )}
-              </div>
+              {(() => {
+                const hasCi = Boolean(item.last_ci_url)
+                const hasRetry = canOperate && item.state === 'EJECTED'
+                const actionCount = 1 + (hasCi ? 1 : 0) + (hasRetry ? 1 : 0)
+                return (
+                  <div className={cn('grid gap-2 pt-1', actionCount === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
+                    <QueueDiagnosticButton
+                      repo={item.repo_full_name}
+                      pr={item.pr_number}
+                      attemptId={item.id}
+                      variant="outline"
+                      className="w-full"
+                    />
+                    {hasCi && (
+                      <Button variant="outline" size="sm" className="w-full" asChild>
+                        <a href={item.last_ci_url} target="_blank" rel="noreferrer">
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>{t.dashboard.viewCI}</span>
+                        </a>
+                      </Button>
+                    )}
+                    {hasRetry && (
+                      <Button
+                        variant="default"
+                        size="sm"
+                        className={cn('w-full', actionCount === 3 && 'col-span-2')}
+                        onClick={() => setRetryTarget(item)}
+                        disabled={retryMut.isPending}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>{t.queues.retry}</span>
+                      </Button>
+                    )}
+                  </div>
+                )
+              })()}
             </article>
           )}
           pagination={{

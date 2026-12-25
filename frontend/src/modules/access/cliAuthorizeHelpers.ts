@@ -1,54 +1,7 @@
 import type { UserRole } from '@/api/client'
+import { PRESET_SCOPE_LISTS, type CapabilityKey } from './rbacCatalog'
 
 export type CliConsentPreset = 'analyst' | 'operator' | 'tuner' | 'custom'
-
-export type CapabilityKey =
-  | 'dashboard.read'
-  | 'queues.read'
-  | 'queues.operate'
-  | 'repos.read'
-  | 'repos.write'
-  | 'policies.read'
-  | 'policies.write'
-  | 'events.read'
-  | 'metrics.read'
-  | 'system.update'
-  | 'users.manage'
-
-const ALL_CAPABILITIES: CapabilityKey[] = [
-  'dashboard.read',
-  'queues.read',
-  'queues.operate',
-  'repos.read',
-  'repos.write',
-  'policies.read',
-  'policies.write',
-  'events.read',
-  'metrics.read',
-  'system.update',
-  'users.manage',
-]
-
-export const ROLE_RANK: Record<UserRole, number> = {
-  viewer: 1,
-  operator: 2,
-  admin: 3,
-}
-
-export const ROLE_CAPABILITIES: Record<UserRole, CapabilityKey[]> = {
-  viewer: ['dashboard.read', 'queues.read', 'repos.read', 'policies.read', 'events.read', 'metrics.read'],
-  operator: [
-    'dashboard.read',
-    'queues.read',
-    'queues.operate',
-    'repos.read',
-    'repos.write',
-    'policies.read',
-    'events.read',
-    'metrics.read',
-  ],
-  admin: ALL_CAPABILITIES,
-}
 
 export const PRESET_DEFINITIONS: Record<
   Exclude<CliConsentPreset, 'custom'>,
@@ -56,32 +9,15 @@ export const PRESET_DEFINITIONS: Record<
 > = {
   analyst: {
     role: 'viewer',
-    scopes: ['dashboard.read', 'queues.read', 'repos.read', 'policies.read', 'events.read'],
+    scopes: PRESET_SCOPE_LISTS.readonly,
   },
   operator: {
     role: 'operator',
-    scopes: [
-      'dashboard.read',
-      'queues.read',
-      'queues.operate',
-      'repos.read',
-      'repos.write',
-      'policies.read',
-      'events.read',
-    ],
+    scopes: PRESET_SCOPE_LISTS.operator,
   },
   tuner: {
     role: 'admin',
-    scopes: [
-      'dashboard.read',
-      'queues.read',
-      'queues.operate',
-      'repos.read',
-      'repos.write',
-      'policies.read',
-      'policies.write',
-      'events.read',
-    ],
+    scopes: PRESET_SCOPE_LISTS.tuner,
   },
 }
 

@@ -646,9 +646,11 @@ describe('App workbench, dashboard analytics & auth gate', () => {
       )
     })
 
-    // Unlink existing managed repo.
-    const unlinkButtons = screen.getAllByRole('button', { name: /^Unlink$/i })
-    fireEvent.click(unlinkButtons[0])
+    // Unlink existing managed repo via row overflow actions menu.
+    const moreBtns = screen.getAllByRole('button', { name: 'More actions: acme/app' })
+    fireEvent.pointerDown(moreBtns[0])
+    fireEvent.click(moreBtns[0])
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Unlink$/i }))
     await waitFor(() => {
       expect(screen.getByText(/Unlink repository from merge queue/i)).toBeInTheDocument()
     })

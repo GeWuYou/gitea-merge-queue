@@ -226,7 +226,7 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     }
   })
 
-  test('6. Responsive zero-overflow (360/768/1440) and WCAG 2.2 AA accessibility (Light & Dark themes) across all 8 console routes', async ({
+  test('6. Responsive zero-overflow (360/390/768/1024/1440), shell ergonomics, RBAC matrix, and WCAG 2.2 AA across routes', async ({
     page,
   }) => {
     await signInAsAdmin(page, env.baseURL, env.adminToken)
@@ -235,7 +235,9 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     expect(routes).toHaveLength(8)
     const viewports = [
       { width: 360, height: 800 },
+      { width: 390, height: 844 },
       { width: 768, height: 1024 },
+      { width: 1024, height: 768 },
       { width: 1440, height: 900 },
     ]
 
@@ -244,18 +246,27 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
       for (const route of routes) {
         await navigateSpa(page, route)
         await waitForUiSettled(page, route)
-        const metrics = await page.evaluate(() => ({
-          scrollWidth: document.documentElement.scrollWidth,
-          innerWidth: window.innerWidth,
-          scrollHeight: document.documentElement.scrollHeight,
-          innerHeight: window.innerHeight,
-          htmlOverflowY: getComputedStyle(document.documentElement).overflowY,
-          bodyOverflowY: getComputedStyle(document.body).overflowY,
-        }))
+        const metrics = await page.evaluate(() => {
+          const mainEl = document.querySelector('main')
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            mainScrollWidth: mainEl ? mainEl.scrollWidth : 0,
+            mainClientWidth: mainEl ? mainEl.clientWidth : 0,
+            scrollHeight: document.documentElement.scrollHeight,
+            innerHeight: window.innerHeight,
+            htmlOverflowY: getComputedStyle(document.documentElement).overflowY,
+            bodyOverflowY: getComputedStyle(document.body).overflowY,
+          }
+        })
         expect(
           metrics.scrollWidth,
           `Horizontal overflow on ${route} at ${vp.width}x${vp.height} (scrollWidth=${metrics.scrollWidth}, innerWidth=${metrics.innerWidth})`,
         ).toBeLessThanOrEqual(metrics.innerWidth + 1)
+        expect(
+          metrics.mainScrollWidth,
+          `Main horizontal overflow on ${route} at ${vp.width}x${vp.height} (main.scrollWidth=${metrics.mainScrollWidth}, main.clientWidth=${metrics.mainClientWidth})`,
+        ).toBeLessThanOrEqual(metrics.mainClientWidth + 2)
         expect(
           metrics.htmlOverflowY,
           `html overflowY must stay hidden on ${route} at ${vp.width}x${vp.height}`,
@@ -271,12 +282,58 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
       }
     }
 
-    // Verify KPI popovers on / and bounded select + zh-CN naming localization on /policies at 1440x900.
+    // Mobile (390x844): open & close mobile navigation drawer, verify inline preferences & bot status visible, zero overflow.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await navigateSpa(page, '/')
+    await waitForUiSettled(page, '/')
+    await expect(page.locator('aside')).toBeHidden()
+    await page.getByRole('button', { name: /Open navigation menu|打开导航菜单/ }).click()
+    const drawer = page.getByRole('dialog')
+    await expect(drawer).toBeVisible()
+    await expect(drawer.getByRole('group', { name: /Accent Color|主题配色/ })).toBeVisible()
+    await expect(drawer.getByRole('group', { name: /Language|切换语言/ })).toBeVisible()
+    await expect(drawer.getByText(/^(Live|实时运行|Dry-Run|演练模式)$/)).toBeVisible()
+    const drawerOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+    expect(drawerOverflow).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
+
+    // Tablet (768x1024): verify persistent 72px tablet icon-rail is visible without opening mobile drawer.
+    await page.setViewportSize({ width: 768, height: 1024 })
+    await waitForUiSettled(page, '/')
+    const rail = page.locator('aside')
+    await expect(rail).toBeVisible()
+    const railBox = await rail.boundingBox()
+    expect(railBox?.width ?? 0).toBeGreaterThanOrEqual(68)
+    expect(railBox?.width ?? 0).toBeLessThanOrEqual(76)
+
+    // Desktop (1440x900): verify default-ON WorkspaceTabBar, tab opening on navigation, and Personalization toggle.
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.evaluate(() => {
       window.localStorage.setItem('mq_locale', 'zh-CN')
     })
     await page.goto(`${env.baseURL}/`, { waitUntil: 'domcontentloaded' })
+    await waitForUiSettled(page, '/')
+    const tabBar = page.getByTestId('workspace-tab-bar')
+    await expect(tabBar).toBeVisible()
+    await expect(tabBar.locator('[data-workspace-tab="dashboard"]')).toBeVisible()
+
+    await navigateSpa(page, '/queues')
+    await waitForUiSettled(page, '/queues')
+    await expect(tabBar.locator('[data-workspace-tab="queues"]')).toBeVisible()
+
+    // Toggle Page Tabs OFF -> ON via Personalization (AppearanceMenu)
+    await page.getByRole('button', { name: /个性化|Personalization/ }).click()
+    const pageTabsSwitch = page.locator('#appearance-page-tabs-switch')
+    await expect(pageTabsSwitch).toBeVisible()
+    await pageTabsSwitch.click()
+    await expect(tabBar).toBeHidden()
+    await pageTabsSwitch.click()
+    await expect(tabBar).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    // Verify KPI popovers on /
+    await navigateSpa(page, '/')
     await waitForUiSettled(page, '/')
     const kpiCards = page.locator('[data-testid^="kpi-card-"]')
     await expect(kpiCards).toHaveCount(8)
@@ -287,6 +344,7 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     await expect(page.getByTestId('kpi-popover-auto_merged')).toBeVisible()
     await page.keyboard.press('Escape')
 
+    // Verify /policies bounded select, zh-CN naming localization, and sticky save bar on switch toggle.
     await navigateSpa(page, '/policies')
     await waitForUiSettled(page, '/policies')
     const presetSelect = page.getByRole('combobox', { name: /模板预设/ })
@@ -298,7 +356,63 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     await expect(page.getByTestId('naming-preset-compare-popover')).toBeVisible()
     await page.keyboard.press('Escape')
 
-    // WCAG 2.2 AA Axe audit in BOTH Light and Dark themes on all 8 main routes.
+    const policySwitch = page.locator('#policy-cancel-queued')
+    await expect(policySwitch).toBeVisible()
+    await policySwitch.click()
+    const saveBar = page.locator('main [role="region"]').filter({ hasText: /保存全局策略|Save Global Policy/ })
+    await expect(saveBar).toBeVisible()
+    await saveBar.getByRole('button', { name: /重置|Reset/ }).click()
+    await expect(saveBar).toBeHidden()
+
+    // Verify /access Role Permissions Matrix dialog renders live roles & capabilities cleanly.
+    await navigateSpa(page, '/access')
+    await waitForUiSettled(page, '/access')
+    await page.getByTestId('open-role-matrix-btn').click()
+    const matrixDialog = page.getByTestId('role-permissions-dialog')
+    await expect(matrixDialog).toBeVisible()
+    await expect(matrixDialog.getByTestId('matrix-role-col-viewer')).toBeVisible()
+    await expect(matrixDialog.getByTestId('matrix-role-col-operator')).toBeVisible()
+    await expect(matrixDialog.getByTestId('matrix-role-col-admin')).toBeVisible()
+    await expect(matrixDialog).toContainText('dashboard.read')
+    await expect(matrixDialog).toContainText('users.manage')
+    await page.keyboard.press('Escape')
+    await expect(matrixDialog).toBeHidden()
+  })
+
+  test('7. WCAG 2.2 AA accessibility across mobile (360), tablet (768), and desktop (1440 Light & Dark)', async ({
+    page,
+  }) => {
+    await signInAsAdmin(page, env.baseURL, env.adminToken)
+
+    const routes = CONSOLE_ROUTE_PATHS
+    expect(routes).toHaveLength(8)
+
+    // WCAG 2.2 AA Axe audit at mobile (360x800) & tablet (768x1024) on representative routes.
+    const representativeRoutes = ['/', '/queues', '/policies', '/access']
+    for (const vp of [
+      { width: 360, height: 800 },
+      { width: 768, height: 1024 },
+    ]) {
+      await page.setViewportSize(vp)
+      for (const route of representativeRoutes) {
+        await navigateSpa(page, route)
+        await waitForUiSettled(page, route)
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze()
+        const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
+        expect(
+          blocking,
+          `WCAG 2.2 AA violations on ${route} at ${vp.width}x${vp.height}: ${JSON.stringify(
+            blocking.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, help: v.help })),
+            null,
+            2,
+          )}`,
+        ).toEqual([])
+      }
+    }
+
+    // WCAG 2.2 AA Axe audit in BOTH Light and Dark themes on all 8 main routes at 1440x900.
     await page.setViewportSize({ width: 1440, height: 900 })
     for (const theme of ['light', 'dark'] as const) {
       await page.evaluate((nextTheme) => {

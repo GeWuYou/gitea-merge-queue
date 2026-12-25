@@ -42,7 +42,7 @@ export function RealtimeStatusBadge() {
   )
 
   const pillClass = cn(
-    'inline-flex items-center justify-center gap-1.5 rounded-full border h-7 px-2 sm:px-2.5 text-xs font-medium whitespace-nowrap select-none transition-colors',
+    'inline-flex items-center justify-center gap-1.5 rounded-full border h-9 min-w-9 px-2.5 text-xs font-medium whitespace-nowrap select-none transition-colors',
     toneClass,
   )
 
@@ -50,7 +50,13 @@ export function RealtimeStatusBadge() {
     <TooltipProvider>
       <Tooltip content={tooltip} side="bottom">
         {isConnected ? (
-          <span data-testid="realtime-status-badge" data-status={status} aria-label={label} className={pillClass}>
+          <span
+            role="status"
+            data-testid="realtime-status-badge"
+            data-status={status}
+            aria-label={label}
+            className={pillClass}
+          >
             {content}
           </span>
         ) : (

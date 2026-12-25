@@ -30,10 +30,10 @@ export function PoliciesPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-6">
+    <div className="min-w-0 space-y-4 sm:space-y-6">
       <PageHeader title={t.policies.title} description={t.policies.subtitle} />
 
-      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-5">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4 sm:space-y-5">
         <TabsList>
           <TabsTrigger value="global">
             <Sliders className="h-4 w-4" />

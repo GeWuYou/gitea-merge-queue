@@ -181,14 +181,14 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
       actions={<Badge variant="primary">{windowLabel}</Badge>}
     >
       {isLoading && !analytics ? (
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="grid grid-cols-2 @2xl/card:grid-cols-4 gap-2.5 sm:gap-3.5">
           {Array.from({ length: 8 }).map((_, i) => (
             <Skeleton key={i} className="h-[76px] w-full rounded-xl" />
           ))}
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+          <div className="grid grid-cols-2 @2xl/card:grid-cols-4 gap-2.5 sm:gap-3.5">
             {metrics.map((m) => {
               const Icon = m.icon
               return (
@@ -201,7 +201,7 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
                     <button
                       type="button"
                       aria-label={`${m.label} — ${t.dashboard.kpiInfoAria}`}
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] hover:bg-[var(--app-surface-muted)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                      className="inline-flex h-7 w-7 -m-1 shrink-0 items-center justify-center rounded-md text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] hover:bg-[var(--app-surface-muted)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                     >
                       <Info className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>

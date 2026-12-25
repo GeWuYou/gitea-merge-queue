@@ -6,6 +6,7 @@ import {
   FolderGit2,
   History,
   Layers,
+  MoreHorizontal,
   ScrollText,
   ShieldAlert,
   ShieldCheck,
@@ -16,6 +17,13 @@ import type { RepoDiagnostic } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { getMessages, type Locale } from '@/locales'
 
 export function RepoEnrollmentBadges({ repo: r, locale }: { repo: RepoDiagnostic; locale: Locale }) {
@@ -85,10 +93,10 @@ export function RepoSummaryCards({
 }) {
   const t = getMessages(locale)
   return (
-    <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-      <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
+    <div className="grid grid-cols-3 gap-2 sm:gap-4">
+      <Card className="p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryTotal}</div>
+          <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] leading-tight">{t.repos.summaryTotal}</div>
           <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-fg)]">
             {hasData ? totalCount : '—'}
           </div>
@@ -97,9 +105,11 @@ export function RepoSummaryCards({
           <FolderGit2 className="h-4.5 w-4.5" />
         </span>
       </Card>
-      <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
+      <Card className="p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryManaged}</div>
+          <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] leading-tight">
+            {t.repos.summaryManaged}
+          </div>
           <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-info)]">
             {hasData ? managedCount : '—'}
           </div>
@@ -108,9 +118,11 @@ export function RepoSummaryCards({
           <CheckCircle2 className="h-4.5 w-4.5" />
         </span>
       </Card>
-      <Card className="p-3 sm:p-4 flex items-center justify-between gap-2">
+      <Card className="p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] truncate">{t.repos.summaryHealthy}</div>
+          <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] leading-tight">
+            {t.repos.summaryHealthy}
+          </div>
           <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-success)]">
             {hasData ? healthyCount : '—'}
           </div>
@@ -131,6 +143,7 @@ export function RepoMobileCard({
   syncPending,
   enableBatchPending,
   onOpenOnboarding,
+  onNavigateEvents,
   onSyncLabels,
   onEnableBatch,
   onUnlink,
@@ -142,6 +155,7 @@ export function RepoMobileCard({
   syncPending: boolean
   enableBatchPending: boolean
   onOpenOnboarding: (fullName: string, trigger: HTMLButtonElement) => void
+  onNavigateEvents: (fullName: string) => void
   onSyncLabels: (fullName: string) => void
   onEnableBatch: (fullName: string) => void
   onUnlink: (fullName: string) => void
@@ -172,58 +186,61 @@ export function RepoMobileCard({
 
       <RepoProtectionBadges repo={r} locale={locale} />
 
-      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--app-border)]/70">
+      <div className="flex items-center gap-2 pt-2 border-t border-[var(--app-border)]/70">
         <Button
           size="sm"
           variant="outline"
-          className="flex-1"
+          className="flex-1 min-w-0"
           onClick={(event) => onOpenOnboarding(r.full_name, event.currentTarget)}
         >
-          <ClipboardCheck className="h-3.5 w-3.5" />
-          {t.repos.onboarding.action}
+          <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{t.repos.onboarding.action}</span>
         </Button>
-        <Button size="sm" variant="ghost" className="flex-1" asChild>
+        <Button size="sm" variant="outline" className="flex-1 min-w-0" asChild>
           <Link to={`/queues?tab=history&repo=${encodeURIComponent(r.full_name)}`}>
-            <History className="h-3.5 w-3.5" />
-            <span>{t.repos.viewHistory}</span>
+            <History className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t.repos.viewHistory}</span>
           </Link>
         </Button>
-        <Button size="sm" variant="ghost" className="flex-1" asChild>
-          <Link to={`/events?repo=${encodeURIComponent(r.full_name)}`}>
-            <ScrollText className="h-3.5 w-3.5" />
-            <span>{t.repos.viewEvents}</span>
-          </Link>
-        </Button>
-        {canWriteRepos && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="flex-1"
-            onClick={() => onSyncLabels(r.full_name)}
-            disabled={syncPending}
-          >
-            <Tag className="h-3.5 w-3.5" />
-            <span>{t.repos.syncLabels}</span>
-          </Button>
-        )}
-        {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
-          <Button
-            size="sm"
-            variant="secondary"
-            className="w-full"
-            onClick={() => onEnableBatch(r.full_name)}
-            disabled={enableBatchPending}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>{t.repos.enableBatchPrereq}</span>
-          </Button>
-        )}
-        {canLinkRepos && r.managed && (
-          <Button size="sm" variant="danger" className="w-full" onClick={() => onUnlink(r.full_name)}>
-            <Unlink className="h-3.5 w-3.5" />
-            <span>{t.repos.unlinkRepo}</span>
-          </Button>
-        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="iconSm"
+              variant="outline"
+              className="shrink-0"
+              aria-label={`${r.full_name} — ${t.status.moreActions}`}
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onSelect={() => onNavigateEvents(r.full_name)}>
+              <ScrollText className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
+              <span>{t.repos.viewEvents}</span>
+            </DropdownMenuItem>
+            {canWriteRepos && (
+              <DropdownMenuItem disabled={syncPending} onSelect={() => onSyncLabels(r.full_name)}>
+                <Tag className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
+                <span>{t.repos.syncLabels}</span>
+              </DropdownMenuItem>
+            )}
+            {canWriteRepos && !r.batch_compatible && (r.required_approvals ?? 0) === 0 && (
+              <DropdownMenuItem disabled={enableBatchPending} onSelect={() => onEnableBatch(r.full_name)}>
+                <Layers className="h-3.5 w-3.5 text-[var(--app-fg-muted)]" />
+                <span>{t.repos.enableBatchPrereq}</span>
+              </DropdownMenuItem>
+            )}
+            {canLinkRepos && r.managed && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem destructive onSelect={() => onUnlink(r.full_name)}>
+                  <Unlink className="h-3.5 w-3.5" />
+                  <span>{t.repos.unlinkRepo}</span>
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </article>
   )

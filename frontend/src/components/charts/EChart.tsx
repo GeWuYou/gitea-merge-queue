@@ -24,6 +24,7 @@ export function EChart({ option, className, height = 260, ariaLabel, onWidthChan
   clickHandlerRef.current = onPointClick
   const widthHandlerRef = useRef(onWidthChange)
   widthHandlerRef.current = onWidthChange
+  const initialHeightRef = useRef(height)
 
   useEffect(() => {
     const el = containerRef.current
@@ -32,7 +33,7 @@ export function EChart({ option, className, height = 260, ariaLabel, onWidthChan
     let instance: echarts.ECharts | null = null
     try {
       const w = el.clientWidth > 0 ? el.clientWidth : 600
-      const h = el.clientHeight > 0 ? el.clientHeight : height
+      const h = el.clientHeight > 0 ? el.clientHeight : initialHeightRef.current
       if (el.clientWidth > 0) widthHandlerRef.current?.(el.clientWidth)
       instance = echarts.init(el, undefined, { renderer: 'svg', width: w, height: h })
       chartRef.current = instance
@@ -64,6 +65,18 @@ export function EChart({ option, className, height = 260, ariaLabel, onWidthChan
       observer?.disconnect()
       instance?.dispose()
       chartRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const chart = chartRef.current
+    const el = containerRef.current
+    if (!chart || !el) return
+    const nextW = el.clientWidth > 0 ? el.clientWidth : 600
+    try {
+      chart.resize({ width: nextW, height })
+    } catch {
+      // Guard non-browser test environments
     }
   }, [height])
 

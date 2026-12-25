@@ -28,6 +28,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Subtle right-edge fade hint for horizontal tab strips */
+.app-edge-fade-x {
+  mask-image: linear-gradient(90deg, var(--app-fg) 0, var(--app-fg) calc(100% - 14px), transparent 100%);
+}
+
 /* Ambient canvas gradient wash (subtle depth matching Aruhaia workbench) */
 .app-canvas-bg {
   background-color: var(--app-bg);

@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { Search, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
@@ -70,14 +69,14 @@ export function AppListFilterToolbar({
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder ?? t.searchPlaceholder}
                 aria-label={searchAriaLabel ?? searchPlaceholder ?? t.searchPlaceholder}
-                className={cn('pl-9', searchValue && 'pr-8')}
+                className={cn('pl-9', searchValue && 'pr-9')}
               />
               {searchValue && (
                 <button
                   type="button"
                   onClick={() => onSearchChange('')}
                   aria-label={t.resetFilters}
-                  className="absolute right-2.5 top-2.5 inline-flex h-4 w-4 items-center justify-center rounded text-[var(--app-fg-faint)] hover:text-[var(--app-fg)] cursor-pointer"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--app-fg-faint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -89,22 +88,14 @@ export function AppListFilterToolbar({
           )}
         </div>
 
-        {(countBadge || trailing || (appliedFilters.length > 0 && onResetAll)) && (
+        {(countBadge || trailing) && (
           <div className="flex items-center justify-between lg:justify-end gap-2 shrink-0">
             {countBadge && (
               <Badge variant="neutral" className="shrink-0 tabular-nums">
                 {countBadge}
               </Badge>
             )}
-            <div className="flex items-center gap-2">
-              {appliedFilters.length > 0 && onResetAll && (
-                <Button type="button" variant="ghost" size="sm" className="lg:hidden" onClick={onResetAll}>
-                  <X className="h-3.5 w-3.5" />
-                  <span>{t.resetFilters}</span>
-                </Button>
-              )}
-              {trailing}
-            </div>
+            {trailing && <div className="flex items-center gap-2">{trailing}</div>}
           </div>
         )}
       </div>

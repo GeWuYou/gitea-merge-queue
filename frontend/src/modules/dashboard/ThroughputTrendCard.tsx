@@ -33,7 +33,7 @@ export function ThroughputTrendCard({ trends, isLoading }: ThroughputTrendCardPr
       animationDuration: 320,
       textStyle: { color: palette.fgMuted, fontFamily: palette.fontUi },
       grid: isCompact
-        ? { left: 4, right: 8, top: 54, bottom: 6, outerBoundsMode: 'same' }
+        ? { left: 4, right: 8, top: 16, bottom: 42, outerBoundsMode: 'same' }
         : { left: 10, right: 14, top: 38, bottom: 8, outerBoundsMode: 'same' },
       tooltip: {
         trigger: 'axis',
@@ -50,12 +50,18 @@ export function ThroughputTrendCard({ trends, isLoading }: ThroughputTrendCardPr
       },
       legend: isCompact
         ? {
-            top: 0,
+            type: 'scroll',
+            bottom: 0,
             left: 0,
+            right: 0,
             icon: 'roundRect',
             itemWidth: 10,
             itemHeight: 3,
             itemGap: 8,
+            pageIconSize: 10,
+            pageIconColor: palette.fgMuted,
+            pageIconInactiveColor: palette.border,
+            pageTextStyle: { color: palette.fgMuted, fontSize: 10 },
             textStyle: { color: palette.fgMuted, fontSize: 11 },
           }
         : {

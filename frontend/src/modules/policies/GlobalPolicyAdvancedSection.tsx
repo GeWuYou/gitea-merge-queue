@@ -5,7 +5,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { AppCollapsible } from '@/components/ui/collapsible'
-import { Input, Label, Switch } from '@/components/ui/controls'
+import { Input, Label } from '@/components/ui/controls'
+import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
 import { cn } from '@/lib/utils'
 import type { getMessages } from '@/locales'
 import { GlobalPolicyHygieneFields } from './GlobalPolicyHygieneFields'
@@ -81,50 +82,36 @@ export function GlobalPolicyAdvancedSection({
         testId="advanced-policy-fields"
         innerClassName="space-y-4"
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
-            <div className="min-w-0 space-y-1">
-              <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.prStatusCommentEnabled}</div>
-              <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
-                {t.policies.prStatusCommentEnabledHint}
-              </p>
-            </div>
-            <Switch
-              checked={Boolean(form.pr_status_comment_enabled)}
-              disabled={!canWritePolicies}
-              aria-label={t.policies.prStatusCommentEnabled}
-              onCheckedChange={(v) => onChangeForm({ ...form, pr_status_comment_enabled: v })}
-            />
-          </div>
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
-            <div className="min-w-0 space-y-1">
-              <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.ciEarlyFailFast}</div>
-              <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.ciEarlyFailFastHint}</p>
-            </div>
-            <Switch
-              checked={Boolean(form.ci_early_fail_fast)}
-              disabled={!canWritePolicies}
-              aria-label={t.policies.ciEarlyFailFast}
-              onCheckedChange={(v) => onChangeForm({ ...form, ci_early_fail_fast: v })}
-            />
-          </div>
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0 md:col-span-2">
-            <div className="min-w-0 space-y-1">
-              <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.runnerBackpressureEnabled}</div>
-              <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
-                {t.policies.runnerBackpressureEnabledHint}
-              </p>
-            </div>
-            <Switch
-              checked={Boolean(form.runner_backpressure_enabled)}
-              disabled={!canWritePolicies}
-              aria-label={t.policies.runnerBackpressureEnabled}
-              onCheckedChange={(v) => onChangeForm({ ...form, runner_backpressure_enabled: v })}
-            />
-          </div>
-        </div>
+        <SettingSwitchList
+          items={[
+            {
+              id: 'policy-pr-status-comment',
+              label: t.policies.prStatusCommentEnabled,
+              description: t.policies.prStatusCommentEnabledHint,
+              checked: Boolean(form.pr_status_comment_enabled),
+              disabled: !canWritePolicies,
+              onCheckedChange: (v) => onChangeForm({ ...form, pr_status_comment_enabled: v }),
+            },
+            {
+              id: 'policy-ci-early-fail-fast',
+              label: t.policies.ciEarlyFailFast,
+              description: t.policies.ciEarlyFailFastHint,
+              checked: Boolean(form.ci_early_fail_fast),
+              disabled: !canWritePolicies,
+              onCheckedChange: (v) => onChangeForm({ ...form, ci_early_fail_fast: v }),
+            },
+            {
+              id: 'policy-runner-backpressure-enabled',
+              label: t.policies.runnerBackpressureEnabled,
+              description: t.policies.runnerBackpressureEnabledHint,
+              checked: Boolean(form.runner_backpressure_enabled),
+              disabled: !canWritePolicies,
+              onCheckedChange: (v) => onChangeForm({ ...form, runner_backpressure_enabled: v }),
+            },
+          ]}
+        />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
+        <div className="grid grid-cols-1 @md/card:grid-cols-2 gap-4 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="policy-runner-backpressure-threshold">
               {t.policies.runnerBackpressureWaitingThreshold}
@@ -142,7 +129,7 @@ export function GlobalPolicyAdvancedSection({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
+        <div className="grid grid-cols-1 @md/card:grid-cols-2 @4xl/card:grid-cols-4 gap-4 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="policy-ci-queue-wait-timeout">{t.policies.ciQueueWaitTimeoutMin}</Label>
             <Input
@@ -193,7 +180,7 @@ export function GlobalPolicyAdvancedSection({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
+        <div className="grid grid-cols-1 @md/card:grid-cols-2 @4xl/card:grid-cols-4 gap-4 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="policy-label-queue">{t.policies.labelQueue}</Label>
             <Input
@@ -274,24 +261,21 @@ export function GlobalPolicyAdvancedSection({
         />
       </AppCollapsible>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-5 border-t border-[var(--app-border)]">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="neutral" className="font-mono">
-            CAS v{form.version}
-          </Badge>
-          {isDirty && (
-            <Badge variant="warning" dot>
-              {t.policies.unsavedChanges}
+      {!isDirty && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-5 border-t border-[var(--app-border)]">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="neutral" className="font-mono">
+              CAS v{form.version}
             </Badge>
+          </div>
+          {canWritePolicies && (
+            <Button type="submit" disabled={saving}>
+              <Save className="h-4 w-4" />
+              <span>{t.policies.save}</span>
+            </Button>
           )}
         </div>
-        {canWritePolicies && (
-          <Button type="submit" disabled={saving}>
-            <Save className="h-4 w-4" />
-            <span>{t.policies.save}</span>
-          </Button>
-        )}
-      </div>
+      )}
     </DomainCard>
   )
 }

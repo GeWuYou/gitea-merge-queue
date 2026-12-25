@@ -11,12 +11,16 @@ import {
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
-const LOCALE_OPTIONS: readonly { value: Locale; label: string }[] = [
+export const LOCALE_OPTIONS: readonly { value: Locale; label: string }[] = [
   { value: 'zh-CN', label: '简体中文' },
   { value: 'en', label: 'English' },
 ]
 
-export function LocaleMenu() {
+export interface LocaleMenuProps {
+  triggerClassName?: string
+}
+
+export function LocaleMenu({ triggerClassName }: LocaleMenuProps = {}) {
   const { locale, setLocale } = useUIStore()
   const t = getMessages(locale)
 
@@ -24,7 +28,7 @@ export function LocaleMenu() {
     <DropdownMenu>
       <Tooltip content={t.appearance.language} side="bottom">
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label={t.appearance.language}>
+          <Button variant="ghost" size="icon" aria-label={t.appearance.language} className={triggerClassName}>
             <Languages className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>

@@ -150,7 +150,7 @@ export function AuditLogPage() {
   const columnSettings = useTableColumnSettings('audit-log', columns)
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <PageHeader
         title={t.events.title}
         description={t.events.subtitle}
@@ -164,7 +164,7 @@ export function AuditLogPage() {
             onSearchChange={(val) => updateParams({ repo: val, page: null })}
             searchPlaceholder={t.events.filterRepo}
             filters={
-              <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2.5 w-full lg:w-auto min-w-0">
                 <AppSelect
                   layout="compact"
                   value={kindFilter}
@@ -179,11 +179,11 @@ export function AuditLogPage() {
                   onChange={(e) => updateParams({ pr: e.target.value.replace(/[^0-9]/g, '') || null, page: null })}
                   placeholder={t.events.filterPrPlaceholder}
                   aria-label={t.events.filterPrLabel}
-                  className="w-full sm:w-28 font-mono text-xs tabular-nums"
+                  className="w-full lg:w-28 font-mono text-xs tabular-nums"
                 />
-              </>
+              </div>
             }
-            trailing={<AppTableColumnSettings controller={columnSettings} />}
+            trailing={<AppTableColumnSettings controller={columnSettings} hideBelow="lg" />}
             appliedFilters={appliedFilters}
             onResetAll={() => updateParams({ repo: null, kind: null, pr: null, page: null })}
           />

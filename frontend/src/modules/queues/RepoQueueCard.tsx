@@ -113,7 +113,7 @@ export function RepoQueueCard({
 
   return (
     <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 overflow-hidden">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 sm:px-4 py-3 sm:py-3.5 bg-[var(--app-surface)] border-b border-[var(--app-border)]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3 sm:px-4 py-2.5 sm:py-3.5 bg-[var(--app-surface)] border-b border-[var(--app-border)]">
         <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
           <span className="font-mono text-sm font-semibold text-[var(--app-fg)] break-all sm:truncate">
             {q.repo_full_name}
@@ -158,9 +158,9 @@ export function RepoQueueCard({
         )}
       </div>
 
-      <div className="p-2.5 sm:p-4 space-y-3 sm:space-y-4">
+      <div className="p-2 sm:p-3 space-y-2.5 sm:space-y-4">
         {q.active_head && (
-          <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-3 sm:p-4 space-y-3 shadow-2xs">
+          <div className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-2.5 sm:p-4 space-y-3 shadow-2xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                 <Badge variant="primary">#{q.active_head.pr_number}</Badge>
@@ -217,7 +217,7 @@ export function RepoQueueCard({
         {activeBatches.map((batch, idx, list) => (
           <div
             key={batch.id}
-            className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-3 sm:p-4 space-y-3 shadow-2xs"
+            className="rounded-xl border border-[var(--app-primary-border)] bg-[var(--app-surface)] p-2.5 sm:p-4 space-y-3 shadow-2xs"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
@@ -285,7 +285,7 @@ export function RepoQueueCard({
         ))}
 
         {!q.active_head && activeBatches.length === 0 && (
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] px-3 sm:px-4 py-3 sm:py-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--app-success-soft)] text-[var(--app-success)]">
                 <CheckCircle2 className="h-4 w-4" />
@@ -312,7 +312,7 @@ export function RepoQueueCard({
                 return (
                   <div
                     key={item.id}
-                    className="px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm hover:bg-[var(--app-surface-hover)] transition-colors"
+                    className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm hover:bg-[var(--app-surface-hover)] transition-colors"
                   >
                     <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                       <Badge variant={item.state === 'WAITING_DEP' ? 'warning' : 'neutral'}>#{item.pr_number}</Badge>

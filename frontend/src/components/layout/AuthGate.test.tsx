@@ -73,7 +73,7 @@ describe('AuthGate Forge OAuth2 return_to preservation & glass stage', () => {
   it('renders AppearanceMenu and gracefully falls back when WebGL is unavailable in happy-dom', async () => {
     render(<AuthGate oauthForgeEnabled forgeType="gitea" adminTokenEnabled onAuthenticated={vi.fn()} />)
 
-    expect(screen.getByRole('button', { name: /Appearance & Theme/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Personalization/i })).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByTestId('auth-stage-fallback')).toBeInTheDocument()
     })

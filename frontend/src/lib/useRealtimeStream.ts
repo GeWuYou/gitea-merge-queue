@@ -12,7 +12,7 @@ const TOPIC_QUERY_KEYS: Record<RealtimeTopic, readonly (readonly string[])[]> = 
   repos: [['repos'], ['repos-available'], ['repo-onboarding']],
   policies: [['policy-global'], ['policy-pools'], ['policy-repos'], ['pools']],
   settings: [['system-settings']],
-  access: [['access-users'], ['access-sessions'], ['access-tokens'], ['access-passkeys']],
+  access: [['access-users'], ['roles'], ['access-sessions'], ['access-tokens'], ['access-passkeys']],
   update: [['system-update']],
 }
 
@@ -30,6 +30,7 @@ const RECOVERY_QUERY_KEYS: readonly (readonly string[])[] = [
   ['policy-repos'],
   ['system-settings'],
   ['access-users'],
+  ['roles'],
   ['access-sessions'],
   ['access-tokens'],
   ['access-passkeys'],

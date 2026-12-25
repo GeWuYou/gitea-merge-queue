@@ -163,7 +163,7 @@ export function NamingSlotEditor({
                 disabled={!canWrite}
                 aria-label={`${v.name}: ${desc} (${v.example})`}
                 onClick={() => handleInsertVar(v.name)}
-                className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:border-[var(--app-primary)] hover:text-[var(--app-fg)] transition-colors disabled:opacity-50"
+                className="inline-flex items-center min-h-7 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-[11px] text-[var(--app-fg-muted)] hover:border-[var(--app-primary)] hover:text-[var(--app-fg)] transition-colors disabled:opacity-50"
               >
                 {v.name}
               </button>

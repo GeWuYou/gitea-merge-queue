@@ -92,7 +92,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
 
   const pillClass = (active: boolean) =>
     cn(
-      'rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap',
+      'rounded-md px-2 sm:px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate',
       active
         ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-2xs'
         : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -162,14 +162,14 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
             {/* Segmented Mode Switcher */}
             <div
               data-testid="quickstart-mode-switcher"
-              className="inline-flex flex-wrap sm:flex-nowrap items-center gap-1 max-w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-1"
+              className="grid grid-cols-2 sm:inline-flex items-center gap-1 w-full sm:w-auto max-w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-1"
             >
               <button
                 type="button"
                 aria-pressed={mode === 'remote_mcp'}
                 onClick={() => setMode('remote_mcp')}
                 className={cn(
-                  'rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap',
+                  'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate',
                   mode === 'remote_mcp'
                     ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-xs'
                     : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -182,7 +182,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                 aria-pressed={mode === 'local_cli'}
                 onClick={() => setMode('local_cli')}
                 className={cn(
-                  'rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap',
+                  'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate',
                   mode === 'local_cli'
                     ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-xs'
                     : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -243,7 +243,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
 
                 {/* CLI Agent & Manual JSON Switcher */}
                 <div className="space-y-2">
-                  <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70 max-w-full">
+                  <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70 max-w-full">
                     <button
                       type="button"
                       aria-pressed={remoteClient === 'claude'}
@@ -396,7 +396,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                     </div>
 
                     <div className="space-y-2">
-                      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70 max-w-full">
+                      <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70 max-w-full">
                         <button
                           type="button"
                           aria-pressed={localClient === 'claude'}

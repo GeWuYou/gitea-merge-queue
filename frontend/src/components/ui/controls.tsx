@@ -6,6 +6,8 @@ import * as TabsPrimitive from '@radix-ui/react-tabs'
 import * as TooltipPrimitive from '@radix-ui/react-tooltip'
 import { cn } from '@/lib/utils'
 
+import { AppScrollArea } from './scroll-area'
+
 export {
   ConfirmDialog,
   Dialog,
@@ -73,13 +75,19 @@ export const Tabs = TabsPrimitive.Root
 
 export function TabsList({ className, ...props }: React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>) {
   return (
-    <TabsPrimitive.List
-      className={cn(
-        'flex flex-wrap sm:flex-nowrap w-full sm:inline-flex sm:w-auto items-center gap-1 max-w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-1',
-        className,
-      )}
-      {...props}
-    />
+    <AppScrollArea
+      orientation="horizontal"
+      hideScrollbar
+      className="max-w-full w-full sm:w-auto sm:inline-block app-edge-fade-x rounded-xl"
+    >
+      <TabsPrimitive.List
+        className={cn(
+          'inline-flex flex-nowrap items-center gap-1 min-w-full sm:min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-1',
+          className,
+        )}
+        {...props}
+      />
+    </AppScrollArea>
   )
 }
 
@@ -87,7 +95,7 @@ export function TabsTrigger({ className, ...props }: React.ComponentPropsWithout
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'flex-1 sm:flex-none min-w-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-medium text-[var(--app-fg-muted)] transition-all duration-[var(--app-motion-ui)] ease-[var(--app-motion-easing)] cursor-pointer hover:text-[var(--app-fg)] data-[state=active]:bg-[var(--app-surface)] data-[state=active]:text-[var(--app-primary-text)] data-[state=active]:shadow-xs',
+        'flex-1 sm:flex-none shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-medium text-[var(--app-fg-muted)] transition-all duration-[var(--app-motion-ui)] ease-[var(--app-motion-easing)] cursor-pointer hover:text-[var(--app-fg)] data-[state=active]:bg-[var(--app-surface)] data-[state=active]:text-[var(--app-primary-text)] data-[state=active]:shadow-xs',
         className,
       )}
       {...props}

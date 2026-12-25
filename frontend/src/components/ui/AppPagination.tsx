@@ -96,7 +96,7 @@ export function AppPagination({
     <nav
       aria-label={t.pagination.navLabel}
       className={cn(
-        'px-4 sm:px-5 py-3 border-t border-[var(--app-border)] flex flex-wrap items-center gap-2.5 text-xs text-[var(--app-fg-muted)] min-w-0',
+        'px-4 sm:px-5 py-3 border-t border-[var(--app-border)] flex flex-wrap items-center justify-between gap-2.5 text-xs text-[var(--app-fg-muted)] min-w-0',
         className,
       )}
     >
@@ -104,8 +104,8 @@ export function AppPagination({
         {t.pagination.total.replace('{total}', formatNumber(total, locale))}
       </div>
 
-      <div className="ml-auto flex flex-wrap items-center justify-end gap-2 max-w-full min-w-0">
-        {onPageSizeChange && pageSizes.length > 0 && (
+      {onPageSizeChange && pageSizes.length > 0 && (
+        <div className="sm:ml-auto shrink-0">
           <AppSelect
             layout="inline"
             value={String(safePageSize)}
@@ -115,39 +115,46 @@ export function AppPagination({
             ariaLabel={t.pagination.pageSizeLabel}
             className="h-9 text-xs"
           />
-        )}
-
-        {/* Compact Narrow-Viewport Controls (< sm, >=36px touch targets) */}
-        <div className="inline-flex sm:hidden items-center gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-9 w-9"
-            disabled={disabled || currentPage <= 1}
-            aria-label={t.pagination.prev}
-            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="px-1.5 text-xs font-medium tabular-nums text-[var(--app-fg)] whitespace-nowrap">
-            {currentPage} / {totalPages}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-9 w-9"
-            disabled={disabled || currentPage >= totalPages}
-            aria-label={t.pagination.next}
-            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
         </div>
+      )}
 
-        {/* Desktop Page Buttons (>= sm) */}
-        <div className="hidden sm:inline-flex items-center gap-1">
+      {/* Row 2 on Mobile (< sm): prev + current / total + next */}
+      <div className="flex sm:hidden w-full items-center justify-between gap-2 pt-0.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="h-9 w-9"
+          disabled={disabled || currentPage <= 1}
+          aria-label={t.pagination.prev}
+          onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <span className="px-2 text-xs font-medium tabular-nums text-[var(--app-fg)] whitespace-nowrap">
+          {currentPage} / {totalPages}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="h-9 w-9"
+          disabled={disabled || currentPage >= totalPages}
+          aria-label={t.pagination.next}
+          onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+
+      {/* Desktop Controls (>= sm): page buttons + optional quick jump */}
+      <div
+        className={cn(
+          'hidden sm:inline-flex items-center gap-2',
+          !(onPageSizeChange && pageSizes.length > 0) && 'sm:ml-auto',
+        )}
+      >
+        <div className="inline-flex items-center gap-1">
           <Button
             type="button"
             variant="outline"
@@ -201,7 +208,6 @@ export function AppPagination({
           </Button>
         </div>
 
-        {/* Desktop Quick Jump (>= md) */}
         {totalPages > 1 && (
           <div className="hidden md:inline-flex items-center gap-1.5">
             <span className="whitespace-nowrap">{t.pagination.jumpTo}</span>

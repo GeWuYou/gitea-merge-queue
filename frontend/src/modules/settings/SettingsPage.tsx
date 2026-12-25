@@ -15,6 +15,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AppScrollArea, EmptyState, PageHeader } from '@/components/ui/controls'
+import { StickyFormSaveBar } from '@/components/ui/StickyFormSaveBar'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { cn } from '@/lib/utils'
 import { resolveApiErrorMessage } from '@/api/clientError'
@@ -193,7 +194,7 @@ export function SettingsPage() {
 
   if (!authResolved) {
     return (
-      <div className="min-w-0 space-y-6">
+      <div className="min-w-0 space-y-4 sm:space-y-6">
         <PageHeader title={t.settings.title} description={t.settings.subtitle} />
         <div className="py-12 text-center text-sm text-[var(--app-fg-muted)]">{t.settings.loading}</div>
       </div>
@@ -202,7 +203,7 @@ export function SettingsPage() {
 
   if (!isAdmin) {
     return (
-      <div className="min-w-0 space-y-6" data-testid="settings-access-denied">
+      <div className="min-w-0 space-y-4 sm:space-y-6" data-testid="settings-access-denied">
         <PageHeader title={t.settings.title} description={t.settings.subtitle} />
         <EmptyState icon={ShieldAlert} title={t.settings.accessDeniedTitle} description={t.settings.accessDeniedDesc} />
       </div>
@@ -217,7 +218,7 @@ export function SettingsPage() {
   ]
 
   return (
-    <div className="min-w-0 space-y-6">
+    <div className="min-w-0 space-y-4 sm:space-y-6">
       <PageHeader
         title={t.settings.title}
         description={t.settings.subtitle}
@@ -232,20 +233,29 @@ export function SettingsPage() {
                   {t.settings.unsavedBadge}
                 </Badge>
               )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!isDirty || saveMut.isPending}
-                onClick={handleReset}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>{t.settings.reset}</span>
-              </Button>
-              <Button type="button" size="sm" disabled={!isDirty || saveMut.isPending} onClick={() => saveMut.mutate()}>
-                <Save className="h-3.5 w-3.5" />
-                <span>{saveMut.isPending ? t.settings.saving : t.settings.save}</span>
-              </Button>
+              {!isDirty && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!isDirty || saveMut.isPending}
+                    onClick={handleReset}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{t.settings.reset}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!isDirty || saveMut.isPending}
+                    onClick={() => saveMut.mutate()}
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{saveMut.isPending ? t.settings.saving : t.settings.save}</span>
+                  </Button>
+                </>
+              )}
             </>
           )
         }
@@ -304,96 +314,118 @@ export function SettingsPage() {
       {isLoading || !data || !form ? (
         <div className="py-12 text-center text-sm text-[var(--app-fg-muted)]">{t.settings.loading}</div>
       ) : (
-        <div className="flex flex-col lg:flex-row gap-6 min-w-0 items-start">
-          <nav
-            aria-label={t.settings.navLabel}
-            className="w-full lg:w-60 shrink-0 lg:sticky lg:top-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-2"
-          >
-            <AppScrollArea
-              orientation="horizontal"
-              hideScrollbar
-              className="w-full lg:overflow-visible"
-              viewportClassName="lg:overflow-visible"
+        <>
+          <div className="flex flex-col lg:flex-row gap-4 sm:gap-6 min-w-0 items-start">
+            <nav
+              aria-label={t.settings.navLabel}
+              className="relative w-full lg:w-60 shrink-0 lg:sticky lg:top-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-2 overflow-hidden lg:overflow-visible"
             >
-              <div className="flex flex-nowrap lg:flex-col gap-1.5 lg:gap-1">
-                {navItems.map((item) => {
-                  const Icon = item.icon
-                  const active = activeSection === item.id
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      data-section={item.id}
-                      aria-current={active ? 'page' : undefined}
-                      onClick={() => handleSectionChange(item.id)}
-                      className={cn(
-                        'flex items-center gap-2 lg:gap-2.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left shrink-0 whitespace-nowrap lg:shrink lg:min-w-0 lg:w-full',
-                        active
-                          ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]'
-                          : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] border border-transparent',
-                      )}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span className="whitespace-nowrap lg:truncate">{item.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </AppScrollArea>
-          </nav>
-
-          <div className="flex-1 min-w-0 w-full space-y-6">
-            {activeSection === 'diagnostics' && (
-              <SettingsDiagnosticsSection
-                data={data}
-                locale={locale}
-                copiedKey={copiedKey}
-                probeResult={probeResult}
-                probePending={probeMut.isPending}
-                onCopy={(key, val) => void copyText(key, val)}
-                onProbe={() => probeMut.mutate()}
+              <AppScrollArea
+                orientation="horizontal"
+                hideScrollbar
+                className="w-full lg:overflow-visible"
+                viewportClassName="lg:overflow-visible"
+              >
+                <div className="flex flex-nowrap lg:flex-col gap-1.5 lg:gap-1 pr-6 lg:pr-0">
+                  {navItems.map((item) => {
+                    const Icon = item.icon
+                    const active = activeSection === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-section={item.id}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => handleSectionChange(item.id)}
+                        className={cn(
+                          'flex items-center gap-2 lg:gap-2.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left shrink-0 whitespace-nowrap lg:shrink lg:min-w-0 lg:w-full',
+                          active
+                            ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]'
+                            : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] border border-transparent',
+                        )}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="whitespace-nowrap lg:truncate">{item.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </AppScrollArea>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-1.5 right-1.5 w-8 bg-linear-to-l from-[var(--app-surface)] to-transparent lg:hidden"
               />
-            )}
+            </nav>
 
-            {activeSection === 'security' && <SettingsSecuritySection form={form} locale={locale} onChange={setForm} />}
-
-            {activeSection === 'maintenance' && (
-              <SettingsMaintenanceSection
-                form={form}
-                locale={locale}
-                backupResult={backupResult}
-                backupPending={backupMut.isPending}
-                onChange={setForm}
-                onCreateBackup={() => backupMut.mutate()}
-              />
-            )}
-
-            {activeSection === 'updates' && (
-              <>
-                <UpdatesSettingsCard
-                  updateCheckEnabled={form.update_check_enabled}
-                  updateCleanupOldArtifacts={form.update_cleanup_old_artifacts}
-                  updateChannel={form.update_channel}
-                  onChange={(patch) => setForm({ ...form, ...patch })}
+            <div className="flex-1 min-w-0 w-full space-y-4 sm:space-y-6">
+              {activeSection === 'diagnostics' && (
+                <SettingsDiagnosticsSection
+                  data={data}
+                  locale={locale}
+                  copiedKey={copiedKey}
+                  probeResult={probeResult}
+                  probePending={probeMut.isPending}
+                  onCopy={(key, val) => void copyText(key, val)}
+                  onProbe={() => probeMut.mutate()}
                 />
-                <SettingsNotifySection
+              )}
+
+              {activeSection === 'security' && (
+                <SettingsSecuritySection form={form} locale={locale} onChange={setForm} />
+              )}
+
+              {activeSection === 'maintenance' && (
+                <SettingsMaintenanceSection
                   form={form}
                   locale={locale}
-                  secretConfigured={data.notify_webhook_secret_configured}
-                  secretInput={secretInput}
-                  clearSecret={clearSecret}
-                  notifyTestResult={notifyTestResult}
-                  notifyTestPending={notifyTestMut.isPending}
-                  onChangeUrl={(url) => setForm({ ...form, notify_webhook_url: url })}
-                  onChangeSecretInput={setSecretInput}
-                  onChangeClearSecret={setClearSecret}
-                  onToggleEvent={toggleNotifyEvent}
-                  onTestNotify={() => notifyTestMut.mutate()}
+                  backupResult={backupResult}
+                  backupPending={backupMut.isPending}
+                  onChange={setForm}
+                  onCreateBackup={() => backupMut.mutate()}
                 />
-              </>
-            )}
+              )}
+
+              {activeSection === 'updates' && (
+                <>
+                  <UpdatesSettingsCard
+                    updateCheckEnabled={form.update_check_enabled}
+                    updateCleanupOldArtifacts={form.update_cleanup_old_artifacts}
+                    updateChannel={form.update_channel}
+                    onChange={(patch) => setForm({ ...form, ...patch })}
+                  />
+                  <SettingsNotifySection
+                    form={form}
+                    locale={locale}
+                    secretConfigured={data.notify_webhook_secret_configured}
+                    secretInput={secretInput}
+                    clearSecret={clearSecret}
+                    notifyTestResult={notifyTestResult}
+                    notifyTestPending={notifyTestMut.isPending}
+                    onChangeUrl={(url) => setForm({ ...form, notify_webhook_url: url })}
+                    onChangeSecretInput={setSecretInput}
+                    onChangeClearSecret={setClearSecret}
+                    onToggleEvent={toggleNotifyEvent}
+                    onTestNotify={() => notifyTestMut.mutate()}
+                  />
+                </>
+              )}
+            </div>
           </div>
-        </div>
+
+          <StickyFormSaveBar
+            visible={isDirty}
+            versionLabel={t.settings.versionBadge.replace('{version}', String(data.version))}
+            statusLabel={t.settings.unsavedBadge}
+            statusTone="warning"
+            saveLabel={saveMut.isPending ? t.settings.saving : t.settings.save}
+            resetLabel={t.settings.reset}
+            saving={saveMut.isPending}
+            saveDisabled={!isDirty}
+            resetDisabled={!isDirty || saveMut.isPending}
+            onSave={() => saveMut.mutate()}
+            onReset={handleReset}
+          />
+        </>
       )}
     </div>
   )

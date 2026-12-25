@@ -1,47 +1,62 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpCircle, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
+import { ArrowUpCircle } from 'lucide-react'
 import { api, type UserProfile } from '@/api/client'
 import { CONSOLE_ROUTES } from '@/app/routeManifest'
-import { BrandMark } from '@/components/branding/BrandMark'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  AppScrollArea,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  Tooltip,
-  TooltipProvider,
-} from '@/components/ui/controls'
+import { AppScrollArea, Tooltip, TooltipProvider } from '@/components/ui/controls'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useAdaptiveRefetchInterval, useRealtimeStream } from '@/lib/useRealtimeStream'
 import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
-import { AppearanceMenu } from './AppearanceMenu'
-import { AppShellBotCard, AppShellNav, CONSOLE_ROUTE_ICONS, type ShellNavGroup } from './AppShellSidebar'
+import { AppShellHeader } from './AppShellHeader'
+import { AppShellMobileDrawer } from './AppShellMobileDrawer'
+import {
+  AppShellBotCard,
+  AppShellNav,
+  AppShellSidebarBrand,
+  CONSOLE_ROUTE_ICONS,
+  type ShellNavGroup,
+} from './AppShellSidebar'
 import { CommandPalette } from './CommandPalette'
-import { LocaleMenu } from './LocaleMenu'
-import { RealtimeStatusBadge } from './RealtimeStatusBadge'
 import { ToastBanner } from './ToastBanner'
 import { UpdateDialog } from './UpdateDialog'
-import { UserAccountMenu } from './UserAccountMenu'
+import { WorkspaceTabBar } from './WorkspaceTabBar'
 
 interface AppShellProps {
   authRequired: boolean
   user?: UserProfile
 }
 
+function useIsDesktopViewport(): boolean {
+  const [isDesktop, setIsDesktop] = useState(
+    () =>
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function' ||
+      window.matchMedia('(min-width: 1024px)').matches,
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(min-width: 1024px)')
+    const onChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches)
+    setIsDesktop(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  return isDesktop
+}
+
 export function AppShell({ authRequired, user }: AppShellProps) {
-  const { locale, sidebarCollapsed, toggleSidebar, setUpdateModalOpen, setCommandOpen, toast, clearToast } =
-    useUIStore()
+  const { locale, sidebarCollapsed, setUpdateModalOpen, setCommandOpen, toast, clearToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
   const location = useLocation()
   const { isAdmin } = useAuthCapabilities()
+  const isDesktop = useIsDesktopViewport()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const mainScrollRef = useRef<HTMLDivElement | null>(null)
 
@@ -84,10 +99,15 @@ export function AppShell({ authRequired, user }: AppShellProps) {
 
   const liveQueueCount = (overview?.active_heads ?? 0) + (overview?.total_queued ?? 0)
 
+  const visibleRoutes = useMemo(
+    () => CONSOLE_ROUTES.filter((route) => (!route.requiresAuth || authRequired) && (!route.requiresAdmin || isAdmin)),
+    [authRequired, isAdmin],
+  )
+
+  const allowedRouteIds = useMemo(() => visibleRoutes.map((route) => route.id), [visibleRoutes])
+
   const navGroups = useMemo<ShellNavGroup[]>(() => {
-    const visible = CONSOLE_ROUTES.filter(
-      (route) => (!route.requiresAuth || authRequired) && (!route.requiresAdmin || isAdmin),
-    ).map((route) => ({
+    const visible = visibleRoutes.map((route) => ({
       id: route.id,
       to: route.path,
       label: t.nav[route.navKey],
@@ -98,16 +118,10 @@ export function AppShell({ authRequired, user }: AppShellProps) {
     }))
 
     return [
-      {
-        title: t.nav.groupOps,
-        items: visible.filter((item) => item.group === 'ops'),
-      },
-      {
-        title: t.nav.groupGov,
-        items: visible.filter((item) => item.group === 'gov'),
-      },
+      { title: t.nav.groupOps, items: visible.filter((item) => item.group === 'ops') },
+      { title: t.nav.groupGov, items: visible.filter((item) => item.group === 'gov') },
     ]
-  }, [t, liveQueueCount, authRequired, isAdmin])
+  }, [visibleRoutes, t, liveQueueCount])
 
   const currentPageLabel = useMemo(() => {
     if (location.pathname.startsWith('/cli/authorize') || location.pathname.startsWith('/auth/cli')) {
@@ -126,84 +140,41 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const displayVersion = updateInfo?.current_version || overview?.version || 'dev'
   const hasUpdate = Boolean(updateInfo?.update_available)
   const botInitial = (overview?.bot_login || 'M').slice(0, 1).toUpperCase()
+  const railCollapsed = !isDesktop || sidebarCollapsed
 
   return (
     <TooltipProvider>
       <div className="h-dvh w-full overflow-hidden flex app-canvas-bg text-[var(--app-fg)]">
-        {/* Desktop Collapsible Sidebar */}
+        {/* Tablet Persistent Icon-Rail (md..lg: 72px) & Desktop Collapsible Sidebar (lg+: 248px / 72px) */}
         <aside
           className={cn(
-            'hidden lg:flex flex-col shrink-0 border-r border-[var(--app-border)] bg-[var(--app-surface)] transition-[width] duration-200 ease-out z-20',
-            sidebarCollapsed ? 'w-[72px]' : 'w-[248px]',
+            'hidden md:flex flex-col shrink-0 border-r border-[var(--app-border)] bg-[var(--app-surface)] transition-[width] duration-200 ease-out z-20',
+            railCollapsed ? 'w-[72px]' : 'w-[248px]',
           )}
         >
-          {/* Top-left Brand Link (to /) + Independent Version / Check-Update Button */}
-          <div
-            className={cn(
-              'h-16 border-b border-[var(--app-border)] flex items-center shrink-0',
-              sidebarCollapsed ? 'justify-center px-2' : 'px-4 gap-3',
-            )}
-          >
-            {sidebarCollapsed ? (
-              <Tooltip content={`${t.brand} · ${t.nav.dashboard}`}>
-                <Link
-                  to="/"
-                  aria-label={`${t.brand} - ${t.nav.dashboard}`}
-                  className="group relative flex items-center justify-center rounded-xl p-1.5 hover:bg-[var(--app-surface-muted)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
-                >
-                  <BrandMark className="h-9 w-9 rounded-[10px] shadow-2xs group-hover:scale-[1.04] transition-transform" />
-                </Link>
-              </Tooltip>
-            ) : (
-              <div className="flex items-center gap-3 w-full min-w-0">
-                <Link
-                  to="/"
-                  aria-label={`${t.brand} - ${t.nav.dashboard}`}
-                  className="group relative h-9 w-9 shrink-0 rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
-                >
-                  <BrandMark className="h-9 w-9 rounded-[10px] shadow-2xs group-hover:scale-[1.04] transition-transform" />
-                </Link>
-                <div className="min-w-0 flex-1">
-                  <Link
-                    to="/"
-                    className="flex items-center min-h-6 text-sm font-semibold tracking-tight text-[var(--app-fg)] hover:text-[var(--app-primary-text)] truncate leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
-                  >
-                    {t.brand}
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => setUpdateModalOpen(true)}
-                    aria-label={t.update.title}
-                    className="inline-flex items-center gap-1.5 min-h-6 max-w-full rounded-md px-1 -ml-1 text-left hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
-                  >
-                    <span className="text-[11px] font-mono text-[var(--app-fg-muted)] truncate">{displayVersion}</span>
-                    {hasUpdate ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--app-primary-soft-strong)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)] px-1.5 py-px text-[10px] font-semibold">
-                        <ArrowUpCircle className="h-2.5 w-2.5" />
-                        {updateInfo?.latest_tag}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] transition-colors">
-                        · {t.update.checkNow}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          <AppShellSidebarBrand
+            collapsed={railCollapsed}
+            brand={t.brand}
+            dashboardLabel={t.nav.dashboard}
+            displayVersion={displayVersion}
+            hasUpdate={hasUpdate}
+            latestTag={updateInfo?.latest_tag}
+            updateTitle={t.update.title}
+            checkNowLabel={t.update.checkNow}
+            onOpenUpdateModal={() => setUpdateModalOpen(true)}
+          />
 
           {/* Grouped Navigation */}
           <AppShellNav
             navGroups={navGroups}
             pathname={location.pathname}
-            collapsed={sidebarCollapsed}
+            collapsed={railCollapsed}
             ariaLabel={t.nav.mainNavigation}
           />
 
           {/* Sidebar Footer: Bot & Live Mode Card */}
           <div className="p-3 border-t border-[var(--app-border)] shrink-0">
-            {sidebarCollapsed ? (
+            {railCollapsed ? (
               <div className="flex flex-col items-center gap-2">
                 <Tooltip content={`${t.update.title} (${displayVersion})`}>
                   <Button
@@ -251,151 +222,43 @@ export function AppShell({ authRequired, user }: AppShellProps) {
 
         {/* Main Column */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          {/* Sticky Frosted Header */}
-          <header className="h-14 sm:h-16 shrink-0 border-b border-[var(--app-border)] app-glass-header px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 z-10">
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-              {/* Mobile & Tablet Drawer Trigger */}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="lg:hidden"
-                aria-label={t.nav.openMenu}
-                onClick={() => setMobileMenuOpen(true)}
-              >
-                <Menu className="h-4.5 w-4.5" />
-              </Button>
+          <AppShellHeader
+            currentPageLabel={currentPageLabel}
+            dryRun={overview?.global_dry_run}
+            hasUpdate={hasUpdate}
+            authRequired={authRequired}
+            user={user}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            onOpenUpdateModal={() => setUpdateModalOpen(true)}
+            onOpenCommandPalette={() => setCommandOpen(true)}
+            onLogout={handleLogout}
+          />
 
-              {/* Desktop Collapse Toggle */}
-              <Tooltip content={sidebarCollapsed ? t.nav.expand : t.nav.collapse} side="bottom">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="hidden lg:inline-flex"
-                  aria-label={sidebarCollapsed ? t.nav.expand : t.nav.collapse}
-                  onClick={toggleSidebar}
-                >
-                  {sidebarCollapsed ? (
-                    <PanelLeftOpen className="h-4.5 w-4.5" />
-                  ) : (
-                    <PanelLeftClose className="h-4.5 w-4.5" />
-                  )}
-                </Button>
-              </Tooltip>
-
-              {/* Breadcrumb */}
-              <div className="flex items-center gap-1.5 text-sm min-w-0">
-                <Link
-                  to="/"
-                  className="hidden xl:inline text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] transition-colors truncate"
-                >
-                  {t.brand}
-                </Link>
-                <ChevronRight className="hidden xl:inline h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
-                <span className="font-semibold text-[var(--app-fg)] truncate">{currentPageLabel}</span>
-                {overview?.global_dry_run && (
-                  <Badge variant="warning" className="ml-1.5 hidden md:inline-flex shrink-0">
-                    {t.status.dryRun}
-                  </Badge>
-                )}
-              </div>
-            </div>
-
-            {/* Right Utility Controls */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <RealtimeStatusBadge />
-              {/* Command Palette Trigger */}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCommandOpen(true)}
-                className="hidden sm:inline-flex text-[var(--app-fg-muted)] gap-2 px-3"
-              >
-                <Search className="h-3.5 w-3.5" />
-                <span>{t.nav.quickJump}</span>
-                <kbd className="rounded border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-1.5 py-px text-[10px] font-mono text-[var(--app-fg-faint)]">
-                  ⌘K
-                </kbd>
-              </Button>
-
-              {/* Mobile & Tablet Version / Update shortcut */}
-              <Button
-                variant={hasUpdate ? 'secondary' : 'ghost'}
-                size="icon"
-                className="lg:hidden relative"
-                onClick={() => setUpdateModalOpen(true)}
-                aria-label={t.update.title}
-              >
-                <ArrowUpCircle className="h-4.5 w-4.5" />
-                {hasUpdate && (
-                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--app-primary)]" />
-                )}
-              </Button>
-
-              <AppearanceMenu />
-              <LocaleMenu />
-              {authRequired && <UserAccountMenu user={user} onLogout={handleLogout} />}
-            </div>
-          </header>
+          <WorkspaceTabBar allowedRouteIds={allowedRouteIds} liveQueueCount={liveQueueCount} />
 
           {/* Bounded Main Scroll Area */}
           <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
             <AppScrollArea className="flex-1 min-h-0" viewportRef={mainScrollRef}>
-              <div className="max-w-[92rem] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+              <div className="@container/main max-w-[92rem] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
                 <Outlet />
               </div>
             </AppScrollArea>
           </main>
         </div>
 
-        {/* Mobile Navigation Drawer */}
-        <Dialog open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <DialogContent
-            motion="drawer-left"
-            className="w-[min(86vw,20rem)] left-0 top-0 bottom-0 translate-x-0 translate-y-0 max-h-none rounded-none rounded-r-2xl p-4 flex flex-col gap-2"
-          >
-            <DialogHeader className="pb-3 border-b border-[var(--app-border)]">
-              <DialogTitle className="text-base">
-                <Link
-                  to="/"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2.5 min-w-0 hover:opacity-90"
-                >
-                  <BrandMark className="h-8 w-8 rounded-lg shadow-2xs shrink-0" />
-                  <span className="truncate">{t.brand}</span>
-                </Link>
-              </DialogTitle>
-            </DialogHeader>
-            <AppShellNav
-              navGroups={navGroups}
-              pathname={location.pathname}
-              collapsed={false}
-              ariaLabel={t.nav.mainNavigation}
-              onNavigate={() => setMobileMenuOpen(false)}
-            />
-            <div className="pt-3 mt-auto border-t border-[var(--app-border)] shrink-0">
-              <AppShellBotCard
-                botInitial={botInitial}
-                botLogin={overview?.bot_login}
-                dryRun={overview?.global_dry_run}
-                labels={t.status}
-                avatarClass="h-7 w-7"
-                spacingClass="space-y-2"
-                footerRight={
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false)
-                      setUpdateModalOpen(true)
-                    }}
-                    className="text-[11px] font-mono text-[var(--app-fg-muted)] hover:text-[var(--app-primary-text)] cursor-pointer transition-colors"
-                  >
-                    {displayVersion}
-                  </button>
-                }
-              />
-            </div>
-          </DialogContent>
-        </Dialog>
+        <AppShellMobileDrawer
+          open={mobileMenuOpen}
+          onOpenChange={setMobileMenuOpen}
+          navGroups={navGroups}
+          pathname={location.pathname}
+          displayVersion={displayVersion}
+          hasUpdate={hasUpdate}
+          latestTag={updateInfo?.latest_tag}
+          botInitial={botInitial}
+          botLogin={overview?.bot_login}
+          dryRun={overview?.global_dry_run}
+          onOpenUpdateModal={() => setUpdateModalOpen(true)}
+        />
 
         <UpdateDialog />
         <CommandPalette />

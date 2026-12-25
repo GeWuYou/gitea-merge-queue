@@ -49,7 +49,7 @@ export function DomainCard({
   contentClassName,
 }: DomainCardProps) {
   return (
-    <Card className={cn('overflow-hidden', className)}>
+    <Card className={cn('@container/card overflow-hidden', className)}>
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-2.5 sm:gap-3 px-4 pt-4 pb-3 sm:px-5 sm:pt-5 sm:pb-4">
         <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
           {Icon && (

@@ -218,7 +218,7 @@ export function ReposPage() {
   const columnSettings = useTableColumnSettings('repos', columns)
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <PageHeader
         title={t.repos.title}
         description={t.repos.subtitle}
@@ -309,7 +309,7 @@ export function ReposPage() {
             }}
             quickFilterAriaLabel={t.repos.filterLabel}
             countBadge={data ? `${filtered.length} / ${repos.length}` : undefined}
-            trailing={<AppTableColumnSettings controller={columnSettings} />}
+            trailing={<AppTableColumnSettings controller={columnSettings} hideBelow="lg" />}
             appliedFilters={appliedFilters}
             onResetAll={() => {
               setQuery('')
@@ -339,6 +339,7 @@ export function ReposPage() {
                   syncPending={syncMut.isPending}
                   enableBatchPending={enableBatchMut.isPending}
                   onOpenOnboarding={openOnboarding}
+                  onNavigateEvents={(fullName) => navigate(`/events?repo=${encodeURIComponent(fullName)}`)}
                   onSyncLabels={(fullName) => syncMut.mutate(fullName)}
                   onEnableBatch={(fullName) => enableBatchMut.mutate(fullName)}
                   onUnlink={setUnlinkTarget}

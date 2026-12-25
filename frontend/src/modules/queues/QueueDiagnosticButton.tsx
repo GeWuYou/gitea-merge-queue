@@ -27,16 +27,18 @@ type DiagnosticProps = {
   pr: number
   attemptId?: string
   compact?: boolean
+  variant?: 'ghost' | 'outline'
+  className?: string
 }
 
-export function QueueDiagnosticButton({ repo, pr, attemptId, compact }: DiagnosticProps) {
+export function QueueDiagnosticButton({ repo, pr, attemptId, compact, variant = 'ghost', className }: DiagnosticProps) {
   const locale = useUIStore((s) => s.locale)
   const [open, setOpen] = useState(false)
   const t = getMessages(locale).queues.diagnostics
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" aria-label={`${t.button} #${pr}`}>
+        <Button type="button" variant={variant} size="sm" className={className} aria-label={`${t.button} #${pr}`}>
           {compact ? `#${pr}` : t.button}
         </Button>
       </DialogTrigger>

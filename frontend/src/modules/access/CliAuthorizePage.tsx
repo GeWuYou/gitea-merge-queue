@@ -18,12 +18,10 @@ import {
   isSafeLoopbackCallbackURL,
   isSafeOAuthCallbackURL,
   PRESET_DEFINITIONS,
-  ROLE_CAPABILITIES,
-  ROLE_RANK,
   TTL_DAY_OPTIONS,
-  type CapabilityKey,
   type CliConsentPreset,
 } from './cliAuthorizeHelpers'
+import { ROLE_CAPABILITIES, ROLE_RANK, type CapabilityKey } from './rbacCatalog'
 import {
   CliAuthorizeMissingView,
   CliAuthorizeNotFoundView,

@@ -142,7 +142,7 @@ export function RepoImpactCard({ repos, selectedRepo, onSelectRepo, isLoading }:
               <span>{t.dashboard.clearRepoFilter}</span>
             </Button>
           )}
-          {repos.length > 0 && <AppTableColumnSettings controller={columnSettings} />}
+          {repos.length > 0 && <AppTableColumnSettings controller={columnSettings} hideBelow="md" />}
         </div>
       }
       contentClassName="px-0 pb-2"

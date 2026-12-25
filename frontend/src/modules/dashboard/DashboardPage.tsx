@@ -260,9 +260,9 @@ export function DashboardPage() {
       />
 
       {/* Main 12-Column Responsive Domain Grid (8 : 4) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 @5xl/main:grid-cols-12 gap-4 sm:gap-6 items-start">
         {/* Left Primary Analytics & Live Operations Column (8 cols) */}
-        <div className="xl:col-span-8 space-y-6 min-w-0">
+        <div className="@5xl/main:col-span-8 space-y-4 sm:space-y-6 min-w-0">
           <ThroughputTrendCard trends={analytics?.trends ?? []} isLoading={loadingAnalytics} />
 
           <LiveQueuePreviewCard
@@ -284,12 +284,14 @@ export function DashboardPage() {
         </div>
 
         {/* Right Breakdown, Pools, Engine Pulse & Activity Column (4 cols) */}
-        <div className="xl:col-span-4 space-y-6 min-w-0">
-          <EjectionBreakdownCard
-            reasons={analytics?.ejection_reasons ?? []}
-            selectedRepo={selectedRepo}
-            isLoading={loadingAnalytics}
-          />
+        <div className="@5xl/main:col-span-4 grid grid-cols-1 md:grid-cols-2 @5xl/main:grid-cols-1 gap-4 sm:gap-6 items-start min-w-0">
+          <div className="md:col-span-2 @5xl/main:col-span-1 min-w-0">
+            <EjectionBreakdownCard
+              reasons={analytics?.ejection_reasons ?? []}
+              selectedRepo={selectedRepo}
+              isLoading={loadingAnalytics}
+            />
+          </div>
 
           {/* Runner Pools */}
           <DomainCard

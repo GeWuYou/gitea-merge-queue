@@ -1,5 +1,6 @@
 import type { GlobalPolicy } from '@/api/client'
-import { Input, Label, Switch } from '@/components/ui/controls'
+import { Input, Label } from '@/components/ui/controls'
+import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
 import type { getMessages } from '@/locales'
 
 interface GlobalPolicyHygieneFieldsProps {
@@ -25,34 +26,28 @@ export function GlobalPolicyHygieneFields({
 }: GlobalPolicyHygieneFieldsProps) {
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
-          <div className="min-w-0 space-y-1">
-            <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.autoReadySkipFailedCI}</div>
-            <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.autoReadySkipFailedCIHint}</p>
-          </div>
-          <Switch
-            checked={Boolean(form.auto_ready_skip_failed_ci)}
-            disabled={!canWritePolicies}
-            aria-label={t.policies.autoReadySkipFailedCI}
-            onCheckedChange={(v) => onChangeForm({ ...form, auto_ready_skip_failed_ci: v })}
-          />
-        </div>
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 sm:p-4 min-w-0">
-          <div className="min-w-0 space-y-1">
-            <div className="text-sm font-medium text-[var(--app-fg)]">{t.policies.prCommandsEnabled}</div>
-            <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.policies.prCommandsEnabledHint}</p>
-          </div>
-          <Switch
-            checked={form.pr_commands_enabled ?? true}
-            disabled={!canWritePolicies}
-            aria-label={t.policies.prCommandsEnabled}
-            onCheckedChange={(v) => onChangeForm({ ...form, pr_commands_enabled: v })}
-          />
-        </div>
-      </div>
+      <SettingSwitchList
+        items={[
+          {
+            id: 'policy-auto-ready-skip-failed-ci',
+            label: t.policies.autoReadySkipFailedCI,
+            description: t.policies.autoReadySkipFailedCIHint,
+            checked: Boolean(form.auto_ready_skip_failed_ci),
+            disabled: !canWritePolicies,
+            onCheckedChange: (v) => onChangeForm({ ...form, auto_ready_skip_failed_ci: v }),
+          },
+          {
+            id: 'policy-pr-commands-enabled',
+            label: t.policies.prCommandsEnabled,
+            description: t.policies.prCommandsEnabledHint,
+            checked: form.pr_commands_enabled ?? true,
+            disabled: !canWritePolicies,
+            onCheckedChange: (v) => onChangeForm({ ...form, pr_commands_enabled: v }),
+          },
+        ]}
+      />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
+      <div className="grid grid-cols-1 @2xl/card:grid-cols-2 gap-4 min-w-0">
         <div className="space-y-1.5">
           <Label htmlFor="policy-bot-authors">{t.policies.botAuthors}</Label>
           <Input

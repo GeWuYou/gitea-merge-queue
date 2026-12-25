@@ -214,7 +214,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
           </div>
 
           <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
               <label className="text-xs text-[var(--app-fg)] font-medium cursor-pointer flex items-center gap-2">
                 <Switch checked={grantBot} onCheckedChange={setGrantBot} />
                 <span>{t.repos.linkGrantBot}</span>

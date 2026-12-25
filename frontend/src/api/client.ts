@@ -22,6 +22,7 @@ import type {
   CLIAuthRequestView,
   CreateAPITokenRequest,
   CreateAPITokenResponse,
+  CreateRoleRequest,
   DiagnosticBriefResponse,
   ForgeProbeResponse,
   GlobalPolicy,
@@ -34,6 +35,7 @@ import type {
   PasskeyChallengeResponse,
   PasskeyListResponse,
   PasskeyView,
+  PermissionListResponse,
   QueueHistoryResponse,
   QueueItemDiagnostics,
   QueueListResponse,
@@ -41,18 +43,22 @@ import type {
   RepoDiagnosticsListResponse,
   RepoOverride,
   RepoOverrideListResponse,
+  RoleListResponse,
+  RoleRecord,
   RunnerPool,
   RunnerPoolListResponse,
   RunnerTopologyResponse,
   SecurityAuditCategory,
   SecurityAuditListResponse,
   SecurityAuditResult,
+  SetRolePermissionsRequest,
   SyncLabelsResponse,
   SystemBackupResponse,
   SystemSettingsResponse,
   SystemSettingsUpdateRequest,
   UpdateInfoResponse,
   UpdateOperationStatus,
+  UpdateRoleRequest,
   UpdateUserRequest,
   UserListResponse,
   UserProfile,
@@ -70,6 +76,42 @@ export {
   subscribeAuthChange,
   type AuthChangeEvent,
 } from './authSession'
+
+export function fetchPermissions() {
+  return request<PermissionListResponse>('/api/v1/permissions')
+}
+
+export function fetchRoles() {
+  return request<RoleListResponse>('/api/v1/roles')
+}
+
+export function createRole(body: CreateRoleRequest) {
+  return request<RoleRecord>('/api/v1/roles', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function updateRole(id: string, body: UpdateRoleRequest) {
+  return request<RoleRecord>(`/api/v1/roles/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}
+
+export function deleteRole(id: string) {
+  return request<ActionResult>(`/api/v1/roles/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function setRolePermissions(id: string, permissions: string[]) {
+  const payload: SetRolePermissionsRequest = { permissions }
+  return request<RoleRecord>(`/api/v1/roles/${encodeURIComponent(id)}/permissions`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
 
 export const api = {
   getHealth: () => request<HealthResponse>('/api/v1/health', undefined, false),
@@ -172,6 +214,12 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  fetchPermissions,
+  fetchRoles,
+  createRole,
+  updateRole,
+  deleteRole,
+  setRolePermissions,
 
   getDiagnosticBrief: (params?: { window?: '24h' | '7d' | '30d' | 'all'; repo?: string }) =>
     request<DiagnosticBriefResponse>(`/api/v1/diagnostics/brief${buildQuery(params)}`),

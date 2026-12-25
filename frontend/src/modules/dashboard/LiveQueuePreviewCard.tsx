@@ -295,6 +295,7 @@ export function LiveQueuePreviewCard({
                   <Button
                     size="sm"
                     variant="ghost"
+                    aria-label={`${t.dashboard.reconcile} ${q.repo_full_name}`}
                     onClick={() => onReconcile(q.repo_full_name)}
                     disabled={reconciling}
                     className="shrink-0"

@@ -90,7 +90,7 @@ export function RepoOverrideCIResilienceFields({
           onChange={(e) => onChangeFlakyRetryMaxFailedJobs(e.target.value)}
         />
       </div>
-      <div className="space-y-1.5 sm:col-span-2">
+      <div className="space-y-1.5 @md/card:col-span-2">
         <Label htmlFor="ov-ci-flaky-patterns">{t.policies.overrideCIFlakyRetryJobPatterns}</Label>
         <Input
           id="ov-ci-flaky-patterns"
