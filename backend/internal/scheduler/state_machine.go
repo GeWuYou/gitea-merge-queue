@@ -52,7 +52,7 @@ func (e *Engine) reconcileRepoLocked(ctx context.Context, owner, repo string) er
 
 	ineligibleReason := e.syncEligiblePRs(ctx, owner, repo, repoInfo.DefaultBranch, eff, openPRs, prByNum, itemByPR)
 	e.cleanupTrackedItems(ctx, owner, repo, prByNum, itemByPR, ineligibleReason)
-	e.promoteSatisfiedDependencies(ctx, owner, repo, prByNum, itemByPR)
+	e.reconcileDependencies(ctx, owner, repo, eff, prByNum, itemByPR)
 
 	if err := e.advanceActiveRepoWork(ctx, owner, repo, repoInfo, eff, prByNum); err != nil {
 		return err
@@ -240,6 +240,9 @@ func (e *Engine) cleanupTrackedItems(
 			}
 			if fetched.Merged {
 				e.transitionLocalized(ctx, &it, domain.StateMerged, domain.QueueEventMergedExternally, "PR was merged outside the merge queue", "event_msg.merged_externally", nil)
+			} else if strings.EqualFold(fetched.State, "open") {
+				prByNum[prNum] = fetched
+				continue
 			} else {
 				e.removeItem(ctx, it, "PR closed")
 			}
@@ -249,23 +252,6 @@ func (e *Engine) cleanupTrackedItems(
 		if reason, ineligible := ineligibleReason[prNum]; ineligible {
 			e.removeItem(ctx, it, reason)
 			delete(itemByPR, prNum)
-		}
-	}
-}
-
-func (e *Engine) promoteSatisfiedDependencies(
-	ctx context.Context,
-	owner, repo string,
-	prByNum map[int]forge.PullRequest,
-	itemByPR map[int]domain.QueueItem,
-) {
-	for prNum, it := range itemByPR {
-		if it.State != domain.StateWaitingDep {
-			continue
-		}
-		if e.allDepsMerged(ctx, owner, repo, it.DependsOn, prByNum) {
-			e.transitionLocalized(ctx, &it, domain.StateQueued, domain.QueueEventDependenciesSatisfied, "All Depends-On pull requests merged", "event_msg.dependencies_satisfied", nil)
-			itemByPR[prNum] = it
 		}
 	}
 }
@@ -327,10 +313,15 @@ func (e *Engine) runPromotionLoop(
 		if e.shouldPauseQueuedAdmission(eff, fullName, reloaded) {
 			break
 		}
-		if e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches, prByNum) {
+		batchRes, waitingBases := e.tryStartBatch(ctx, owner, repo, repoInfo, eff, reloaded, activeBatches, prByNum)
+		if batchRes == batchAttemptBlocked {
 			break
 		}
+		if batchRes == batchAttemptStarted {
+			continue
+		}
 		reloaded = excludeBatchOwnedQueuedItems(reloaded, activeBatches)
+		reloaded = excludeWaitingBases(reloaded, waitingBases)
 		decision := e.strategy.SelectNext(eff, reloaded)
 		if decision.Promote == nil {
 			break
@@ -346,7 +337,6 @@ func (e *Engine) runPromotionLoop(
 			break
 		}
 		e.advanceActiveHead(ctx, owner, repo, repoInfo, eff, head)
-		// Stop looping if the newly promoted head is still active (e.g., waiting for CI).
 		if e.shouldStopPromotionLoop(ctx, fullName, head.PRNumber) {
 			break
 		}
@@ -356,7 +346,12 @@ func (e *Engine) runPromotionLoop(
 
 func (e *Engine) shouldStopPromotionLoop(ctx context.Context, fullName string, prNumber int) bool {
 	after, err := e.store.GetOpenQueueItem(ctx, fullName, prNumber)
-	return err != nil || (after != nil && after.State.IsActive())
+	if err != nil {
+		return true
+	}
+	// Stop if the promoted head was immediately requeued without making progress;
+	// otherwise allow other base branches (or domino merges on this branch) to advance.
+	return after != nil && after.State == domain.StateQueued
 }
 
 func (e *Engine) runSpeculativeTrainLoop(

@@ -22,6 +22,7 @@ type candidateOpts struct {
 	ParentBatchID          string
 	TrainPosition          int
 	Single                 bool
+	AllowManualMerge       bool
 	AllowBaseConflictDefer bool
 	ReserveSlot            bool
 }
@@ -109,7 +110,7 @@ func (e *Engine) advanceTrailingBatch(
 	if e.abortIfTrailingPredecessorInvalid(ctx, owner, repo, batch, branchBatches, baseBranch, itemByPR) {
 		return true
 	}
-	if e.abortIfTrailingMembersChanged(ctx, owner, repo, batch, prByNum, itemByPR) {
+	if e.abortIfTrailingMembersChanged(ctx, owner, repo, eff, batch, prByNum, itemByPR) {
 		return true
 	}
 	if batch.State != domain.BatchWaitingCI {
@@ -173,13 +174,7 @@ func isSlot0MergeLanding(
 	return false
 }
 
-func (e *Engine) abortIfTrailingMembersChanged(
-	ctx context.Context,
-	owner, repo string,
-	batch domain.QueueBatch,
-	prByNum map[int]forge.PullRequest,
-	itemByPR map[int]domain.QueueItem,
-) bool {
+func (e *Engine) abortIfTrailingMembersChanged(ctx context.Context, owner, repo string, eff domain.EffectivePolicy, batch domain.QueueBatch, prByNum map[int]forge.PullRequest, itemByPR map[int]domain.QueueItem) bool {
 	for _, prNum := range batch.MemberPRs {
 		it, tracked := itemByPR[prNum]
 		pr, open := prByNum[prNum]
@@ -188,15 +183,21 @@ func (e *Engine) abortIfTrailingMembersChanged(
 				fmt.Sprintf("Member PR #%d left queue while speculative %s was active; rebuilding", prNum, domain.FormatCandidateRef(batch.ID)))
 			return true
 		}
-		if !strings.EqualFold(pr.HeadSHA, it.HeadSHA) {
-			it.HeadSHA = pr.HeadSHA
-			it.UpdatedAt = e.now()
-			_ = e.store.UpdateQueueItem(ctx, it)
-			itemByPR[prNum] = it
-			e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR,
-				fmt.Sprintf("Member PR #%d changed to %s while speculative %s was active; rebuilding", prNum, shortSHA(pr.HeadSHA), domain.FormatCandidateRef(batch.ID)))
+		if strings.EqualFold(pr.HeadSHA, it.HeadSHA) {
+			continue
+		}
+		reason := fmt.Sprintf("Member PR #%d changed to %s while speculative %s was active; rebuilding", prNum, shortSHA(pr.HeadSHA), domain.FormatCandidateRef(batch.ID))
+		if !e.cascadeAbortBatchAndDescendants(ctx, owner, repo, batch, itemByPR, reason) {
 			return true
 		}
+		if updated, ok := itemByPR[prNum]; ok {
+			if next, kept := e.applyActivePushPolicy(ctx, owner, repo, eff, updated, pr, domain.StateQueued); kept {
+				itemByPR[prNum] = next
+			} else {
+				delete(itemByPR, prNum)
+			}
+		}
+		return true
 	}
 	return false
 }

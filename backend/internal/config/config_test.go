@@ -161,6 +161,51 @@ func TestLoadFailFastOnMalformedEnvValues(t *testing.T) {
 	})
 }
 
+func TestConfigTokenTTLBoundsMatchSystemSettings(t *testing.T) {
+	setBase := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("MERGERAIL_FORGE_URL", "http://forge.example")
+		t.Setenv("MERGERAIL_FORGE_TOKEN", "local-fixture")
+	}
+
+	for _, badAccess := range []string{"4", "121"} {
+		t.Run("reject_access_ttl_"+badAccess, func(t *testing.T) {
+			setBase(t)
+			t.Setenv("MERGERAIL_ACCESS_TOKEN_TTL_MIN", badAccess)
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected validation error for MERGERAIL_ACCESS_TOKEN_TTL_MIN=%s", badAccess)
+			}
+		})
+	}
+	for _, badRefresh := range []string{"0", "366"} {
+		t.Run("reject_refresh_ttl_"+badRefresh, func(t *testing.T) {
+			setBase(t)
+			t.Setenv("MERGERAIL_REFRESH_TOKEN_TTL_DAYS", badRefresh)
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected validation error for MERGERAIL_REFRESH_TOKEN_TTL_DAYS=%s", badRefresh)
+			}
+		})
+	}
+
+	t.Run("accept_min_and_max_bounds", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("MERGERAIL_ACCESS_TOKEN_TTL_MIN", "5")
+		t.Setenv("MERGERAIL_REFRESH_TOKEN_TTL_DAYS", "1")
+		cfg, err := Load()
+		if err != nil || cfg.AccessTokenTTLMin != 5 || cfg.RefreshTokenTTLDays != 1 {
+			t.Fatalf("expected lower bounds accepted, got cfg=%+v err=%v", cfg, err)
+		}
+
+		setBase(t)
+		t.Setenv("MERGERAIL_ACCESS_TOKEN_TTL_MIN", "120")
+		t.Setenv("MERGERAIL_REFRESH_TOKEN_TTL_DAYS", "365")
+		cfg, err = Load()
+		if err != nil || cfg.AccessTokenTTLMin != 120 || cfg.RefreshTokenTTLDays != 365 {
+			t.Fatalf("expected upper bounds accepted, got cfg=%+v err=%v", cfg, err)
+		}
+	})
+}
+
 func TestTrustedProxiesConfig(t *testing.T) {
 	t.Run("defaults to loopback proxies", func(t *testing.T) {
 		cfg := loadConfigWithProxies(t, "")

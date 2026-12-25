@@ -42,9 +42,12 @@ type PRCommentEvent struct {
 type CommandHandler func(ctx context.Context, ev PRCommentEvent)
 
 type giteaWebhookPayload struct {
-	Action     string `json:"action"`
-	SHA        string `json:"sha"`
-	IsPull     bool   `json:"is_pull"`
+	Action      string `json:"action"`
+	SHA         string `json:"sha"`
+	IsPull      bool   `json:"is_pull"`
+	WorkflowRun *struct {
+		HeadSHA string `json:"head_sha"`
+	} `json:"workflow_run"`
 	Repository *struct {
 		FullName string `json:"full_name"`
 		Name     string `json:"name"`
@@ -77,6 +80,7 @@ type EventNotifier interface {
 }
 
 const (
+	maxWebhookBodyBytes       = 2 << 20
 	statusBurstCoalesceWindow = 500 * time.Millisecond
 	maxStatusBurstKeys        = 512
 	commentDedupWindow        = 5 * time.Minute
@@ -218,10 +222,15 @@ func (h *Handler) Handle(c *gin.Context) {
 	event := strings.ToLower(firstHeader(c, "X-Forgejo-Event", "X-Gitea-Event"))
 	eventType := strings.ToLower(firstHeader(c, "X-Forgejo-Event-Type", "X-Gitea-Event-Type"))
 	deliveryID := firstHeader(c, "X-Forgejo-Delivery", "X-Gitea-Delivery", "X-GitHub-Delivery")
-	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 2<<20))
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxWebhookBodyBytes+1))
 	if err != nil {
 		h.record(event, eventType, "", "", "bad_request", "unable to read webhook body")
 		h.writer.WriteError(c, http.StatusBadRequest, "bad_request", "unable to read webhook body")
+		return
+	}
+	if len(body) > maxWebhookBodyBytes {
+		h.record(event, eventType, "", "", "bad_request", "webhook payload exceeds 2 MiB limit")
+		h.writer.WriteError(c, http.StatusRequestEntityTooLarge, "payload_too_large", "webhook payload exceeds 2 MiB limit")
 		return
 	}
 	sig := firstHeader(c, "X-Forgejo-Signature", "X-Gitea-Signature", "X-Hub-Signature-256")
@@ -263,13 +272,14 @@ func (h *Handler) Handle(c *gin.Context) {
 	if h.dispatchPRCommentIfPresent(c, event, eventType, deliveryID, owner, repo, repoName, payload) {
 		return
 	}
-	if h.shouldCoalesceBurstDelivery(event, eventType, payload.Action, repoName, payload.SHA) {
+	burstSHA := extractBurstSHA(payload)
+	if h.shouldCoalesceBurstDelivery(event, eventType, payload.Action, repoName, burstSHA) {
 		h.logger.Debug("webhook burst coalesced",
 			"event", event,
 			"event_type", eventType,
 			"action", payload.Action,
 			"repo", repoName,
-			"sha", payload.SHA,
+			"sha", burstSHA,
 		)
 		c.JSON(http.StatusAccepted, gin.H{"ok": true, "message": "reconciliation coalesced"})
 		return
@@ -292,7 +302,17 @@ func (h *Handler) dispatchPRCommentIfPresent(
 ) bool {
 	prComment, isComment := extractPRCommentEvent(event, eventType, owner, repo, payload)
 	if !isComment {
+		if isNonCreatedPRComment(event, eventType, payload) {
+			h.record(event, eventType, payload.Action, repoName, "ignored", "ignored non-command PR comment")
+			c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored non-command PR comment"})
+			return true
+		}
 		return false
+	}
+	if !isMergeRailCommand(prComment.Body) {
+		h.record(event, eventType, payload.Action, repoName, "ignored", "ignored non-command PR comment")
+		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "ignored non-command PR comment"})
+		return true
 	}
 	if h.isDuplicateCommentDelivery(repoName, prComment.CommentID, deliveryID) {
 		h.record(event, eventType, payload.Action, repoName, "ignored", "duplicate comment delivery")
@@ -340,7 +360,11 @@ func (h *Handler) shouldCoalesceBurstDelivery(event, eventType, action, repoName
 		}
 		key = "status|" + strings.ToLower(repoName) + "|" + strings.ToLower(sha)
 	case event == "workflow_run" || eventType == "workflow_run":
-		key = "workflow_run|" + strings.ToLower(repoName) + "|" + strings.ToLower(strings.TrimSpace(sha)) + "|" + strings.ToLower(strings.TrimSpace(action))
+		sha = strings.TrimSpace(sha)
+		if sha == "" {
+			return false
+		}
+		key = "workflow_run|" + strings.ToLower(repoName) + "|" + strings.ToLower(sha) + "|" + strings.ToLower(strings.TrimSpace(action))
 	default:
 		return false
 	}

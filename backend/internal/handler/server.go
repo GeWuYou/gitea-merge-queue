@@ -36,22 +36,23 @@ type RuntimeInfo struct {
 
 // Server implements generated.StrictServerInterface backed by domain services.
 type Server struct {
-	version         string
-	forgeType       string
-	forgeURL        string
-	store           store.Store
-	policy          *policy.Manager
-	engine          *scheduler.Engine
-	runnerMon       scheduler.RunnerSnapshotProvider
-	updater         *updater.Service
-	authSvc         *auth.Service
-	settings        *settings.Manager
-	notifier        *notify.WebhookNotifier
-	realtime        *realtime.Broker
-	streamHeartbeat time.Duration
-	runtimeInfo     RuntimeInfo
-	cursorKeyOnce   sync.Once
-	cursorKey       []byte
+	version            string
+	forgeType          string
+	forgeURL           string
+	store              store.Store
+	policy             *policy.Manager
+	engine             *scheduler.Engine
+	runnerMon          scheduler.RunnerSnapshotProvider
+	updater            *updater.Service
+	authSvc            *auth.Service
+	settings           *settings.Manager
+	notifier           *notify.WebhookNotifier
+	realtime           *realtime.Broker
+	streamHeartbeat    time.Duration
+	streamWriteTimeout time.Duration
+	runtimeInfo        RuntimeInfo
+	cursorKeyOnce      sync.Once
+	cursorKey          []byte
 }
 
 var _ generated.StrictServerInterface = (*Server)(nil)
@@ -80,17 +81,18 @@ func NewServer(version, forgeURL, adminToken string, st store.Store, pm *policy.
 		settingsMgr.OnChange(notifier.ApplySettings)
 	}
 	return &Server{
-		version:         version,
-		forgeType:       forge.TypeGitea,
-		forgeURL:        forgeURL,
-		store:           st,
-		policy:          pm,
-		engine:          eng,
-		updater:         upd,
-		authSvc:         authSvc,
-		settings:        settingsMgr,
-		notifier:        notifier,
-		streamHeartbeat: 25 * time.Second,
+		version:            version,
+		forgeType:          forge.TypeGitea,
+		forgeURL:           forgeURL,
+		store:              st,
+		policy:             pm,
+		engine:             eng,
+		updater:            upd,
+		authSvc:            authSvc,
+		settings:           settingsMgr,
+		notifier:           notifier,
+		streamHeartbeat:    25 * time.Second,
+		streamWriteTimeout: 10 * time.Second,
 		runtimeInfo: RuntimeInfo{
 			ForgeURL: forgeURL,
 		},
@@ -129,6 +131,14 @@ func (s *Server) WithRunnerMonitor(m scheduler.RunnerSnapshotProvider) *Server {
 func (s *Server) WithStreamHeartbeat(d time.Duration) *Server {
 	if d > 0 {
 		s.streamHeartbeat = d
+	}
+	return s
+}
+
+// WithStreamWriteTimeout overrides the per-frame SSE write deadline (default 10s).
+func (s *Server) WithStreamWriteTimeout(d time.Duration) *Server {
+	if d > 0 {
+		s.streamWriteTimeout = d
 	}
 	return s
 }

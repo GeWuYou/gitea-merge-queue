@@ -351,63 +351,6 @@ func (m *Monitor) probeAdmin(ctx context.Context, now time.Time) (Snapshot, bool
 	return buildSnapshot(ScopeAdmin, now, runners, queued, running), true
 }
 
-func (m *Monitor) probeOrgAndRepos(ctx context.Context, now time.Time) Snapshot {
-	managed := m.managedRepos(ctx)
-	if len(managed) == 0 {
-		return unavailableSnapshot(now)
-	}
-
-	var (
-		directRunners   []forge.ActionRunner
-		directRunnersOK bool
-		queuedJobs      []forge.ActionQueuedJob
-		runningJobs     []forge.ActionQueuedJob
-		recentJobs      []forge.ActionQueuedJob
-		jobsOK          bool
-	)
-
-	seenOrgs := make(map[string]struct{})
-	for _, fullName := range managed {
-		owner, repo, ok := splitRepo(fullName)
-		if !ok {
-			continue
-		}
-		orgKey := strings.ToLower(owner)
-		if _, seen := seenOrgs[orgKey]; !seen {
-			seenOrgs[orgKey] = struct{}{}
-			if orgRunners, err := m.inspector.ListOrgRunners(ctx, owner); err == nil {
-				directRunnersOK = true
-				directRunners = append(directRunners, orgRunners...)
-			}
-		}
-		if repoRunners, err := m.inspector.ListRepoRunners(ctx, owner, repo); err == nil {
-			directRunnersOK = true
-			directRunners = append(directRunners, repoRunners...)
-		}
-		if q, err := m.inspector.ListRepoJobs(ctx, owner, repo, "queued", 50); err == nil {
-			jobsOK = true
-			queuedJobs = append(queuedJobs, q...)
-		}
-		if r, err := m.inspector.ListRepoJobs(ctx, owner, repo, "in_progress", 50); err == nil {
-			jobsOK = true
-			runningJobs = append(runningJobs, r...)
-		}
-		if recent, err := m.inspector.ListRepoJobs(ctx, owner, repo, "", 20); err == nil {
-			jobsOK = true
-			recentJobs = append(recentJobs, recent...)
-		}
-	}
-
-	if directRunnersOK {
-		return buildSnapshot(ScopeOrgRepo, now, directRunners, queuedJobs, runningJobs)
-	}
-	if jobsOK {
-		observed := synthesizeObservedRunners(now, runningJobs, recentJobs, queuedJobs)
-		return buildSnapshot(ScopeRepoJobsOnly, now, observed, queuedJobs, runningJobs)
-	}
-	return unavailableSnapshot(now)
-}
-
 func (m *Monitor) managedRepos(ctx context.Context) []string {
 	if m.knownRepos == nil {
 		return nil

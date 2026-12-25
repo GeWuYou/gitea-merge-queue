@@ -289,3 +289,48 @@ func TestExecBuilder_DirectBaseConflictAndCustomBaseRef(t *testing.T) {
 		t.Fatalf("expected speculative batch parent %s, got %s", prSHAs[1], gotParent)
 	}
 }
+
+func TestExecBuilder_SquashEmptyDiffProducesDistinctCommitSHAs(t *testing.T) {
+	bareDir, baseSHA, prSHAs := setupLocalBareFixture(t)
+	workspace := filepath.Join(filepath.Dir(bareDir), "work")
+
+	// Create PR #4 with the exact same file changes as PR #1 (resulting in an empty staged diff when squashed after PR #1).
+	runGitTest(t, workspace, "checkout", "-b", "feat-4", "main")
+	if err := os.WriteFile(filepath.Join(workspace, "shared.txt"), []byte("line-1\nfrom-pr-1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "a.txt"), []byte("hello from pr1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, workspace, "add", ".")
+	runGitTest(t, workspace, "commit", "-m", "feat: duplicate of pr1")
+	pr4SHA := runGitTest(t, workspace, "rev-parse", "HEAD")
+	runGitTest(t, workspace, "push", "origin", "HEAD:refs/pull/4/head", "HEAD:refs/heads/feat-4")
+
+	builder := NewLocalExecBuilder(t.TempDir(), func(_, _ string) string { return bareDir })
+	res, err := builder.BuildBatchBranch(context.Background(), BuildBatchRequest{
+		Owner:       "acme",
+		Repo:        "app",
+		BaseBranch:  "main",
+		BaseSHA:     baseSHA,
+		BatchBranch: "mq-batch-empty-squash",
+		CommitStyle: "squash",
+		Items: []BatchPRInput{
+			{PRNumber: 1, HeadBranch: "feat-1", HeadSHA: prSHAs[1], Title: "PR 1"},
+			{PRNumber: 4, HeadBranch: "feat-4", HeadSHA: pr4SHA, Title: "PR 4 Empty Diff"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildBatchBranch squash with empty diff failed: %v", err)
+	}
+	if len(res.Included) != 2 {
+		t.Fatalf("expected both PR #1 and #4 included, got %+v", res.Included)
+	}
+	if res.Included[0].CommitSHA == "" || res.Included[1].CommitSHA == "" {
+		t.Fatalf("expected non-empty commit SHAs: %+v", res.Included)
+	}
+	if res.Included[0].CommitSHA == res.Included[1].CommitSHA || res.Included[1].CommitSHA == baseSHA {
+		t.Fatalf("empty-diff squash commit aliased previous/base SHA: base=%s pr1=%s pr4=%s",
+			baseSHA, res.Included[0].CommitSHA, res.Included[1].CommitSHA)
+	}
+}

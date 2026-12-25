@@ -26,7 +26,7 @@ func (s *Store) GetQueueDiagnosticSnapshot(
 	items, err := func() ([]domain.QueueItem, error) {
 		rows, qErr := tx.QueryContext(ctx, `
 			SELECT `+queueItemSelectCols+` FROM queue_items
-			WHERE lower(repo_full_name) = lower(?) AND pr_number = ? AND (? = '' OR id = ?)
+			WHERE repo_full_name = ? COLLATE NOCASE AND pr_number = ? AND (? = '' OR id = ?)
 			ORDER BY (state IN `+openStatesSQL+`) DESC, enqueued_at DESC, id DESC LIMIT 1`,
 			repoFullName, prNumber, attemptID, attemptID)
 		if qErr != nil {
@@ -67,7 +67,7 @@ func (s *Store) GetQueueDiagnosticSnapshot(
 func diagnosticBatch(ctx context.Context, tx *sql.Tx, item domain.QueueItem) (*domain.QueueBatch, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT `+batchSelectCols+` FROM queue_batches
-		WHERE lower(repo_full_name) = lower(?) AND base_branch = ? AND state IN `+activeBatchStatesSQL+`
+		WHERE repo_full_name = ? COLLATE NOCASE AND base_branch = ? AND state IN `+activeBatchStatesSQL+`
 		ORDER BY train_position ASC, id ASC`, item.RepoFullName, item.BaseBranch)
 	if err != nil {
 		return nil, err
@@ -97,7 +97,7 @@ func diagnosticSlots(ctx context.Context, tx *sql.Tx) ([]store.ActiveQueueSlot, 
 		WHERE batch_id IS NULL AND state IN ('CHECKING_HEAD', 'UPDATING', 'AUTO_RESOLVE', 'WAITING_CI', 'MERGING')
 		  AND NOT EXISTS (
 			SELECT 1 FROM queue_batches b
-			WHERE lower(b.repo_full_name) = lower(queue_items.repo_full_name)
+			WHERE b.repo_full_name = queue_items.repo_full_name COLLATE NOCASE
 			  AND b.base_branch = queue_items.base_branch
 			  AND b.state = 'BUILDING'
 			  AND b.train_position = 0
@@ -125,7 +125,7 @@ func diagnosticEvents(ctx context.Context, tx *sql.Tx, item domain.QueueItem, no
 	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT kind, to_state, created_at FROM audit_events
-		WHERE lower(repo_full_name) = lower(?) AND pr_number = ? AND to_state <> ''
+		WHERE repo_full_name = ? COLLATE NOCASE AND pr_number = ? AND to_state <> ''
 			AND created_at BETWEEN ? AND ?
 		ORDER BY id DESC LIMIT 5`, item.RepoFullName, item.PRNumber, formatTime(item.EnqueuedAt), formatTime(end))
 	if err != nil {

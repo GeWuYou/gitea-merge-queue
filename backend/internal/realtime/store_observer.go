@@ -15,8 +15,10 @@ type observedStore struct {
 }
 
 var (
-	_ store.WALCheckpointer   = (*observedStore)(nil)
-	_ store.HistoryMaintainer = (*observedStore)(nil)
+	_ store.WALCheckpointer      = (*observedStore)(nil)
+	_ store.HistoryMaintainer    = (*observedStore)(nil)
+	_ store.MetricsReader        = (*observedStore)(nil)
+	_ store.StorageStatsProvider = (*observedStore)(nil)
 )
 
 // ObserveStore wraps a store.Store so every successful state mutation automatically
@@ -348,8 +350,20 @@ func (s *observedStore) EnforceDBSizeCap(ctx context.Context, maxBytes int64, mi
 		return store.DBSizeCapResult{}, nil
 	}
 	res, err := hm.EnforceDBSizeCap(ctx, maxBytes, minKeepBefore)
-	if err == nil && (res.PrunedWebhooks+res.PrunedAudits+res.PrunedItems+res.PrunedBatches > 0) {
-		s.broker.Publish(TopicQueues, TopicOverview, TopicAnalytics, TopicEvents)
+	if err == nil {
+		var topics []Topic
+		if res.PrunedWebhooks+res.PrunedAudits+res.PrunedItems+res.PrunedBatches > 0 {
+			topics = append(topics, TopicQueues, TopicOverview, TopicAnalytics, TopicEvents)
+		}
+		if res.PrunedSecurityAudits > 0 {
+			topics = append(topics, TopicAudit)
+		}
+		if res.PrunedAuthSessions > 0 {
+			topics = append(topics, TopicAccess)
+		}
+		if len(topics) > 0 {
+			s.broker.Publish(topics...)
+		}
 	}
 	return res, err
 }
@@ -359,4 +373,33 @@ func (s *observedStore) Optimize(ctx context.Context) error {
 		return hm.Optimize(ctx)
 	}
 	return nil
+}
+
+func (s *observedStore) ListCompletedDurationsSince(ctx context.Context, since *time.Time, repoFullName string) ([]store.CompletedDurationSample, error) {
+	if mr, ok := s.Store.(store.MetricsReader); ok {
+		return mr.ListCompletedDurationsSince(ctx, since, repoFullName)
+	}
+	items, err := s.ListCompletedItemsSince(ctx, since, repoFullName)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.CompletedDurationSample, 0, len(items))
+	for _, it := range items {
+		out = append(out, store.CompletedDurationSample{
+			State:         it.State,
+			MergedByQueue: it.MergedByQueue,
+			EnqueuedAt:    it.EnqueuedAt,
+			PromotedAt:    it.PromotedAt,
+			CIStartedAt:   it.CIStartedAt,
+			CompletedAt:   it.CompletedAt,
+		})
+	}
+	return out, nil
+}
+
+func (s *observedStore) StorageStats(ctx context.Context) (store.StorageStats, error) {
+	if sp, ok := s.Store.(store.StorageStatsProvider); ok {
+		return sp.StorageStats(ctx)
+	}
+	return store.StorageStats{}, nil
 }

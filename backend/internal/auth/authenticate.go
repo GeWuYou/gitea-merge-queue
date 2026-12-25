@@ -157,7 +157,45 @@ func (s *Service) authenticateMCPJWT(ctx context.Context, raw, expectedResource 
 	return &a, nil
 }
 
+// RevalidateRequest re-verifies the Bearer credential on a long-lived connection (such as SSE)
+// without performing database write side effects (e.g. TouchAPIToken or EnsureBreakGlassUser updates).
+func (s *Service) RevalidateRequest(c *gin.Context) (*Actor, error) {
+	if !s.AuthRequired() {
+		a := s.SyntheticLocalAdmin()
+		return &a, nil
+	}
+	raw, ok := extractBearerToken(c)
+	if !ok {
+		return nil, domain.ErrUnauthorized
+	}
+	ctx := context.Background()
+	if c.Request != nil {
+		ctx = WithClientIP(c.Request.Context(), c.ClientIP())
+	}
+	if strings.Count(raw, ".") == 2 {
+		return s.authenticateStandardJWT(ctx, raw)
+	}
+	if strings.HasPrefix(raw, APITokenPrefix) {
+		return s.authenticateAPITokenWithTouch(ctx, raw, false)
+	}
+	if s.ValidateAdminToken(raw) {
+		a := Actor{
+			Username:     "admin-token",
+			DisplayName:  "Admin Token",
+			Role:         RoleAdmin,
+			AuthMethod:   "admin_token",
+			Capabilities: s.ResolveEffectiveCapabilities(ctx, RoleAdmin, nil),
+		}
+		return &a, nil
+	}
+	return nil, domain.ErrUnauthorized
+}
+
 func (s *Service) authenticateAPIToken(ctx context.Context, raw string) (*Actor, error) {
+	return s.authenticateAPITokenWithTouch(ctx, raw, true)
+}
+
+func (s *Service) authenticateAPITokenWithTouch(ctx context.Context, raw string, touch bool) (*Actor, error) {
 	tok, err := s.store.FindAPITokenByHash(ctx, hashSecret(raw))
 	if err != nil || tok == nil {
 		return nil, domain.ErrUnauthorized
@@ -172,7 +210,9 @@ func (s *Service) authenticateAPIToken(ctx context.Context, raw string) (*Actor,
 	if err != nil || owner == nil || owner.Disabled {
 		return nil, domain.ErrUnauthorized
 	}
-	_ = s.store.TouchAPIToken(ctx, tok.ID, s.now())
+	if touch {
+		_ = s.store.TouchAPIToken(ctx, tok.ID, s.now())
+	}
 	// Effective role/capabilities cannot exceed token role or owner's current role.
 	a := s.resolveActorFromUserWithCap(ctx, *owner, "api_token", "", "", tok.Role, tok.Scopes)
 	return &a, nil

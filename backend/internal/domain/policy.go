@@ -93,6 +93,7 @@ type RunnerPool struct {
 type RepoOverride struct {
 	RepoFullName                       string          `json:"repo_full_name" yaml:"repo_full_name" toml:"-"`
 	Paused                             bool            `json:"paused" yaml:"paused" toml:"paused"`
+	PausedOverride                     *bool           `json:"paused_override,omitempty" yaml:"paused_override,omitempty" toml:"-"`
 	DryRun                             *bool           `json:"dry_run,omitempty" yaml:"dry_run,omitempty" toml:"dry_run"`
 	EnrollmentMode                     string          `json:"enrollment_mode,omitempty" yaml:"enrollment_mode,omitempty" toml:"enrollment_mode"`
 	MergeMethod                        string          `json:"merge_method,omitempty" yaml:"merge_method,omitempty" toml:"merge_method"`
@@ -265,7 +266,9 @@ func (e EffectivePolicy) ApplyOverride(o *RepoOverride) EffectivePolicy {
 }
 
 func (e *EffectivePolicy) applyCoreOverride(o *RepoOverride) {
-	if o.Paused {
+	if o.PausedOverride != nil {
+		e.Paused = *o.PausedOverride
+	} else if o.Paused {
 		e.Paused = true
 	}
 	overridePtr(&e.DryRun, o.DryRun)

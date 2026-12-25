@@ -192,17 +192,17 @@ func runPolicyRepoList(ctx context.Context, cli *railclient.Client, opts globalO
 }
 
 func runPolicyRepoGet(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail policy repo get <owner/repo> [--json]")
-	}
-	owner, repo, err := parseRepoArg(args[0])
-	if err != nil {
-		return err
-	}
 	fs := flag.NewFlagSet("policy repo get", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail policy repo get <owner/repo> [--json]")
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
+	if err != nil {
 		return err
 	}
 	res, err := cli.ListRepoOverrides(ctx)
@@ -234,14 +234,11 @@ func runPolicyRepoGet(ctx context.Context, cli *railclient.Client, opts globalOp
 }
 
 func runPolicyRepoSet(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail policy repo set <owner/repo> [flags]")
-	}
-	owner, repo, err := parseRepoArg(args[0])
+	repoArg, patch, asJSON, err := parsePolicyRepoSetFlags(opts, args, stderr)
 	if err != nil {
 		return err
 	}
-	patch, asJSON, err := parsePolicyRepoSetFlags(opts, args[1:], stderr)
+	owner, repo, err := parseRepoArg(repoArg)
 	if err != nil {
 		return err
 	}
@@ -258,7 +255,7 @@ func runPolicyRepoSet(ctx context.Context, cli *railclient.Client, opts globalOp
 	return nil
 }
 
-func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (railclient.RepoOverridePatch, bool, error) {
+func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (string, railclient.RepoOverridePatch, bool, error) {
 	fs := flag.NewFlagSet("policy repo set", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	paused := fs.String("paused", "", "true|false")
@@ -292,16 +289,20 @@ func parsePolicyRepoSetFlags(opts globalOpts, args []string, stderr io.Writer) (
 	backpressureEnabled := fs.String("runner-backpressure-enabled", "", "true|false")
 	backpressureThreshold := fs.Int("runner-backpressure-waiting-threshold", 0, "1..200 (queued jobs threshold)")
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args); err != nil {
-		return railclient.RepoOverridePatch{}, false, err
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return "", railclient.RepoOverridePatch{}, false, err
 	}
-	return buildPolicyRepoSetPatch(
+	if fs.NArg() < 1 {
+		return "", railclient.RepoOverridePatch{}, false, fmt.Errorf("usage: mergerail policy repo set <owner/repo> [flags]")
+	}
+	patch, jsonOut, err := buildPolicyRepoSetPatch(
 		paused, dryRun, enrollment, mergeMethod, updateStyle, deleteBranch, requiredChecks,
 		explicitChecks, onActivePush, ciTimeout, ciQueueWait, ciEarlyFailFast, ciFlakyMax,
 		ciFlakyMaxJobs, ciFlakyPatterns, cancelMain, cancelQueued, prCommands, skipFailedCI,
 		authorWeights, botAuthors, mainWorkflows, batchEnabled, batchMax, batchWait,
 		batchFallback, batchStyle, specDepth, backpressureEnabled, backpressureThreshold, *asJSON,
 	)
+	return fs.Arg(0), patch, jsonOut, err
 }
 
 func buildPolicyRepoSetPatch(
@@ -360,17 +361,17 @@ func buildPolicyRepoSetPatch(
 }
 
 func runPolicyRepoDelete(ctx context.Context, cli *railclient.Client, opts globalOpts, args []string, stdout, stderr io.Writer) error {
-	if len(args) < 1 {
-		return fmt.Errorf("usage: mergerail policy repo delete <owner/repo> [--json]")
-	}
-	owner, repo, err := parseRepoArg(args[0])
-	if err != nil {
-		return err
-	}
 	fs := flag.NewFlagSet("policy repo delete", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", opts.JSONOut, "Output JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("usage: mergerail policy repo delete <owner/repo> [--json]")
+	}
+	owner, repo, err := parseRepoArg(fs.Arg(0))
+	if err != nil {
 		return err
 	}
 	res, err := cli.DeleteRepoOverride(ctx, owner, repo)

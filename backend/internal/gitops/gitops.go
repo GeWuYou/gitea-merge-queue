@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// GitCommandTimeout bounds each individual local git subprocess execution.
+const GitCommandTimeout = 90 * time.Second
+
 // BatchPRInput describes one candidate PR to merge into a speculative batch branch.
 type BatchPRInput struct {
 	PRNumber   int
@@ -192,6 +195,7 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 
 	var result BuildBatchResult
 	style := strings.ToLower(strings.TrimSpace(req.CommitStyle))
+	prevHead := strings.TrimSpace(req.BaseSHA)
 	for _, it := range req.Items {
 		if reason, ok := b.mergeBatchItem(ctx, repoDir, style, req, it); !ok {
 			recordBatchConflict(&result, req.AllowBaseConflictDefer, it.PRNumber, it.HeadSHA, reason)
@@ -201,10 +205,16 @@ func (b *ExecBuilder) BuildBatchBranch(ctx context.Context, req BuildBatchReques
 		if err != nil {
 			return BuildBatchResult{}, fmt.Errorf("rev-parse HEAD after PR #%d: %w", it.PRNumber, err)
 		}
+		commitSHA = strings.TrimSpace(commitSHA)
+		if strings.EqualFold(commitSHA, prevHead) {
+			recordBatchConflict(&result, req.AllowBaseConflictDefer, it.PRNumber, it.HeadSHA, "PR introduces no new commit over current batch head")
+			continue
+		}
+		prevHead = commitSHA
 		result.Included = append(result.Included, BuiltMember{
 			PRNumber:  it.PRNumber,
 			HeadSHA:   it.HeadSHA,
-			CommitSHA: strings.TrimSpace(commitSHA),
+			CommitSHA: commitSHA,
 		})
 	}
 
@@ -276,12 +286,14 @@ func (b *ExecBuilder) squashMergeItem(ctx context.Context, repoDir string, req B
 		_, _ = b.runGit(ctx, repoDir, false, "clean", "-fd")
 		return summarizeGitConflict(out, mErr), false
 	}
-	// Check if anything is staged before committing (in case changes are already on base).
-	if _, diffErr := b.runGit(ctx, repoDir, false, "diff", "--cached", "--quiet"); diffErr == nil {
-		return "", true
-	}
 	msg := resolveCommitMessage(req, it, "squash")
-	if _, cErr := b.runGit(ctx, repoDir, false, "commit", "--no-verify", "-m", msg); cErr != nil {
+	args := []string{"commit", "--no-verify", "-m", msg}
+	// If staged diff is empty (changes already on base/previous PR), create an empty
+	// squash commit so MemberCommits[pr] never aliases a previous PR's or base's SHA.
+	if _, diffErr := b.runGit(ctx, repoDir, false, "diff", "--cached", "--quiet"); diffErr == nil {
+		args = []string{"commit", "--allow-empty", "--no-verify", "-m", msg}
+	}
+	if _, cErr := b.runGit(ctx, repoDir, false, args...); cErr != nil {
 		_, _ = b.runGit(ctx, repoDir, false, "reset", "--hard", "HEAD")
 		return fmt.Sprintf("squash commit failed: %v", cErr), false
 	}
@@ -416,7 +428,7 @@ func (b *ExecBuilder) fetchExactRefs(ctx context.Context, dir, baseBranch, baseR
 }
 
 func (b *ExecBuilder) runGit(ctx context.Context, dir string, withAuth bool, args ...string) (string, error) {
-	runCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	runCtx, cancel := context.WithTimeout(ctx, GitCommandTimeout)
 	defer cancel()
 
 	fullArgs := append([]string{

@@ -12,11 +12,13 @@ import (
 const DefaultMaxDBBytes int64 = 512 << 20
 
 const (
-	maxBatchCascadePrunePasses = 8
-	maxDBSizeCapPasses         = 20
-	dbSizeCapWebhookBatch      = 5000
-	dbSizeCapAuditBatch        = 5000
-	dbSizeCapHistoryBatch      = 2000
+	maxBatchCascadePrunePasses  = 8
+	maxDBSizeCapPasses          = 20
+	dbSizeCapWebhookBatch       = 5000
+	dbSizeCapAuditBatch         = 5000
+	dbSizeCapSecurityAuditBatch = 5000
+	dbSizeCapAuthSessionBatch   = 5000
+	dbSizeCapHistoryBatch       = 2000
 )
 
 // PruneTerminalQueueHistory deletes terminal queue_items and queue_batches older than before
@@ -93,15 +95,17 @@ func (s *Store) EnforceDBSizeCap(ctx context.Context, maxBytes int64, minKeepBef
 		if usedBytes <= maxBytes {
 			break
 		}
-		dw, da, di, db, pErr := s.pruneSizeCapChunk(ctx, cutoff)
+		chunk, pErr := s.pruneSizeCapChunk(ctx, cutoff)
 		if pErr != nil {
 			return out, pErr
 		}
-		out.PrunedWebhooks += dw
-		out.PrunedAudits += da
-		out.PrunedItems += di
-		out.PrunedBatches += db
-		if dw+da+di+db == 0 {
+		out.PrunedWebhooks += chunk.webhooks
+		out.PrunedAudits += chunk.audits
+		out.PrunedSecurityAudits += chunk.securityAudits
+		out.PrunedAuthSessions += chunk.authSessions
+		out.PrunedItems += chunk.items
+		out.PrunedBatches += chunk.batches
+		if chunk.total() == 0 {
 			break
 		}
 		pageCount, pageSize, freelistCount, err = s.readDBPageStats(ctx)
@@ -126,7 +130,21 @@ func (s *Store) EnforceDBSizeCap(ctx context.Context, maxBytes int64, minKeepBef
 	return out, nil
 }
 
-func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (dw, da, di, db int64, err error) {
+type sizeCapChunkResult struct {
+	webhooks       int64
+	audits         int64
+	securityAudits int64
+	authSessions   int64
+	items          int64
+	batches        int64
+}
+
+func (r sizeCapChunkResult) total() int64 {
+	return r.webhooks + r.audits + r.securityAudits + r.authSessions + r.items + r.batches
+}
+
+func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (sizeCapChunkResult, error) {
+	var out sizeCapChunkResult
 	res, err := s.db.ExecContext(ctx, `
 		DELETE FROM webhook_deliveries
 		WHERE id IN (
@@ -136,9 +154,9 @@ func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (dw, da, d
 			LIMIT ?
 		)`, cutoff, dbSizeCapWebhookBatch)
 	if err != nil {
-		return 0, 0, 0, 0, err
+		return out, err
 	}
-	dw, _ = res.RowsAffected()
+	out.webhooks, _ = res.RowsAffected()
 
 	res, err = s.db.ExecContext(ctx, `
 		DELETE FROM audit_events
@@ -149,9 +167,28 @@ func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (dw, da, d
 			LIMIT ?
 		)`, cutoff, dbSizeCapAuditBatch)
 	if err != nil {
-		return dw, 0, 0, 0, err
+		return out, err
 	}
-	da, _ = res.RowsAffected()
+	out.audits, _ = res.RowsAffected()
+
+	res, err = s.db.ExecContext(ctx, `
+		DELETE FROM security_audit_logs
+		WHERE id IN (
+			SELECT id FROM security_audit_logs
+			WHERE created_at < ?
+			ORDER BY created_at ASC, id ASC
+			LIMIT ?
+		)`, cutoff, dbSizeCapSecurityAuditBatch)
+	if err != nil {
+		return out, err
+	}
+	out.securityAudits, _ = res.RowsAffected()
+
+	authPruned, err := s.pruneSizeCapAuthSessions(ctx, cutoff)
+	if err != nil {
+		return out, err
+	}
+	out.authSessions = authPruned
 
 	res, err = s.db.ExecContext(ctx, `
 		DELETE FROM queue_items
@@ -166,9 +203,9 @@ func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (dw, da, d
 			LIMIT ?
 		)`, cutoff, dbSizeCapHistoryBatch)
 	if err != nil {
-		return dw, da, 0, 0, err
+		return out, err
 	}
-	di, _ = res.RowsAffected()
+	out.items, _ = res.RowsAffected()
 
 	res, err = s.db.ExecContext(ctx, `
 		DELETE FROM queue_batches
@@ -182,10 +219,50 @@ func (s *Store) pruneSizeCapChunk(ctx context.Context, cutoff string) (dw, da, d
 			LIMIT ?
 		)`, cutoff, dbSizeCapHistoryBatch)
 	if err != nil {
-		return dw, da, di, 0, err
+		return out, err
 	}
-	db, _ = res.RowsAffected()
-	return dw, da, di, db, nil
+	out.batches, _ = res.RowsAffected()
+	return out, nil
+}
+
+func (s *Store) pruneSizeCapAuthSessions(ctx context.Context, cutoff string) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE auth_sessions
+		SET rotated_from_id = NULL
+		WHERE rotated_from_id IN (
+			SELECT id FROM auth_sessions
+			WHERE (consumed_at != '' AND consumed_at < ?)
+			   OR (revoked_at != '' AND revoked_at < ?)
+			   OR expires_at < ?
+			ORDER BY created_at ASC, id ASC
+			LIMIT ?
+		)`, cutoff, cutoff, cutoff, dbSizeCapAuthSessionBatch); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `
+		DELETE FROM auth_sessions
+		WHERE id IN (
+			SELECT id FROM auth_sessions
+			WHERE (consumed_at != '' AND consumed_at < ?)
+			   OR (revoked_at != '' AND revoked_at < ?)
+			   OR expires_at < ?
+			ORDER BY created_at ASC, id ASC
+			LIMIT ?
+		)`, cutoff, cutoff, cutoff, dbSizeCapAuthSessionBatch)
+	if err != nil {
+		return 0, err
+	}
+	pruned, _ := res.RowsAffected()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return pruned, nil
 }
 
 func (s *Store) readDBPageStats(ctx context.Context) (pageCount, pageSize, freelistCount int64, err error) {

@@ -2,6 +2,8 @@ package policy
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,9 +13,15 @@ import (
 type stubFileClient struct {
 	forge.Client
 	files map[string][]byte
+	err   error
+	calls int
 }
 
 func (s *stubFileClient) GetFileContent(_ context.Context, _, _, filePath, _ string) ([]byte, bool, error) {
+	s.calls++
+	if s.err != nil {
+		return nil, false, s.err
+	}
 	raw, ok := s.files[filePath]
 	return raw, ok, nil
 }
@@ -91,5 +99,65 @@ bot_authors = ["renovate[bot]", "dependabot[bot]"]
 	}
 	if ov.AuthorPriorityWeights["renovate[bot]"] != 95 || ov.AuthorPriorityWeights["release-bot"] != 10 {
 		t.Fatalf("unexpected author_priority_weights: %+v", ov.AuthorPriorityWeights)
+	}
+}
+
+func TestRepoConfigCacheStaleOnErrorAndPeekExpiry(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	c := newRepoConfigCache(time.Minute)
+	c.now = func() time.Time { return now }
+	cli := &stubFileClient{files: map[string][]byte{".mergerail.toml": []byte("merge_method = \"squash\"\n")}}
+
+	ov := c.Fetch(ctx, cli, "acme", "app", "main")
+	if ov == nil || ov.MergeMethod != "squash" {
+		t.Fatalf("expected initial squash config, got %+v", ov)
+	}
+	now = now.Add(2 * time.Minute)
+	cli.err = errors.New("http 503 service unavailable")
+	if stale := c.Fetch(ctx, cli, "acme", "app", "main"); stale == nil || stale.MergeMethod != "squash" {
+		t.Fatalf("expected stale cached config on transient fetch error, got %+v", stale)
+	}
+	if peeked := c.Peek("acme", "app", "main"); peeked != nil {
+		t.Fatalf("expected Peek to return nil after TTL expiry, got %+v", peeked)
+	}
+	if coldErr := c.Fetch(ctx, cli, "acme", "cold", "main"); coldErr != nil {
+		t.Fatalf("expected nil on cold 5xx, got %+v", coldErr)
+	}
+	cli.err = nil
+	if recovered := c.Fetch(ctx, cli, "acme", "cold", "main"); recovered == nil || recovered.MergeMethod != "squash" {
+		t.Fatalf("expected immediate retry after cold 5xx (no cached nil), got %+v", recovered)
+	}
+}
+
+func TestRepoConfigCache404AndParseErrors(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	c := newRepoConfigCache(time.Minute)
+	c.now = func() time.Time { return now }
+	cli := &stubFileClient{files: map[string][]byte{}}
+
+	if ov := c.Fetch(ctx, cli, "acme", "missing", "main"); ov != nil {
+		t.Fatalf("expected nil for 404, got %+v", ov)
+	}
+	callsAfterFirst := cli.calls
+	if ov := c.Fetch(ctx, cli, "acme", "missing", "main"); ov != nil || cli.calls != callsAfterFirst {
+		t.Fatalf("expected 404 nil result to be cached within TTL, calls=%d -> %d", callsAfterFirst, cli.calls)
+	}
+
+	badSyntax := &stubFileClient{files: map[string][]byte{".mergerail.toml": []byte("merge_method = [broken\n")}}
+	if ov := c.Fetch(ctx, badSyntax, "acme", "broken", "main"); ov != nil {
+		t.Fatalf("expected nil for broken TOML, got %+v", ov)
+	}
+	if errMsg := c.ConfigError("acme", "broken", "main"); !strings.Contains(errMsg, ".mergerail.toml") {
+		t.Fatalf("expected ConfigError to surface broken .mergerail.toml, got %q", errMsg)
+	}
+
+	badVal := &stubFileClient{files: map[string][]byte{".mergerail.toml": []byte("merge_method = \"octopus\"\n")}}
+	if ov := c.Fetch(ctx, badVal, "acme", "invalid", "main"); ov != nil {
+		t.Fatalf("expected nil for invalid policy TOML, got %+v", ov)
+	}
+	if errMsg := c.ConfigError("acme", "invalid", "main"); !strings.Contains(errMsg, "merge_method") {
+		t.Fatalf("expected ConfigError to surface validation error, got %q", errMsg)
 	}
 }

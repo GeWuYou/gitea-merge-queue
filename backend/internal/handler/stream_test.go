@@ -345,3 +345,283 @@ func TestReposGetDoesNotSelfTriggerSSEAndMutationsPublishTopics(t *testing.T) {
 
 	assertDashboardReadStreamTopics(t, r, srv, rawStore, broker)
 }
+
+func waitForStreamEOF(t *testing.T, r *bufio.Reader, timeout time.Duration) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		buf := make([]byte, 256)
+		for {
+			if _, err := r.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		t.Fatal("timed out waiting for SSE stream to close")
+	}
+}
+
+func TestStreamPerUserCapEnforcement(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "stream-cap.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = rawStore.Close() }()
+
+	broker := realtime.NewBroker(
+		realtime.WithMaxSubscribers(16),
+		realtime.WithMaxSubscribersPerUser(2),
+		realtime.WithCoalesceWindow(10*time.Millisecond),
+	)
+	defer broker.Close()
+
+	fc := stubForge{}
+	pm, err := policy.NewManager(ctx, rawStore, fc, nil)
+	if err != nil {
+		t.Fatalf("policy manager: %v", err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(rawStore, fc, pm, nil, logger)
+	srv := handler.NewServer("test", "http://gitea:3000", "admin-secret", rawStore, pm, eng, nil).
+		WithRealtimeBroker(broker).
+		WithStreamHeartbeat(200 * time.Millisecond)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
+	ts := httptest.NewServer(r)
+	defer ts.Close()
+
+	tokA := mustCreateStreamAPIToken(t, srv, rawStore, "user-a-tok", auth.RoleViewer, []string{string(auth.CapQueuesRead)})
+
+	// Create a second user with their own API token.
+	userB, err := rawStore.CreateUser(ctx, domain.User{Username: "user-b", Role: "viewer"})
+	if err != nil {
+		t.Fatalf("create user-b: %v", err)
+	}
+	_, tokB, err := srv.AuthService().CreateServiceAPIToken(ctx, auth.Actor{
+		UserID:       userB.ID,
+		Username:     userB.Username,
+		Role:         auth.RoleViewer,
+		Capabilities: auth.CapabilitiesForRole(auth.RoleViewer),
+	}, "user-b-tok", auth.RoleViewer, []string{string(auth.CapQueuesRead)}, 7)
+	if err != nil {
+		t.Fatalf("create user-b token: %v", err)
+	}
+
+	openStream := func(tok string) (*http.Response, context.CancelFunc) {
+		t.Helper()
+		sCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		req, _ := http.NewRequestWithContext(sCtx, http.MethodGet, ts.URL+"/api/v1/stream", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, reqErr := http.DefaultClient.Do(req)
+		if reqErr != nil {
+			cancel()
+			t.Fatalf("stream GET: %v", reqErr)
+		}
+		return resp, cancel
+	}
+
+	resp1, cancel1 := openStream(tokA)
+	defer cancel1()
+	defer func() { _ = resp1.Body.Close() }()
+	readNextSSEFrame(t, bufio.NewReader(resp1.Body))
+
+	resp2, cancel2 := openStream(tokA)
+	defer cancel2()
+	defer func() { _ = resp2.Body.Close() }()
+	readNextSSEFrame(t, bufio.NewReader(resp2.Body))
+
+	// 3rd concurrent stream for user A must be rejected with 503 stream_capacity_exceeded.
+	resp3, cancel3 := openStream(tokA)
+	defer cancel3()
+	_ = resp3.Body.Close()
+	if resp3.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 on 3rd stream for same user, got %d", resp3.StatusCode)
+	}
+
+	// User B can still open a stream cleanly.
+	respB, cancelB := openStream(tokB)
+	defer cancelB()
+	defer func() { _ = respB.Body.Close() }()
+	if respB.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for distinct user-b, got %d", respB.StatusCode)
+	}
+	readNextSSEFrame(t, bufio.NewReader(respB.Body))
+}
+
+func withConnectedStream(t *testing.T, baseURL, bearer string, fn func(*bufio.Reader)) {
+	t.Helper()
+	sCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(sCtx, http.MethodGet, baseURL+"/api/v1/stream", nil)
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("stream GET: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	reader := bufio.NewReader(resp.Body)
+	if frame := readNextSSEFrame(t, reader); frame.event != "connected" {
+		t.Fatalf("expected connected frame, got %+v", frame)
+	}
+	fn(reader)
+}
+
+func TestStreamHeartbeatDisconnectsOnRevocationAndRoleDowngrade(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "stream-revoke.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = rawStore.Close() }()
+
+	broker := realtime.NewBroker(realtime.WithCoalesceWindow(10 * time.Millisecond))
+	defer broker.Close()
+
+	fc := stubForge{}
+	pm, err := policy.NewManager(ctx, rawStore, fc, nil)
+	if err != nil {
+		t.Fatalf("policy manager: %v", err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(rawStore, fc, pm, nil, logger)
+	srv := handler.NewServer("test", "http://gitea:3000", "admin-secret", rawStore, pm, eng, nil).
+		WithRealtimeBroker(broker).
+		WithStreamHeartbeat(40 * time.Millisecond)
+	ts := httptest.NewServer(router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false}))
+	defer ts.Close()
+
+	// 1. JWT session family revocation disconnects SSE on next heartbeat.
+	pair, err := srv.AuthService().LoginWithAdminToken(ctx, "admin-secret", "TestUA", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("LoginWithAdminToken: %v", err)
+	}
+	sessions, err := rawStore.ListActiveAuthSessions(ctx, "")
+	if err != nil || len(sessions) == 0 {
+		t.Fatalf("expected active auth session, got %+v err=%v", sessions, err)
+	}
+	withConnectedStream(t, ts.URL, pair.AccessToken, func(r *bufio.Reader) {
+		if err := rawStore.RevokeAuthSessionFamily(ctx, sessions[0].FamilyID); err != nil {
+			t.Fatalf("RevokeAuthSessionFamily: %v", err)
+		}
+		waitForStreamEOF(t, r, time.Second)
+	})
+
+	// 2. Service API token revocation disconnects SSE on next heartbeat.
+	adminUser, err := rawStore.EnsureBreakGlassUser(ctx)
+	if err != nil {
+		t.Fatalf("EnsureBreakGlassUser: %v", err)
+	}
+	createdTok, rawTok, err := srv.AuthService().CreateServiceAPIToken(ctx, auth.Actor{
+		UserID: adminUser.ID, Username: adminUser.Username, Role: auth.RoleAdmin,
+		Capabilities: auth.CapabilitiesForRole(auth.RoleAdmin),
+	}, "revoke-me", auth.RoleViewer, []string{string(auth.CapQueuesRead)}, 7)
+	if err != nil {
+		t.Fatalf("CreateServiceAPIToken: %v", err)
+	}
+	withConnectedStream(t, ts.URL, rawTok, func(r *bufio.Reader) {
+		if err := rawStore.RevokeAPIToken(ctx, createdTok.ID, adminUser.ID, true); err != nil {
+			t.Fatalf("RevokeAPIToken: %v", err)
+		}
+		waitForStreamEOF(t, r, time.Second)
+	})
+
+	// 3. Role downgrade (admin -> viewer) disconnects SSE on next heartbeat because subscribed topics shrink.
+	secondAdmin, err := rawStore.CreateUser(ctx, domain.User{Username: "demote-admin", Role: "admin"})
+	if err != nil {
+		t.Fatalf("CreateUser secondAdmin: %v", err)
+	}
+	_, demoteTok, err := srv.AuthService().CreateServiceAPIToken(ctx, auth.Actor{
+		UserID: secondAdmin.ID, Username: secondAdmin.Username, Role: auth.RoleAdmin,
+		Capabilities: auth.CapabilitiesForRole(auth.RoleAdmin),
+	}, "demote-tok", auth.RoleAdmin, nil, 7)
+	if err != nil {
+		t.Fatalf("CreateServiceAPIToken demote-tok: %v", err)
+	}
+	withConnectedStream(t, ts.URL, demoteTok, func(r *bufio.Reader) {
+		if _, err := rawStore.UpdateUserRoleAndStatus(ctx, secondAdmin.ID, "viewer", false); err != nil {
+			t.Fatalf("UpdateUserRoleAndStatus: %v", err)
+		}
+		waitForStreamEOF(t, r, time.Second)
+	})
+}
+
+type deadlineRecordingWriter struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+	failWrite error
+}
+
+func (w *deadlineRecordingWriter) SetWriteDeadline(t time.Time) error {
+	w.deadlines = append(w.deadlines, t)
+	return nil
+}
+
+func (w *deadlineRecordingWriter) Write(p []byte) (int, error) {
+	if w.failWrite != nil {
+		return 0, w.failWrite
+	}
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestStreamWriteDeadlineAppliedPerFrame(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	rawStore, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "stream-deadline.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = rawStore.Close() }()
+
+	broker := realtime.NewBroker(realtime.WithCoalesceWindow(0))
+	defer broker.Close()
+
+	fc := stubForge{}
+	pm, err := policy.NewManager(ctx, rawStore, fc, nil)
+	if err != nil {
+		t.Fatalf("policy manager: %v", err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := scheduler.NewEngine(rawStore, fc, pm, nil, logger)
+	srv := handler.NewServer("test", "http://gitea:3000", "admin-secret", rawStore, pm, eng, nil).
+		WithRealtimeBroker(broker).
+		WithStreamHeartbeat(30 * time.Millisecond).
+		WithStreamWriteTimeout(2 * time.Second)
+	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
+
+	reqCtx, cancel := context.WithCancel(ctx)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/stream", nil).WithContext(reqCtx)
+	req.Header.Set("Authorization", "Bearer admin-secret")
+	dw := &deadlineRecordingWriter{ResponseRecorder: httptest.NewRecorder()}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.ServeHTTP(dw, req)
+	}()
+
+	time.Sleep(85 * time.Millisecond)
+	cancel()
+	<-done
+
+	nonZero := 0
+	zeroResets := 0
+	for _, d := range dw.deadlines {
+		if d.IsZero() {
+			zeroResets++
+		} else {
+			nonZero++
+		}
+	}
+	if nonZero < 2 {
+		t.Fatalf("expected SetWriteDeadline to be set for connected + heartbeat frames (>=2), got %d (deadlines=%v)", nonZero, dw.deadlines)
+	}
+	if zeroResets < 2 {
+		t.Fatalf("expected SetWriteDeadline(time.Time{}) resets after flushing frames, got %d", zeroResets)
+	}
+}

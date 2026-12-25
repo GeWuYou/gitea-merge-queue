@@ -114,4 +114,71 @@ func TestBrokerCapacityAndGracefulClose(t *testing.T) {
 	if _, err := broker.Subscribe(map[Topic]bool{TopicOverview: true}); !errors.Is(err, ErrBrokerClosed) {
 		t.Fatalf("expected ErrBrokerClosed after Close, got %v", err)
 	}
+	if got := broker.SubscriberCount(); got != 0 {
+		t.Fatalf("expected SubscriberCount=0 after Close, got %d", got)
+	}
+}
+
+func TestBrokerPerUserCapAndDefaults(t *testing.T) {
+	broker := NewBroker(WithCoalesceWindow(0))
+	defer broker.Close()
+
+	if broker.maxSubscribers != 128 {
+		t.Fatalf("expected default maxSubscribers=128, got %d", broker.maxSubscribers)
+	}
+	if broker.maxPerUser != 8 {
+		t.Fatalf("expected default maxPerUser=8, got %d", broker.maxPerUser)
+	}
+
+	// User A can open up to 8 streams; 9th is rejected with ErrCapacityExceeded.
+	var userASubs []*Subscriber
+	for i := 0; i < 8; i++ {
+		sub, err := broker.SubscribeForUser("user-a", map[Topic]bool{TopicQueues: true})
+		if err != nil {
+			t.Fatalf("user-a sub %d failed: %v", i, err)
+		}
+		userASubs = append(userASubs, sub)
+	}
+	if _, err := broker.SubscribeForUser("user-a", map[Topic]bool{TopicQueues: true}); !errors.Is(err, ErrCapacityExceeded) {
+		t.Fatalf("expected ErrCapacityExceeded on 9th sub for user-a, got %v", err)
+	}
+
+	// User B and anonymous user can still subscribe independently.
+	subB, err := broker.SubscribeForUser("user-b", map[Topic]bool{TopicOverview: true})
+	if err != nil {
+		t.Fatalf("user-b subscribe failed: %v", err)
+	}
+	subAnon, err := broker.Subscribe(map[Topic]bool{TopicOverview: true})
+	if err != nil {
+		t.Fatalf("anon subscribe failed: %v", err)
+	}
+	if got := broker.SubscriberCount(); got != 10 {
+		t.Fatalf("expected SubscriberCount=10, got %d", got)
+	}
+
+	// Idempotent double-unsubscribe must only release one slot for user-a.
+	broker.Unsubscribe(userASubs[0])
+	broker.Unsubscribe(userASubs[0])
+	if got := broker.SubscriberCount(); got != 9 {
+		t.Fatalf("expected SubscriberCount=9 after double unsubscribe, got %d", got)
+	}
+
+	// User A now has 7 active subs and can open 1 more, then hits cap again.
+	extra, err := broker.SubscribeForUser("user-a", map[Topic]bool{TopicQueues: true})
+	if err != nil {
+		t.Fatalf("expected user-a replacement sub to succeed, got %v", err)
+	}
+	if _, err := broker.SubscribeForUser("user-a", map[Topic]bool{TopicQueues: true}); !errors.Is(err, ErrCapacityExceeded) {
+		t.Fatalf("expected ErrCapacityExceeded after refilling user-a cap, got %v", err)
+	}
+
+	broker.Unsubscribe(extra)
+	broker.Unsubscribe(subB)
+	broker.Unsubscribe(subAnon)
+	for _, s := range userASubs[1:] {
+		broker.Unsubscribe(s)
+	}
+	if got := broker.SubscriberCount(); got != 0 {
+		t.Fatalf("expected SubscriberCount=0 after all unsubscribed, got %d", got)
+	}
 }

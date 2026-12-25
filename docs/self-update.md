@@ -4,8 +4,8 @@
 
 ## Security Model
 
-1. **Zero Docker privileges in the main container**: `mergerail` runs on `gcr.io/distroless/static-debian12:nonroot` and **never** mounts `/var/run/docker.sock`.
-2. **Signed immutable release authority**: Every automated release attaches `release-manifest.json` and `release-manifest.json.sha256` to GitHub Releases. The server verifies the SHA-256 checksum, tag consistency, and exact OCI `sha256:` image digest before allowing an update.
+1. **Zero Docker privileges in the main container**: `mergerail` runs on `alpine:3.25` as unprivileged `nonroot` (`65532:65532`) and **never** mounts `/var/run/docker.sock`.
+2. **Checksum-verified immutable release manifest**: Every automated release attaches `release-manifest.json` and `release-manifest.json.sha256` to GitHub Releases. The server verifies the SHA-256 checksum manifest (`release-manifest.json.sha256`), tag/version consistency, and exact OCI `sha256:` image digest over HTTPS before allowing an update (checksum manifest verification rather than detached cryptographic signing).
 3. **Minimal-privilege optional Sidecar (`mergerail-updater`)**:
    - ~10 MB distroless Go binary with no shell and no arbitrary command API.
    - Listens strictly on the internal Docker network (never mapped to host ports).

@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -16,8 +17,14 @@ import (
 
 const verifiedMergeMethod = "fast-forward-only"
 
+var errVerifiedProtectionMissing = errors.New("verified fast-forward requires named branch status checks with administrator override blocked")
+
+func supportsVerifiedFastForward(forgeType string) bool {
+	return forge.SupportsVerifiedFastForward(forgeType)
+}
+
 func (e *Engine) usesVerifiedFastForward(eff domain.EffectivePolicy) bool {
-	return e.forgeType == forge.TypeGitea && eff.MergeMethod == verifiedMergeMethod
+	return supportsVerifiedFastForward(e.forgeType) && eff.MergeMethod == verifiedMergeMethod
 }
 
 // actionRunMatchesPull ties a PR-triggered run to the PR identity and exact
@@ -115,6 +122,13 @@ func (e *Engine) handleVerifiedHead(
 	}
 	if _, err := requiredActionsContexts(ctx, e.forge, owner, repo, pr.BaseBranch, eff); err != nil {
 		e.logger.Warn("verify PR target protection failed", "repo", item.RepoFullName, "pr", item.PRNumber, "error", err)
+		if errors.Is(err, errVerifiedProtectionMissing) {
+			e.eject(ctx, owner, repo, eff, item, domain.EjectMergeRejected, err.Error(), "")
+			return
+		}
+		setItemLastError(&item, err.Error(), "queue_err.raw_detail", rawDetailParams(err.Error()))
+		item.UpdatedAt = e.now()
+		_ = e.store.UpdateQueueItem(ctx, item)
 		return
 	}
 
@@ -148,13 +162,17 @@ func (e *Engine) handleVerifiedHead(
 		return
 	}
 
-	compatible, reason, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, pr.BaseBranch)
+	compatible, reason, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, pr.BaseBranch, "merge")
 	if !repoInfo.AutodetectManualMerge {
+		msg := "Verified fast-forward for behind-base PRs requires autodetect_manual_merge enabled on the repository"
 		e.logger.Warn("single-PR candidate requires automatic detection of manually merged PRs", "repo", item.RepoFullName, "pr", item.PRNumber)
+		e.eject(ctx, owner, repo, eff, item, domain.EjectMergeRejected, msg, "")
 		return
 	}
 	if !compatible {
+		msg := fmt.Sprintf("Single-PR candidate is not compatible with repository protection: %s", reason)
 		e.logger.Warn("single-PR candidate is not compatible with repository protection", "repo", item.RepoFullName, "pr", item.PRNumber, "reason", reason)
+		e.eject(ctx, owner, repo, eff, item, domain.EjectMergeRejected, msg, "")
 		return
 	}
 	e.startCandidate(ctx, owner, repo, eff, []domain.QueueItem{item}, pr.BaseBranch, true)
@@ -166,17 +184,8 @@ func (e *Engine) handleVerifiedPush(
 	ctx context.Context, owner, repo string, eff domain.EffectivePolicy,
 	item domain.QueueItem, pr forge.PullRequest, reverifyState domain.QueueState,
 ) {
-	item.HeadSHA = pr.HeadSHA
-	if eff.OnActivePush == "eject" {
-		e.eject(ctx, owner, repo, eff, item, domain.EjectActivePush, "PR head changed during candidate validation", "")
+	if _, kept := e.applyActivePushPolicy(ctx, owner, repo, eff, item, pr, reverifyState); !kept {
 		return
-	}
-	item.AuthorPushCount++
-	if eff.OnActivePush == "requeue_tail" || item.AuthorPushCount > eff.MaxActivePushRetries {
-		item.EnqueuedAt = e.now()
-		e.transitionLocalized(ctx, &item, domain.StateQueued, domain.QueueEventAuthorPushRequeued, "PR head changed; moved to the queue tail", "event_msg.author_push_requeued", map[string]string{"sha": shortSHA(pr.HeadSHA)})
-	} else {
-		e.transitionLocalized(ctx, &item, reverifyState, domain.QueueEventAuthorPushReverify, "PR head changed; validating the new SHA", "event_msg.author_push_reverify", map[string]string{"sha": shortSHA(pr.HeadSHA), "count": strconv.Itoa(item.AuthorPushCount), "limit": strconv.Itoa(eff.MaxActivePushRetries)})
 	}
 	if e.usesVerifiedFastForward(eff) {
 		e.abortSpeculativeDescendants(ctx, owner, repo, item.BaseBranch, 0, nil,
@@ -206,7 +215,7 @@ func requiredActionsContexts(ctx context.Context, client forge.Client, owner, re
 		break // Gitea lists rules in effective priority order.
 	}
 	if len(contexts) == 0 {
-		return nil, fmt.Errorf("verified fast-forward requires named Gitea branch checks with administrator override blocked")
+		return nil, errVerifiedProtectionMissing
 	}
 	if eff.RequiredChecksMode == "explicit" {
 		contexts = append(contexts, eff.ExplicitRequiredChecks...)

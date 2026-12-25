@@ -23,7 +23,7 @@ func isInternalBatchPR(pr forge.PullRequest) bool {
 	return pr.HasLabel(batchInternalLabel)
 }
 
-func evaluateBatchCompatibilityDetails(repoInfo forge.Repository, bps []forge.BranchProtection, baseBranch string) (bool, string, string, map[string]string, int) {
+func evaluateBatchCompatibilityDetails(repoInfo forge.Repository, bps []forge.BranchProtection, baseBranch, batchCommitStyle string) (bool, string, string, map[string]string, int) {
 	maxApprovals := 0
 	for _, bp := range bps {
 		pattern := bp.RuleName
@@ -44,24 +44,30 @@ func evaluateBatchCompatibilityDetails(repoInfo forge.Repository, bps []forge.Br
 	if !repoInfo.AllowFastForwardOnlyMerge {
 		return false, "repository has allow_fast_forward_only_merge disabled", domain.BatchIncompatFastForwardDisabled, nil, maxApprovals
 	}
+	if strings.EqualFold(strings.TrimSpace(batchCommitStyle), "squash") {
+		if !repoInfo.AllowManualMerge {
+			return false, "repository has allow_manual_merge disabled (required for squash batch_commit_style)", domain.BatchIncompatManualMergeDisabled, nil, maxApprovals
+		}
+		return true, "", "", nil, maxApprovals
+	}
 	if !repoInfo.AllowManualMerge && !repoInfo.AutodetectManualMerge {
 		return false, "repository has allow_manual_merge and autodetect_manual_merge disabled", domain.BatchIncompatManualMergeDisabled, nil, maxApprovals
 	}
 	return true, "", "", nil, maxApprovals
 }
 
-func evaluateBatchCompatibility(repoInfo forge.Repository, bps []forge.BranchProtection, baseBranch string) (bool, string, int) {
-	ok, reason, _, _, maxApprovals := evaluateBatchCompatibilityDetails(repoInfo, bps, baseBranch)
+func evaluateBatchCompatibility(repoInfo forge.Repository, bps []forge.BranchProtection, baseBranch, batchCommitStyle string) (bool, string, int) {
+	ok, reason, _, _, maxApprovals := evaluateBatchCompatibilityDetails(repoInfo, bps, baseBranch, batchCommitStyle)
 	return ok, reason, maxApprovals
 }
 
-func (e *Engine) checkBatchCompatibility(ctx context.Context, owner, repo string, repoInfo forge.Repository, baseBranch string) (bool, string, int) {
+func (e *Engine) checkBatchCompatibility(ctx context.Context, owner, repo string, repoInfo forge.Repository, baseBranch, batchCommitStyle string) (bool, string, int) {
 	bps, err := e.forge.ListBranchProtections(ctx, owner, repo)
 	if err != nil {
 		// If branch protections cannot be read, treat as incompatible rather than risking stuck batch PRs.
 		return false, fmt.Sprintf("unable to verify branch protections: %v", err), 0
 	}
-	return evaluateBatchCompatibility(repoInfo, bps, baseBranch)
+	return evaluateBatchCompatibility(repoInfo, bps, baseBranch, batchCommitStyle)
 }
 
 // advanceActiveBatches advances any active speculative batches on this repository
