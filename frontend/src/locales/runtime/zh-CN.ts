@@ -34,12 +34,18 @@ export const RUNTIME_MESSAGES_ZH_CN = {
   'audit_summary.repo_paused': '暂停仓库 {repo} 的合并队列调度',
   'audit_summary.repo_resumed': '恢复仓库 {repo} 的合并队列调度',
   'audit_summary.repo_unlinked': '移除仓库 {repo} 托管',
+  'audit_summary.role_created': '创建自定义角色 {slug}（{name}，共 {count} 项权限）',
+  'audit_summary.role_deleted': '删除自定义角色 {slug}（{name}）',
+  'audit_summary.role_modified': '更新角色 {slug}（{name}，等级={rank}）',
+  'audit_summary.role_permissions_updated': '更新角色 {slug} 的权限集（共 {count} 项权限）',
   'audit_summary.role_updated': '更新用户 {username} 角色为 {role}，禁用={disabled}',
   'audit_summary.session_revoked': '吊销会话族 {family}',
   'audit_summary.system_backup_created': '创建 SQLite 备份文件 {filename}',
   'audit_summary.system_settings_updated': '更新系统设置至 v{version}（日志级别={log_level}，更新通道={channel}）',
   'audit_summary.system_update_applied': '触发系统更新至 {version}',
   'audit_summary.token_replay_revoked': '检测到刷新令牌重放（IP={ip}），已吊销 {kind} 会话族 {family}',
+  'audit_summary.user_created': '创建用户 {username}（角色={role}）',
+  'audit_summary.user_deleted': '删除用户 {username}（角色={role}）',
 
   // CI evaluation & observation summaries (ci.*)
   'ci.actions_run_concluded': 'Actions 运行 #{run}（{path}）以 {conclusion} 结束',

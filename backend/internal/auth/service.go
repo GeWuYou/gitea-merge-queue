@@ -84,6 +84,8 @@ type Service struct {
 	oauthTokenLimiter          *RateLimiter
 	adminBearerAuditMu         sync.Mutex
 	adminBearerAuditAt         map[string]time.Time
+	roleCacheMu                sync.RWMutex
+	roleCache                  map[string]roleSnapshot
 	passkeys                   *passkeyChallengeStore
 	now                        func() time.Time
 	trustedOrigins             map[string]bool
@@ -252,9 +254,9 @@ func (s *Service) cliRefreshTokenDays() int {
 	return DefaultCLIRefreshDays
 }
 
-func (s *Service) defaultOAuthRole() Role {
-	if cfg, ok := s.currentSettings(); ok && IsValidRole(string(cfg.DefaultOAuthRole)) {
-		return Role(cfg.DefaultOAuthRole)
+func (s *Service) defaultOAuthRole(ctx context.Context) Role {
+	if cfg, ok := s.currentSettings(); ok && s.IsKnownRole(ctx, string(cfg.DefaultOAuthRole)) {
+		return Role(domain.NormalizeRoleSlug(string(cfg.DefaultOAuthRole)))
 	}
 	return RoleViewer
 }

@@ -247,6 +247,9 @@ func (s *Server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 	if data, handled, err := s.callAccessTool(ctx, name, rawArgs); handled {
 		return data, true, err
 	}
+	if data, handled, err := s.callRBACTool(ctx, name, rawArgs); handled {
+		return data, true, err
+	}
 	return s.callSystemTool(ctx, name, rawArgs)
 }
 
@@ -297,5 +300,6 @@ func toolDefinitions() []toolDefinition {
 	defs = append(defs, policyToolDefinitions()...)
 	defs = append(defs, namingToolDefinitions()...)
 	defs = append(defs, accessToolDefinitions()...)
+	defs = append(defs, rbacToolDefinitions()...)
 	return append(defs, systemToolDefinitions()...)
 }

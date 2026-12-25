@@ -60,7 +60,7 @@ _mergerail_completions() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-  local top_cmds="auth diagnose overview analytics queues repos policy naming pools runners events audit users sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help"
+  local top_cmds="auth diagnose overview analytics queues repos policy naming pools runners events audit users roles permissions sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help"
 
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${top_cmds} --url --token --json --version -v --help -h" -- "${cur}") )
@@ -98,7 +98,13 @@ _mergerail_completions() {
       COMPREPLY=( $(compgen -W "list" -- "${cur}") )
       ;;
     users)
-      COMPREPLY=( $(compgen -W "list update" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "list get create update delete" -- "${cur}") )
+      ;;
+    roles)
+      COMPREPLY=( $(compgen -W "list get create update delete set-permissions" -- "${cur}") )
+      ;;
+    permissions)
+      COMPREPLY=( $(compgen -W "list" -- "${cur}") )
       ;;
     sessions)
       COMPREPLY=( $(compgen -W "list revoke" -- "${cur}") )
@@ -147,6 +153,8 @@ _mergerail() {
     'events:List queue transition events'
     'audit:List security and administrative audit logs'
     'users:Manage console users and roles'
+    'roles:Manage built-in and custom RBAC roles'
+    'permissions:List canonical RBAC capability catalog'
     'sessions:List and revoke active refresh sessions'
     'tokens:Manage static Service API tokens'
     'passkeys:Manage registered passkeys'
@@ -184,7 +192,9 @@ _mergerail() {
         pools) _values 'subcommand' list upsert delete ;;
         runners) _values 'subcommand' list ;;
         audit) _values 'subcommand' list ;;
-        users) _values 'subcommand' list update ;;
+        users) _values 'subcommand' list get create update delete ;;
+        roles) _values 'subcommand' list get create update delete set-permissions ;;
+        permissions) _values 'subcommand' list ;;
         sessions) _values 'subcommand' list revoke ;;
         tokens) _values 'subcommand' list create revoke ;;
         passkeys) _values 'subcommand' list rename delete ;;
@@ -210,7 +220,7 @@ compdef _mergerail mergerail
 
 const fishCompletionScript = `# fish completion for mergerail
 complete -c mergerail -f
-set -l top_cmds auth diagnose overview analytics queues repos policy naming pools runners events audit users sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help
+set -l top_cmds auth diagnose overview analytics queues repos policy naming pools runners events audit users roles permissions sessions tokens passkeys settings server-update mcp update upgrade self-update completion version help
 
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "auth" -d "Authenticate CLI"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "diagnose" -d "Fetch AI diagnostic brief"
@@ -225,6 +235,8 @@ complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "runners
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "events" -d "List queue events"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "audit" -d "List security audit logs"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "users" -d "Manage console users"
+complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "roles" -d "Manage RBAC roles"
+complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "permissions" -d "List RBAC capabilities"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "sessions" -d "Manage active sessions"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "tokens" -d "Manage Service API tokens"
 complete -c mergerail -n "not __fish_seen_subcommand_from $top_cmds" -a "passkeys" -d "Manage passkeys"
@@ -244,7 +256,9 @@ complete -c mergerail -n "__fish_seen_subcommand_from naming" -a "show preview s
 complete -c mergerail -n "__fish_seen_subcommand_from pools" -a "list upsert delete"
 complete -c mergerail -n "__fish_seen_subcommand_from runners" -a "list"
 complete -c mergerail -n "__fish_seen_subcommand_from audit" -a "list"
-complete -c mergerail -n "__fish_seen_subcommand_from users" -a "list update"
+complete -c mergerail -n "__fish_seen_subcommand_from users" -a "list get create update delete"
+complete -c mergerail -n "__fish_seen_subcommand_from roles" -a "list get create update delete set-permissions"
+complete -c mergerail -n "__fish_seen_subcommand_from permissions" -a "list"
 complete -c mergerail -n "__fish_seen_subcommand_from sessions" -a "list revoke"
 complete -c mergerail -n "__fish_seen_subcommand_from tokens" -a "list create revoke"
 complete -c mergerail -n "__fish_seen_subcommand_from passkeys" -a "list rename delete"
@@ -262,7 +276,7 @@ const powershellCompletionScript = `# PowerShell completion for mergerail
 Register-ArgumentCompleter -Native -CommandName mergerail -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
     $tokens = $commandAst.CommandElements | ForEach-Object { $_.Extent.Text }
-    $topCmds = @('auth','diagnose','overview','analytics','queues','repos','policy','naming','pools','runners','events','audit','users','sessions','tokens','passkeys','settings','server-update','mcp','update','upgrade','self-update','completion','version','help')
+    $topCmds = @('auth','diagnose','overview','analytics','queues','repos','policy','naming','pools','runners','events','audit','users','roles','permissions','sessions','tokens','passkeys','settings','server-update','mcp','update','upgrade','self-update','completion','version','help')
     if ($tokens.Count -le 2) {
         $topCmds | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
             [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
@@ -278,7 +292,9 @@ Register-ArgumentCompleter -Native -CommandName mergerail -ScriptBlock {
         'pools'         = @('list','upsert','delete')
         'runners'       = @('list')
         'audit'         = @('list')
-        'users'         = @('list','update')
+        'users'         = @('list','get','create','update','delete')
+        'roles'         = @('list','get','create','update','delete','set-permissions')
+        'permissions'   = @('list')
         'sessions'      = @('list','revoke')
         'tokens'        = @('list','create','revoke')
         'passkeys'      = @('list','rename','delete')

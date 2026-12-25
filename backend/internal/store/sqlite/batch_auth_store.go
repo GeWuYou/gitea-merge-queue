@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/businessid"
@@ -48,7 +49,7 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 	}
 	var existingID string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id FROM users WHERE (source = ? AND external_id != '' AND external_id = ?) OR (source = ? AND lower(username) = lower(?)) LIMIT 1`,
+		`SELECT id FROM users WHERE (source = ? AND external_id != '' AND external_id = ?) OR (source IN (?, 'manual') AND lower(username) = lower(?)) LIMIT 1`,
 		u.Source, u.ExternalID, u.Source, u.Username).Scan(&existingID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, err
@@ -57,10 +58,12 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 		_, err = s.db.ExecContext(ctx, `
 			UPDATE users SET
 				username = ?, display_name = ?, avatar_url = ?, email = ?,
+				source = CASE WHEN source = 'manual' AND ? != '' THEN ? ELSE source END,
 				external_id = CASE WHEN ? != '' THEN ? ELSE external_id END,
 				updated_at = ?, last_login_at = ?
 			WHERE id = ?`,
 			u.Username, u.DisplayName, u.AvatarURL, u.Email,
+			u.Source, u.Source,
 			u.ExternalID, u.ExternalID,
 			formatTime(now), formatTime(now), existingID)
 		if err != nil {
@@ -77,14 +80,18 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 	if role == "" {
 		role = defaultRole
 	}
+	roleID, canonicalRole, err := resolveRoleOrFallbackViewer(ctx, s.db, role)
+	if err != nil {
+		return domain.User{}, err
+	}
 	newID, err := businessid.New()
 	if err != nil {
 		return domain.User{}, err
 	}
 	if _, err = s.db.ExecContext(ctx, `
-		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, disabled, created_at, updated_at, last_login_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-		newID, u.Username, u.DisplayName, u.AvatarURL, u.Email, u.Source, u.ExternalID, role,
+		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+		newID, u.Username, u.DisplayName, u.AvatarURL, u.Email, u.Source, u.ExternalID, canonicalRole, roleID,
 		formatTime(now), formatTime(now), formatTime(now)); err != nil {
 		return domain.User{}, err
 	}
@@ -98,14 +105,22 @@ func (s *Store) UpsertUserByExternal(ctx context.Context, u domain.User, default
 // EnsureBreakGlassUser returns the built-in break-glass admin user, creating or re-enabling it as needed.
 func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 	now := time.Now().UTC()
+	adminRoleID, adminSlug, err := resolveRoleBySlug(ctx, s.db, "admin")
+	if err != nil {
+		if !errors.Is(err, domain.ErrRoleNotFound) {
+			return domain.User{}, err
+		}
+		adminRoleID = domain.SystemRoleAdminID
+		adminSlug = "admin"
+	}
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'break_glass' AND lower(username) = 'admin-token' LIMIT 1`).Scan(&id)
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'break_glass' AND lower(username) = 'admin-token' LIMIT 1`).Scan(&id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return domain.User{}, err
 	}
 	if id != "" {
-		_, _ = s.db.ExecContext(ctx, `UPDATE users SET role = 'admin', disabled = 0, last_login_at = ?, updated_at = ? WHERE id = ?`,
-			formatTime(now), formatTime(now), id)
+		_, _ = s.db.ExecContext(ctx, `UPDATE users SET role = ?, role_id = ?, disabled = 0, last_login_at = ?, updated_at = ? WHERE id = ?`,
+			adminSlug, adminRoleID, formatTime(now), formatTime(now), id)
 		got, err := s.GetUserByID(ctx, id)
 		if err != nil || got == nil {
 			return domain.User{}, err
@@ -117,9 +132,9 @@ func (s *Store) EnsureBreakGlassUser(ctx context.Context) (domain.User, error) {
 		return domain.User{}, err
 	}
 	if _, err = s.db.ExecContext(ctx, `
-		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, disabled, created_at, updated_at, last_login_at)
-		VALUES (?, 'admin-token', 'Admin Token', '', '', 'break_glass', 'break-glass-admin', 'admin', 0, ?, ?, ?)`,
-		newID, formatTime(now), formatTime(now), formatTime(now)); err != nil {
+		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at)
+		VALUES (?, 'admin-token', 'Admin Token', '', '', 'break_glass', 'break-glass-admin', ?, ?, 0, ?, ?, ?)`,
+		newID, adminSlug, adminRoleID, formatTime(now), formatTime(now), formatTime(now)); err != nil {
 		return domain.User{}, err
 	}
 	got, err := s.GetUserByID(ctx, newID)
@@ -135,9 +150,9 @@ func (s *Store) GetUserByID(ctx context.Context, id string) (*domain.User, error
 	var disabledInt int
 	var createdAt, updatedAt, lastLoginAt string
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, username, display_name, avatar_url, email, source, external_id, role, disabled, created_at, updated_at, last_login_at
+		SELECT id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at
 		FROM users WHERE id = ?`, id).Scan(
-		&u.ID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.Email, &u.Source, &u.ExternalID, &u.Role, &disabledInt, &createdAt, &updatedAt, &lastLoginAt)
+		&u.ID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.Email, &u.Source, &u.ExternalID, &u.Role, &u.RoleID, &disabledInt, &createdAt, &updatedAt, &lastLoginAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -154,7 +169,7 @@ func (s *Store) GetUserByID(ctx context.Context, id string) (*domain.User, error
 // ListUsers returns all users ordered by ID.
 func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, username, display_name, avatar_url, email, source, external_id, role, disabled, created_at, updated_at, last_login_at
+		SELECT id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at
 		FROM users ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
@@ -165,7 +180,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 		var u domain.User
 		var disabledInt int
 		var createdAt, updatedAt, lastLoginAt string
-		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.Email, &u.Source, &u.ExternalID, &u.Role, &disabledInt, &createdAt, &updatedAt, &lastLoginAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.Email, &u.Source, &u.ExternalID, &u.Role, &u.RoleID, &disabledInt, &createdAt, &updatedAt, &lastLoginAt); err != nil {
 			return nil, err
 		}
 		u.Disabled = disabledInt != 0
@@ -185,18 +200,30 @@ func (s *Store) UpdateUserRoleAndStatus(ctx context.Context, id string, role str
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var curRole string
+	var curRole, curRoleID string
 	var curDisabled int
-	if err := tx.QueryRowContext(ctx, `SELECT role, disabled FROM users WHERE id = ?`, id).Scan(&curRole, &curDisabled); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT role, role_id, disabled FROM users WHERE id = ?`, id).Scan(&curRole, &curRoleID, &curDisabled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return domain.User{}, domain.ErrNotFound
+			return domain.User{}, domain.ErrUserNotFound
 		}
 		return domain.User{}, err
 	}
-	// Prevent demoting or disabling the last active admin.
-	if curRole == "admin" && curDisabled == 0 && (role != "admin" || disabled) {
-		var otherAdmins int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM users WHERE role = 'admin' AND disabled = 0 AND id != ?`, id).Scan(&otherAdmins); err != nil {
+	targetRoleID, canonicalRole, err := resolveRoleBySlug(ctx, tx, role)
+	if err != nil {
+		return domain.User{}, err
+	}
+	curIsAdmin, err := roleHasUsersManageTx(ctx, tx, curRoleID, curRole)
+	if err != nil {
+		return domain.User{}, err
+	}
+	nextIsAdmin, err := roleHasUsersManageTx(ctx, tx, targetRoleID, canonicalRole)
+	if err != nil {
+		return domain.User{}, err
+	}
+	// Prevent demoting or disabling the last active administrator.
+	if curIsAdmin && curDisabled == 0 && (!nextIsAdmin || disabled) {
+		otherAdmins, err := countOtherActiveAdminsTx(ctx, tx, id)
+		if err != nil {
 			return domain.User{}, err
 		}
 		if otherAdmins == 0 {
@@ -204,8 +231,8 @@ func (s *Store) UpdateUserRoleAndStatus(ctx context.Context, id string, role str
 		}
 	}
 	now := time.Now().UTC()
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET role = ?, disabled = ?, updated_at = ? WHERE id = ?`,
-		role, boolToInt(disabled), formatTime(now), id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET role = ?, role_id = ?, disabled = ?, updated_at = ? WHERE id = ?`,
+		canonicalRole, targetRoleID, boolToInt(disabled), formatTime(now), id); err != nil {
 		return domain.User{}, err
 	}
 	if disabled {
@@ -250,4 +277,102 @@ func (s *Store) GetUserGiteaOAuthToken(ctx context.Context, userID string) (stri
 		expPtr = &t
 	}
 	return accessEnc, refreshEnc, expPtr, nil
+}
+
+// CreateUser creates a new pre-provisioned user account bound to an existing role.
+func (s *Store) CreateUser(ctx context.Context, u domain.User) (domain.User, error) {
+	username := strings.TrimSpace(u.Username)
+	if username == "" {
+		return domain.User{}, domain.ErrInvalidPolicy
+	}
+	displayName := strings.TrimSpace(u.DisplayName)
+	if displayName == "" {
+		displayName = username
+	}
+	source := strings.TrimSpace(u.Source)
+	if source == "" {
+		source = "manual"
+	}
+	roleSlug := domain.NormalizeRoleSlug(u.Role)
+	if roleSlug == "" {
+		roleSlug = "viewer"
+	}
+	newID, err := businessid.New()
+	if err != nil {
+		return domain.User{}, err
+	}
+	now := formatTime(time.Now().UTC())
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.User{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	roleID, canonicalSlug, err := resolveRoleBySlug(ctx, tx, roleSlug)
+	if err != nil {
+		return domain.User{}, err
+	}
+	var dup int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM users WHERE lower(username) = lower(?)`, username).Scan(&dup); err != nil {
+		return domain.User{}, err
+	}
+	if dup > 0 {
+		return domain.User{}, domain.ErrUserAlreadyExists
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO users (id, username, display_name, avatar_url, email, source, external_id, role, role_id, disabled, created_at, updated_at, last_login_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
+		newID, username, displayName, strings.TrimSpace(u.AvatarURL), strings.TrimSpace(u.Email),
+		source, strings.TrimSpace(u.ExternalID), canonicalSlug, roleID, boolToInt(u.Disabled), now, now); err != nil {
+		return domain.User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.User{}, err
+	}
+	got, err := s.GetUserByID(ctx, newID)
+	if err != nil || got == nil {
+		return domain.User{}, err
+	}
+	return *got, nil
+}
+
+// DeleteUser atomically deletes a user while preventing deletion of the last active administrator.
+func (s *Store) DeleteUser(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var curRole, curRoleID string
+	var curDisabled int
+	err = tx.QueryRowContext(ctx, `SELECT role, role_id, disabled FROM users WHERE id = ?`, id).Scan(&curRole, &curRoleID, &curDisabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrUserNotFound
+	}
+	if err != nil {
+		return err
+	}
+	curIsAdmin, err := roleHasUsersManageTx(ctx, tx, curRoleID, curRole)
+	if err != nil {
+		return err
+	}
+	if curIsAdmin && curDisabled == 0 {
+		otherAdmins, err := countOtherActiveAdminsTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if otherAdmins == 0 {
+			return domain.ErrLastAdmin
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE cli_auth_requests SET approved_user_id = NULL WHERE approved_user_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

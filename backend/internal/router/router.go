@@ -159,6 +159,12 @@ func writeDomainError(c *gin.Context, errorWriter *httpresponse.Writer, err erro
 	case errors.Is(err, domain.ErrNotFound):
 		httpresponse.RecordRejection(c, "not_found", err)
 		errorWriter.WriteError(c, http.StatusNotFound, "not_found", "requested resource was not found")
+	case errors.Is(err, domain.ErrRoleNotFound):
+		httpresponse.RecordRejection(c, "role_not_found", err)
+		errorWriter.WriteError(c, http.StatusNotFound, "role_not_found", "requested role was not found")
+	case errors.Is(err, domain.ErrUserNotFound):
+		httpresponse.RecordRejection(c, "user_not_found", err)
+		errorWriter.WriteError(c, http.StatusNotFound, "user_not_found", "requested user was not found")
 	case errors.Is(err, domain.ErrVersionConflict):
 		httpresponse.RecordRejection(c, "version_conflict", err)
 		errorWriter.WriteError(c, http.StatusConflict, "version_conflict", "resource was modified concurrently; refresh and retry")
@@ -168,16 +174,34 @@ func writeDomainError(c *gin.Context, errorWriter *httpresponse.Writer, err erro
 	case errors.Is(err, domain.ErrPRNotOpen):
 		httpresponse.RecordRejection(c, "pr_not_open", err)
 		errorWriter.WriteError(c, http.StatusConflict, "pr_not_open", "pull request is not open")
+	case errors.Is(err, domain.ErrRoleInUse):
+		httpresponse.RecordRejection(c, "role_in_use", err)
+		errorWriter.WriteError(c, http.StatusConflict, "role_in_use", "role is still assigned to one or more users")
+	case errors.Is(err, domain.ErrRoleAlreadyExists):
+		httpresponse.RecordRejection(c, "role_already_exists", err)
+		errorWriter.WriteError(c, http.StatusConflict, "role_already_exists", "a role with this slug already exists")
+	case errors.Is(err, domain.ErrUserAlreadyExists):
+		httpresponse.RecordRejection(c, "user_already_exists", err)
+		errorWriter.WriteError(c, http.StatusConflict, "user_already_exists", "a user with this username already exists")
+	case errors.Is(err, domain.ErrSelfDelete):
+		httpresponse.RecordRejection(c, "self_delete_forbidden", err)
+		errorWriter.WriteError(c, http.StatusConflict, "self_delete_forbidden", "cannot delete your own account")
+	case errors.Is(err, domain.ErrAdminLockout):
+		httpresponse.RecordRejection(c, "admin_lockout", err)
+		errorWriter.WriteError(c, http.StatusConflict, "admin_lockout", "built-in admin role must retain users.manage capability")
 	case errors.Is(err, domain.ErrUnauthorized):
 		httpresponse.RecordRejection(c, "unauthorized", err)
 		c.Header("WWW-Authenticate", "Bearer")
 		errorWriter.WriteError(c, http.StatusUnauthorized, "unauthorized", "authentication required")
+	case errors.Is(err, domain.ErrSystemRoleProtected):
+		httpresponse.RecordRejection(c, "system_role_protected", err)
+		errorWriter.WriteError(c, http.StatusForbidden, "system_role_protected", "system role cannot be deleted or have its slug changed")
 	case errors.Is(err, domain.ErrForbidden):
 		httpresponse.RecordRejection(c, "forbidden", err)
 		errorWriter.WriteError(c, http.StatusForbidden, "forbidden", "insufficient permissions for this operation")
 	case errors.Is(err, domain.ErrLastAdmin):
 		httpresponse.RecordRejection(c, "last_admin", err)
-		errorWriter.WriteError(c, http.StatusConflict, "last_admin", "cannot disable or demote the last active administrator")
+		errorWriter.WriteError(c, http.StatusConflict, "last_admin", "cannot disable, demote, or delete the last active administrator")
 	default:
 		errorWriter.InternalError(c, err)
 	}

@@ -38,6 +38,10 @@ export const RUNTIME_MESSAGES_EN = {
   'audit_summary.repo_paused': 'Paused merge queue for {repo}',
   'audit_summary.repo_resumed': 'Resumed merge queue for {repo}',
   'audit_summary.repo_unlinked': 'Unlinked repository {repo}',
+  'audit_summary.role_created': 'Created custom role {slug} ({name}) with {count} permissions',
+  'audit_summary.role_deleted': 'Deleted custom role {slug} ({name})',
+  'audit_summary.role_modified': 'Updated role {slug} ({name}, rank={rank})',
+  'audit_summary.role_permissions_updated': 'Updated permissions for role {slug} ({count} capabilities)',
   'audit_summary.role_updated': 'Updated user {username} to role={role}, disabled={disabled}',
   'audit_summary.session_revoked': 'Revoked session family {family}',
   'audit_summary.system_backup_created': 'Created SQLite backup {filename}',
@@ -45,6 +49,8 @@ export const RUNTIME_MESSAGES_EN = {
     'Updated system settings to v{version} (log_level={log_level}, channel={channel})',
   'audit_summary.system_update_applied': 'Triggered system update to {version}',
   'audit_summary.token_replay_revoked': 'Revoked {kind} session family {family} after refresh token replay from {ip}',
+  'audit_summary.user_created': 'Created user {username} with role={role}',
+  'audit_summary.user_deleted': 'Deleted user {username} (role={role})',
 
   // CI evaluation & observation summaries (ci.*)
   'ci.actions_run_concluded': 'Actions run #{run} ({path}) concluded with {conclusion}',

@@ -48,7 +48,7 @@ func auditAndUserToolDefinitions() []toolDefinition {
 				"required": []string{"id", "role"},
 				"properties": map[string]any{
 					"id":       map[string]any{"type": "string", "format": "uuid", "description": "User UUIDv7 identifier"},
-					"role":     map[string]any{"type": "string", "enum": []string{"viewer", "operator", "admin"}},
+					"role":     map[string]any{"type": "string", "description": "Built-in or custom role slug"},
 					"disabled": map[string]any{"type": "boolean"},
 				},
 			},
@@ -200,7 +200,7 @@ func (s *Server) callUpdateUser(ctx context.Context, rawArgs json.RawMessage) (a
 		return nil, fmt.Errorf("id and role are required")
 	}
 	return s.client.UpdateUser(ctx, strings.TrimSpace(a.ID), generated.UpdateUserRequest{
-		Role:     generated.UserRole(strings.TrimSpace(a.Role)),
+		Role:     strings.TrimSpace(a.Role),
 		Disabled: a.Disabled,
 	})
 }

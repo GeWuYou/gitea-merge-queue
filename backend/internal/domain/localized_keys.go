@@ -39,6 +39,7 @@ func AllUserSources() []string {
 		"break_glass",
 		"forgejo_oauth",
 		"gitea_oauth",
+		"manual",
 	}
 }
 
@@ -95,12 +96,18 @@ var runtimeMessageKeys = []string{
 	"audit_summary.repo_paused",
 	"audit_summary.repo_resumed",
 	"audit_summary.repo_unlinked",
+	"audit_summary.role_created",
+	"audit_summary.role_deleted",
+	"audit_summary.role_modified",
+	"audit_summary.role_permissions_updated",
 	"audit_summary.role_updated",
 	"audit_summary.session_revoked",
 	"audit_summary.system_backup_created",
 	"audit_summary.system_settings_updated",
 	"audit_summary.system_update_applied",
 	"audit_summary.token_replay_revoked",
+	"audit_summary.user_created",
+	"audit_summary.user_deleted",
 
 	// CI evaluation & observation summaries (ci.*)
 	"ci.actions_run_concluded",

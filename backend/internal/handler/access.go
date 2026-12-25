@@ -36,14 +36,21 @@ func (s *Server) UpdateUser(ctx context.Context, request generated.UpdateUserReq
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil || !auth.IsValidRole(string(request.Body.Role)) || !businessid.Valid(request.ID) {
+	if request.Body == nil || domain.NormalizeRoleSlug(request.Body.Role) == "" || !businessid.Valid(request.ID) {
 		return nil, domain.ErrInvalidPolicy
 	}
-	updated, err := s.store.UpdateUserRoleAndStatus(ctx, request.ID, string(request.Body.Role), request.Body.Disabled)
+	updated, err := s.store.UpdateUserRoleAndStatus(ctx, request.ID, request.Body.Role, request.Body.Disabled)
 	if err != nil {
-		if isErr(err, domain.ErrLastAdmin) {
+		switch {
+		case isErr(err, domain.ErrLastAdmin):
 			httpresponse.RecordRejection(ctx, "last_admin", err)
 			return generated.UpdateUser409JSONResponse(buildErrorResponse(ctx, "last_admin", "cannot disable or demote the last active administrator")), nil
+		case isErr(err, domain.ErrUserNotFound):
+			httpresponse.RecordRejection(ctx, "user_not_found", err)
+			return generated.UpdateUser404JSONResponse(buildErrorResponse(ctx, "user_not_found", "requested user was not found")), nil
+		case isErr(err, domain.ErrRoleNotFound):
+			httpresponse.RecordRejection(ctx, "role_not_found", err)
+			return generated.UpdateUser404JSONResponse(buildErrorResponse(ctx, "role_not_found", "requested role was not found")), nil
 		}
 		return nil, err
 	}
@@ -263,6 +270,7 @@ func (s *Server) toUserProfileDTO(u domain.User) generated.UserProfile {
 		Email:       strPtrOrNil(u.Email),
 		Source:      u.Source,
 		Role:        generated.UserRole(u.Role),
+		RoleID:      strPtrOrNil(u.RoleID),
 		Disabled:    u.Disabled,
 		CreatedAt:   u.CreatedAt,
 		LastLoginAt: timePtrOrNil(u.LastLoginAt),

@@ -114,15 +114,27 @@ type Store interface {
 	ListActiveBatchesByRepo(ctx context.Context, repoFullName string) ([]domain.QueueBatch, error)
 	ListBatchesSince(ctx context.Context, since *time.Time, repoFullName string) ([]domain.QueueBatch, error)
 
-	// System secrets, users, dual-token sessions, and service API tokens
+	// System secrets, users, roles, dual-token sessions, and service API tokens
 	GetOrCreateSystemSecret(ctx context.Context, key string, generator func() (string, error)) (string, error)
 	UpsertUserByExternal(ctx context.Context, u domain.User, defaultRole string) (domain.User, error)
 	EnsureBreakGlassUser(ctx context.Context) (domain.User, error)
 	GetUserByID(ctx context.Context, id string) (*domain.User, error)
 	ListUsers(ctx context.Context) ([]domain.User, error)
+	CreateUser(ctx context.Context, u domain.User) (domain.User, error)
 	UpdateUserRoleAndStatus(ctx context.Context, id string, role string, disabled bool) (domain.User, error)
+	DeleteUser(ctx context.Context, id string) error
 	SaveUserGiteaOAuthToken(ctx context.Context, userID string, accessEnc, refreshEnc string, expiresAt *time.Time) error
 	GetUserGiteaOAuthToken(ctx context.Context, userID string) (accessEnc, refreshEnc string, expiresAt *time.Time, err error)
+
+	// Normalized RBAC roles & role_permissions
+	ListRoles(ctx context.Context) ([]domain.RoleRecord, error)
+	GetRoleByID(ctx context.Context, id string) (*domain.RoleRecord, error)
+	GetRoleBySlug(ctx context.Context, slug string) (*domain.RoleRecord, error)
+	CreateRole(ctx context.Context, role domain.RoleRecord, permissions []string) (domain.RoleRecord, error)
+	UpdateRole(ctx context.Context, role domain.RoleRecord) (domain.RoleRecord, error)
+	DeleteRole(ctx context.Context, id string) error
+	SetRolePermissions(ctx context.Context, roleID string, permissions []string) (domain.RoleRecord, error)
+	GetRolePermissionsBySlug(ctx context.Context, slug string) ([]string, error)
 
 	CreateAuthSession(ctx context.Context, sess domain.AuthSession) (domain.AuthSession, error)
 	FindAuthSessionByTokenHash(ctx context.Context, tokenHash string) (*domain.AuthSession, error)

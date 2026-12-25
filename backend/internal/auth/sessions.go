@@ -116,7 +116,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, userAgent, ip st
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     newRaw,
 		RefreshExpiresAt: newExp,
-		Actor:            actorFromUserWithCap(*user, "jwt", rotated.FamilyID, "web", "", nil),
+		Actor:            s.resolveActorFromUserWithCap(ctx, *user, "jwt", rotated.FamilyID, "web", "", nil),
 	}, nil
 }
 
@@ -232,6 +232,6 @@ func (s *Service) issueDualTokenSession(ctx context.Context, user domain.User, a
 		ExpiresInSec:     int(accessTTL.Seconds()),
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExp,
-		Actor:            actorFromUserWithCap(user, authMethod, familyID, "web", "", nil),
+		Actor:            s.resolveActorFromUserWithCap(ctx, user, authMethod, familyID, "web", "", nil),
 	}, nil
 }

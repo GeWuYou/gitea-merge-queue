@@ -39,6 +39,7 @@ func MessageKeyForCode(code string) string {
 // AllErrorCodes returns every canonical HTTP API error code exposed by MergeRail.
 func AllErrorCodes() []string {
 	return []string{
+		"admin_lockout",
 		"already_queued",
 		"bad_request",
 		"cursor_filter_mismatch",
@@ -53,12 +54,19 @@ func AllErrorCodes() []string {
 		"pr_not_open",
 		"rate_limited",
 		"rerun_failed_unavailable",
+		"role_already_exists",
+		"role_in_use",
+		"role_not_found",
+		"self_delete_forbidden",
 		"stream_capacity_exceeded",
 		"stream_unavailable",
 		"streaming_unsupported",
+		"system_role_protected",
 		"token_reused",
 		"unauthorized",
 		"update_in_progress",
+		"user_already_exists",
+		"user_not_found",
 		"version_conflict",
 	}
 }

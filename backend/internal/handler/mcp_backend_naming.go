@@ -18,16 +18,24 @@ func formatMCPBackendErr(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrUnauthorized):
 		return fmt.Errorf("401 unauthorized: %w", err)
-	case errors.Is(err, domain.ErrForbidden):
+	case errors.Is(err, domain.ErrForbidden),
+		errors.Is(err, domain.ErrSystemRoleProtected):
 		return fmt.Errorf("403 forbidden: %w", err)
-	case errors.Is(err, domain.ErrNotFound):
+	case errors.Is(err, domain.ErrNotFound),
+		errors.Is(err, domain.ErrRoleNotFound),
+		errors.Is(err, domain.ErrUserNotFound):
 		return fmt.Errorf("404 not found: %w", err)
 	case errors.Is(err, domain.ErrInvalidPolicy):
 		return fmt.Errorf("400 bad request: %w", err)
 	case errors.Is(err, domain.ErrVersionConflict),
 		errors.Is(err, domain.ErrAlreadyQueued),
 		errors.Is(err, domain.ErrPRNotOpen),
-		errors.Is(err, domain.ErrLastAdmin):
+		errors.Is(err, domain.ErrLastAdmin),
+		errors.Is(err, domain.ErrRoleInUse),
+		errors.Is(err, domain.ErrRoleAlreadyExists),
+		errors.Is(err, domain.ErrUserAlreadyExists),
+		errors.Is(err, domain.ErrSelfDelete),
+		errors.Is(err, domain.ErrAdminLockout):
 		return fmt.Errorf("409 conflict: %w", err)
 	default:
 		return err

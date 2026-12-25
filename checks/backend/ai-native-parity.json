@@ -17,9 +17,17 @@
       "cli": "tokens create",
       "mcp": "mq_create_token"
     },
+    "createRole": {
+      "cli": "roles create",
+      "mcp": "mq_create_role"
+    },
     "createSystemBackup": {
       "cli": "settings backup",
       "mcp": "mq_backup_database"
+    },
+    "createUser": {
+      "cli": "users create",
+      "mcp": "mq_create_user"
     },
     "deletePasskey": {
       "cli": "passkeys delete",
@@ -29,9 +37,17 @@
       "cli": "policy repo delete",
       "mcp": "mq_delete_repo_override"
     },
+    "deleteRole": {
+      "cli": "roles delete",
+      "mcp": "mq_delete_role"
+    },
     "deleteRunnerPool": {
       "cli": "pools delete",
       "mcp": "mq_delete_pool"
+    },
+    "deleteUser": {
+      "cli": "users delete",
+      "mcp": "mq_delete_user"
     },
     "ejectQueueItem": {
       "cli": "queues eject",
@@ -69,6 +85,10 @@
       "cli": "queues list --repo",
       "mcp": "mq_list_queues"
     },
+    "getRole": {
+      "cli": "roles get",
+      "mcp": "mq_get_role"
+    },
     "getSystemSettings": {
       "cli": "settings get",
       "mcp": "mq_get_settings"
@@ -80,6 +100,10 @@
     "getSystemUpdateStatus": {
       "cli": "server-update status",
       "mcp": "mq_get_server_update_status"
+    },
+    "getUser": {
+      "cli": "users get",
+      "mcp": "mq_get_user"
     },
     "linkRepo": {
       "cli": "repos link",
@@ -105,6 +129,10 @@
       "cli": "passkeys list",
       "mcp": "mq_list_passkeys"
     },
+    "listPermissions": {
+      "cli": "permissions list",
+      "mcp": "mq_list_permissions"
+    },
     "listQueueHistory": {
       "cli": "queues history",
       "mcp": "mq_list_queue_history"
@@ -120,6 +148,10 @@
     "listRepos": {
       "cli": "repos list",
       "mcp": "mq_list_repos"
+    },
+    "listRoles": {
+      "cli": "roles list",
+      "mcp": "mq_list_roles"
     },
     "listRunnerPools": {
       "cli": "pools list",
@@ -189,6 +221,10 @@
       "cli": "settings notify-test",
       "mcp": "mq_test_notify"
     },
+    "setRolePermissions": {
+      "cli": "roles set-permissions",
+      "mcp": "mq_set_role_permissions"
+    },
     "syncRepoLabels": {
       "cli": "repos sync-labels",
       "mcp": "mq_operate_queue"
@@ -204,6 +240,10 @@
     "updateNaming": {
       "cli": "naming set",
       "mcp": "mq_set_naming"
+    },
+    "updateRole": {
+      "cli": "roles update",
+      "mcp": "mq_update_role"
     },
     "updateSystemSettings": {
       "cli": "settings set",

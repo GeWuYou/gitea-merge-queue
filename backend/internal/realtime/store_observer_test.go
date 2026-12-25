@@ -46,6 +46,20 @@ func (s *stubStore) UpsertUserByExternal(_ context.Context, u domain.User, _ str
 func (s *stubStore) UpdateUserRoleAndStatus(_ context.Context, id string, role string, disabled bool) (domain.User, error) {
 	return domain.User{ID: id, Role: role, Disabled: disabled}, s.err
 }
+func (s *stubStore) CreateUser(_ context.Context, u domain.User) (domain.User, error) {
+	return u, s.err
+}
+func (s *stubStore) DeleteUser(_ context.Context, _ string) error { return s.err }
+func (s *stubStore) CreateRole(_ context.Context, r domain.RoleRecord, _ []string) (domain.RoleRecord, error) {
+	return r, s.err
+}
+func (s *stubStore) UpdateRole(_ context.Context, r domain.RoleRecord) (domain.RoleRecord, error) {
+	return r, s.err
+}
+func (s *stubStore) DeleteRole(_ context.Context, _ string) error { return s.err }
+func (s *stubStore) SetRolePermissions(_ context.Context, id string, perms []string) (domain.RoleRecord, error) {
+	return domain.RoleRecord{ID: id, Permissions: perms}, s.err
+}
 func (s *stubStore) CreateAuthSession(_ context.Context, sess domain.AuthSession) (domain.AuthSession, error) {
 	return sess, s.err
 }
@@ -186,6 +200,18 @@ func assertAccessOpsPublishes(t *testing.T, obs store.Store, sub *Subscriber) {
 		}},
 		{"UpdateUserRoleAndStatus", func() error {
 			_, e := obs.UpdateUserRoleAndStatus(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001", "admin", false)
+			return e
+		}},
+		{"CreateUser", func() error { _, e := obs.CreateUser(context.Background(), domain.User{Username: "u"}); return e }},
+		{"DeleteUser", func() error { return obs.DeleteUser(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001") }},
+		{"CreateRole", func() error {
+			_, e := obs.CreateRole(context.Background(), domain.RoleRecord{Slug: "r"}, nil)
+			return e
+		}},
+		{"UpdateRole", func() error { _, e := obs.UpdateRole(context.Background(), domain.RoleRecord{ID: "r"}); return e }},
+		{"DeleteRole", func() error { return obs.DeleteRole(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001") }},
+		{"SetRolePermissions", func() error {
+			_, e := obs.SetRolePermissions(context.Background(), "0195b4e2-3d9a-7000-8000-000000000001", []string{"dashboard.read"})
 			return e
 		}},
 		{"CreateAuthSession", func() error { _, e := obs.CreateAuthSession(context.Background(), domain.AuthSession{}); return e }},

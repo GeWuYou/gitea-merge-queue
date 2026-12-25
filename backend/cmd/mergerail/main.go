@@ -155,6 +155,10 @@ func dispatchCommand(ctx context.Context, opts globalOpts, cmd string, subArgs [
 		return runAudit(ctx, opts, subArgs, stdout, stderr)
 	case "users":
 		return runUsers(ctx, opts, subArgs, stdout, stderr)
+	case "roles":
+		return runRoles(ctx, opts, subArgs, stdout, stderr)
+	case "permissions":
+		return runPermissions(ctx, opts, subArgs, stdout, stderr)
 	case "sessions":
 		return runSessions(ctx, opts, subArgs, stdout, stderr)
 	case "tokens":
@@ -188,54 +192,35 @@ func runVersion(opts globalOpts, args []string, stdout, stderr io.Writer) error 
 	return err
 }
 
+var commandHelpUsage = map[string]string{ //nolint:gosec // G101: CLI help text strings, not credentials
+	"auth":          "Usage: mergerail auth <login|status|logout> [flags]\nRun `mergerail auth login --help` for login options.",
+	"queues":        "Usage: mergerail queues <list|history|diagnose|wait|reconcile-all|reconcile|pause|resume|abort-batch|retry|rerun-failed|promote|eject> [args...]",
+	"repos":         "Usage: mergerail repos <list|available|link|unlink|sync-labels|enable-batch-prereqs> [args...]",
+	"policy":        "Usage: mergerail policy <get|set|repo> [args...]",
+	"naming":        "Usage: mergerail naming <show|preview|set> [flags]",
+	"pools":         "Usage: mergerail pools <list|upsert|delete> [args...]",
+	"runners":       "Usage: mergerail runners list [--json]",
+	"audit":         "Usage: mergerail audit list [--category --action --result --actor --q --cursor --limit --offset] [--json]",
+	"users":         "Usage: mergerail users <list|get|create|update|delete> [args...]",
+	"roles":         "Usage: mergerail roles <list|get|create|update|delete|set-permissions> [args...]",
+	"permissions":   "Usage: mergerail permissions [list] [--json]",
+	"sessions":      "Usage: mergerail sessions <list|revoke> [args...]",
+	"tokens":        "Usage: mergerail tokens <list|create|revoke> [args...]",
+	"passkeys":      "Usage: mergerail passkeys <list|rename|delete> [args...]",
+	"settings":      "Usage: mergerail settings <get|set|probe-forge|backup|notify-test> [args...]",
+	"server-update": "Usage: mergerail server-update <info|check|apply|status> [args...]",
+}
+
 func runHelp(ctx context.Context, opts globalOpts, args []string, stdout io.Writer) error {
 	if len(args) == 0 {
 		printUsage(stdout)
 		return nil
 	}
+	if msg, ok := commandHelpUsage[args[0]]; ok {
+		outln(stdout, msg)
+		return nil
+	}
 	switch args[0] {
-	case "auth":
-		outln(stdout, "Usage: mergerail auth <login|status|logout> [flags]\nRun `mergerail auth login --help` for login options.")
-		return nil
-	case "queues":
-		outln(stdout, "Usage: mergerail queues <list|history|diagnose|wait|reconcile-all|reconcile|pause|resume|abort-batch|retry|rerun-failed|promote|eject> [args...]")
-		return nil
-	case "repos":
-		outln(stdout, "Usage: mergerail repos <list|available|link|unlink|sync-labels|enable-batch-prereqs> [args...]")
-		return nil
-	case "policy":
-		outln(stdout, "Usage: mergerail policy <get|set|repo> [args...]")
-		return nil
-	case "naming":
-		outln(stdout, "Usage: mergerail naming <show|preview|set> [flags]")
-		return nil
-	case "pools":
-		outln(stdout, "Usage: mergerail pools <list|upsert|delete> [args...]")
-		return nil
-	case "runners":
-		outln(stdout, "Usage: mergerail runners list [--json]")
-		return nil
-	case "audit":
-		outln(stdout, "Usage: mergerail audit list [--category --action --result --actor --q --cursor --limit --offset] [--json]")
-		return nil
-	case "users":
-		outln(stdout, "Usage: mergerail users <list|update> [args...]")
-		return nil
-	case "sessions":
-		outln(stdout, "Usage: mergerail sessions <list|revoke> [args...]")
-		return nil
-	case "tokens":
-		outln(stdout, "Usage: mergerail tokens <list|create|revoke> [args...]")
-		return nil
-	case "passkeys":
-		outln(stdout, "Usage: mergerail passkeys <list|rename|delete> [args...]")
-		return nil
-	case "settings":
-		outln(stdout, "Usage: mergerail settings <get|set|probe-forge|backup|notify-test> [args...]")
-		return nil
-	case "server-update":
-		outln(stdout, "Usage: mergerail server-update <info|check|apply|status> [args...]")
-		return nil
 	case "completion":
 		printCompletionUsage(stdout)
 		return nil
@@ -466,7 +451,9 @@ Commands:
   runners        list (live Forge runner topology and job backlog)
   events         list queue transition events (supports --cursor)
   audit          list security & administrative audit logs (supports --cursor)
-  users          list | update
+  users          list | get | create | update | delete
+  roles          list | get | create | update | delete | set-permissions
+  permissions    list canonical RBAC capability catalog
   sessions       list | revoke
   tokens         list | create | revoke
   passkeys       list | rename | delete

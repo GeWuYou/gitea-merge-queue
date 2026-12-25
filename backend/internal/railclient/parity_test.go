@@ -51,7 +51,7 @@ func newAccessAuditTestServer(t *testing.T) *httptest.Server {
 		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/users/"+parityUserID:
 			var req generated.UpdateUserRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
-			_ = json.NewEncoder(w).Encode(generated.UserProfile{ID: parityUserID, Username: "alice", Role: req.Role, Disabled: req.Disabled})
+			_ = json.NewEncoder(w).Encode(generated.UserProfile{ID: parityUserID, Username: "alice", Role: generated.UserRole(req.Role), Disabled: req.Disabled})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/sessions":
 			_ = json.NewEncoder(w).Encode(generated.AuthSessionListResponse{
 				Sessions: []generated.AuthSessionView{{FamilyID: paritySessionID, UserID: parityUserID, Username: "alice", IP: "127.0.0.1"}},
@@ -95,7 +95,7 @@ func TestClientAccessAuditAndEventsCursor(t *testing.T) {
 	if err != nil || len(users.Users) != 1 || users.Users[0].ID != parityUserID {
 		t.Fatalf("ListUsers: res=%+v err=%v", users, err)
 	}
-	updUser, err := cli.UpdateUser(ctx, parityUserID, generated.UpdateUserRequest{Role: generated.UserRoleAdmin, Disabled: true})
+	updUser, err := cli.UpdateUser(ctx, parityUserID, generated.UpdateUserRequest{Role: string(generated.UserRoleAdmin), Disabled: true})
 	if err != nil || updUser.Role != generated.UserRoleAdmin || !updUser.Disabled {
 		t.Fatalf("UpdateUser: res=%+v err=%v", updUser, err)
 	}
