@@ -13,7 +13,7 @@ import (
 )
 
 const activeBatchStatesSQL = `('BUILDING', 'WAITING_CI', 'MERGING')`
-const batchSelectCols = `id, repo_full_name, base_branch, base_sha, parent_batch_id, train_position,
+const batchSelectCols = `id, repo_full_name, base_branch, base_sha, parent_batch_id, train_position, initial_train_position,
        batch_branch, batch_pr_number, batch_pr_url,
        batch_head_sha, state, member_prs_json, member_commits_json,
        last_error, last_error_key, last_error_params_json, last_ci_summary, last_ci_summary_key, last_ci_summary_params_json, last_ci_url,
@@ -41,13 +41,13 @@ func (s *Store) CreateBatch(ctx context.Context, batch domain.QueueBatch) (domai
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO queue_batches (
-			id, repo_full_name, base_branch, base_sha, parent_batch_id, train_position,
+			id, repo_full_name, base_branch, base_sha, parent_batch_id, train_position, initial_train_position,
 			batch_branch, batch_pr_number, batch_pr_url,
 			batch_head_sha, state, member_prs_json, member_commits_json,
 			last_error, last_error_key, last_error_params_json, last_ci_summary, last_ci_summary_key, last_ci_summary_params_json, last_ci_url,
 			created_at, state_entered_at, updated_at, completed_at, ci_observation_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		batch.ID, batch.RepoFullName, batch.BaseBranch, batch.BaseSHA, nullIfEmpty(batch.ParentBatchID), batch.TrainPosition,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		batch.ID, batch.RepoFullName, batch.BaseBranch, batch.BaseSHA, nullIfEmpty(batch.ParentBatchID), batch.TrainPosition, batch.InitialTrainPosition,
 		batch.BatchBranch, batch.BatchPRNumber, batch.BatchPRURL,
 		batch.BatchHeadSHA, string(batch.State), membersJSON, commitsJSON,
 		batch.LastError, batch.LastErrorKey, domain.EncodeMessageParamsJSON(batch.LastErrorParams), batch.LastCISummary, batch.LastCISummaryKey, domain.EncodeMessageParamsJSON(batch.LastCISummaryParams), batch.LastCIURL,
@@ -160,7 +160,7 @@ func scanBatches(rows *sql.Rows) ([]domain.QueueBatch, error) {
 		var parentBatchID sql.NullString
 		var stateStr, membersRaw, commitsRaw, errParamsRaw, ciSumParamsRaw, createdAt, enteredAt, updatedAt, completedAt, ciRaw string
 		if err := rows.Scan(
-			&b.ID, &b.RepoFullName, &b.BaseBranch, &b.BaseSHA, &parentBatchID, &b.TrainPosition,
+			&b.ID, &b.RepoFullName, &b.BaseBranch, &b.BaseSHA, &parentBatchID, &b.TrainPosition, &b.InitialTrainPosition,
 			&b.BatchBranch, &b.BatchPRNumber, &b.BatchPRURL,
 			&b.BatchHeadSHA, &stateStr, &membersRaw, &commitsRaw,
 			&b.LastError, &b.LastErrorKey, &errParamsRaw, &b.LastCISummary, &b.LastCISummaryKey, &ciSumParamsRaw, &b.LastCIURL,

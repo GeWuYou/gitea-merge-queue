@@ -127,6 +127,7 @@ func resolveAnalyticsWindow(window string, now time.Time) (string, *time.Time) {
 
 func buildAnalyticsSummary(events []domain.AuditEvent, completed []domain.QueueItem) generated.AnalyticsSummary {
 	var summary generated.AnalyticsSummary
+	var trainsPromoted, supersededCancelled, queuedPRCancelled, candidateCancelled int
 	for _, ev := range events {
 		switch ev.Kind {
 		case string(domain.QueueEventMerged), string(domain.QueueEventMergeReconciled):
@@ -141,10 +142,23 @@ func buildAnalyticsSummary(events []domain.AuditEvent, completed []domain.QueueI
 			summary.EnqueuedTotal++
 		case string(domain.QueueEventBranchUpdated):
 			summary.BranchUpdates++
-		case string(domain.QueueEventSupersededMainCICancelled), string(domain.QueueEventQueuedPRCICancelled), string(domain.QueueEventCandidateCICancelled):
+		case string(domain.QueueEventTrainPromoted):
+			trainsPromoted++
+		case string(domain.QueueEventSupersededMainCICancelled):
+			supersededCancelled++
+			summary.CancelledMainCi++
+		case string(domain.QueueEventQueuedPRCICancelled):
+			queuedPRCancelled++
+			summary.CancelledMainCi++
+		case string(domain.QueueEventCandidateCICancelled):
+			candidateCancelled++
 			summary.CancelledMainCi++
 		}
 	}
+	summary.SpeculativeTrainsPromoted = intPtr(trainsPromoted)
+	summary.CancelledSupersededMainCi = intPtr(supersededCancelled)
+	summary.CancelledQueuedPrCi = intPtr(queuedPRCancelled)
+	summary.CancelledCandidateCi = intPtr(candidateCancelled)
 	summary.AutomatedActions = summary.MergedByQueue + summary.BranchUpdates + summary.EjectedTotal + summary.CancelledMainCi
 	if denom := summary.MergedByQueue + summary.EjectedTotal; denom > 0 {
 		v := round1Float32(float64(summary.MergedByQueue) * 100.0 / float64(denom))

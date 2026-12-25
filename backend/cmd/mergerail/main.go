@@ -339,10 +339,10 @@ func runDiagnose(ctx context.Context, opts globalOpts, args []string, stdout, st
 	outf(stdout, "Policy v%d: enabled=%v dry_run=%v enrollment=%s batch=%v speculative_depth=%d cancel_queued_pr_ci=%v\n",
 		brief.GlobalPolicy.Version, brief.GlobalPolicy.Enabled, brief.GlobalPolicy.DryRun, brief.GlobalPolicy.EnrollmentMode,
 		boolVal(brief.GlobalPolicy.BatchEnabled), max(1, intVal(brief.GlobalPolicy.SpeculativeDepth)), boolVal(brief.GlobalPolicy.CancelQueuedPrCi))
-	outf(stdout, "Summary: merged_by_queue=%d merged_externally=%d ejected=%d branch_updates=%d cancelled_ci=%d batches_merged=%d ci_runs_saved=%d\n",
+	outf(stdout, "Summary: merged_by_queue=%d merged_externally=%d ejected=%d branch_updates=%d cancelled_ci=%d batches_merged=%d trains_promoted=%d ci_runs_saved=%d\n",
 		brief.AnalyticsSummary.MergedByQueue, brief.AnalyticsSummary.MergedExternally,
 		brief.AnalyticsSummary.EjectedTotal, brief.AnalyticsSummary.BranchUpdates, brief.AnalyticsSummary.CancelledMainCi,
-		intVal(brief.AnalyticsSummary.BatchesMerged), intVal(brief.AnalyticsSummary.BatchCiRunsSaved))
+		intVal(brief.AnalyticsSummary.BatchesMerged), intVal(brief.AnalyticsSummary.SpeculativeTrainsPromoted), intVal(brief.AnalyticsSummary.BatchCiRunsSaved))
 	if len(brief.Recommendations) == 0 {
 		outln(stdout, "\nRecommendations: none (configuration looks healthy)")
 	} else {
@@ -406,9 +406,9 @@ func runAnalytics(ctx context.Context, opts globalOpts, args []string, stdout, s
 	if *asJSON {
 		return writeJSON(stdout, res)
 	}
-	outf(stdout, "Analytics (%s): merged_by_queue=%d merged_externally=%d ejected=%d updates=%d cancelled_ci=%d batches_merged=%d/%d prs_in_batches=%d ci_runs_saved=%d\n",
+	outf(stdout, "Analytics (%s): merged_by_queue=%d merged_externally=%d ejected=%d updates=%d cancelled_ci=%d batches_merged=%d/%d trains_promoted=%d prs_in_batches=%d ci_runs_saved=%d\n",
 		res.Window, res.Summary.MergedByQueue, res.Summary.MergedExternally, res.Summary.EjectedTotal, res.Summary.BranchUpdates, res.Summary.CancelledMainCi,
-		intVal(res.Summary.BatchesMerged), intVal(res.Summary.BatchesCreated), intVal(res.Summary.PrsMergedInBatches), intVal(res.Summary.BatchCiRunsSaved))
+		intVal(res.Summary.BatchesMerged), intVal(res.Summary.BatchesCreated), intVal(res.Summary.SpeculativeTrainsPromoted), intVal(res.Summary.PrsMergedInBatches), intVal(res.Summary.BatchCiRunsSaved))
 	for _, r := range res.Repos {
 		outf(stdout, "  %-30s pool=%-10s mode=%-10s active=%d queued=%d merged=%d ext=%d ejected=%d\n",
 			r.RepoFullName, r.PoolName, r.EnrollmentMode, r.ActiveCount, r.QueuedCount, r.MergedByQueue, r.MergedExternally, r.Ejected)

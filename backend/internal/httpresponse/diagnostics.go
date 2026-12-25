@@ -201,7 +201,7 @@ func writeRequestLog(logger *slog.Logger, c *gin.Context, started time.Time, rec
 		attrs = append(attrs, causeAttrs...)
 	} else if len(record.rejectionCauses) > 0 {
 		err := errors.Join(record.rejectionCauses...)
-		attrs = append(attrs, "category", diagnostics.Category(err), "causes", diagnostics.Cause(err))
+		attrs = append(attrs, "category", "rejected", "causes", diagnostics.Cause(err))
 	}
 	if len(record.stack) > 0 {
 		attrs = append(attrs, "stack", record.stack)

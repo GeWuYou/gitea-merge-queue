@@ -2743,6 +2743,14 @@ components:
           type: integer
         batch_ci_runs_saved:
           type: integer
+        speculative_trains_promoted:
+          type: integer
+        cancelled_superseded_main_ci:
+          type: integer
+        cancelled_queued_pr_ci:
+          type: integer
+        cancelled_candidate_ci:
+          type: integer
     AnalyticsTrendPoint:
       type: object
       required:

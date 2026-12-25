@@ -28,11 +28,33 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
   const activeHeads = overview?.active_heads ?? 0
   const totalQueued = overview?.total_queued ?? 0
   const mainSavedCI = summary?.cancelled_main_ci ?? 0
+  const supersededCancelled = summary?.cancelled_superseded_main_ci
+  const queuedPRCancelled = summary?.cancelled_queued_pr_ci
+  const candidateCancelled = summary?.cancelled_candidate_ci
+  const trainsPromoted = summary?.speculative_trains_promoted ?? 0
   const batchSavedCI = summary?.batch_ci_runs_saved ?? 0
   const totalSavedCI = mainSavedCI + batchSavedCI
   const batchesMerged = summary?.batches_merged ?? 0
   const batchesCreated = summary?.batches_created ?? 0
-  const hasBatchROI = batchesCreated > 0 || batchSavedCI > 0
+  const hasBatchROI = batchesCreated > 0 || batchSavedCI > 0 || trainsPromoted > 0
+
+  const savedCIRows: KpiDetailRow[] = [
+    { label: t.dashboard.kpiDetailMainCancelled, value: formatNumber(mainSavedCI, locale) },
+  ]
+  if (supersededCancelled !== undefined || queuedPRCancelled !== undefined || candidateCancelled !== undefined) {
+    savedCIRows.push(
+      { label: t.dashboard.kpiDetailSupersededMainCancelled, value: formatNumber(supersededCancelled ?? 0, locale) },
+      { label: t.dashboard.kpiDetailQueuedPRCancelled, value: formatNumber(queuedPRCancelled ?? 0, locale) },
+      { label: t.dashboard.kpiDetailCandidateCancelled, value: formatNumber(candidateCancelled ?? 0, locale) },
+    )
+  }
+  if (hasBatchROI) {
+    savedCIRows.push(
+      { label: t.dashboard.kpiDetailBatchSaved, value: formatNumber(batchSavedCI, locale) },
+      { label: t.dashboard.kpiDetailBatchesMerged, value: formatNumber(batchesMerged, locale) },
+      { label: t.dashboard.kpiDetailTrainsPromoted, value: formatNumber(trainsPromoted, locale) },
+    )
+  }
 
   const metrics = [
     {
@@ -78,15 +100,7 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
       label: t.dashboard.kpiSavedCI,
       value: formatNumber(totalSavedCI, locale),
       description: t.dashboard.kpiSavedCISub,
-      rows: hasBatchROI
-        ? ([
-            { label: t.dashboard.kpiDetailMainCancelled, value: formatNumber(mainSavedCI, locale) },
-            { label: t.dashboard.kpiDetailBatchSaved, value: formatNumber(batchSavedCI, locale) },
-            { label: t.dashboard.kpiDetailBatchesMerged, value: formatNumber(batchesMerged, locale) },
-          ] satisfies KpiDetailRow[])
-        : ([
-            { label: t.dashboard.kpiDetailMainCancelled, value: formatNumber(mainSavedCI, locale) },
-          ] satisfies KpiDetailRow[]),
+      rows: savedCIRows,
       icon: Zap,
       iconClass: 'bg-[var(--app-warning-soft)] text-[var(--app-warning)] border-[var(--app-warning-border)]',
       valueClass: totalSavedCI > 0 ? 'text-[var(--app-warning)]' : 'text-[var(--app-fg)]',

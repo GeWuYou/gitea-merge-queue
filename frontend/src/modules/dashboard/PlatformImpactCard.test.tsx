@@ -19,6 +19,10 @@ const ANALYTICS: AnalyticsResponse = {
     ejected_total: 3,
     merge_success_rate: 95.1,
     cancelled_main_ci: 9,
+    cancelled_superseded_main_ci: 2,
+    cancelled_queued_pr_ci: 6,
+    cancelled_candidate_ci: 1,
+    speculative_trains_promoted: 5,
     batch_ci_runs_saved: 6,
     batches_created: 4,
     batches_merged: 3,
@@ -106,5 +110,8 @@ describe('PlatformImpactCard', () => {
     expect(savedPopover).toHaveTextContent('9')
     expect(savedPopover).toHaveTextContent('6')
     expect(savedPopover).toHaveTextContent('3')
+    expect(savedPopover).toHaveTextContent('投机列车晋升')
+    expect(savedPopover).toHaveTextContent('5')
+    expect(savedPopover).toHaveTextContent('取代的 main CI')
   })
 })

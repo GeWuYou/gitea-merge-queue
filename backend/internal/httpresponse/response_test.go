@@ -203,3 +203,30 @@ func TestUnexpectedResponseWriteFailureClassifiesAsFailed(t *testing.T) {
 		t.Fatalf("expected ERROR failed event for unexpected write failure, got: %+v", event)
 	}
 }
+
+func TestRecordRejectionLogsRejectedCategory(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	var logBuf bytes.Buffer
+	logger, _ := diagnostics.NewDynamicLogger(&logBuf, "debug")
+	w := NewWriter(logger)
+
+	r := gin.New()
+	r.Use(requestid.Middleware(), w.RequestLog(), w.Recovery())
+	r.POST("/rerun", func(c *gin.Context) {
+		SetOperation(c, "RerunFailedQueueItem")
+		RecordRejection(c, "not_found", errors.New("not found"))
+		c.JSON(http.StatusNotFound, map[string]string{"code": "not_found"})
+	})
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/rerun", nil))
+
+	var event map[string]any
+	if err := json.Unmarshal(logBuf.Bytes(), &event); err != nil {
+		t.Fatalf("unmarshal rejection log: %v (raw=%s)", err, logBuf.String())
+	}
+	if event["level"] != "INFO" || event["outcome"] != "rejected" || event["category"] != "rejected" {
+		t.Fatalf("expected INFO rejected category, got: %+v", event)
+	}
+}

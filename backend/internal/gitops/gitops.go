@@ -86,6 +86,11 @@ type CandidateBranchCleaner interface {
 	DeleteCandidateBranch(ctx context.Context, owner, repo, branch, sha string) error
 }
 
+// RepoCacheCleaner removes a repository's local git workspace cache directory.
+type RepoCacheCleaner interface {
+	RemoveRepoCache(owner, repo string) error
+}
+
 // ExecBuilder implements Builder using isolated per-repository git workspaces.
 type ExecBuilder struct {
 	baseDir   string
@@ -331,6 +336,19 @@ func (b *ExecBuilder) DeleteCandidateBranch(ctx context.Context, owner, repo, br
 	ref := "refs/heads/" + branch
 	_, err = b.runGit(ctx, dir, true, "push", "--force-with-lease="+ref+":"+sha, "origin", ":"+ref)
 	return err
+}
+
+// RemoveRepoCache removes the isolated git workspace cache for owner/repo if present.
+func (b *ExecBuilder) RemoveRepoCache(owner, repo string) error {
+	if b.baseDir == "" || strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" {
+		return nil
+	}
+	baseClean := filepath.Clean(b.baseDir)
+	target := filepath.Join(baseClean, sanitizeRepoDir(owner, repo))
+	if filepath.Dir(target) != baseClean || target == baseClean {
+		return fmt.Errorf("gitops: refusing to remove cache path outside base dir")
+	}
+	return os.RemoveAll(target)
 }
 
 func (b *ExecBuilder) prepareRepo(ctx context.Context, owner, repo string) (string, error) {

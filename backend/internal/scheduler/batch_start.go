@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/GeWuYou/mergerail/internal/domain"
@@ -46,6 +47,9 @@ func (e *Engine) tryStartBatch(
 	if len(chosenCandidates) == 1 && !shouldWait {
 		return false
 	}
+	if len(chosenCandidates) == 1 && shouldWait && e.loneCandidateHasPassedCI(ctx, owner, repo, chosenBase, eff, chosenCandidates[0], prByNum, now) {
+		return false
+	}
 
 	// Verify repository batch prerequisites before holding or building.
 	compatible, compatReason, _ := e.checkBatchCompatibility(ctx, owner, repo, repoInfo, chosenBase)
@@ -68,6 +72,21 @@ func (e *Engine) tryStartBatch(
 	}
 
 	return e.startCandidate(ctx, owner, repo, eff, chosenCandidates, chosenBase, false)
+}
+
+func (e *Engine) loneCandidateHasPassedCI(
+	ctx context.Context, owner, repo, chosenBase string,
+	eff domain.EffectivePolicy, candidate domain.QueueItem,
+	prByNum map[int]forge.PullRequest, now time.Time,
+) bool {
+	pr, ok := prByNum[candidate.PRNumber]
+	if !ok || pr.MergeBase == "" || pr.BaseSHA == "" ||
+		!strings.EqualFold(pr.MergeBase, pr.BaseSHA) ||
+		!strings.EqualFold(pr.HeadSHA, candidate.HeadSHA) {
+		return false
+	}
+	eval, err := EvaluateChecks(ctx, e.forge, owner, repo, chosenBase, candidate.HeadSHA, candidate.EnqueuedAt, eff, now)
+	return err == nil && eval.Outcome == ChecksPassed
 }
 
 func selectBatchCandidatesByBase(eff domain.EffectivePolicy, reloaded []domain.QueueItem, activeBatches []domain.QueueBatch) (string, []domain.QueueItem) {
@@ -187,16 +206,17 @@ func (e *Engine) reserveCandidateBatch(
 ) (domain.QueueBatch, bool, bool) {
 	now := e.now()
 	reservation := domain.QueueBatch{
-		RepoFullName:   fullName,
-		BaseBranch:     opts.BaseBranch,
-		BaseSHA:        baseSHA,
-		ParentBatchID:  opts.ParentBatchID,
-		TrainPosition:  opts.TrainPosition,
-		State:          domain.BatchBuilding,
-		MemberPRs:      extractPRNumbers(chosenCandidates),
-		CreatedAt:      now,
-		StateEnteredAt: now,
-		UpdatedAt:      now,
+		RepoFullName:         fullName,
+		BaseBranch:           opts.BaseBranch,
+		BaseSHA:              baseSHA,
+		ParentBatchID:        opts.ParentBatchID,
+		TrainPosition:        opts.TrainPosition,
+		InitialTrainPosition: opts.TrainPosition,
+		State:                domain.BatchBuilding,
+		MemberPRs:            extractPRNumbers(chosenCandidates),
+		CreatedAt:            now,
+		StateEnteredAt:       now,
+		UpdatedAt:            now,
 	}
 	var batchRow domain.QueueBatch
 	persist := func() bool {

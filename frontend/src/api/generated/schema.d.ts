@@ -1602,6 +1602,10 @@ export interface components {
             batches_aborted?: number;
             prs_merged_in_batches?: number;
             batch_ci_runs_saved?: number;
+            speculative_trains_promoted?: number;
+            cancelled_superseded_main_ci?: number;
+            cancelled_queued_pr_ci?: number;
+            cancelled_candidate_ci?: number;
         };
         AnalyticsTrendPoint: {
             /** Format: date-time */
