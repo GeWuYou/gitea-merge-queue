@@ -98,8 +98,39 @@ func main() {
 	eng.Start(ctx)
 	runnerMon.Start(ctx)
 
-	httpSrv := assembleHTTP(cfg, observedStore, pm, eng, runnerMon, settingsMgr, notifier, rtBroker, errWriter, logger)
+	httpSrv, wh, err := assembleHTTP(ctx, cfg, observedStore, pm, eng, runnerMon, settingsMgr, notifier, rtBroker, errWriter, logger)
+	if err != nil {
+		logger.Error("initialize http server failed", "error", err)
+		os.Exit(1)
+	}
 	runHTTPServer(ctx, httpSrv, cfg, rtBroker, logger)
+	drainBackgroundWorkers(wh, eng, runnerMon, notifier, logger)
+}
+
+func drainBackgroundWorkers(
+	wh interface{ Shutdown(context.Context) error },
+	eng interface{ Wait(context.Context) error },
+	runnerMon interface{ Wait(context.Context) error },
+	notifier *notify.WebhookNotifier,
+	logger *slog.Logger,
+) {
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer drainCancel()
+	if wh != nil {
+		if err := wh.Shutdown(drainCtx); err != nil {
+			logger.Warn("graceful webhook command drain timeout", "error", err)
+		}
+	}
+	if err := eng.Wait(drainCtx); err != nil {
+		logger.Warn("graceful scheduler drain timeout", "error", err)
+	}
+	if err := runnerMon.Wait(drainCtx); err != nil {
+		logger.Warn("graceful runner monitor drain timeout", "error", err)
+	}
+	notifier.Close()
+	if err := notifier.Wait(drainCtx); err != nil {
+		logger.Warn("graceful notifier drain timeout", "error", err)
+	}
 }
 
 func buildSettingsDefaults(cfg config.Config) domain.SystemSettings {

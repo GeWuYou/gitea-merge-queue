@@ -48,22 +48,22 @@ func (e *Engine) cancelCandidateRuns(ctx context.Context, owner, repo string, ba
 	}
 	// Gitea can enqueue a run after an abort was received. Give delayed or
 	// temporarily unreadable runs a bounded period to appear after closing.
-	go func() {
-		ctx, cancel := context.WithTimeout(e.baseCtx, 40*time.Second)
+	e.startBg(func() {
+		bgCtx, cancel := context.WithTimeout(e.baseCtx, 40*time.Second)
 		defer cancel()
 		for _, delay := range []time.Duration{3 * time.Second, 8 * time.Second, 15 * time.Second} {
 			timer := time.NewTimer(delay)
 			select {
-			case <-ctx.Done():
+			case <-bgCtx.Done():
 				timer.Stop()
 				return
 			case <-timer.C:
 			}
-			if e.cancelCandidateRunsOnce(ctx, owner, repo, batch, cancelled) {
+			if e.cancelCandidateRunsOnce(bgCtx, owner, repo, batch, cancelled) {
 				return
 			}
 		}
-	}()
+	})
 }
 
 func (e *Engine) cancelCandidateRunsOnce(ctx context.Context, owner, repo string, batch domain.QueueBatch, cancelled map[int64]bool) bool {

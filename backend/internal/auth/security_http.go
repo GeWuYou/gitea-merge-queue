@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"container/list"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -90,14 +91,7 @@ func (s *Service) CheckTrustedOrigin(r *http.Request) bool {
 		scheme = "https"
 	}
 	reqOrigin := normalizeOrigin(scheme + "://" + r.Host)
-	if norm == reqOrigin {
-		return true
-	}
-	// Also permit matching host regardless of http/https behind TLS-terminating local proxies if host matches exactly.
-	if u, err := url.Parse(norm); err == nil && strings.EqualFold(u.Host, r.Host) {
-		return true
-	}
-	return false
+	return norm == reqOrigin
 }
 
 // AllowLoginRate checks IP sliding-window rate limit for login attempts.
@@ -126,20 +120,35 @@ func normalizeOrigin(raw string) string {
 	return scheme + "://" + host
 }
 
-// RateLimiter implements a lightweight per-key sliding-window rate limiter.
-type RateLimiter struct {
-	mu      sync.Mutex
-	limit   int
-	window  time.Duration
-	buckets map[string][]time.Time
+const (
+	rateLimiterMaxBuckets       = 4096
+	rateLimiterMaxSweepInterval = 10 * time.Second
+)
+
+type rateBucket struct {
+	key        string
+	timestamps []time.Time
 }
 
-// NewRateLimiter creates a per-key sliding window rate limiter.
+// RateLimiter implements a bounded per-key sliding-window rate limiter with O(1) oldest-bucket eviction.
+type RateLimiter struct {
+	mu         sync.Mutex
+	limit      int
+	window     time.Duration
+	maxBuckets int
+	lastSweep  time.Time
+	buckets    map[string]*list.Element
+	order      *list.List
+}
+
+// NewRateLimiter creates a per-key sliding window rate limiter capped at 4096 active keys.
 func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 	return &RateLimiter{
-		limit:   limit,
-		window:  window,
-		buckets: make(map[string][]time.Time),
+		limit:      limit,
+		window:     window,
+		maxBuckets: rateLimiterMaxBuckets,
+		buckets:    make(map[string]*list.Element),
+		order:      list.New(),
 	}
 }
 
@@ -154,32 +163,92 @@ func (rl *RateLimiter) Allow(key string, now time.Time) (bool, int) {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
+	rl.ensureInitLocked()
 	cutoff := now.Add(-rl.window)
-	prev := rl.buckets[key]
-	kept := prev[:0]
-	for _, ts := range prev {
+	if elem, exists := rl.buckets[key]; exists {
+		return rl.allowExistingBucketLocked(elem, now, cutoff)
+	}
+	rl.evictIfFullLocked(now, cutoff)
+
+	bucket := &rateBucket{
+		key:        key,
+		timestamps: []time.Time{now},
+	}
+	rl.buckets[key] = rl.order.PushFront(bucket)
+	return true, 0
+}
+
+func (rl *RateLimiter) ensureInitLocked() {
+	if rl.buckets == nil {
+		rl.buckets = make(map[string]*list.Element)
+	}
+	if rl.order == nil {
+		rl.order = list.New()
+	}
+}
+
+func (rl *RateLimiter) allowExistingBucketLocked(elem *list.Element, now, cutoff time.Time) (bool, int) {
+	bucket := elem.Value.(*rateBucket)
+	kept := bucket.timestamps[:0]
+	for _, ts := range bucket.timestamps {
 		if ts.After(cutoff) {
 			kept = append(kept, ts)
 		}
 	}
 	if len(kept) >= rl.limit {
-		rl.buckets[key] = kept
-		retry := int(kept[0].Add(rl.window).Sub(now).Seconds()) + 1
-		if retry < 1 {
-			retry = 1
-		}
+		bucket.timestamps = kept
+		rl.order.MoveToFront(elem)
+		retry := max(int(kept[0].Add(rl.window).Sub(now).Seconds())+1, 1)
 		return false, retry
 	}
-	rl.buckets[key] = append(kept, now)
-	// Periodically cap map growth.
-	if len(rl.buckets) > 2048 {
-		for k, v := range rl.buckets {
-			if len(v) == 0 || !v[len(v)-1].After(cutoff) {
-				delete(rl.buckets, k)
-			}
-		}
-	}
+	bucket.timestamps = append(kept, now)
+	rl.order.MoveToFront(elem)
 	return true, 0
+}
+
+func (rl *RateLimiter) evictIfFullLocked(now, cutoff time.Time) {
+	maxBuckets := rl.maxBuckets
+	if maxBuckets <= 0 {
+		maxBuckets = rateLimiterMaxBuckets
+	}
+	if len(rl.buckets) < maxBuckets {
+		return
+	}
+	rl.sweepExpiredLocked(now, cutoff)
+	for len(rl.buckets) >= maxBuckets {
+		oldest := rl.order.Back()
+		if oldest == nil {
+			break
+		}
+		rl.removeElementLocked(oldest)
+	}
+}
+
+func (rl *RateLimiter) sweepExpiredLocked(now, cutoff time.Time) {
+	sweepInterval := rl.window
+	if sweepInterval <= 0 || sweepInterval > rateLimiterMaxSweepInterval {
+		sweepInterval = rateLimiterMaxSweepInterval
+	}
+	if !rl.lastSweep.IsZero() && now.Before(rl.lastSweep.Add(sweepInterval)) {
+		return
+	}
+	rl.lastSweep = now
+	for elem := rl.order.Back(); elem != nil; {
+		prev := elem.Prev()
+		bucket := elem.Value.(*rateBucket)
+		if len(bucket.timestamps) == 0 || !bucket.timestamps[len(bucket.timestamps)-1].After(cutoff) {
+			rl.removeElementLocked(elem)
+		} else {
+			break
+		}
+		elem = prev
+	}
+}
+
+func (rl *RateLimiter) removeElementLocked(elem *list.Element) {
+	bucket := elem.Value.(*rateBucket)
+	delete(rl.buckets, bucket.key)
+	rl.order.Remove(elem)
 }
 
 // FormatRetryAfter formats retry seconds for HTTP Retry-After header.

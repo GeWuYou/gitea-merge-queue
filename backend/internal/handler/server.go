@@ -170,6 +170,7 @@ func (s *Server) GetHealth(_ context.Context, _ generated.GetHealthRequestObject
 
 // GetReady verifies database and forge connectivity for readiness probes.
 func (s *Server) GetReady(ctx context.Context, _ generated.GetReadyRequestObject) (generated.GetReadyResponseObject, error) {
+	ctx = requestContext(ctx)
 	dbOK := s.store.Ping(ctx) == nil
 	bot, ready := s.engine.BotUser()
 	forgeOK := ready

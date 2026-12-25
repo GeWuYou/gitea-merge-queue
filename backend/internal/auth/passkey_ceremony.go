@@ -125,8 +125,8 @@ func (s *Service) validatePasskeyRegistrationActor(actor Actor) error {
 	if !s.PasskeyEnabled() {
 		return fmt.Errorf("%w: passkey authentication is disabled", domain.ErrForbidden)
 	}
-	if actor.AuthMethod == "api_token" {
-		return fmt.Errorf("%w: API tokens cannot register passkeys", domain.ErrForbidden)
+	if IsNonInteractiveActor(&actor) {
+		return fmt.Errorf("%w: passkeys can only be registered from an interactive browser session", domain.ErrForbidden)
 	}
 	if strings.TrimSpace(actor.UserID) == "" {
 		return domain.ErrUnauthorized

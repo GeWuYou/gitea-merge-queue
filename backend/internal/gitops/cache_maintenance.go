@@ -24,6 +24,16 @@ const (
 	gcPrunePackableThreshold  = 200
 	gcPostPruneLooseThreshold = 200
 	gcCommandTimeout          = 120 * time.Second
+	gcStalePIDMaxAge          = 15 * time.Minute
+)
+
+type gcPIDStatus int
+
+const (
+	gcPIDDead gcPIDStatus = iota
+	gcPIDNotGit
+	gcPIDLiveGit
+	gcPIDLiveUnknown
 )
 
 // CacheMaintenanceResult summarizes one idle git-cache maintenance pass for a single repository.
@@ -221,6 +231,8 @@ func (b *ExecBuilder) readCountObjects(ctx context.Context, repoDir string) (loo
 }
 
 func (b *ExecBuilder) runBoundedGC(ctx context.Context, repoDir string) error {
+	_, _ = cleanStaleGCPID(repoDir, time.Now().UTC())
+
 	runCtx, cancel := context.WithTimeout(ctx, gcCommandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, b.gitBin, //nolint:gosec // G204: invokes configured git binary with explicit argv (no shell)
@@ -233,6 +245,7 @@ func (b *ExecBuilder) runBoundedGC(ctx context.Context, repoDir string) error {
 	)
 	cmd.Dir = repoDir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	configureGracefulCancel(cmd)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
@@ -240,6 +253,61 @@ func (b *ExecBuilder) runBoundedGC(ctx context.Context, repoDir string) error {
 		return fmt.Errorf("git gc cache: %w: %s", err, truncateMsg(buf.String(), 240))
 	}
 	return nil
+}
+
+// cleanStaleGCPID removes a stale .git/gc.pid lock file left behind by an interrupted git gc.
+// It handles container restarts and PID reuse by checking PID liveness, /proc/<pid>/cmdline on Linux,
+// container hostname mismatch, and file modification age.
+func cleanStaleGCPID(repoDir string, now time.Time) (bool, error) {
+	pidPath := filepath.Join(repoDir, ".git", "gc.pid")
+	info, err := os.Stat(pidPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	raw, err := os.ReadFile(pidPath) //nolint:gosec // G304: pidPath is filepath.Join(repoDir, ".git", "gc.pid") inside validated cache dir
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if !isGCPIDStale(string(raw), info.ModTime(), now) {
+		return false, nil
+	}
+	if err := os.Remove(pidPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	return true, nil
+}
+
+func isGCPIDStale(content string, modTime, now time.Time) bool {
+	fields := strings.Fields(content)
+	if len(fields) == 0 {
+		return true
+	}
+	pid, err := strconv.Atoi(fields[0])
+	if err != nil || pid <= 0 {
+		return true
+	}
+	if pid == os.Getpid() {
+		return true
+	}
+	if len(fields) >= 2 {
+		if host, hostErr := os.Hostname(); hostErr == nil && host != "" && !strings.EqualFold(fields[1], host) {
+			return true
+		}
+	}
+	switch inspectGCPIDProcess(pid) {
+	case gcPIDDead, gcPIDNotGit:
+		return true
+	case gcPIDLiveGit:
+		return !modTime.IsZero() && now.Sub(modTime) > 12*time.Hour
+	default:
+		return !modTime.IsZero() && now.Sub(modTime) > gcStalePIDMaxAge
+	}
 }
 
 func dirSizeBytes(root string) int64 {

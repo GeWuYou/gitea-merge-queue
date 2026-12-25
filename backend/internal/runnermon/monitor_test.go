@@ -162,3 +162,25 @@ func TestMonitorUnavailableWhenForgeLacksRunnerInspector(t *testing.T) {
 		t.Fatalf("expected non-nil empty slices: %+v", snap)
 	}
 }
+
+func TestMonitorCloseAndWaitDrainsBackgroundGoroutines(t *testing.T) {
+	fc := &fakeInspectorForge{
+		adminRunners: []forge.ActionRunner{{ID: 1, Name: "r1", Online: true, Status: "online"}},
+	}
+	mon := New(Options{
+		ForgeClient: fc,
+		BotUser:     func() (forge.User, bool) { return forge.User{Login: "bot", IsAdmin: true}, true },
+		TTL:         50 * time.Millisecond,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mon.Start(ctx)
+	_ = mon.Snapshot()
+
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer waitCancel()
+	if err := mon.Wait(waitCtx); err != nil {
+		t.Fatalf("Monitor.Wait failed: %v", err)
+	}
+}

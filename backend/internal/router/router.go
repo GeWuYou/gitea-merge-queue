@@ -25,6 +25,7 @@ type Options struct {
 	MetricsEnabled bool
 	MetricsHandler gin.HandlerFunc
 	MCPHandler     interface{ RegisterRoutes(*gin.Engine) }
+	TrustedProxies []string
 }
 
 // New builds the Gin HTTP engine following Aruhaia's explicit middleware & strict-handler chain.
@@ -36,11 +37,15 @@ func New(
 ) *gin.Engine {
 	engine := gin.New()
 	engine.ContextWithFallback = true
+	if err := engine.SetTrustedProxies(opts.TrustedProxies); err != nil {
+		_ = engine.SetTrustedProxies(nil)
+	}
 	engine.Use(
 		requestid.MiddlewareWithErrorHandler(func(c *gin.Context, err error) {
 			diagnostics.Log(c.Request.Context(), "request_id_generate", err)
 			errorWriter.WriteError(c, http.StatusInternalServerError, "internal_error", "internal server error")
 		}),
+		securityHeadersMiddleware(),
 		errorWriter.RequestLog(),
 		errorWriter.Recovery(),
 	)
@@ -89,6 +94,23 @@ func New(
 	engine.NoRoute(noRouteHandler(errorWriter, opts))
 
 	return engine
+}
+
+const defaultContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+
+func securityHeadersMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		h := c.Writer.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Content-Security-Policy", defaultContentSecurityPolicy)
+		if auth.IsRequestHTTPS(c.Request) {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		c.Next()
+	}
 }
 
 func metricsEndpointHandler(apiServer *handler.Server, errorWriter *httpresponse.Writer, next gin.HandlerFunc) gin.HandlerFunc {

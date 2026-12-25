@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -33,6 +34,7 @@ type Config struct {
 	ForgeOAuthClientSecret string
 	JWTSecret              string
 	TrustedOrigins         []string
+	TrustedProxies         []string
 	WebAuthnEnabled        bool
 	WebAuthnRPID           string
 	WebAuthnRPName         string
@@ -121,6 +123,7 @@ func Load() (Config, error) {
 		ForgeOAuthClientSecret: strings.TrimSpace(os.Getenv("MERGERAIL_FORGE_OAUTH_CLIENT_SECRET")),
 		JWTSecret:              strings.TrimSpace(os.Getenv("MERGERAIL_JWT_SECRET")),
 		TrustedOrigins:         envCSV("MERGERAIL_TRUSTED_ORIGINS"),
+		TrustedProxies:         parseTrustedProxies(os.Getenv("MERGERAIL_TRUSTED_PROXIES")),
 		WebAuthnEnabled:        webAuthnEnabled,
 		WebAuthnRPID:           strings.TrimSpace(os.Getenv("MERGERAIL_WEBAUTHN_RP_ID")),
 		WebAuthnRPName:         envOrDefault("MERGERAIL_WEBAUTHN_RP_NAME", "MergeRail"),
@@ -198,6 +201,9 @@ func (c Config) Validate() error {
 	}
 	if _, ok := diagnostics.ParseLevel(c.LogLevel); !ok {
 		return fmt.Errorf("MERGERAIL_LOG_LEVEL must be debug, info, warn, or error: %q", c.LogLevel)
+	}
+	if err := validateTrustedProxies(c.TrustedProxies); err != nil {
+		return err
 	}
 	return nil
 }
@@ -302,6 +308,37 @@ func envIntOrDefault(key string, fallback int) (int, error) {
 		return 0, fmt.Errorf("%s: invalid integer value %q: %w", key, raw, err)
 	}
 	return n, nil
+}
+
+func parseTrustedProxies(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return []string{"127.0.0.1", "::1"}
+	}
+	switch strings.ToLower(trimmed) {
+	case "none", "off":
+		return nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func validateTrustedProxies(proxies []string) error {
+	for _, entry := range proxies {
+		if net.ParseIP(entry) != nil {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(entry); err != nil {
+			return fmt.Errorf("MERGERAIL_TRUSTED_PROXIES: invalid IP or CIDR %q", entry)
+		}
+	}
+	return nil
 }
 
 func envCSV(key string) []string {

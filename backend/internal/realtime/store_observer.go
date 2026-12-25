@@ -14,6 +14,11 @@ type observedStore struct {
 	broker *Broker
 }
 
+var (
+	_ store.WALCheckpointer   = (*observedStore)(nil)
+	_ store.HistoryMaintainer = (*observedStore)(nil)
+)
+
 // ObserveStore wraps a store.Store so every successful state mutation automatically
 // publishes the matching SSE invalidation topics without coupling domain packages to the broker.
 func ObserveStore(inner store.Store, broker *Broker) store.Store {
@@ -268,4 +273,42 @@ func (s *observedStore) CreateOAuthClient(ctx context.Context, client domain.OAu
 		s.broker.Publish(TopicAccess)
 	}
 	return out, err
+}
+
+func (s *observedStore) CheckpointWAL(ctx context.Context) error {
+	if cp, ok := s.Store.(store.WALCheckpointer); ok {
+		return cp.CheckpointWAL(ctx)
+	}
+	return nil
+}
+
+func (s *observedStore) PruneTerminalQueueHistory(ctx context.Context, before time.Time) (int64, int64, error) {
+	hm, ok := s.Store.(store.HistoryMaintainer)
+	if !ok {
+		return 0, 0, nil
+	}
+	items, batches, err := hm.PruneTerminalQueueHistory(ctx, before)
+	if err == nil && (items > 0 || batches > 0) {
+		s.broker.Publish(TopicQueues, TopicOverview, TopicAnalytics, TopicEvents)
+	}
+	return items, batches, err
+}
+
+func (s *observedStore) EnforceDBSizeCap(ctx context.Context, maxBytes int64, minKeepBefore time.Time) (store.DBSizeCapResult, error) {
+	hm, ok := s.Store.(store.HistoryMaintainer)
+	if !ok {
+		return store.DBSizeCapResult{}, nil
+	}
+	res, err := hm.EnforceDBSizeCap(ctx, maxBytes, minKeepBefore)
+	if err == nil && (res.PrunedWebhooks+res.PrunedAudits+res.PrunedItems+res.PrunedBatches > 0) {
+		s.broker.Publish(TopicQueues, TopicOverview, TopicAnalytics, TopicEvents)
+	}
+	return res, err
+}
+
+func (s *observedStore) Optimize(ctx context.Context) error {
+	if hm, ok := s.Store.(store.HistoryMaintainer); ok {
+		return hm.Optimize(ctx)
+	}
+	return nil
 }

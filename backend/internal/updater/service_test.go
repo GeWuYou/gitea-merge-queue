@@ -123,6 +123,10 @@ func TestUpdaterDiscoveryVerificationAndApply(t *testing.T) {
 	var receivedAuth string
 	var receivedPayload ApplyPayload
 	execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/health" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": "v0.1.0"})
+			return
+		}
 		receivedAuth = r.Header.Get("Authorization")
 		receivedSig = r.Header.Get("X-MergeRail-Signature")
 		raw, _ := io.ReadAll(r.Body)
@@ -263,7 +267,11 @@ func TestUpdaterStatusChangeAndUpdateAvailableCallbacks(t *testing.T) {
 	}))
 	defer ghSrv.Close()
 
-	execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	execSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/health" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": "v0.1.0"})
+			return
+		}
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer execSrv.Close()
@@ -404,5 +412,56 @@ func TestExecutorSidecarVersionProbeCacheAndDrift(t *testing.T) {
 	}
 	if gotHits := hits.Load(); gotHits != 2 {
 		t.Fatalf("expected 2nd /health probe after cache expiry, got %d", gotHits)
+	}
+}
+
+func TestUpdaterSidecarUnhealthyDisablesCanApply(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("c", 64)
+	ghSrv := newTestReleaseFixtureServer(t, digest)
+	defer ghSrv.Close()
+
+	var healthy atomic.Bool
+	sidecarSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" {
+			http.NotFound(w, r)
+			return
+		}
+		if !healthy.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": "v0.1.0"})
+	}))
+	defer sidecarSrv.Close()
+
+	svc := NewService(Options{
+		Build:         BuildInfo{Version: "v0.1.0"},
+		CheckEnabled:  true,
+		GitHubAPIBase: ghSrv.URL,
+		ExecutorMode:  "sidecar",
+		ExecutorURL:   sidecarSrv.URL + "/apply",
+		StateDir:      t.TempDir(),
+	})
+
+	info := svc.GetInfo(context.Background(), 0)
+	if !info.UpdateAvailable || !info.ManifestVerified {
+		t.Fatalf("expected verified update available, got %+v", info)
+	}
+	if info.CanApply {
+		t.Fatalf("expected CanApply=false when sidecar /health fails, got %+v", info)
+	}
+	if info.ExecutorError == "" || info.CheckError == "" {
+		t.Fatalf("expected clear reason in ExecutorError and CheckError, got exec=%q check=%q", info.ExecutorError, info.CheckError)
+	}
+
+	// Once sidecar recovers and cache expires, CanApply becomes true again.
+	healthy.Store(true)
+	svc.mu.Lock()
+	svc.execHealth.checkedAt = time.Now().UTC().Add(-time.Minute)
+	svc.mu.Unlock()
+
+	info2 := svc.GetInfo(context.Background(), 0)
+	if !info2.CanApply || info2.ExecutorError != "" || info2.CheckError != "" {
+		t.Fatalf("expected CanApply=true and cleared error after sidecar recovery, got %+v", info2)
 	}
 }

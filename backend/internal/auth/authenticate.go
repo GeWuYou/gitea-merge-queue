@@ -31,7 +31,10 @@ func (s *Service) AuthenticateRequest(c *gin.Context) (*Actor, error) {
 	if !ok {
 		return nil, domain.ErrUnauthorized
 	}
-	ctx := c.Request.Context()
+	ctx := context.Background()
+	if c.Request != nil {
+		ctx = WithClientIP(c.Request.Context(), c.ClientIP())
+	}
 
 	// 1. Short-lived Access JWT (reload authoritative role/disabled state and active session family from SQLite).
 	if strings.Count(raw, ".") == 2 {
@@ -102,7 +105,10 @@ func (s *Service) AuthenticateMCPRequest(c *gin.Context, expectedResource string
 	if !ok {
 		return nil, domain.ErrUnauthorized
 	}
-	ctx := c.Request.Context()
+	ctx := context.Background()
+	if c.Request != nil {
+		ctx = WithClientIP(c.Request.Context(), c.ClientIP())
+	}
 
 	// 1. Audience-bound MCP OAuth 2.1 Access JWT.
 	if strings.Count(raw, ".") == 2 {
@@ -183,21 +189,74 @@ func (s *Service) authenticateAPIToken(ctx context.Context, raw string) (*Actor,
 	return &a, nil
 }
 
+const (
+	adminBearerAuditInterval   = 5 * time.Minute
+	adminBearerAuditMaxEntries = 512
+)
+
 func (s *Service) authenticateAdminToken(ctx context.Context) (*Actor, error) {
 	user, err := s.store.EnsureBreakGlassUser(ctx)
+	var a Actor
 	if err == nil {
-		a := actorFromUser(user, "admin_token", "", nil)
-		return &a, nil
+		a = actorFromUser(user, "admin_token", "", nil)
+	} else {
+		a = Actor{
+			UserID:       "",
+			Username:     "admin-token",
+			DisplayName:  "Admin Token",
+			Role:         RoleAdmin,
+			AuthMethod:   "admin_token",
+			Capabilities: CapabilitiesForRole(RoleAdmin),
+		}
 	}
-	a := Actor{
-		UserID:       "",
-		Username:     "admin-token",
-		DisplayName:  "Admin Token",
-		Role:         RoleAdmin,
-		AuthMethod:   "admin_token",
-		Capabilities: CapabilitiesForRole(RoleAdmin),
-	}
+	s.auditAdminBearerUse(ctx, a)
 	return &a, nil
+}
+
+func (s *Service) auditAdminBearerUse(ctx context.Context, actor Actor) {
+	if s == nil || s.store == nil {
+		return
+	}
+	_, ip := RequestAuditMeta(ctx)
+	key := ip
+	if key == "" {
+		key = "unknown"
+	}
+	now := s.now()
+	s.adminBearerAuditMu.Lock()
+	if s.adminBearerAuditAt == nil {
+		s.adminBearerAuditAt = make(map[string]time.Time)
+	}
+	if last, ok := s.adminBearerAuditAt[key]; ok && now.Sub(last) < adminBearerAuditInterval {
+		s.adminBearerAuditMu.Unlock()
+		return
+	}
+	if len(s.adminBearerAuditAt) >= adminBearerAuditMaxEntries {
+		for k, ts := range s.adminBearerAuditAt {
+			if now.Sub(ts) >= adminBearerAuditInterval {
+				delete(s.adminBearerAuditAt, k)
+			}
+		}
+		if len(s.adminBearerAuditAt) >= adminBearerAuditMaxEntries {
+			clear(s.adminBearerAuditAt)
+		}
+	}
+	s.adminBearerAuditAt[key] = now
+	s.adminBearerAuditMu.Unlock()
+
+	s.recordSecurityAudit(ctx, domain.SecurityAuditLog{
+		Category:     domain.AuditCategoryAuth,
+		Action:       domain.AuditActionAdminTokenLogin,
+		Result:       domain.AuditResultSuccess,
+		ActorType:    domain.AuditActorUser,
+		ActorID:      actor.UserID,
+		ActorName:    actor.Username,
+		TargetType:   "auth",
+		TargetID:     "admin_token_bearer",
+		Summary:      "Authenticated request via static MERGERAIL_ADMIN_TOKEN bearer header",
+		SummaryKey:   "audit_summary.admin_token_login",
+		MetadataJSON: MarshalAuditMetadata(map[string]any{"role": string(actor.Role), "auth_method": "admin_token", "bearer": true}),
+	})
 }
 
 // CreateServiceAPIToken mints a revocable mrk_... token returning plaintext once.
@@ -210,26 +269,9 @@ func (s *Service) CreateServiceAPIToken(
 	expiresInDays int,
 ) (domain.APIToken, string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 80 {
-		return domain.APIToken{}, "", fmt.Errorf("%w: token name must be 1..80 chars", domain.ErrInvalidPolicy)
-	}
-	if !IsValidRole(string(role)) {
-		return domain.APIToken{}, "", fmt.Errorf("%w: invalid token role %q", domain.ErrInvalidPolicy, role)
-	}
-	// Non-admins cannot mint a token with higher privileges than their own role.
-	if roleRank(role) > roleRank(actor.Role) {
-		return domain.APIToken{}, "", fmt.Errorf("%w: cannot mint token above your own role", domain.ErrForbidden)
-	}
-	cleanScopes := make([]string, 0, len(scopes))
-	for _, sc := range scopes {
-		sc = strings.TrimSpace(sc)
-		if sc == "" {
-			continue
-		}
-		if !IsValidCapability(sc) {
-			return domain.APIToken{}, "", fmt.Errorf("%w: unknown capability scope %q", domain.ErrInvalidPolicy, sc)
-		}
-		cleanScopes = append(cleanScopes, sc)
+	cleanScopes, err := validateServiceTokenRequest(actor, name, role, scopes)
+	if err != nil {
+		return domain.APIToken{}, "", err
 	}
 	userID := actor.UserID
 	if userID == "" {
@@ -269,4 +311,36 @@ func (s *Service) CreateServiceAPIToken(
 		return domain.APIToken{}, "", err
 	}
 	return created, plain, nil
+}
+
+func validateServiceTokenRequest(actor Actor, name string, role Role, scopes []string) ([]string, error) {
+	if IsNonInteractiveActor(&actor) {
+		return nil, fmt.Errorf("%w: API tokens can only be created from an interactive web session", domain.ErrForbidden)
+	}
+	if name == "" || len(name) > 80 {
+		return nil, fmt.Errorf("%w: token name must be 1..80 chars", domain.ErrInvalidPolicy)
+	}
+	if !IsValidRole(string(role)) {
+		return nil, fmt.Errorf("%w: invalid token role %q", domain.ErrInvalidPolicy, role)
+	}
+	if roleRank(role) > roleRank(actor.Role) {
+		return nil, fmt.Errorf("%w: cannot mint token above your own role", domain.ErrForbidden)
+	}
+	cleanScopes := make([]string, 0, len(scopes))
+	for _, sc := range scopes {
+		sc = strings.TrimSpace(sc)
+		if sc == "" {
+			continue
+		}
+		if !IsValidCapability(sc) {
+			return nil, fmt.Errorf("%w: unknown capability scope %q", domain.ErrInvalidPolicy, sc)
+		}
+		cleanScopes = append(cleanScopes, sc)
+	}
+	for _, c := range ResolveEffectiveCapabilities(role, cleanScopes) {
+		if err := Authorize(&actor, c); err != nil {
+			return nil, err
+		}
+	}
+	return cleanScopes, nil
 }

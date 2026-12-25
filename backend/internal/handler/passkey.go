@@ -197,6 +197,9 @@ func (s *Server) RenamePasskey(ctx context.Context, request generated.RenamePass
 		return nil, domain.ErrNotFound
 	}
 	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
+	if !isAdmin && auth.IsNonInteractiveActor(actor) {
+		return nil, fmt.Errorf("%w: renaming passkeys requires an interactive web session or users.manage capability", domain.ErrForbidden)
+	}
 	updated, err := s.store.RenamePasskey(reqCtx, request.ID, actor.UserID, isAdmin, name)
 	if err != nil {
 		return nil, err
@@ -228,6 +231,9 @@ func (s *Server) DeletePasskey(ctx context.Context, request generated.DeletePass
 		return nil, domain.ErrNotFound
 	}
 	isAdmin := auth.Authorize(actor, auth.CapUsersManage) == nil
+	if !isAdmin && auth.IsNonInteractiveActor(actor) {
+		return nil, fmt.Errorf("%w: deleting passkeys requires an interactive web session or users.manage capability", domain.ErrForbidden)
+	}
 	if err := s.store.DeletePasskey(reqCtx, request.ID, actor.UserID, isAdmin); err != nil {
 		return nil, err
 	}

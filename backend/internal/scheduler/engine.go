@@ -105,6 +105,10 @@ type Engine struct {
 	botUser  forge.User
 	botReady bool
 
+	bgMu       sync.Mutex
+	bgStopping bool
+	bgWG       sync.WaitGroup
+
 	cancelPollDelays []time.Duration
 }
 
@@ -268,8 +272,27 @@ func (e *Engine) ProbeForge(ctx context.Context) (forge.User, error) {
 	return u, nil
 }
 
+func (e *Engine) startBg(fn func()) bool {
+	e.bgMu.Lock()
+	if e.bgStopping {
+		e.bgMu.Unlock()
+		return false
+	}
+	e.bgWG.Add(1)
+	e.bgMu.Unlock()
+	go func() {
+		defer e.bgWG.Done()
+		fn()
+	}()
+	return true
+}
+
 // Start runs the worker dispatcher and periodic active/idle reconcilers until ctx is cancelled.
 func (e *Engine) Start(ctx context.Context) {
+	e.bgMu.Lock()
+	e.bgStopping = false
+	e.bgMu.Unlock()
+
 	e.baseCtx = ctx
 	if u, err := e.ProbeForge(ctx); err != nil {
 		e.logger.Warn("initial gitea identity probe failed; will retry", "error", err)
@@ -278,26 +301,52 @@ func (e *Engine) Start(ctx context.Context) {
 	}
 
 	if e.prStatuses != nil {
-		go e.prStatuses.run(ctx, e)
+		e.startBg(func() { e.prStatuses.run(ctx, e) })
 	}
 
 	// Worker pool processing debounced per-repo wakeups.
 	const workers = 4
 	for range workers {
-		go e.workerLoop(ctx)
+		e.startBg(func() { e.workerLoop(ctx) })
 	}
 
 	// Periodic active + idle reconciliation loop.
-	go e.reconcileLoop(ctx)
+	e.startBg(func() { e.reconcileLoop(ctx) })
 
 	// Trigger immediate initial discovery pass.
-	go e.DiscoverAndNotify(ctx)
+	e.startBg(func() { e.DiscoverAndNotify(ctx) })
 
 	// Stop any pending debounce timers on shutdown.
-	go func() {
+	e.startBg(func() {
 		<-ctx.Done()
 		e.stopWakeTimers()
+	})
+}
+
+// Wait stops scheduling new background tasks, cancels pending debounce timers,
+// and waits for all background goroutines to exit until ctx expires.
+func (e *Engine) Wait(ctx context.Context) error {
+	e.bgMu.Lock()
+	e.bgStopping = true
+	e.bgMu.Unlock()
+	e.stopWakeTimers()
+
+	done := make(chan struct{})
+	go func() {
+		e.bgWG.Wait()
+		close(done)
 	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Shutdown aliases Wait for graceful termination callers.
+func (e *Engine) Shutdown(ctx context.Context) error {
+	return e.Wait(ctx)
 }
 
 func (e *Engine) workerLoop(ctx context.Context) {
@@ -342,7 +391,7 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 			}
 			if now.Sub(lastIdle) >= time.Duration(gp.ReconcileIdleSec)*time.Second {
 				lastIdle = now
-				go e.DiscoverAndNotify(ctx)
+				e.startBg(func() { e.DiscoverAndNotify(ctx) })
 				e.maybeScheduleRetentionPrune(ctx, now)
 			}
 		}

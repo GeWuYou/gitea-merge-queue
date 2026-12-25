@@ -80,14 +80,23 @@ func (e *Engine) pushWake(fullName, key string) {
 }
 
 func (e *Engine) scheduleDelayedWake(owner, repo string, delay time.Duration) {
-	go func() {
+	baseCtx := e.baseCtx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	if baseCtx.Err() != nil {
+		return
+	}
+	e.startBg(func() {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
 		select {
-		case <-e.baseCtx.Done():
+		case <-baseCtx.Done():
 			return
-		case <-time.After(delay):
+		case <-timer.C:
 			e.NotifyRepo(owner, repo)
 		}
-	}()
+	})
 }
 
 // ReconcileRepo synchronously reconciles a single repository under its per-repo mutex.

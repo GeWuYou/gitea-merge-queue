@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -28,14 +27,17 @@ type Executor struct {
 	targetContainer string
 	allowedImage    string
 	healthURL       string
+	readyURL        string
 	stateDir        string
 	cleanupDefault  *bool
 	healthTimeout   time.Duration
 	pollInterval    time.Duration
 	logger          *slog.Logger
 
-	mu      sync.Mutex
-	running bool
+	mu       sync.Mutex
+	running  bool
+	stopping bool
+	wg       sync.WaitGroup
 }
 
 // ValidatePayload enforces the strict allowlisted image prefix and immutable sha256 digest contract.
@@ -56,17 +58,20 @@ func (e *Executor) ValidatePayload(p updater.ApplyPayload) error {
 	return nil
 }
 
-// StartAsync begins an update in the background; returns false if another update is already active.
+// StartAsync begins an update in the background; returns false if another update is already active
+// or the executor is shutting down.
 func (e *Executor) StartAsync(p updater.ApplyPayload) bool {
 	e.mu.Lock()
-	if e.running {
+	if e.running || e.stopping {
 		e.mu.Unlock()
 		return false
 	}
 	e.running = true
+	e.wg.Add(1)
 	e.mu.Unlock()
 
 	go func() {
+		defer e.wg.Done()
 		defer func() {
 			e.mu.Lock()
 			e.running = false
@@ -75,6 +80,26 @@ func (e *Executor) StartAsync(p updater.ApplyPayload) bool {
 		e.Execute(context.Background(), p)
 	}()
 	return true
+}
+
+// Wait prevents new async updates from starting and waits for any in-flight update execution
+// to finish cleanly until ctx expires.
+func (e *Executor) Wait(ctx context.Context) error {
+	e.mu.Lock()
+	e.stopping = true
+	e.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		e.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Execute runs the full update pipeline synchronously and writes terminal status to status.json.
@@ -303,66 +328,6 @@ func sanitizeEndpoint(ep EndpointConfig, oldShortID string) EndpointConfig {
 		out.Aliases = append(out.Aliases, a)
 	}
 	return out
-}
-
-func (e *Executor) waitForHealthyVersion(ctx context.Context, wantVersion string) error {
-	timeout := e.healthTimeout
-	if timeout <= 0 {
-		timeout = 45 * time.Second
-	}
-	interval := e.pollInterval
-	if interval <= 0 {
-		interval = time.Second
-	}
-	deadline := time.Now().Add(timeout)
-	wantNorm := updater.NormalizeVersion(wantVersion)
-	var lastErr error
-	for {
-		err := e.probeHealth(ctx, wantNorm)
-		if err == nil {
-			return nil
-		}
-		lastErr = err
-		if time.Now().After(deadline) {
-			return fmt.Errorf("health check timed out after %s: %w", timeout, lastErr)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(interval):
-		}
-	}
-}
-
-func (e *Executor) probeHealth(ctx context.Context, wantNorm string) error {
-	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, e.healthURL, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := e.healthClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("health endpoint HTTP %d", resp.StatusCode)
-	}
-	var payload struct {
-		Status  string `json:"status"`
-		Version string `json:"version"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&payload); err != nil {
-		return err
-	}
-	if payload.Status != "ok" {
-		return fmt.Errorf("unexpected health status %q", payload.Status)
-	}
-	if got := updater.NormalizeVersion(payload.Version); got != wantNorm {
-		return fmt.Errorf("health version %q != target %q", got, wantNorm)
-	}
-	return nil
 }
 
 func (e *Executor) failStatus(st updater.OperationStatus, msg string, err error) updater.OperationStatus {

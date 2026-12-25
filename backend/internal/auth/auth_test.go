@@ -14,6 +14,7 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/store/sqlite"
+	"github.com/gin-gonic/gin"
 )
 
 func TestJWT_SignVerifyAndRejectAlgNoneAndExpired(t *testing.T) {
@@ -138,6 +139,18 @@ func TestOriginCSRFAndRateLimiter(t *testing.T) {
 		t.Fatal("expected Sec-Fetch-Site: cross-site rejected")
 	}
 
+	// Scheme mismatch must be rejected (no HTTP-to-HTTPS downgrade).
+	downgradeReq := httptest.NewRequest(http.MethodPost, "https://other.example.com/api/v1/auth/refresh", nil)
+	downgradeReq.Header.Set("Origin", "http://other.example.com")
+	if svc.CheckTrustedOrigin(downgradeReq) {
+		t.Fatal("expected http Origin rejected on https request")
+	}
+	upgradeMismatchReq := httptest.NewRequest(http.MethodPost, "http://other.example.com/api/v1/auth/refresh", nil)
+	upgradeMismatchReq.Header.Set("Origin", "https://other.example.com")
+	if svc.CheckTrustedOrigin(upgradeMismatchReq) {
+		t.Fatal("expected https Origin rejected on http request")
+	}
+
 	rl := NewRateLimiter(2, time.Minute)
 	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	if ok, _ := rl.Allow("1.2.3.4", base); !ok {
@@ -151,6 +164,124 @@ func TestOriginCSRFAndRateLimiter(t *testing.T) {
 	}
 	if ok, _ := rl.Allow("1.2.3.4", base.Add(61*time.Second)); !ok {
 		t.Fatal("attempt after sliding window expiry should pass")
+	}
+}
+
+func TestRateLimiterBoundedBucketsAndEviction(t *testing.T) {
+	rl := NewRateLimiter(2, time.Minute)
+	rl.maxBuckets = 4
+	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+
+	for i, key := range []string{"k1", "k2", "k3", "k4"} {
+		if ok, _ := rl.Allow(key, base.Add(time.Duration(i)*time.Second)); !ok {
+			t.Fatalf("expected %s allowed", key)
+		}
+	}
+	if len(rl.buckets) != 4 {
+		t.Fatalf("expected 4 buckets, got %d", len(rl.buckets))
+	}
+
+	// Touch k1 so k2 becomes the oldest bucket, then add k5 at cap.
+	if ok, _ := rl.Allow("k1", base.Add(5*time.Second)); !ok {
+		t.Fatal("expected second attempt for k1 allowed")
+	}
+	if ok, _ := rl.Allow("k5", base.Add(6*time.Second)); !ok {
+		t.Fatal("expected k5 allowed")
+	}
+	if len(rl.buckets) != 4 {
+		t.Fatalf("bucket count must stay bounded at 4, got %d", len(rl.buckets))
+	}
+	if _, ok := rl.buckets["k2"]; ok {
+		t.Fatal("expected oldest bucket k2 to be evicted")
+	}
+	if _, ok := rl.buckets["k1"]; !ok {
+		t.Fatal("expected recently touched bucket k1 to remain")
+	}
+	// k1 already has 2 hits so a 3rd hit must still be denied.
+	if ok, _ := rl.Allow("k1", base.Add(7*time.Second)); ok {
+		t.Fatal("expected k1 to remain rate-limited after eviction of k2")
+	}
+}
+
+func TestCreateServiceAPITokenGuardsAndAdminBearerAudit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "token-guards.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	svc, err := NewService(ctx, st, Options{AdminToken: "break-glass-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.now = func() time.Time { return now }
+
+	adminUser, err := st.EnsureBreakGlassUser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Non-interactive actors (api_token, cli, mcp) cannot create API tokens even with admin role.
+	for _, tc := range []struct {
+		name  string
+		actor Actor
+	}{
+		{"api_token", Actor{UserID: adminUser.ID, Username: adminUser.Username, Role: RoleAdmin, AuthMethod: "api_token", Capabilities: CapabilitiesForRole(RoleAdmin)}},
+		{"cli", Actor{UserID: adminUser.ID, Username: adminUser.Username, Role: RoleAdmin, AuthMethod: "jwt", SessionKind: "cli", Capabilities: CapabilitiesForRole(RoleAdmin)}},
+		{"mcp", Actor{UserID: adminUser.ID, Username: adminUser.Username, Role: RoleAdmin, AuthMethod: "jwt", SessionKind: "mcp", Capabilities: CapabilitiesForRole(RoleAdmin)}},
+	} {
+		if _, _, err := svc.CreateServiceAPIToken(ctx, tc.actor, "blocked-"+tc.name, RoleViewer, nil, 7); !errors.Is(err, domain.ErrForbidden) {
+			t.Fatalf("%s must be forbidden from creating API tokens, got %v", tc.name, err)
+		}
+	}
+
+	// Restricted-capability web actor cannot mint a token with capabilities it does not hold.
+	restrictedWeb := Actor{
+		UserID:       adminUser.ID,
+		Username:     adminUser.Username,
+		Role:         RoleOperator,
+		AuthMethod:   "jwt",
+		SessionKind:  "web",
+		Capabilities: []Capability{CapDashboardRead},
+	}
+	if _, _, err := svc.CreateServiceAPIToken(ctx, restrictedWeb, "cap-escalation", RoleOperator, []string{string(CapQueuesOperate)}, 7); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("restricted actor must not mint token with unheld capability, got %v", err)
+	}
+	if _, _, err := svc.CreateServiceAPIToken(ctx, restrictedWeb, "subset-ok", RoleViewer, []string{string(CapDashboardRead)}, 7); err != nil {
+		t.Fatalf("restricted actor should mint subset token: %v", err)
+	}
+
+	// Static break-glass admin bearer auth records a throttled security audit entry.
+	makeAdminReq := func(ip string) *gin.Context {
+		rec := httptest.NewRecorder()
+		gc, _ := gin.CreateTestContext(rec)
+		gc.Request = httptest.NewRequest(http.MethodGet, "https://mq.example.com/api/v1/users", nil)
+		gc.Request.RemoteAddr = ip + ":12345"
+		gc.Request.Header.Set("Authorization", "Bearer break-glass-secret")
+		return gc
+	}
+	if _, err := svc.AuthenticateRequest(makeAdminReq("198.51.100.10")); err != nil {
+		t.Fatalf("first admin bearer auth: %v", err)
+	}
+	// Immediate second request from same IP is throttled (no duplicate spam).
+	if _, err := svc.AuthenticateRequest(makeAdminReq("198.51.100.10")); err != nil {
+		t.Fatalf("second admin bearer auth: %v", err)
+	}
+	audits, total, err := st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Action: string(domain.AuditActionAdminTokenLogin), Limit: 10})
+	if err != nil || total != 1 || len(audits) != 1 || audits[0].TargetID != "admin_token_bearer" {
+		t.Fatalf("expected 1 throttled admin bearer audit log, got total=%d items=%+v err=%v", total, audits, err)
+	}
+	// After throttle interval elapses, next bearer use is audited again.
+	now = now.Add(adminBearerAuditInterval + time.Second)
+	if _, err := svc.AuthenticateRequest(makeAdminReq("198.51.100.10")); err != nil {
+		t.Fatalf("third admin bearer auth: %v", err)
+	}
+	_, total, err = st.ListSecurityAudits(ctx, domain.SecurityAuditFilter{Action: string(domain.AuditActionAdminTokenLogin), Limit: 10})
+	if err != nil || total != 2 {
+		t.Fatalf("expected 2 admin bearer audit logs after throttle window, got total=%d err=%v", total, err)
 	}
 }
 

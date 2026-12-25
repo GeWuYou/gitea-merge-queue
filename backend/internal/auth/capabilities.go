@@ -130,6 +130,19 @@ type Actor struct {
 	Capabilities    []Capability
 }
 
+// IsNonInteractiveActor reports whether actor came from a non-interactive credential
+// (service API token, CLI session, or MCP session) rather than an interactive browser session.
+func IsNonInteractiveActor(actor *Actor) bool {
+	if actor == nil {
+		return false
+	}
+	if actor.AuthMethod == "api_token" {
+		return true
+	}
+	kind := strings.TrimSpace(actor.SessionKind)
+	return kind != "" && kind != "web"
+}
+
 // Authorize enforces fail-closed capability authorization for actor.
 func Authorize(actor *Actor, required Capability) error {
 	if actor == nil {

@@ -285,6 +285,11 @@ func TestReposGetDoesNotSelfTriggerSSEAndMutationsPublishTopics(t *testing.T) {
 		WithRealtimeBroker(broker)
 	r := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{WebEnabled: false})
 
+	pair, err := srv.AuthService().LoginWithAdminToken(ctx, "admin-secret", "TestUA", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("LoginWithAdminToken: %v", err)
+	}
+
 	all := make(map[realtime.Topic]bool, len(realtime.AllTopics()))
 	for _, tp := range realtime.AllTopics() {
 		all[tp] = true
@@ -298,7 +303,7 @@ func TestReposGetDoesNotSelfTriggerSSEAndMutationsPublishTopics(t *testing.T) {
 	doReq := func(method, path string) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, nil)
-		req.Header.Set("Authorization", "Bearer admin-secret")
+		req.Header.Set("Authorization", "Bearer "+pair.AccessToken)
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {

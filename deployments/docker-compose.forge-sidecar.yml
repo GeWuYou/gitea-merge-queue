@@ -13,6 +13,11 @@ services:
     networks:
       - forge
     mem_limit: 512m
+    stop_grace_period: 30s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: "json-file"
       options:
@@ -47,6 +52,11 @@ services:
     networks:
       - forge
     mem_limit: 64m
+    stop_grace_period: 30s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: "json-file"
       options:

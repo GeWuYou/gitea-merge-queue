@@ -92,9 +92,17 @@ func main() {
 	}()
 
 	<-ctx.Done()
+	logger.Info("shutting down mergerail updater")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_ = srv.Shutdown(shutdownCtx)
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Warn("updater http shutdown error", "error", err)
+	}
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer drainCancel()
+	if err := exec.Wait(drainCtx); err != nil {
+		logger.Warn("updater execution did not finish before shutdown deadline", "error", err)
+	}
 }
 
 func newUpdaterMux(token string, exec *Executor) *http.ServeMux {

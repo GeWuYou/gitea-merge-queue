@@ -348,3 +348,83 @@ func assertInvalidPolicySanitization(t *testing.T, r *gin.Engine, logBuf *bytes.
 		t.Fatalf("expected StartCLIAuth diagnostic log with error_code=invalid_policy, got: %s", logBuf.String())
 	}
 }
+
+func TestRouterSecurityHeadersAndTrustedProxies(t *testing.T) {
+	r, _, _, _, _ := newRouterFixture(t)
+
+	// 1. Plain HTTP response has all security headers except HSTS.
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://mq.example.com/api/v1/health", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	for hdr, want := range map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "DENY",
+		"Referrer-Policy":        "strict-origin-when-cross-origin",
+		"Permissions-Policy":     "camera=(), microphone=(), geolocation=()",
+	} {
+		if got := rec.Header().Get(hdr); got != want {
+			t.Fatalf("header %s = %q, want %q", hdr, got, want)
+		}
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Fatalf("unexpected CSP header: %q", csp)
+	}
+	if hsts := rec.Header().Get("Strict-Transport-Security"); hsts != "" {
+		t.Fatalf("expected no HSTS header over plain HTTP, got %q", hsts)
+	}
+
+	// 2. HTTPS request includes HSTS.
+	httpsReq := httptest.NewRequest(http.MethodGet, "https://mq.example.com/api/v1/health", nil)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httpsReq)
+	if got := rec.Header().Get("Strict-Transport-Security"); got != "max-age=31536000; includeSubDomains" {
+		t.Fatalf("expected HSTS header on HTTPS request, got %q", got)
+	}
+
+	// 3. TrustedProxies=nil ignores spoofed X-Forwarded-For; explicit TrustedProxies honors only configured CIDR/IP.
+	checkClientIP := func(proxies []string, remoteAddr, xff string) string {
+		t.Helper()
+		gin.SetMode(gin.TestMode)
+		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+		ctx := context.Background()
+		st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "proxy.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		pm, err := policy.NewManager(ctx, st, stubForge{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eng := scheduler.NewEngine(st, stubForge{}, pm, nil, logger)
+		srv := handler.NewServer("test", "http://gitea.local", "secret", st, pm, eng, nil)
+		engine := router.New(srv, nil, httpresponse.NewWriter(logger), router.Options{
+			TrustedProxies: proxies,
+		})
+		var gotIP string
+		engine.GET("/_test_ip", func(c *gin.Context) {
+			gotIP = c.ClientIP()
+			c.Status(http.StatusOK)
+		})
+		req := httptest.NewRequest(http.MethodGet, "http://mq.example.com/_test_ip", nil)
+		req.RemoteAddr = remoteAddr
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		return gotIP
+	}
+
+	if ip := checkClientIP(nil, "198.51.100.2:4444", "203.0.113.9"); ip != "198.51.100.2" {
+		t.Fatalf("nil TrustedProxies must ignore X-Forwarded-For, got %q", ip)
+	}
+	if ip := checkClientIP([]string{"127.0.0.1"}, "127.0.0.1:4444", "203.0.113.9"); ip != "203.0.113.9" {
+		t.Fatalf("trusted loopback proxy must honor X-Forwarded-For, got %q", ip)
+	}
+	if ip := checkClientIP([]string{"127.0.0.1"}, "198.51.100.2:4444", "203.0.113.9"); ip != "198.51.100.2" {
+		t.Fatalf("untrusted remote must ignore X-Forwarded-For, got %q", ip)
+	}
+}

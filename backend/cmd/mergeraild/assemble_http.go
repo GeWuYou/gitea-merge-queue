@@ -29,6 +29,7 @@ import (
 )
 
 func assembleHTTP(
+	ctx context.Context,
 	cfg config.Config,
 	st store.Store,
 	pm *policy.Manager,
@@ -39,14 +40,17 @@ func assembleHTTP(
 	rtBroker *realtime.Broker,
 	errWriter *httpresponse.Writer,
 	logger *slog.Logger,
-) *http.Server {
+) (*http.Server, *webhook.Handler, error) {
 	upd := assembleUpdater(cfg, st, settingsMgr, notifier, rtBroker, logger)
 	if eng != nil && rtBroker != nil {
 		eng.WithOnReconciled(func() {
 			rtBroker.Publish(realtime.TopicOverview, realtime.TopicAnalytics)
 		})
 	}
-	authSvc := assembleAuthService(cfg, st, settingsMgr, logger)
+	authSvc, err := assembleAuthService(cfg, st, settingsMgr, logger)
+	if err != nil {
+		return nil, nil, err
+	}
 	apiSrv := handler.NewServer(version, cfg.ForgeURL, cfg.AdminToken, st, pm, eng, upd).
 		WithForgeType(cfg.ForgeType).
 		WithAuthService(authSvc).
@@ -62,14 +66,15 @@ func assembleHTTP(
 			EnvPRStatusRepos: cfg.PRStatusRepos,
 		})
 	wh := webhook.NewHandler(cfg.WebhookSecret, engineWebhookBridge{engine: eng}, errWriter, logger).
+		WithContext(ctx).
 		WithRecorder(st).
 		WithEventNotifier(notifier).
 		WithRepoFilter(func(r string) bool { return pm == nil || pm.Global().IsRepoAllowed(r) }).
-		WithCommandHandler(func(ctx context.Context, ev webhook.PRCommentEvent) {
+		WithCommandHandler(func(cmdCtx context.Context, ev webhook.PRCommentEvent) {
 			if eng == nil {
 				return
 			}
-			eng.HandlePRCommentCommand(ctx, scheduler.PRCommentCommandEvent{
+			eng.HandlePRCommentCommand(cmdCtx, scheduler.PRCommentCommandEvent{
 				Owner:     ev.Owner,
 				Repo:      ev.Repo,
 				PRNumber:  ev.PRNumber,
@@ -91,6 +96,7 @@ func assembleHTTP(
 		MetricsEnabled: cfg.MetricsEnabled,
 		MetricsHandler: metricsHandler,
 		MCPHandler:     mcpHandler,
+		TrustedProxies: cfg.TrustedProxies,
 	})
 	return &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -99,7 +105,7 @@ func assembleHTTP(
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
-	}
+	}, wh, nil
 }
 
 func assembleUpdater(
@@ -167,7 +173,7 @@ func assembleAuthService(
 	st store.Store,
 	settingsMgr *settings.Manager,
 	logger *slog.Logger,
-) *auth.Service {
+) (*auth.Service, error) {
 	webAuthnEnabled := cfg.WebAuthnEnabled
 	authSvc, authErr := auth.NewService(context.Background(), st, auth.Options{
 		AdminToken:             cfg.AdminToken,
@@ -189,9 +195,10 @@ func assembleAuthService(
 	})
 	if authErr != nil {
 		logger.Error("failed to initialize auth service", "error", authErr)
+		return nil, fmt.Errorf("initialize auth service: %w", authErr)
 	}
 	if authSvc != nil && settingsMgr != nil {
 		authSvc.WithSettingsProvider(settingsMgr)
 	}
-	return authSvc
+	return authSvc, nil
 }

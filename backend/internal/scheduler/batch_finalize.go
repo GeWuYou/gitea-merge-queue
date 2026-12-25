@@ -166,11 +166,11 @@ func (e *Engine) wakeRemainingAfterBatchMerge(ctx context.Context, owner, repo s
 		return
 	}
 	if !eff.DryRun && eff.CancelSupersededMainCI && mergeSHA != "" {
-		bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
-		go func() {
+		e.startBg(func() {
+			bgCtx, cancel := context.WithTimeout(e.baseCtx, 45*time.Second)
 			defer cancel()
 			e.cancelSupersededMainCI(bgCtx, owner, repo, batch.BaseBranch, mergeSHA, batch.BatchPRNumber, eff.SupersededMainWorkflow)
-		}()
+		})
 	}
 	e.NotifyRepo(owner, repo)
 }
@@ -355,13 +355,17 @@ func (e *Engine) fallbackBatch(
 	}
 	strategy := eff.EffectiveBatchFallbackStrategy()
 	useBisect := false
-	if isTimeout {
+	retryOnTimeout := false
+	if isTimeout && e.recordBatchTimeoutRetry(batch, itemByPR) <= maxBatchTimeoutRetries {
+		retryOnTimeout = true
 		strategy = "retry"
-		e.setBisectCap(batch.RepoFullName, batch.BaseBranch, 0)
 	} else {
+		if isTimeout {
+			e.clearBatchTimeoutRetry(batch, itemByPR)
+		}
 		useBisect = e.applyFallbackBisectCap(batch, strategy)
 	}
-	if !e.requeueFallbackMembers(ctx, owner, repo, eff, batch, itemByPR, category, strategy, useBisect, reason, ciURL) {
+	if !e.requeueFallbackMembers(ctx, owner, repo, eff, batch, itemByPR, retryOnTimeout, strategy, useBisect, reason, ciURL) {
 		return
 	}
 	if err := e.store.UpdateBatch(ctx, batch); err != nil {
@@ -373,7 +377,7 @@ func (e *Engine) fallbackBatch(
 	evMsg := fmt.Sprintf("Candidate %s (%s) failed (%s); falling back to %s", ref, prs, reason, strategy)
 	evKey := "event_msg.batch_fallback"
 	evParams := map[string]string{"ref": ref, "prs": prs, "reason": reason, "strategy": strategy}
-	if isTimeout {
+	if retryOnTimeout {
 		evMsg = fmt.Sprintf("Candidate %s (%s) CI timed out (%s); requeuing for retry without bisecting", ref, prs, reason)
 		evKey = "event_msg.batch_timeout_retry"
 		evParams = map[string]string{"ref": ref, "prs": prs, "reason": reason}
@@ -400,7 +404,7 @@ func (e *Engine) fallbackBatch(
 			"reason":     reason,
 		},
 	)
-	if isTimeout {
+	if retryOnTimeout {
 		e.setBatchRetryBackoff(batch.RepoFullName, batch.BaseBranch, now.Add(batchTimeoutRetryDelay))
 		e.scheduleDelayedWake(owner, repo, batchTimeoutRetryDelay)
 		return
@@ -445,10 +449,9 @@ func (e *Engine) requeueFallbackMembers(
 	ctx context.Context, owner, repo string,
 	eff domain.EffectivePolicy, batch domain.QueueBatch,
 	itemByPR map[int]domain.QueueItem,
-	category domain.EjectCategory,
+	retryOnTimeout bool,
 	strategy string, useBisect bool, reason, ciURL string,
 ) bool {
-	isTimeout := category == domain.EjectCITimeout
 	ref := domain.FormatCandidateRef(batch.ID)
 	prs := formatPRList(batch.MemberPRs)
 	for _, prNum := range batch.MemberPRs {
@@ -457,13 +460,13 @@ func (e *Engine) requeueFallbackMembers(
 			continue
 		}
 		it.BatchID = ""
-		if !useBisect && !isTimeout {
+		if !useBisect && !retryOnTimeout {
 			it.ForceSerial = true
 		}
 		msg := fmt.Sprintf("Candidate %s failed CI; falling back to %s isolation (%s)", ref, strategy, reason)
 		msgKey := "event_msg.batch_fallback"
 		msgParams := map[string]string{"ref": ref, "prs": prs, "reason": reason, "strategy": strategy}
-		if isTimeout {
+		if retryOnTimeout {
 			msg = fmt.Sprintf("Candidate %s (%s) CI timed out (%s); requeuing for retry without bisecting", ref, prs, reason)
 			msgKey = "event_msg.batch_timeout_retry"
 			msgParams = map[string]string{"ref": ref, "prs": prs, "reason": reason}
@@ -472,7 +475,7 @@ func (e *Engine) requeueFallbackMembers(
 			return false
 		}
 		itemByPR[prNum] = it
-		e.postBatchFallbackComment(ctx, owner, repo, eff, batch, prNum, isTimeout, useBisect, reason, ciURL)
+		e.postBatchFallbackComment(ctx, owner, repo, eff, batch, prNum, retryOnTimeout, useBisect, reason, ciURL)
 	}
 	return true
 }

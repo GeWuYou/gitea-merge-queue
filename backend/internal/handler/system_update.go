@@ -18,6 +18,7 @@ func (s *Server) GetSystemUpdate(ctx context.Context, _ generated.GetSystemUpdat
 	if _, err := s.authorize(ctx, auth.CapDashboardRead); err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	activeHeads := s.countActiveHeads(ctx)
 	info := s.updater.GetInfo(ctx, activeHeads)
 	return generated.GetSystemUpdate200JSONResponse(toGeneratedUpdateInfo(info)), nil
@@ -28,6 +29,7 @@ func (s *Server) CheckSystemUpdate(ctx context.Context, _ generated.CheckSystemU
 	if _, err := s.authorize(ctx, auth.CapSystemUpdate); err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	activeHeads := s.countActiveHeads(ctx)
 	info := s.updater.ForceCheck(ctx, activeHeads)
 	return generated.CheckSystemUpdate200JSONResponse(toGeneratedUpdateInfo(info)), nil
@@ -39,6 +41,7 @@ func (s *Server) ApplySystemUpdate(ctx context.Context, req generated.ApplySyste
 	if err != nil {
 		return nil, err
 	}
+	ctx = requestContext(ctx)
 	applyReq := updater.ApplyRequest{}
 	if req.Body != nil {
 		if req.Body.TargetVersion != nil {
