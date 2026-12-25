@@ -67,6 +67,8 @@ type Engine struct {
 	unprotectedRepos int
 	lastPruneAt      time.Time
 	onReconciled     func()
+	maxGitCacheBytes int64
+	maxDBBytes       int64
 
 	repoLocksMu sync.Mutex
 	repoLocks   map[string]*sync.Mutex
@@ -345,49 +347,6 @@ func (e *Engine) reconcileLoop(ctx context.Context) {
 			}
 		}
 	}
-}
-
-func (e *Engine) maybeScheduleRetentionPrune(ctx context.Context, now time.Time) {
-	e.statsMu.Lock()
-	shouldPrune := now.Sub(e.lastPruneAt) >= 6*time.Hour
-	if shouldPrune {
-		e.lastPruneAt = now
-	}
-	e.statsMu.Unlock()
-	if !shouldPrune {
-		return
-	}
-	webhookDays, auditDays, secAuditDays := e.resolveRetentionDays()
-	go func(runNow time.Time, whDays, audDays, secDays int) {
-		pruneCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		_ = e.store.PruneWebhookDeliveries(pruneCtx, runNow.Add(-time.Duration(whDays)*24*time.Hour))
-		_ = e.store.PruneAuditEvents(pruneCtx, runNow.Add(-time.Duration(audDays)*24*time.Hour))
-		_ = e.store.PruneSecurityAudits(pruneCtx, runNow.Add(-time.Duration(secDays)*24*time.Hour))
-		_ = e.store.DeleteExpiredAuthSessions(pruneCtx, runNow.Add(-14*24*time.Hour))
-		_ = e.store.PruneExpiredCLIAuthRequests(pruneCtx, runNow.Add(-24*time.Hour))
-		if cp, ok := e.store.(store.WALCheckpointer); ok {
-			_ = cp.CheckpointWAL(pruneCtx)
-		}
-	}(now, webhookDays, auditDays, secAuditDays)
-}
-
-func (e *Engine) resolveRetentionDays() (int, int, int) {
-	webhookDays, auditDays, secAuditDays := 30, 90, 365
-	if e.settings == nil {
-		return webhookDays, auditDays, secAuditDays
-	}
-	cur := e.settings.Current()
-	if cur.WebhookRetentionDays >= 1 {
-		webhookDays = cur.WebhookRetentionDays
-	}
-	if cur.AuditRetentionDays >= 7 {
-		auditDays = cur.AuditRetentionDays
-	}
-	if cur.SecurityAuditRetentionDays >= 7 {
-		secAuditDays = cur.SecurityAuditRetentionDays
-	}
-	return webhookDays, auditDays, secAuditDays
 }
 
 // DiscoverAndNotify lists accessible repositories matching allowlist/denylist and wakes them.

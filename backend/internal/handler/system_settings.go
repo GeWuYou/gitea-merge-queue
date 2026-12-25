@@ -10,6 +10,7 @@ import (
 
 	"github.com/GeWuYou/mergerail/internal/api/generated"
 	"github.com/GeWuYou/mergerail/internal/auth"
+	"github.com/GeWuYou/mergerail/internal/backupfile"
 	"github.com/GeWuYou/mergerail/internal/diagnostics"
 	"github.com/GeWuYou/mergerail/internal/domain"
 	"github.com/GeWuYou/mergerail/internal/httpresponse"
@@ -143,6 +144,8 @@ func (s *Server) ProbeForgeConnection(ctx context.Context, _ generated.ProbeForg
 	}, nil
 }
 
+const maxManualBackupsToKeep = 10
+
 // CreateSystemBackup creates an on-demand SQLite backup archive.
 func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSystemBackupRequestObject) (generated.CreateSystemBackupResponseObject, error) {
 	actor, err := s.authorize(ctx, auth.CapUsersManage)
@@ -158,6 +161,7 @@ func (s *Server) CreateSystemBackup(ctx context.Context, _ generated.CreateSyste
 	if err := s.store.Backup(reqCtx, destPath); err != nil {
 		return nil, err
 	}
+	backupfile.PruneByPrefix(backupDir, "mergerail-backup-", maxManualBackupsToKeep)
 	fi, err := os.Stat(destPath)
 	if err != nil {
 		return nil, fmt.Errorf("stat backup file: %w", err)

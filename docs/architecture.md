@@ -71,7 +71,11 @@ The connector uses the shared issue-comment endpoints for [Gitea](https://docs.g
 
 ## Container Runtime
 
-The runtime image uses `alpine:3.25` with `git`, `ca-certificates`, and `tzdata` running as **exact `nonroot` UID/GID `65532:65532`** (preserving full `/data` volume ownership compatibility with prior distroless images) and recommended `mem_limit: 512m` for local git batch merges.
+The runtime image uses `alpine:3.25` with `git`, `ca-certificates`, and `tzdata` running as **exact `nonroot` UID/GID `65532:65532`** (preserving full `/data` volume ownership compatibility with prior distroless images), recommended `mem_limit: 512m` for local git batch merges, and bounded Docker `json-file` log rotation (`max-size: 20m`, `max-file: 5`) in the provided Compose templates.
+
+During the 6-hour maintenance cycle, MergeRail also keeps `/data/git-cache` and SQLite bounded without external host cron jobs:
+- **Idle `git-cache` maintenance & 512 MiB cap**: Serially acquires each idle repository's mutex (skipping repositories with active heads or batches), detaches `HEAD` onto `refs/mq/base`, deletes stale `mq-batch-*` branches and `refs/mq/pr-*` refs, runs low-memory bounded `git gc --prune=now` when loose/pack thresholds are crossed, and LRU-evicts oldest idle caches if total `/data/git-cache` usage still exceeds `512 MiB`.
+- **SQLite lifecycle & 512 MiB cap**: Prunes `webhook_deliveries`, `audit_events`, `security_audit_logs`, expired sessions/CLI auth requests, and FK-safe aged terminal `queue_items`/`queue_batches` (`max(audit_retention_days, 365)` days), enforces a `512 MiB` database size cap (preserving a 7-day safety floor and vacuuming reclaimed freelist pages), and runs `PRAGMA wal_checkpoint(PASSIVE)` plus `PRAGMA optimize`.
 
 ## Dual-Engine Reconciliation
 
