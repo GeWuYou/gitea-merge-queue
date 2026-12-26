@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ChevronDown, Fingerprint, GitBranch, Lock } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
@@ -67,6 +67,10 @@ export function AuthGate({
   const [loading, setLoading] = useState(false)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
   const [showTokenForm, setShowTokenForm] = useState(!hasPrimaryAuth)
+
+  useEffect(() => {
+    document.title = `${t.auth.title} — ${t.brand}`
+  }, [t.auth.title, t.brand])
 
   const triggerStagePulse = () => setPulseNonce((n) => n + 1)
 

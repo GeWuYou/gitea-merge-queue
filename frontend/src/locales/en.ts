@@ -18,6 +18,12 @@ export const en = {
     quickJump: 'Quick jump',
     preferences: 'Preferences',
     mainNavigation: 'Main navigation',
+    mobileNavigation: 'Mobile navigation',
+    tabQueues: 'Queues',
+    tabRepos: 'Repos',
+    tabEvents: 'Events',
+    more: 'More',
+    moreNavigation: 'More & Settings',
     accountMenu: 'Account menu',
   },
   appearance: {

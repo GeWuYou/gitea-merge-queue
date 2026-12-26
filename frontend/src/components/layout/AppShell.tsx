@@ -12,7 +12,9 @@ import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { AppShellHeader } from './AppShellHeader'
+import { AppShellMobileBottomNav } from './AppShellMobileBottomNav'
 import { AppShellMobileDrawer } from './AppShellMobileDrawer'
+import { AppShellMoreSheet } from './AppShellMoreSheet'
 import {
   AppShellBotCard,
   AppShellNav,
@@ -58,6 +60,7 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const { isAdmin } = useAuthCapabilities()
   const isDesktop = useIsDesktopViewport()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false)
   const mainScrollRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -141,6 +144,10 @@ export function AppShell({ authRequired, user }: AppShellProps) {
   const hasUpdate = Boolean(updateInfo?.update_available)
   const botInitial = (overview?.bot_login || 'M').slice(0, 1).toUpperCase()
   const railCollapsed = !isDesktop || sidebarCollapsed
+
+  useEffect(() => {
+    document.title = `${currentPageLabel} — ${t.brand}`
+  }, [currentPageLabel, t.brand])
 
   return (
     <TooltipProvider>
@@ -244,7 +251,30 @@ export function AppShell({ authRequired, user }: AppShellProps) {
               </div>
             </AppScrollArea>
           </main>
+
+          <AppShellMobileBottomNav
+            allowedRouteIds={allowedRouteIds}
+            pathname={location.pathname}
+            liveQueueCount={liveQueueCount}
+            hasUpdate={hasUpdate}
+            moreOpen={moreSheetOpen}
+            onOpenMore={() => setMoreSheetOpen(true)}
+          />
         </div>
+
+        <AppShellMoreSheet
+          open={moreSheetOpen}
+          onOpenChange={setMoreSheetOpen}
+          navGroups={navGroups}
+          pathname={location.pathname}
+          displayVersion={displayVersion}
+          hasUpdate={hasUpdate}
+          latestTag={updateInfo?.latest_tag}
+          botInitial={botInitial}
+          botLogin={overview?.bot_login}
+          dryRun={overview?.global_dry_run}
+          onOpenUpdateModal={() => setUpdateModalOpen(true)}
+        />
 
         <AppShellMobileDrawer
           open={mobileMenuOpen}
@@ -254,9 +284,6 @@ export function AppShell({ authRequired, user }: AppShellProps) {
           displayVersion={displayVersion}
           hasUpdate={hasUpdate}
           latestTag={updateInfo?.latest_tag}
-          botInitial={botInitial}
-          botLogin={overview?.bot_login}
-          dryRun={overview?.global_dry_run}
           onOpenUpdateModal={() => setUpdateModalOpen(true)}
         />
 

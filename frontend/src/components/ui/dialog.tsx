@@ -15,6 +15,8 @@ export interface DialogContentProps extends React.ComponentPropsWithoutRef<typeo
   showClose?: boolean
   motion?: 'dialog' | 'drawer-left'
   mobileSheet?: boolean
+  scrollable?: boolean
+  showSheetHandle?: boolean
 }
 
 export function DialogContent({
@@ -23,12 +25,15 @@ export function DialogContent({
   showClose = true,
   motion = 'dialog',
   mobileSheet = true,
+  scrollable = true,
+  showSheetHandle = false,
   ...props
 }: DialogContentProps) {
   const locale = useUIStore((s) => s.locale)
   const closeLabel = getMessages(locale).status.close
 
   const isDrawer = motion === 'drawer-left'
+  const wrapScroll = scrollable && !isDrawer
 
   return (
     <DialogPrimitive.Portal>
@@ -37,25 +42,31 @@ export function DialogContent({
         className={cn(
           'fixed z-50 flex flex-col overflow-hidden border border-[var(--app-border)] bg-[var(--app-surface-raised)] text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] focus:outline-none',
           isDrawer
-            ? 'left-0 top-0 bottom-0 max-h-none rounded-none rounded-r-2xl app-drawer-motion-left'
+            ? 'left-0 top-0 bottom-0 max-h-none rounded-none rounded-r-2xl border-l-0 border-y-0 app-drawer-motion-left'
             : mobileSheet
-              ? 'inset-x-0 bottom-0 top-auto translate-x-0 translate-y-0 w-full max-w-none rounded-t-2xl rounded-b-none max-h-[90dvh] pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-[min(92vw,34rem)] sm:max-h-[88dvh] sm:rounded-2xl sm:pb-0 app-dialog-motion'
+              ? 'inset-x-0 bottom-0 top-auto translate-x-0 translate-y-0 w-full max-w-none rounded-t-2xl rounded-b-none border-x-0 border-b-0 max-h-[90dvh] pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-[min(92vw,34rem)] sm:max-h-[88dvh] sm:rounded-2xl sm:border sm:pb-0 app-sheet-motion'
               : 'left-1/2 top-1/2 w-[min(92vw,34rem)] max-h-[88dvh] -translate-x-1/2 -translate-y-1/2 rounded-2xl app-dialog-motion',
           className,
         )}
         {...props}
       >
-        {isDrawer ? (
-          children
-        ) : (
+        {showSheetHandle && mobileSheet && !isDrawer && (
+          <div
+            aria-hidden="true"
+            className="mx-auto mt-2.5 mb-1 h-1 w-9 rounded-full bg-[var(--app-border-strong)] sm:hidden shrink-0"
+          />
+        )}
+        {wrapScroll ? (
           <AppScrollArea className="flex-1 min-h-0" viewportClassName="p-4 sm:p-6">
             {children}
           </AppScrollArea>
+        ) : (
+          children
         )}
         {showClose && (
           <DialogPrimitive.Close
             aria-label={closeLabel}
-            className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--app-fg-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors"
+            className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--app-fg-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
           >
             <X className="h-4 w-4" />
           </DialogPrimitive.Close>

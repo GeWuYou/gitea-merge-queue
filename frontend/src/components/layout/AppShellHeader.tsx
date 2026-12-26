@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowUpCircle, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
+import { ArrowUpCircle, ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import type { UserProfile } from '@/api/client'
 import { BrandMark } from '@/components/branding/BrandMark'
 import { Badge } from '@/components/ui/badge'
@@ -41,17 +41,6 @@ export function AppShellHeader({
   return (
     <header className="h-14 sm:h-16 shrink-0 border-b border-[var(--app-border)] app-glass-header px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 z-10">
       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-        {/* Mobile Drawer Trigger (< md) */}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="md:hidden h-10 w-10 shrink-0"
-          aria-label={t.nav.openMenu}
-          onClick={onOpenMobileMenu}
-        >
-          <Menu className="h-4.5 w-4.5" />
-        </Button>
-
         {/* Tablet Overlay Expand Trigger (md..lg) */}
         <Tooltip content={t.nav.expand} side="bottom">
           <Button
