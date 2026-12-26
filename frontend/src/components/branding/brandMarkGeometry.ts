@@ -21,14 +21,42 @@ export interface BrandMarkPalette {
   onPrimary: string
 }
 
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const clean = hex.trim().replace(/^#/, '')
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null
+  return [
+    Number.parseInt(clean.slice(0, 2), 16),
+    Number.parseInt(clean.slice(2, 4), 16),
+    Number.parseInt(clean.slice(4, 6), 16),
+  ]
+}
+
+/**
+ * Computes the sRGB linear interpolation matching BrandMark.tsx's
+ * `color-mix(in srgb, var(--app-primary) 58%, var(--app-accent-secondary))`.
+ */
+export function mixHexSrgb(hexA: string, hexB: string, weightA: number): string {
+  const rgbA = parseHexRgb(hexA)
+  const rgbB = parseHexRgb(hexB)
+  if (!rgbA || !rgbB) return hexB
+  const weightB = 1 - weightA
+  const parts = rgbA.map((channel, idx) =>
+    Math.round(channel * weightA + rgbB[idx] * weightB)
+      .toString(16)
+      .padStart(2, '0'),
+  )
+  return `#${parts.join('')}`
+}
+
 export function renderBrandMarkSvgString(palette: BrandMarkPalette): string {
   const { primary, secondary, onPrimary } = palette
+  const gradientEnd = mixHexSrgb(primary, secondary, 0.58)
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${BRAND_MARK_VIEWBOX}" fill="none">`,
     '<defs>',
     '<linearGradient id="mr-bg" x1="3" y1="2" x2="37" y2="38" gradientUnits="userSpaceOnUse">',
     `<stop offset="0%" stop-color="${primary}"/>`,
-    `<stop offset="100%" stop-color="${secondary}"/>`,
+    `<stop offset="100%" stop-color="${gradientEnd}"/>`,
     '</linearGradient>',
     '<linearGradient id="mr-sheen" x1="4" y1="2" x2="26" y2="24" gradientUnits="userSpaceOnUse">',
     `<stop offset="0%" stop-color="${onPrimary}" stop-opacity="0.24"/>`,

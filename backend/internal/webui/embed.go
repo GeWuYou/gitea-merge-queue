@@ -26,6 +26,9 @@ func NewHandler() http.Handler {
 		}
 		if f, err := sub.Open(clean); err == nil {
 			_ = f.Close()
+			if strings.HasPrefix(clean, "favicons/") {
+				w.Header().Set("Cache-Control", "public, max-age=86400")
+			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}

@@ -27,22 +27,42 @@ function extractBlock(css: string, selectorRegex: RegExp): string {
   throw new Error(`Unclosed CSS block for ${selectorRegex}`)
 }
 
-function readVar(block: string, name: string): string {
+function readVarOptional(block: string, name: string): string | null {
   const re = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*([^;]+);`)
   const m = block.match(re)
-  if (!m) throw new Error(`Missing CSS token ${name} in ${TOKENS_PATH}`)
-  return m[1].trim()
+  return m ? m[1].trim() : null
 }
 
-function readThemePalette(css: string, mode: 'light' | 'dark'): BrandMarkPalette {
-  const block =
+function readVar(block: string, name: string): string {
+  const value = readVarOptional(block, name)
+  if (!value) throw new Error(`Missing CSS token ${name} in ${TOKENS_PATH}`)
+  return value
+}
+
+const ACCENT_PRESETS = ['cobalt', 'sakura', 'astral', 'emerald'] as const
+type AccentPreset = (typeof ACCENT_PRESETS)[number]
+
+function readThemePalette(css: string, mode: 'light' | 'dark', accent: AccentPreset = 'cobalt'): BrandMarkPalette {
+  const baseBlock =
     mode === 'light'
       ? extractBlock(css, /:root\s*\{/)
       : extractBlock(css, /:root\[data-theme=['"]dark['"]\]/)
+  if (accent === 'cobalt') {
+    return {
+      primary: readVar(baseBlock, '--app-primary'),
+      secondary: readVar(baseBlock, '--app-accent-secondary'),
+      onPrimary: readVar(baseBlock, '--app-on-primary'),
+    }
+  }
+  const accentRegex =
+    mode === 'light'
+      ? new RegExp(`:root\\[data-accent=['"]${accent}['"]\\]\\s*\\{`)
+      : new RegExp(`:root\\[data-theme=['"]dark['"]\\]\\[data-accent=['"]${accent}['"]\\]`)
+  const accentBlock = extractBlock(css, accentRegex)
   return {
-    primary: readVar(block, '--app-primary'),
-    secondary: readVar(block, '--app-accent-secondary'),
-    onPrimary: readVar(block, '--app-on-primary'),
+    primary: readVarOptional(accentBlock, '--app-primary') ?? readVar(baseBlock, '--app-primary'),
+    secondary: readVarOptional(accentBlock, '--app-accent-secondary') ?? readVar(baseBlock, '--app-accent-secondary'),
+    onPrimary: readVarOptional(accentBlock, '--app-on-primary') ?? readVar(baseBlock, '--app-on-primary'),
   }
 }
 
@@ -204,10 +224,22 @@ async function main(): Promise<void> {
   const lightSvg = `${renderBrandMarkSvgString(lightPalette)}\n`
   const darkSvg = `${renderBrandMarkSvgString(darkPalette)}\n`
 
+  const themedFaviconTargets: { filePath: string; content: string }[] = []
+  for (const mode of ['light', 'dark'] as const) {
+    for (const accent of ACCENT_PRESETS) {
+      const palette = readThemePalette(css, mode, accent)
+      themedFaviconTargets.push({
+        filePath: path.join(FRONTEND_DIR, `public/favicons/${mode}-${accent}.svg`),
+        content: `${renderBrandMarkSvgString(palette)}\n`,
+      })
+    }
+  }
+
   const svgTargets = [
     { filePath: path.join(REPO_ROOT, 'docs/assets/logo-light.svg'), content: lightSvg },
     { filePath: path.join(REPO_ROOT, 'docs/assets/logo-dark.svg'), content: darkSvg },
     { filePath: path.join(FRONTEND_DIR, 'public/favicon.svg'), content: lightSvg },
+    ...themedFaviconTargets,
   ]
 
   for (const target of svgTargets) {

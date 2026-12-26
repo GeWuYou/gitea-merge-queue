@@ -195,6 +195,26 @@ body {
   }
 }
 
+@keyframes app-sheet-in-bottom {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes app-sheet-out-bottom {
+  from {
+    transform: translateY(0);
+  }
+
+  to {
+    transform: translateY(100%);
+  }
+}
+
 @keyframes app-popover-in-top {
   from {
     opacity: 0;
@@ -331,6 +351,24 @@ body {
 
 .app-drawer-motion-left[data-state='closed'] {
   animation: app-drawer-out-left var(--app-motion-ui) var(--app-motion-easing-exit) forwards;
+}
+
+.app-sheet-motion[data-state='open'] {
+  animation: app-dialog-in var(--app-motion-panel) var(--app-motion-easing) forwards;
+}
+
+.app-sheet-motion[data-state='closed'] {
+  animation: app-dialog-out var(--app-motion-ui) var(--app-motion-easing-exit) forwards;
+}
+
+@media (width < 640px) {
+  .app-sheet-motion[data-state='open'] {
+    animation: app-sheet-in-bottom var(--app-motion-panel) var(--app-motion-easing) forwards;
+  }
+
+  .app-sheet-motion[data-state='closed'] {
+    animation: app-sheet-out-bottom var(--app-motion-ui) var(--app-motion-easing-exit) forwards;
+  }
 }
 
 .app-popover-motion:is([data-state='open'], [data-state='delayed-open'], [data-state='instant-open']) {

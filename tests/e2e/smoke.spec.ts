@@ -282,21 +282,23 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
       }
     }
 
-    // Mobile (390x844): open & close mobile navigation drawer, verify inline preferences & bot status visible, zero overflow.
+    // Mobile (390x844): verify app-style bottom tab bar, open & close More bottom sheet, inline preferences & bot status, zero overflow.
     await page.setViewportSize({ width: 390, height: 844 })
     await navigateSpa(page, '/')
     await waitForUiSettled(page, '/')
     await expect(page.locator('aside')).toBeHidden()
-    await page.getByRole('button', { name: /Open navigation menu|打开导航菜单/ }).click()
-    const drawer = page.getByRole('dialog')
-    await expect(drawer).toBeVisible()
-    await expect(drawer.getByRole('group', { name: /Accent Color|主题配色/ })).toBeVisible()
-    await expect(drawer.getByRole('group', { name: /Language|切换语言/ })).toBeVisible()
-    await expect(drawer.getByText(/^(Live|实时运行|Dry-Run|演练模式)$/)).toBeVisible()
-    const drawerOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
-    expect(drawerOverflow).toBe(true)
+    const bottomNav = page.getByTestId('mobile-bottom-nav')
+    await expect(bottomNav).toBeVisible()
+    await page.getByTestId('mobile-nav-more-btn').click()
+    const moreSheet = page.getByTestId('mobile-more-sheet')
+    await expect(moreSheet).toBeVisible()
+    await expect(moreSheet.getByRole('group', { name: /Accent Color|主题配色/ })).toBeVisible()
+    await expect(moreSheet.getByRole('group', { name: /Language|切换语言/ })).toBeVisible()
+    await expect(moreSheet.getByText(/^(Live|生产运行中|Dry-Run|演练模式)$/)).toBeVisible()
+    const sheetOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+    expect(sheetOverflow).toBe(true)
     await page.keyboard.press('Escape')
-    await expect(drawer).toBeHidden()
+    await expect(moreSheet).toBeHidden()
 
     // Tablet (768x1024): verify persistent 72px tablet icon-rail is visible without opening mobile drawer.
     await page.setViewportSize({ width: 768, height: 1024 })
@@ -377,6 +379,35 @@ test.describe('MergeRail real-backend Chromium smoke suite', () => {
     await expect(matrixDialog).toContainText('users.manage')
     await page.keyboard.press('Escape')
     await expect(matrixDialog).toBeHidden()
+
+    // Favicon zero-flicker & document.title regression lock: single HTTP SVG favicon stays dark-sakura across all routes.
+    await page.evaluate(() => {
+      window.localStorage.setItem('mq_theme', 'dark')
+      window.localStorage.setItem('mq_accent', 'sakura')
+    })
+    await page.goto(`${env.baseURL}/`, { waitUntil: 'domcontentloaded' })
+    await waitForUiSettled(page, '/')
+    const faviconResp = await page.request.get(`${env.baseURL}/favicons/dark-sakura.svg`)
+    expect(faviconResp.status()).toBe(200)
+    expect(faviconResp.headers()['content-type']).toContain('image/svg+xml')
+    for (const route of routes) {
+      await navigateSpa(page, route)
+      await waitForUiSettled(page, route)
+      const iconState = await page.evaluate(() => {
+        const icons = Array.from(
+          document.head.querySelectorAll<HTMLLinkElement>('link[rel*="icon"]:not([rel="apple-touch-icon"])'),
+        )
+        return {
+          count: icons.length,
+          href: icons[0]?.getAttribute('href') ?? '',
+          title: document.title,
+        }
+      })
+      expect(iconState.count, `Expected single icon link on ${route}`).toBe(1)
+      expect(iconState.href, `Favicon drifted on ${route}`).toBe('/favicons/dark-sakura.svg')
+      expect(iconState.title, `document.title missing brand on ${route}`).toContain('MergeRail')
+      expect(iconState.title, `document.title should include page label on ${route}`).not.toBe('MergeRail')
+    }
   })
 
   test('7. WCAG 2.2 AA accessibility across mobile (360), tablet (768), and desktop (1440 Light & Dark)', async ({

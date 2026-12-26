@@ -1,6 +1,5 @@
 import { create } from 'zustand'
 import type { RealtimeConnectionStatus } from '@/api/eventStream'
-import { renderBrandMarkSvgString } from '@/components/branding/brandMarkGeometry'
 import type { Locale } from '@/locales'
 
 export type Theme = 'light' | 'dark'
@@ -81,33 +80,32 @@ function initialPageTabsEnabled(): boolean {
   return safeStorageGet('mq_page_tabs_enabled') !== 'false'
 }
 
-function readTokenColor(varName: string): string {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return ''
-  return window.getComputedStyle(document.documentElement).getPropertyValue(varName).trim()
-}
-
-function buildFaviconDataUri(): string {
-  const primary = readTokenColor('--app-primary')
-  const secondary = readTokenColor('--app-accent-secondary') || primary
-  const onPrimary = readTokenColor('--app-on-primary')
-  if (!primary || !onPrimary) return ''
-  const svg = renderBrandMarkSvgString({ primary, secondary, onPrimary })
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-}
-
-function syncDynamicFavicon(): void {
+function syncDynamicFavicon(theme: Theme, accent: AccentPreset): void {
   if (typeof document === 'undefined' || !document.head) return
   try {
-    const uri = buildFaviconDataUri()
-    if (!uri) return
-    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    const href = `/favicons/${theme}-${accent}.svg`
+    const allIcons = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel*="icon"]:not([rel="apple-touch-icon"])'),
+    )
+    let link =
+      document.head.querySelector<HTMLLinkElement>('link#app-favicon') ??
+      allIcons.find((el) => el.rel === 'icon') ??
+      null
+    for (const extra of allIcons) {
+      if (extra !== link) extra.remove()
+    }
     if (!link) {
       link = document.createElement('link')
+      link.id = 'app-favicon'
       link.rel = 'icon'
       document.head.appendChild(link)
     }
+    link.id = 'app-favicon'
+    link.rel = 'icon'
     link.type = 'image/svg+xml'
-    link.href = uri
+    if (link.getAttribute('href') !== href) {
+      link.setAttribute('href', href)
+    }
   } catch {
     // Safely ignore in restricted DOM/SSR environments.
   }
@@ -119,7 +117,7 @@ function applyAppearance(theme: Theme, accent: AccentPreset) {
   root.dataset.theme = theme
   root.dataset.accent = accent
   root.classList.toggle('dark', theme === 'dark')
-  syncDynamicFavicon()
+  syncDynamicFavicon(theme, accent)
 }
 
 function applyLocale(locale: Locale) {

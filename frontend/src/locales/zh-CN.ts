@@ -18,6 +18,12 @@ export const zhCN = {
     quickJump: '快速跳转',
     preferences: '界面偏好',
     mainNavigation: '主导航',
+    mobileNavigation: '移动端主导航',
+    tabQueues: '队列',
+    tabRepos: '仓库',
+    tabEvents: '事件',
+    more: '更多',
+    moreNavigation: '更多功能与设置',
     accountMenu: '账户菜单',
   },
   appearance: {
