@@ -4,7 +4,7 @@ import { AlertTriangle, RefreshCw, Sliders } from 'lucide-react'
 import { api, type GlobalPolicy } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
-import { AppSelect, Input, Label } from '@/components/ui/controls'
+import { AppSelect, Input, Label, Skeleton } from '@/components/ui/controls'
 import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
 import { StickyFormSaveBar } from '@/components/ui/StickyFormSaveBar'
 import { resolveApiErrorMessage } from '@/api/clientError'
@@ -29,7 +29,12 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
   const t = getMessages(locale)
   const qc = useQueryClient()
 
-  const { data: globalData } = useQuery({ queryKey: ['policy-global'], queryFn: api.getGlobalPolicy })
+  const {
+    data: globalData,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({ queryKey: ['policy-global'], queryFn: api.getGlobalPolicy })
 
   const [syncedGlobal, setSyncedGlobal] = useState<GlobalPolicy | null>(null)
   const [form, setForm] = useState<GlobalPolicy | null>(null)
@@ -140,7 +145,28 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
     if (syncedGlobal) applyGlobalSnapshot(syncedGlobal)
   }
 
-  if (!form) return null
+  if (isError && !form) {
+    return (
+      <div
+        role="alert"
+        className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--app-danger)]"
+      >
+        <span>{t.status.loadFailed}</span>
+        <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
+          {t.status.retry}
+        </Button>
+      </div>
+    )
+  }
+
+  if (isLoading || !form) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-44 w-full rounded-xl" />
+        <Skeleton className="h-36 w-full rounded-xl" />
+      </div>
+    )
+  }
 
   const switchItems = buildGlobalSwitchItems(form, canWritePolicies, t.policies, setForm)
 
@@ -188,6 +214,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
               <Label>{t.policies.enrollmentMode}</Label>
               <AppSelect
                 layout="field"
+                disabled={!canWritePolicies}
                 value={form.enrollment_mode}
                 ariaLabel={t.policies.enrollmentMode}
                 onValueChange={(v) => setForm({ ...form, enrollment_mode: v as GlobalPolicy['enrollment_mode'] })}
@@ -201,6 +228,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
               <Label>{t.policies.mergeMethod}</Label>
               <AppSelect
                 layout="field"
+                disabled={!canWritePolicies}
                 value={form.merge_method}
                 ariaLabel={t.policies.mergeMethod}
                 onValueChange={(v) => setForm({ ...form, merge_method: v as GlobalPolicy['merge_method'] })}
@@ -218,6 +246,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
               <Label>{t.policies.updateStyle}</Label>
               <AppSelect
                 layout="field"
+                disabled={!canWritePolicies}
                 value={form.update_style}
                 ariaLabel={t.policies.updateStyle}
                 onValueChange={(v) => setForm({ ...form, update_style: v as GlobalPolicy['update_style'] })}
@@ -231,6 +260,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
               <Label>{t.policies.deleteBranch}</Label>
               <AppSelect
                 layout="field"
+                disabled={!canWritePolicies}
                 value={form.delete_branch_after_merge}
                 ariaLabel={t.policies.deleteBranch}
                 onValueChange={(v) =>
@@ -247,6 +277,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
               <Label>{t.policies.requiredChecksMode}</Label>
               <AppSelect
                 layout="field"
+                disabled={!canWritePolicies}
                 value={form.required_checks_mode}
                 ariaLabel={t.policies.requiredChecksMode}
                 onValueChange={(v) =>
@@ -263,6 +294,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
               <Label>{t.policies.onActivePush}</Label>
               <AppSelect
                 layout="field"
+                disabled={!canWritePolicies}
                 value={form.on_active_push}
                 ariaLabel={t.policies.onActivePush}
                 onValueChange={(v) => setForm({ ...form, on_active_push: v as GlobalPolicy['on_active_push'] })}
@@ -285,6 +317,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
                 type="number"
                 min={1}
                 max={360}
+                disabled={!canWritePolicies}
                 value={form.ci_timeout_min}
                 onChange={(e) => setForm({ ...form, ci_timeout_min: Number(e.target.value) })}
               />
@@ -296,6 +329,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
                 type="number"
                 min={10}
                 max={1800}
+                disabled={!canWritePolicies}
                 value={form.ci_appear_timeout_sec}
                 onChange={(e) => setForm({ ...form, ci_appear_timeout_sec: Number(e.target.value) })}
               />
@@ -307,6 +341,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
                 type="number"
                 min={3}
                 max={300}
+                disabled={!canWritePolicies}
                 value={form.reconcile_active_sec}
                 onChange={(e) => setForm({ ...form, reconcile_active_sec: Number(e.target.value) })}
               />
@@ -318,6 +353,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
                 type="number"
                 min={15}
                 max={3600}
+                disabled={!canWritePolicies}
                 value={form.reconcile_idle_sec}
                 onChange={(e) => setForm({ ...form, reconcile_idle_sec: Number(e.target.value) })}
               />
@@ -332,6 +368,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
             <Label htmlFor="policy-hold-labels">{t.policies.holdLabels}</Label>
             <Input
               id="policy-hold-labels"
+              disabled={!canWritePolicies}
               value={holdLabelsText}
               onChange={(e) => setHoldLabelsText(e.target.value)}
               placeholder="do-not-merge, wip, hold"
@@ -341,6 +378,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
             <Label htmlFor="policy-main-workflows">{t.policies.mainWorkflows}</Label>
             <Input
               id="policy-main-workflows"
+              disabled={!canWritePolicies}
               value={wfText}
               onChange={(e) => setWfText(e.target.value)}
               placeholder="ci.yml, ci.yaml"
@@ -350,6 +388,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
             <Label htmlFor="policy-allowlist">{t.policies.allowlist}</Label>
             <Input
               id="policy-allowlist"
+              disabled={!canWritePolicies}
               value={allowText}
               onChange={(e) => setAllowText(e.target.value)}
               placeholder="acme/*"
@@ -359,6 +398,7 @@ export function GlobalPolicyTab({ canWritePolicies }: { canWritePolicies: boolea
             <Label htmlFor="policy-denylist">{t.policies.denylist}</Label>
             <Input
               id="policy-denylist"
+              disabled={!canWritePolicies}
               value={denyText}
               onChange={(e) => setDenyText(e.target.value)}
               placeholder="org/legacy-*"

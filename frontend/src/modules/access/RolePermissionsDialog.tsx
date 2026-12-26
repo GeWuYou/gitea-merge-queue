@@ -132,7 +132,7 @@ export function RolePermissionsDialog({ open, onOpenChange, users = [] }: RolePe
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="w-[min(96vw,56rem)] sm:w-[min(94vw,56rem)]" data-testid="role-permissions-dialog">
+      <DialogContent className="sm:w-[min(94vw,56rem)]" data-testid="role-permissions-dialog">
         <DialogHeader>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1 min-w-0">
@@ -182,16 +182,16 @@ export function RolePermissionsDialog({ open, onOpenChange, users = [] }: RolePe
               orientation="horizontal"
               className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)]"
             >
-              <div role="grid" aria-label={t.access.roleMatrixTitle} className="min-w-max">
+              <div role="table" aria-label={t.access.roleMatrixTitle} className="min-w-max">
                 {/* Sticky Column Header Row */}
                 <div
                   role="row"
                   style={{ gridTemplateColumns }}
-                  className="grid items-stretch border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/60"
+                  className="sticky top-0 z-10 grid items-stretch border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]"
                 >
                   <div
                     role="columnheader"
-                    className="px-3.5 py-3 text-xs font-semibold uppercase tracking-wider text-[var(--app-fg-muted)] flex items-end"
+                    className="sticky left-0 z-20 bg-[var(--app-surface-muted)] px-3.5 py-3 text-xs font-semibold uppercase tracking-wider text-[var(--app-fg-muted)] flex items-end"
                   >
                     {t.access.capabilityColumn}
                   </div>
@@ -219,7 +219,7 @@ export function RolePermissionsDialog({ open, onOpenChange, users = [] }: RolePe
                               type="button"
                               variant="ghost"
                               size="iconSm"
-                              className="h-7 w-7"
+                              className="h-9 w-9 sm:h-7 sm:w-7"
                               data-testid={`edit-role-btn-${role.slug}`}
                               aria-label={t.access.roleEditAria.replace('{name}', roleName)}
                               onClick={() => setEditorState({ mode: 'edit', role })}
@@ -251,7 +251,10 @@ export function RolePermissionsDialog({ open, onOpenChange, users = [] }: RolePe
                           style={{ gridTemplateColumns }}
                           className="grid items-center border-b border-[var(--app-border)] last:border-b-0 hover:bg-[var(--app-surface-muted)]/25 transition-colors"
                         >
-                          <div role="rowheader" className="px-3.5 py-2.5 min-w-0 space-y-0.5">
+                          <div
+                            role="rowheader"
+                            className="sticky left-0 z-10 bg-[var(--app-surface)] px-3.5 py-2.5 min-w-0 space-y-0.5"
+                          >
                             <div className="flex flex-wrap items-center gap-1.5">
                               <code className="font-mono text-xs font-medium text-[var(--app-fg)]">{perm.key}</code>
                               {perm.is_destructive && (
@@ -267,7 +270,7 @@ export function RolePermissionsDialog({ open, onOpenChange, users = [] }: RolePe
                             return (
                               <div
                                 key={`${role.id}-${perm.key}`}
-                                role="gridcell"
+                                role="cell"
                                 className="px-3 py-2.5 border-l border-[var(--app-border)] flex items-center justify-center"
                               >
                                 {granted ? (

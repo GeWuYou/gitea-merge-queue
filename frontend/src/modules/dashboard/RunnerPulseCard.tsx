@@ -35,7 +35,9 @@ export function RunnerPulseCard({ topology, isLoading }: RunnerPulseCardProps) {
   const scopeBadge = scopeBadgeMeta(scope, t)
   const isObservedOnly = scope === 'repo_jobs_only'
   const labelBacklogs = topology?.label_backlogs ?? []
-  const visibleRunners = (topology?.runners ?? []).slice(0, 4)
+  const allRunners = topology?.runners ?? []
+  const visibleRunners = allRunners.slice(0, 4)
+  const hiddenRunnerCount = Math.max(0, allRunners.length - visibleRunners.length)
 
   return (
     <DomainCard
@@ -45,7 +47,7 @@ export function RunnerPulseCard({ topology, isLoading }: RunnerPulseCardProps) {
       actions={
         <div className="flex flex-wrap items-center gap-1.5">
           {(topology?.stale_count ?? 0) > 0 && (
-            <Badge variant="warning" dot data-testid="runner-stale-badge">
+            <Badge variant="warning" data-testid="runner-stale-badge">
               <AlertTriangle className="h-3 w-3" aria-hidden="true" />
               <span>{t.dashboard.runnerPulseStaleBadge.replace('{count}', String(topology?.stale_count ?? 0))}</span>
             </Badge>
@@ -150,6 +152,13 @@ export function RunnerPulseCard({ topology, isLoading }: RunnerPulseCardProps) {
                   </div>
                 )
               })}
+              {hiddenRunnerCount > 0 && (
+                <div className="flex justify-end">
+                  <Badge variant="neutral" className="font-mono text-[10px] px-1.5 py-0">
+                    +{hiddenRunnerCount}
+                  </Badge>
+                </div>
+              )}
             </div>
           )}
 
@@ -162,7 +171,7 @@ export function RunnerPulseCard({ topology, isLoading }: RunnerPulseCardProps) {
                 <button
                   type="button"
                   aria-label={t.dashboard.runnerPulseLabelBreakdownAria}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-[var(--app-primary-text)] hover:bg-[var(--app-surface-muted)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                  className="inline-flex min-h-9 sm:min-h-7 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-[var(--app-primary-text)] hover:bg-[var(--app-surface-muted)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                 >
                   <Info className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
@@ -186,7 +195,9 @@ export function RunnerPulseCard({ topology, isLoading }: RunnerPulseCardProps) {
                         >
                           <dt className="font-mono text-[var(--app-fg)] truncate">{lb.label}</dt>
                           <dd className="font-mono tabular-nums text-[var(--app-fg-muted)] shrink-0 m-0">
-                            {lb.online_runners}↑ · {lb.waiting_jobs}W / {lb.running_jobs}R
+                            {lb.online_runners}↑ · {lb.waiting_jobs}
+                            {t.dashboard.runnerPulseWaitingShort} / {lb.running_jobs}
+                            {t.dashboard.runnerPulseRunningShort}
                             {lb.max_wait_sec > 0 ? ` · ${formatDuration(lb.max_wait_sec)}` : ''}
                           </dd>
                         </div>

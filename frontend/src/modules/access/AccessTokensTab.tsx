@@ -12,12 +12,23 @@ import { TokenCreatedRevealPanel } from './TokenCreatedRevealPanel'
 
 interface AccessTokensTabProps {
   tokens: readonly APITokenView[]
+  isLoading?: boolean
+  isError?: boolean
+  onRetry?: () => void
   isAdmin: boolean
   isOperatorOrAbove: boolean
   onOpenSessions: () => void
 }
 
-export function AccessTokensTab({ tokens, isAdmin, isOperatorOrAbove, onOpenSessions }: AccessTokensTabProps) {
+export function AccessTokensTab({
+  tokens,
+  isLoading,
+  isError,
+  onRetry,
+  isAdmin,
+  isOperatorOrAbove,
+  onOpenSessions,
+}: AccessTokensTabProps) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
@@ -50,9 +61,12 @@ export function AccessTokensTab({ tokens, isAdmin, isOperatorOrAbove, onOpenSess
       <CliMcpQuickstartCard origin={origin} onOpenSessions={onOpenSessions} />
       <ServiceTokensSection
         tokens={tokens}
+        isLoading={isLoading}
+        isError={isError}
+        onRetry={onRetry}
         onCreateClick={() => setCreateTokenOpen(true)}
-        onRevokeToken={(id) => revokeTokenMut.mutate(id)}
-        onRotateToken={(id) => rotateTokenMut.mutate(id)}
+        onRevokeToken={(id) => revokeTokenMut.mutateAsync(id)}
+        onRotateToken={(id) => rotateTokenMut.mutateAsync(id)}
         isRevoking={revokeTokenMut.isPending}
         isRotating={rotateTokenMut.isPending}
       />
@@ -64,7 +78,7 @@ export function AccessTokensTab({ tokens, isAdmin, isOperatorOrAbove, onOpenSess
         isOperatorOrAbove={isOperatorOrAbove}
       />
       <Dialog open={Boolean(rotatedPlain)} onOpenChange={(open) => !open && setRotatedPlain(null)}>
-        <DialogContent className="w-[min(94vw,40rem)]" data-testid="rotated-token-dialog">
+        <DialogContent className="sm:w-[min(94vw,40rem)]" data-testid="rotated-token-dialog">
           {rotatedPlain && (
             <TokenCreatedRevealPanel
               plainToken={rotatedPlain}

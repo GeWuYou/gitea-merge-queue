@@ -14,7 +14,7 @@ import type { RepoQueueView } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatCandidateRef } from '@/lib/refs'
-import { formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
+import { cn, formatDuration, formatElapsedSince, formatRelativeTime, shortSha } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { StateStepper } from '@/modules/dashboard/StateStepper'
@@ -67,7 +67,7 @@ function StageElapsedFooter({
           <Clock className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
           <span>{t.queues.stageElapsed}:</span>
           <strong className="text-[var(--app-fg)]">{formatElapsedSince(stateEnteredAt, nowMs)}</strong>
-          {ciTimeoutMin && (
+          {Boolean(ciTimeoutMin) && (
             <span className="text-[var(--app-fg-faint)]">
               ({t.queues.timeoutLimit} {ciTimeoutMin}m)
             </span>
@@ -97,6 +97,8 @@ export interface RepoQueueCardProps {
   locale: Locale
   canOperate: boolean
   reconcilePending: boolean
+  pausePending?: boolean
+  promotePending?: boolean
   onReconcile: (full: string) => void
   onTogglePause: (full: string, paused: boolean) => void
   onPromote: (full: string, pr: number) => void
@@ -111,6 +113,8 @@ export function RepoQueueCard({
   locale,
   canOperate,
   reconcilePending,
+  pausePending = false,
+  promotePending = false,
   onReconcile,
   onTogglePause,
   onPromote,
@@ -152,13 +156,14 @@ export function RepoQueueCard({
               onClick={() => onReconcile(q.repo_full_name)}
               disabled={reconcilePending}
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className={cn('h-3.5 w-3.5', reconcilePending && 'animate-spin')} />
               <span>{t.dashboard.reconcile}</span>
             </Button>
             <Button
               size="sm"
               variant={q.paused ? 'default' : 'secondary'}
               onClick={() => onTogglePause(q.repo_full_name, q.paused)}
+              disabled={pausePending}
             >
               {q.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
               <span>{q.paused ? t.dashboard.resume : t.dashboard.pause}</span>
@@ -174,14 +179,20 @@ export function RepoQueueCard({
               <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                 <Badge variant="primary">#{q.active_head.pr_number}</Badge>
                 <LaneBadge lane={q.active_head.lane} template={t.queues.laneBadge} />
-                <a
-                  href={q.active_head.html_url || '#'}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 sm:truncate min-w-0"
-                >
-                  {q.active_head.title}
-                </a>
+                {q.active_head.html_url ? (
+                  <a
+                    href={q.active_head.html_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 sm:truncate min-w-0"
+                  >
+                    {q.active_head.title}
+                  </a>
+                ) : (
+                  <span className="text-sm font-semibold text-[var(--app-fg)] line-clamp-2 sm:truncate min-w-0">
+                    {q.active_head.title}
+                  </span>
+                )}
                 <span className="font-mono text-xs text-[var(--app-fg-faint)]">{shortSha(q.active_head.head_sha)}</span>
                 {(q.active_head.branch_update_count ?? 0) > 0 && (
                   <Badge variant="info">
@@ -241,7 +252,7 @@ export function RepoQueueCard({
                     {t.queues.trainSlotBadge.replace('{pos}', String(batch.train_position ?? 0))}
                   </Badge>
                 )}
-                <span className="font-mono text-xs text-[var(--app-fg-muted)]">
+                <span className="font-mono text-xs text-[var(--app-fg-muted)] break-all">
                   {batch.batch_branch} → {batch.base_branch}
                 </span>
                 <span className="font-mono text-xs text-[var(--app-fg-faint)]">{shortSha(batch.batch_head_sha)}</span>
@@ -328,14 +339,20 @@ export function RepoQueueCard({
                     <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                       <Badge variant={item.state === 'WAITING_DEP' ? 'warning' : 'neutral'}>#{item.pr_number}</Badge>
                       <LaneBadge lane={item.lane} template={t.queues.laneBadge} />
-                      <a
-                        href={item.html_url || '#'}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-medium text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 sm:truncate min-w-0"
-                      >
-                        {item.title}
-                      </a>
+                      {item.html_url ? (
+                        <a
+                          href={item.html_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-medium text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 sm:truncate min-w-0"
+                        >
+                          {item.title}
+                        </a>
+                      ) : (
+                        <span className="font-medium text-[var(--app-fg)] line-clamp-2 sm:truncate min-w-0">
+                          {item.title}
+                        </span>
+                      )}
                       {item.priority_label && <Badge variant="info">{item.priority_label}</Badge>}
                       {(item.depends_on?.length ?? 0) > 0 && (
                         <Badge variant="warning">
@@ -355,14 +372,20 @@ export function RepoQueueCard({
                       <QueueDiagnosticButton repo={q.repo_full_name} pr={item.pr_number} />
                       {canOperate && (
                         <div className="flex items-center gap-1.5">
-                          <Button size="sm" variant="ghost" onClick={() => onPromote(q.repo_full_name, item.pr_number)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={promotePending}
+                            onClick={() => onPromote(q.repo_full_name, item.pr_number)}
+                          >
                             <ArrowUp className="h-3.5 w-3.5" />
                             <span>{t.dashboard.promote}</span>
                           </Button>
                           <Button
                             size="iconSm"
                             variant="ghost"
-                            aria-label={t.dashboard.eject}
+                            className="h-9 w-9 sm:h-8 sm:w-8"
+                            aria-label={`${t.dashboard.eject} #${item.pr_number}`}
                             onClick={() => onEject({ full: q.repo_full_name, pr: item.pr_number })}
                           >
                             <XCircle className="h-4 w-4 text-[var(--app-danger)]" />

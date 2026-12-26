@@ -54,7 +54,14 @@ export function AuthGate({
   const cardRef = useRef<HTMLDivElement | null>(null)
   const tokenToggleRef = useRef<HTMLButtonElement | null>(null)
   const [pulseNonce, setPulseNonce] = useState(0)
-  const forgeDisplayName = forgeType === 'forgejo' ? 'Forgejo' : 'Gitea'
+  const forgeDisplayName =
+    forgeType === 'forgejo'
+      ? 'Forgejo'
+      : forgeType === 'github'
+        ? 'GitHub'
+        : forgeType === 'gitlab'
+          ? 'GitLab'
+          : 'Gitea'
   const showPasskeyButton = passkeyEnabled && passkeyAvailable && isPasskeySupported()
   const hasPrimaryAuth = showPasskeyButton || oauthForgeEnabled
   const [token, setToken] = useState('')

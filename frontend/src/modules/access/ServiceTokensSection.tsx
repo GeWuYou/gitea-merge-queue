@@ -9,37 +9,28 @@ import { ConfirmDialog, EmptyState, Popover, PopoverContent, PopoverTrigger } fr
 import { cn, formatDateOnly, formatRelativeTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
+import { getTokenStatus, type TokenHealthStatus } from './rbacCatalog'
+import { ServiceTokenMobileCard } from './ServiceTokenMobileCard'
 
-type TokenHealthStatus = 'active' | 'expiring' | 'expired' | 'revoked'
-
-const EXPIRING_SOON_MS = 14 * 24 * 60 * 60 * 1000
-
-export function getTokenStatus(
-  tok: Pick<APITokenView, 'revoked_at' | 'expires_at'>,
-  nowMs: number = Date.now(),
-): TokenHealthStatus {
-  if (tok.revoked_at) return 'revoked'
-  if (tok.expires_at) {
-    const expMs = Date.parse(tok.expires_at)
-    if (Number.isFinite(expMs)) {
-      if (expMs <= nowMs) return 'expired'
-      if (expMs - nowMs <= EXPIRING_SOON_MS) return 'expiring'
-    }
-  }
-  return 'active'
-}
+export { getTokenStatus }
 
 interface ServiceTokensSectionProps {
   tokens: readonly APITokenView[]
+  isLoading?: boolean
+  isError?: boolean
+  onRetry?: () => void
   onCreateClick: () => void
-  onRevokeToken: (id: string) => void
-  onRotateToken?: (id: string) => void
+  onRevokeToken: (id: string) => void | Promise<unknown>
+  onRotateToken?: (id: string) => void | Promise<unknown>
   isRevoking?: boolean
   isRotating?: boolean
 }
 
 export function ServiceTokensSection({
   tokens,
+  isLoading = false,
+  isError = false,
+  onRetry,
   onCreateClick,
   onRevokeToken,
   onRotateToken,
@@ -57,10 +48,22 @@ export function ServiceTokensSection({
   const visibleTokens = filter === 'active' ? activeTokens : tokens
 
   const roleLabel = (role: UserRole) =>
-    role === 'admin' ? t.access.roleAdmin : role === 'operator' ? t.access.roleOperator : t.access.roleViewer
+    role === 'admin'
+      ? t.access.roleAdmin
+      : role === 'operator'
+        ? t.access.roleOperator
+        : role === 'viewer'
+          ? t.access.roleViewer
+          : role
 
   const roleBadgeVariant = (role: UserRole): 'primary' | 'info' | 'neutral' =>
     role === 'admin' ? 'primary' : role === 'operator' ? 'info' : 'neutral'
+
+  const runAndClose = (fn: (() => void | Promise<unknown>) | undefined, close: () => void) => {
+    void Promise.resolve(fn?.())
+      .catch(() => {})
+      .finally(close)
+  }
 
   const scopeSummaryLabel = (scopes: string[]) => {
     if (scopes.length === 0) return t.access.scopeAllRole
@@ -91,7 +94,7 @@ export function ServiceTokensSection({
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 text-[11px] font-medium text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 text-[11px] font-medium text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
           >
             <span>{label}</span>
             <ChevronDown className="h-3 w-3 shrink-0" />
@@ -268,7 +271,7 @@ export function ServiceTokensSection({
         title={t.access.tabTokens}
         description={t.access.tokensSectionDesc}
         icon={KeyRound}
-        contentClassName="p-0"
+        contentClassName="p-0 sm:p-0"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {tokens.length > 0 && (
@@ -281,7 +284,7 @@ export function ServiceTokensSection({
                   aria-pressed={filter === 'active'}
                   onClick={() => setFilter('active')}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap',
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                     filter === 'active'
                       ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-2xs'
                       : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -294,7 +297,7 @@ export function ServiceTokensSection({
                   aria-pressed={filter === 'all'}
                   onClick={() => setFilter('all')}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap',
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                     filter === 'all'
                       ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-2xs'
                       : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -315,88 +318,29 @@ export function ServiceTokensSection({
           columns={columns}
           rows={visibleTokens}
           rowKey={(tok) => tok.id}
+          loading={isLoading && tokens.length === 0}
+          error={isError ? t.status.loadFailed : undefined}
+          onRetry={onRetry}
           mobileCardsTestId="access-tokens-mobile-cards"
           responsiveBreakpoint="lg"
           empty={emptyState}
-          renderMobileCard={(tok) => {
-            const status = getTokenStatus(tok)
-            const revoked = status === 'revoked'
-            return (
-              <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3 min-w-0">
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={cn('inline-block h-2 w-2 rounded-full shrink-0', statusDotClass(status))}
-                      aria-hidden="true"
-                    />
-                    <span
-                      className={cn(
-                        'text-sm font-semibold break-words',
-                        revoked ? 'line-through text-[var(--app-fg-muted)]' : 'text-[var(--app-fg)]',
-                      )}
-                    >
-                      {tok.name}
-                    </span>
-                    {renderStatusBadge(status)}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="neutral" className="font-mono text-[11px]">
-                      {tok.token_prefix}…
-                    </Badge>
-                    <Badge variant={roleBadgeVariant(tok.role)}>{roleLabel(tok.role)}</Badge>
-                    {renderScopePopover(tok)}
-                    {(tok.allowed_repos ?? []).map((pat) => (
-                      <Badge key={pat} variant="info" className="font-mono text-[10px]">
-                        {pat}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--app-fg-muted)]">
-                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <span className="font-mono text-[var(--app-fg)]">{tok.username}</span>
-                    <span>·</span>
-                    <span className="tabular-nums">
-                      {tok.last_used_at ? formatRelativeTime(tok.last_used_at, locale) : t.access.tokenNeverUsed}
-                    </span>
-                  </div>
-                  <span className={cn('tabular-nums', expiryTextClass(status))}>
-                    {tok.expires_at ? formatDateOnly(tok.expires_at, locale) : t.access.tokenExpiresNever}
-                  </span>
-                </div>
-
-                {!revoked && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {onRotateToken && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="flex-1"
-                        onClick={() => setPendingRotate(tok)}
-                        disabled={isRotating || isRevoking}
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        <span>{t.access.tokenRotate}</span>
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="danger"
-                      className="flex-1"
-                      onClick={() => setPendingRevoke(tok)}
-                      disabled={isRevoking || isRotating}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>{t.access.tokenRevoke}</span>
-                    </Button>
-                  </div>
-                )}
-              </article>
-            )
-          }}
+          renderMobileCard={(tok) => (
+            <ServiceTokenMobileCard
+              token={tok}
+              locale={locale}
+              statusDotClass={statusDotClass}
+              renderStatusBadge={renderStatusBadge}
+              roleBadgeVariant={roleBadgeVariant}
+              roleLabel={roleLabel}
+              renderScopePopover={renderScopePopover}
+              expiryTextClass={expiryTextClass}
+              canRotate={Boolean(onRotateToken)}
+              isRotating={isRotating}
+              isRevoking={isRevoking}
+              onRotate={setPendingRotate}
+              onRevoke={setPendingRevoke}
+            />
+          )}
         />
       </DomainCard>
 
@@ -415,10 +359,9 @@ export function ServiceTokensSection({
         }
         confirmLabel={t.access.tokenRevoke}
         cancelLabel={t.status.cancel}
-        onConfirm={() => {
-          if (pendingRevoke) onRevokeToken(pendingRevoke.id)
-          setPendingRevoke(null)
-        }}
+        onConfirm={() =>
+          runAndClose(pendingRevoke ? () => onRevokeToken(pendingRevoke.id) : undefined, () => setPendingRevoke(null))
+        }
       />
 
       <ConfirmDialog
@@ -435,10 +378,11 @@ export function ServiceTokensSection({
         }
         confirmLabel={t.access.tokenRotate}
         cancelLabel={t.status.cancel}
-        onConfirm={() => {
-          if (pendingRotate && onRotateToken) onRotateToken(pendingRotate.id)
-          setPendingRotate(null)
-        }}
+        onConfirm={() =>
+          runAndClose(pendingRotate && onRotateToken ? () => onRotateToken(pendingRotate.id) : undefined, () =>
+            setPendingRotate(null),
+          )
+        }
       />
     </>
   )

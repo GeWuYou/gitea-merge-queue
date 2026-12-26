@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { EmptyState, Skeleton } from '@/components/ui/controls'
 import { StateStepper } from './StateStepper'
-import { formatElapsedSince, formatNumber, shortSha } from '@/lib/utils'
+import { cn, formatElapsedSince, formatNumber, shortSha } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
@@ -127,7 +127,7 @@ export function LiveQueuePreviewCard({
                     onClick={() => onReconcile(q.repo_full_name)}
                     disabled={reconciling}
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
+                    <RefreshCw className={cn('h-3.5 w-3.5', reconciling && 'animate-spin')} />
                     <span>{t.dashboard.reconcile}</span>
                   </Button>
                 )}
@@ -189,14 +189,20 @@ export function LiveQueuePreviewCard({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-start sm:items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
                       <Badge variant="primary">#{q.active_head.pr_number}</Badge>
-                      <a
-                        href={q.active_head.html_url || '#'}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 sm:truncate min-w-0"
-                      >
-                        {q.active_head.title}
-                      </a>
+                      {q.active_head.html_url ? (
+                        <a
+                          href={q.active_head.html_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 sm:truncate min-w-0"
+                        >
+                          {q.active_head.title}
+                        </a>
+                      ) : (
+                        <span className="text-sm font-semibold text-[var(--app-fg)] line-clamp-2 sm:truncate min-w-0">
+                          {q.active_head.title}
+                        </span>
+                      )}
                       <span className="font-mono text-xs text-[var(--app-fg-faint)] shrink-0">
                         {shortSha(q.active_head.head_sha)}
                       </span>
@@ -300,7 +306,7 @@ export function LiveQueuePreviewCard({
                     disabled={reconciling}
                     className="shrink-0"
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
+                    <RefreshCw className={cn('h-3.5 w-3.5', reconciling && 'animate-spin')} />
                     <span className="hidden sm:inline">{t.dashboard.reconcile}</span>
                   </Button>
                 )}

@@ -193,7 +193,8 @@ export function RepoOverrideRow({
           <Button
             size="iconSm"
             variant="danger"
-            aria-label={t.policies.delete}
+            className="h-9 w-9 sm:h-8 sm:w-8"
+            aria-label={`${t.policies.delete} ${ov.repo_full_name}`}
             onClick={() => onDelete({ owner, repo })}
           >
             <Trash2 className="h-3.5 w-3.5" />

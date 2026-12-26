@@ -1,5 +1,18 @@
 import type { UserRole } from '@/api/client'
-import { PRESET_SCOPE_LISTS, type CapabilityKey } from './rbacCatalog'
+import { ALL_CAPABILITIES, PRESET_SCOPE_LISTS, ROLE_CAPABILITIES, ROLE_RANK, type CapabilityKey } from './rbacCatalog'
+
+export function getRoleRank(role: string): number {
+  return ROLE_RANK[role as UserRole] ?? 0
+}
+
+export function getAvailableCapsForRole(
+  role: string,
+  authRequired: boolean,
+  can: (cap: CapabilityKey) => boolean,
+): CapabilityKey[] {
+  const base = role in ROLE_CAPABILITIES ? ROLE_CAPABILITIES[role as UserRole] : ALL_CAPABILITIES
+  return base.filter((cap) => !authRequired || can(cap))
+}
 
 export type CliConsentPreset = 'analyst' | 'operator' | 'tuner' | 'custom'
 

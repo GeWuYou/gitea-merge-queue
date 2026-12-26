@@ -205,7 +205,7 @@ export function AppDataTable<T>({
         </>
       )}
 
-      {pagination && (
+      {pagination && !loading && !error && (
         <AppPagination
           page={effectivePage}
           pageSize={pagination.pageSize}

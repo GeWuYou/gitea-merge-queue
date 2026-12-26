@@ -15,13 +15,15 @@ import { formatDateTime } from '@/lib/utils'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import {
+  getAvailableCapsForRole,
+  getRoleRank,
   isSafeLoopbackCallbackURL,
   isSafeOAuthCallbackURL,
   PRESET_DEFINITIONS,
   TTL_DAY_OPTIONS,
   type CliConsentPreset,
 } from './cliAuthorizeHelpers'
-import { ROLE_CAPABILITIES, ROLE_RANK, type CapabilityKey } from './rbacCatalog'
+import { ROLE_RANK, type CapabilityKey } from './rbacCatalog'
 import {
   CliAuthorizeMissingView,
   CliAuthorizeNotFoundView,
@@ -44,7 +46,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
 
   const { authRequired, user: currentUser, can, isAdmin } = useAuthCapabilities()
   const maxRole: UserRole = !authRequired || isAdmin ? 'admin' : (currentUser?.role ?? 'viewer')
-  const maxRank = ROLE_RANK[maxRole]
+  const maxRank = getRoleRank(maxRole)
 
   const [preset, setPreset] = useState<CliConsentPreset>('analyst')
   const [role, setRole] = useState<UserRole>('viewer')
@@ -65,13 +67,14 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
     const opts: { value: UserRole; label: string }[] = [{ value: 'viewer', label: t.access.roleViewer }]
     if (maxRank >= ROLE_RANK.operator) opts.push({ value: 'operator', label: t.access.roleOperator })
     if (maxRank >= ROLE_RANK.admin) opts.push({ value: 'admin', label: t.access.roleAdmin })
+    if (!(maxRole in ROLE_RANK)) opts.unshift({ value: maxRole, label: maxRole })
     return opts
-  }, [maxRank, t.access.roleAdmin, t.access.roleOperator, t.access.roleViewer])
+  }, [maxRank, maxRole, t.access.roleAdmin, t.access.roleOperator, t.access.roleViewer])
 
-  const effectiveRole: UserRole = ROLE_RANK[role] <= maxRank ? role : maxRole
+  const effectiveRole: UserRole = role === maxRole || getRoleRank(role) <= maxRank ? role : maxRole
 
   const availableCapsForRole = useMemo(
-    () => ROLE_CAPABILITIES[effectiveRole].filter((cap) => !authRequired || can(cap)),
+    () => getAvailableCapsForRole(effectiveRole, authRequired, can),
     [authRequired, can, effectiveRole],
   )
 
@@ -82,10 +85,10 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
 
   function applyPreset(next: Exclude<CliConsentPreset, 'custom'>) {
     const def = PRESET_DEFINITIONS[next]
-    const clampedRole: UserRole = ROLE_RANK[def.role] <= maxRank ? def.role : maxRole
-    const allowedSet = new Set(ROLE_CAPABILITIES[clampedRole].filter((cap) => !authRequired || can(cap)))
+    const clampedRole: UserRole = getRoleRank(def.role) <= maxRank ? def.role : maxRole
+    const allowedSet = new Set(getAvailableCapsForRole(clampedRole, authRequired, can))
     const nextScopes = def.scopes.filter((cap) => allowedSet.has(cap))
-    setPreset(ROLE_RANK[def.role] <= maxRank ? next : 'custom')
+    setPreset(getRoleRank(def.role) <= maxRank ? next : 'custom')
     setRole(clampedRole)
     setSelectedScopes(nextScopes.length > 0 ? nextScopes : Array.from(allowedSet))
   }
@@ -102,8 +105,8 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
       initialPreset = 'operator'
     }
     const def = PRESET_DEFINITIONS[initialPreset]
-    const clampedRole: UserRole = ROLE_RANK[def.role] <= maxRank ? def.role : maxRole
-    const allowedSet = new Set(ROLE_CAPABILITIES[clampedRole].filter((cap) => !authRequired || can(cap)))
+    const clampedRole: UserRole = getRoleRank(def.role) <= maxRank ? def.role : maxRole
+    const allowedSet = new Set(getAvailableCapsForRole(clampedRole, authRequired, can))
     const nextScopes = def.scopes.filter((cap) => allowedSet.has(cap))
     setPreset(initialPreset)
     setRole(clampedRole)
@@ -112,8 +115,8 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
 
   function handleRoleChange(nextRoleStr: string) {
     const nextRole = nextRoleStr as UserRole
-    if (ROLE_RANK[nextRole] > maxRank) return
-    const allowedSet = new Set(ROLE_CAPABILITIES[nextRole].filter((cap) => !authRequired || can(cap)))
+    if (nextRole !== maxRole && getRoleRank(nextRole) > maxRank) return
+    const allowedSet = new Set(getAvailableCapsForRole(nextRole, authRequired, can))
     const filtered = selectedScopes.filter((cap) => allowedSet.has(cap))
     setRole(nextRole)
     setPreset('custom')
@@ -161,8 +164,9 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
       setResolution({ kind: 'device_ok' })
     },
     onError: (err: Error) => {
-      setActionError(err.message)
-      showToast('error', resolveApiErrorMessage(err, t.apiErrors))
+      const msg = resolveApiErrorMessage(err, t.apiErrors)
+      setActionError(msg)
+      showToast('error', msg)
     },
   })
 
@@ -179,8 +183,9 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
       setResolution({ kind: 'denied' })
     },
     onError: (err: Error) => {
-      setActionError(err.message)
-      showToast('error', resolveApiErrorMessage(err, t.apiErrors))
+      const msg = resolveApiErrorMessage(err, t.apiErrors)
+      setActionError(msg)
+      showToast('error', msg)
     },
   })
 
@@ -306,6 +311,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
               <Button
                 type="button"
                 size="sm"
+                aria-pressed={preset === 'analyst'}
                 variant={preset === 'analyst' ? 'default' : 'outline'}
                 onClick={() => applyPreset('analyst')}
               >
@@ -315,6 +321,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
                 <Button
                   type="button"
                   size="sm"
+                  aria-pressed={preset === 'operator'}
                   variant={preset === 'operator' ? 'default' : 'outline'}
                   onClick={() => applyPreset('operator')}
                 >
@@ -325,6 +332,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
                 <Button
                   type="button"
                   size="sm"
+                  aria-pressed={preset === 'tuner'}
                   variant={preset === 'tuner' ? 'default' : 'outline'}
                   onClick={() => applyPreset('tuner')}
                 >
@@ -334,6 +342,7 @@ export function CliAuthorizePage({ onLoopbackRedirect }: CliAuthorizePageProps) 
               <Button
                 type="button"
                 size="sm"
+                aria-pressed={preset === 'custom'}
                 variant={preset === 'custom' ? 'default' : 'outline'}
                 onClick={() => setPreset('custom')}
               >

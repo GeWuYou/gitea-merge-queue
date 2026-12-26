@@ -41,7 +41,7 @@ export function SettingsDiagnosticsSection({
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label={t.settings.copyValue}
+                aria-label={`${t.settings.copyValue}: ${t.settings.diagnostics.webhookUrl}`}
                 onClick={() => onCopy('webhook', data.webhook_url)}
               >
                 {copiedKey === 'webhook' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -61,7 +61,7 @@ export function SettingsDiagnosticsSection({
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label={t.settings.copyValue}
+                aria-label={`${t.settings.copyValue}: ${t.settings.diagnostics.oauthCallbackUrl}`}
                 onClick={() => onCopy('oauth', data.oauth_callback_url)}
               >
                 {copiedKey === 'oauth' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}

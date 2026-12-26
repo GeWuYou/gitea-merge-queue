@@ -85,15 +85,15 @@ export function FlakyJobsCard({ timeWindow, selectedRepo, refetchInterval }: Fla
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <code className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-[11px] text-[var(--app-fg)] max-w-[160px] truncate">
+                <div className="flex items-center gap-1.5 shrink-0 min-w-0">
+                  <code className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-[11px] text-[var(--app-fg)] min-w-0 flex-1 sm:flex-none sm:max-w-[160px] truncate">
                     {job.suggested_glob}
                   </code>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 px-2 text-xs shrink-0"
+                    className="h-9 sm:h-7 px-2 text-xs shrink-0"
                     aria-label={t.dashboard.flakyCopyGlobAria.replace('{glob}', job.suggested_glob)}
                     onClick={() => void handleCopy(copyKey, job.suggested_glob)}
                   >

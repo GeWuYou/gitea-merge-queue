@@ -58,7 +58,12 @@ export function QueuesPage() {
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   const queuesPollMs = useAdaptiveRefetchInterval(5000)
-  const { data: queuesData, isLoading: loadingQueues } = useQuery({
+  const {
+    data: queuesData,
+    isLoading: loadingQueues,
+    isError: queuesError,
+    refetch: refetchQueues,
+  } = useQuery({
     queryKey: ['queues'],
     queryFn: api.listQueues,
     refetchInterval: queuesPollMs,
@@ -228,6 +233,7 @@ export function QueuesPage() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t.queues.searchRepo}
+                aria-label={t.queues.searchRepo}
                 className="pl-9"
               />
             </div>
@@ -245,7 +251,7 @@ export function QueuesPage() {
                     onClick={() => handleStatusFilterChange(tab.id)}
                     aria-pressed={active}
                     className={cn(
-                      'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap text-center tabular-nums',
+                      'rounded-lg px-2.5 sm:px-3 min-h-9 sm:min-h-8 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                       active
                         ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] shadow-2xs'
                         : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -259,10 +265,42 @@ export function QueuesPage() {
           </div>
 
           <DomainCard title={t.dashboard.repoQueues} description={t.dashboard.repoQueuesDesc} icon={GitPullRequest}>
-            {loadingQueues ? (
+            {queuesError && !queuesData ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
+              >
+                <span>{t.status.loadFailed}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs bg-[var(--app-surface)]"
+                  onClick={() => void refetchQueues()}
+                >
+                  {t.status.retry}
+                </Button>
+              </div>
+            ) : loadingQueues ? (
               <div className="space-y-3">
                 <Skeleton className="h-28 w-full" />
               </div>
+            ) : queues.length > 0 && filteredQueues.length === 0 ? (
+              <EmptyState
+                icon={GitPullRequest}
+                title={t.queues.filterNoMatch}
+                action={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setQuery('')
+                      handleStatusFilterChange('all')
+                    }}
+                  >
+                    <span>{t.queues.clearFilters}</span>
+                  </Button>
+                }
+              />
             ) : filteredQueues.length === 0 ? (
               <EmptyState
                 icon={GitPullRequest}
@@ -287,6 +325,8 @@ export function QueuesPage() {
                     locale={locale}
                     canOperate={canOperate}
                     reconcilePending={reconcileMut.isPending}
+                    pausePending={pauseToggleMut.isPending}
+                    promotePending={promoteMut.isPending}
                     onReconcile={(full) => reconcileMut.mutate(full)}
                     onTogglePause={(full, paused) => pauseToggleMut.mutate({ full, paused })}
                     onPromote={(full, pr) => promoteMut.mutate({ full, pr })}

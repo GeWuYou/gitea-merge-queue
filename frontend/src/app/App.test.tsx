@@ -227,12 +227,22 @@ function createFetchMock() {
 }
 
 describe('StateStepper', () => {
-  it('renders all 4 pipeline stages', () => {
-    render(<StateStepper state="WAITING_CI" />)
+  it('renders all 4 pipeline stages localized in en and zh-CN', () => {
+    useUIStore.getState().setLocale('en')
+    const { rerender } = render(<StateStepper state="WAITING_CI" />)
     expect(screen.getByText('Check')).toBeInTheDocument()
     expect(screen.getByText('Update')).toBeInTheDocument()
     expect(screen.getByText('CI')).toBeInTheDocument()
     expect(screen.getByText('Merge')).toBeInTheDocument()
+    expect(screen.getByLabelText('Pipeline state: CI')).toBeInTheDocument()
+
+    useUIStore.getState().setLocale('zh-CN')
+    rerender(<StateStepper state="WAITING_CI" />)
+    expect(screen.getByText('校验')).toBeInTheDocument()
+    expect(screen.getByText('同步')).toBeInTheDocument()
+    expect(screen.getByText('合入')).toBeInTheDocument()
+    expect(screen.getByLabelText('流水线阶段：CI')).toBeInTheDocument()
+    useUIStore.getState().setLocale('en')
   })
 })
 

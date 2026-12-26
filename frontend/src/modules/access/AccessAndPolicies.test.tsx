@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { api } from '@/api/client'
 import { AccessControlPage } from './AccessControlPage'
@@ -125,8 +125,8 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
 
     const mobileCards = await screen.findByTestId('access-users-mobile-cards')
     expect(mobileCards).toBeInTheDocument()
-    expect(await screen.findByRole('combobox', { name: 'Role: admin' })).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'Status: admin' })).toBeInTheDocument()
+    expect(await within(mobileCards).findByRole('combobox', { name: 'Role: admin' })).toBeInTheDocument()
+    expect(within(mobileCards).getByRole('switch', { name: 'Status: admin' })).toBeInTheDocument()
 
     // Switch to tokens tab -> URL updates to ?tab=tokens and Active filter hides revoked tokens by default
     const tokensTab = screen.getByRole('tab', { name: /Service API Tokens/i })
@@ -263,9 +263,13 @@ describe('AccessControlPage & PoliciesPage URL tabs and horizontal UX', () => {
     expect(webRow).toHaveTextContent('Web')
     expect(webRow).toHaveTextContent('Current')
 
-    // Individual session revocation works on CLI session
+    // Individual session revocation opens ConfirmDialog before revoking CLI session
     const revokeButtons = screen.getAllByRole('button', { name: 'Revoke' })
     fireEvent.click(revokeButtons[0])
+    expect(revokeSpy).not.toHaveBeenCalled()
+    expect(await screen.findByText('Revoke this session?')).toBeInTheDocument()
+    const confirmRevokeButtons = screen.getAllByRole('button', { name: 'Revoke' })
+    fireEvent.click(confirmRevokeButtons[confirmRevokeButtons.length - 1])
     await waitFor(() => {
       expect(revokeSpy).toHaveBeenCalledWith('fam-cli-1')
     })

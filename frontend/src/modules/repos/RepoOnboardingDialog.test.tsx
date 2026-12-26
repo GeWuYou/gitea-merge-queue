@@ -119,7 +119,7 @@ describe('repository setup check', () => {
       'href',
       '/events?repo=example%2Fsample&pr=17&kind=dry_run_merge_ready',
     )
-    expect(screen.getByRole('link', { name: 'Open policies' })).toHaveAttribute('href', '/policies')
+    expect(screen.getByRole('link', { name: 'Open policies' })).toHaveAttribute('href', '/policies?tab=repos')
     expect(check).toHaveBeenCalledWith({ repo: fullName, window: '24h' })
     expect(events).toHaveBeenCalledWith({ repo: fullName, kind: 'dry_run_merge_ready', limit: 1 })
     expect(savePolicy).not.toHaveBeenCalled()

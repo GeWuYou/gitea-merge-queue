@@ -42,7 +42,7 @@ describe('AppListFilterToolbar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Managed (2)' }))
     expect(onQuick).toHaveBeenCalledWith('managed')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset filters: Pool' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Pool' }))
     expect(onRemovePool).toHaveBeenCalledTimes(1)
 
     expect(screen.getByText('2 / 3')).toBeInTheDocument()

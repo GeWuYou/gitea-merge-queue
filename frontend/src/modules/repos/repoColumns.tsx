@@ -47,17 +47,20 @@ export function createRepoColumns({
       label: t.repos.repo,
       pinned: true,
       cellClassName: 'whitespace-nowrap',
-      render: (r) => (
-        <a
-          href={r.html_url || '#'}
-          target="_blank"
-          rel="noreferrer"
-          className="font-mono font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 whitespace-nowrap"
-        >
-          <span>{r.full_name}</span>
-          <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
-        </a>
-      ),
+      render: (r) =>
+        r.html_url ? (
+          <a
+            href={r.html_url}
+            target="_blank"
+            rel="noreferrer"
+            className="font-mono font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span>{r.full_name}</span>
+            <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+          </a>
+        ) : (
+          <span className="font-mono font-semibold text-[var(--app-fg)] whitespace-nowrap">{r.full_name}</span>
+        ),
     },
     {
       key: 'enrollment',

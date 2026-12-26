@@ -116,7 +116,7 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(94vw,42rem)]">
+      <DialogContent scrollable={false} className="sm:w-[min(94vw,42rem)] p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>{t.repos.linkDialogTitle}</DialogTitle>
           <DialogDescription>{t.repos.linkDialogDesc}</DialogDescription>
@@ -135,11 +135,12 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
               value={availSearch}
               onChange={(e) => setAvailSearch(e.target.value)}
               placeholder={t.repos.linkSearchPlaceholder}
+              aria-label={t.repos.linkSearchPlaceholder}
               className="pl-9"
             />
           </div>
 
-          <AppScrollArea className="max-h-52 rounded-xl border border-[var(--app-border)]">
+          <AppScrollArea className="rounded-xl border border-[var(--app-border)]" viewportClassName="max-h-52">
             <div className="divide-y divide-[var(--app-border)]">
               {availLoading ? (
                 <div className="p-3 space-y-2">
@@ -155,9 +156,10 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
                     <button
                       key={r.full_name}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => selectAvailableRepo(r)}
                       className={cn(
-                        'w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors',
+                        'w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--app-ring)]',
                         active ? 'bg-[var(--app-primary-soft)]' : 'hover:bg-[var(--app-surface-hover)]',
                       )}
                     >
@@ -184,8 +186,9 @@ export function LinkRepoDialog({ open, onOpenChange, onLinked }: LinkRepoDialogP
           </AppScrollArea>
 
           <div className="space-y-1.5">
-            <Label>{t.repos.linkManualLabel}</Label>
+            <Label htmlFor="link-repo-manual">{t.repos.linkManualLabel}</Label>
             <Input
+              id="link-repo-manual"
               value={selectedRepo}
               onChange={(e) => setSelectedRepo(e.target.value)}
               placeholder={t.repos.linkManualPlaceholder}

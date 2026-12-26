@@ -164,7 +164,7 @@ export function AuditLogPage() {
             onSearchChange={(val) => updateParams({ repo: val, page: null })}
             searchPlaceholder={t.events.filterRepo}
             filters={
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2.5 w-full lg:w-auto min-w-0">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto min-w-0">
                 <AppSelect
                   layout="compact"
                   value={kindFilter}
@@ -207,11 +207,9 @@ export function AuditLogPage() {
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center flex-wrap gap-1.5">
                       <Badge variant={meta.tone}>{meta.label}</Badge>
-                      {ev.actor && (
-                        <Badge variant="neutral" className="font-mono text-[10px]">
-                          @{ev.actor}
-                        </Badge>
-                      )}
+                      <Badge variant="neutral" className="font-mono text-[10px]">
+                        {ev.actor ? `@${ev.actor}` : t.status.bot}
+                      </Badge>
                     </div>
                     <time
                       dateTime={ev.created_at}

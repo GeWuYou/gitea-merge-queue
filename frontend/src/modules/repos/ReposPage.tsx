@@ -252,9 +252,9 @@ export function ReposPage() {
           <time dateTime={new Date(dataUpdatedAt).toISOString()}>{formatDateTime(dataUpdatedAt, locale)}</time>
         </p>
       )}
-      {isError && (
+      {isError && data && (
         <p className="text-sm text-[var(--app-warning)]" role="alert">
-          {data ? t.repos.snapshotRefreshFailed : t.repos.snapshotLoadFailed}
+          {t.repos.snapshotRefreshFailed}
         </p>
       )}
 
@@ -320,44 +320,44 @@ export function ReposPage() {
           />
         }
       >
-        {isError && !data ? null : (
-          <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
-            <AppDataTable
-              columns={columns}
-              columnSettings={columnSettings}
-              rows={filtered}
-              rowKey={(r) => r.full_name}
-              loading={isLoading}
-              empty={<EmptyState icon={FolderGit2} title={t.repos.empty} />}
-              mobileCardsTestId="repos-mobile-cards"
-              renderMobileCard={(r) => (
-                <RepoMobileCard
-                  repo={r}
-                  locale={locale}
-                  canWriteRepos={canWriteRepos}
-                  canLinkRepos={canLinkRepos}
-                  syncPending={syncMut.isPending}
-                  enableBatchPending={enableBatchMut.isPending}
-                  onOpenOnboarding={openOnboarding}
-                  onNavigateEvents={(fullName) => navigate(`/events?repo=${encodeURIComponent(fullName)}`)}
-                  onSyncLabels={(fullName) => syncMut.mutate(fullName)}
-                  onEnableBatch={(fullName) => enableBatchMut.mutate(fullName)}
-                  onUnlink={setUnlinkTarget}
-                />
-              )}
-              pagination={{
-                mode: 'client',
-                page,
-                pageSize,
-                onPageChange: setPage,
-                onPageSizeChange: (nextSize) => {
-                  setPageSize(nextSize)
-                  setPage(1)
-                },
-              }}
-            />
-          </div>
-        )}
+        <div className={cn('transition-opacity duration-[var(--app-motion-ui)]', isPlaceholderData && 'opacity-60')}>
+          <AppDataTable
+            columns={columns}
+            columnSettings={columnSettings}
+            rows={filtered}
+            rowKey={(r) => r.full_name}
+            loading={isLoading}
+            error={isError && !data ? t.repos.snapshotLoadFailed : undefined}
+            onRetry={() => void refetch()}
+            empty={<EmptyState icon={FolderGit2} title={t.repos.empty} />}
+            mobileCardsTestId="repos-mobile-cards"
+            renderMobileCard={(r) => (
+              <RepoMobileCard
+                repo={r}
+                locale={locale}
+                canWriteRepos={canWriteRepos}
+                canLinkRepos={canLinkRepos}
+                syncPending={syncMut.isPending}
+                enableBatchPending={enableBatchMut.isPending}
+                onOpenOnboarding={openOnboarding}
+                onNavigateEvents={(fullName) => navigate(`/events?repo=${encodeURIComponent(fullName)}`)}
+                onSyncLabels={(fullName) => syncMut.mutate(fullName)}
+                onEnableBatch={(fullName) => enableBatchMut.mutate(fullName)}
+                onUnlink={setUnlinkTarget}
+              />
+            )}
+            pagination={{
+              mode: 'client',
+              page,
+              pageSize,
+              onPageChange: setPage,
+              onPageSizeChange: (nextSize) => {
+                setPageSize(nextSize)
+                setPage(1)
+              },
+            }}
+          />
+        </div>
       </AppListPanel>
 
       {canLinkRepos && (

@@ -20,7 +20,7 @@ type AccessTab = 'users' | 'sessions' | 'passkeys' | 'tokens'
 export function AccessControlPage() {
   const { locale } = useUIStore()
   const t = getMessages(locale)
-  const { isAdmin, user: currentUser } = useAuthCapabilities()
+  const { isAdmin, can } = useAuthCapabilities()
   const [searchParams, setSearchParams] = useSearchParams()
   const [matrixOpen, setMatrixOpen] = useState(false)
 
@@ -45,20 +45,40 @@ export function AccessControlPage() {
     )
   }
 
-  const { data: usersData, isLoading: usersLoading } = useQuery({
+  const {
+    data: usersData,
+    isLoading: usersLoading,
+    isError: usersError,
+    refetch: refetchUsers,
+  } = useQuery({
     queryKey: ['access-users'],
     queryFn: api.listUsers,
     enabled: isAdmin,
   })
-  const { data: sessionsData } = useQuery({
+  const {
+    data: sessionsData,
+    isLoading: sessionsLoading,
+    isError: sessionsError,
+    refetch: refetchSessions,
+  } = useQuery({
     queryKey: ['access-sessions'],
     queryFn: api.listAuthSessions,
   })
-  const { data: tokensData } = useQuery({
+  const {
+    data: tokensData,
+    isLoading: tokensLoading,
+    isError: tokensError,
+    refetch: refetchTokens,
+  } = useQuery({
     queryKey: ['access-tokens'],
     queryFn: api.listAPITokens,
   })
-  const { data: passkeysData } = useQuery({
+  const {
+    data: passkeysData,
+    isLoading: passkeysLoading,
+    isError: passkeysError,
+    refetch: refetchPasskeys,
+  } = useQuery({
     queryKey: ['access-passkeys'],
     queryFn: api.listPasskeys,
   })
@@ -67,10 +87,16 @@ export function AccessControlPage() {
   const sessions = sessionsData?.sessions ?? []
   const passkeys = passkeysData?.passkeys ?? []
   const tokens = tokensData?.tokens ?? []
-  const isOperatorOrAbove = currentUser?.role === 'operator' || isAdmin
+  const isOperatorOrAbove = isAdmin || can('queues.operate') || can('repos.write')
 
   const roleLabel = (role: UserRole) =>
-    role === 'admin' ? t.access.roleAdmin : role === 'operator' ? t.access.roleOperator : t.access.roleViewer
+    role === 'admin'
+      ? t.access.roleAdmin
+      : role === 'operator'
+        ? t.access.roleOperator
+        : role === 'viewer'
+          ? t.access.roleViewer
+          : role
 
   return (
     <div className="min-w-0 space-y-4 sm:space-y-6">
@@ -92,7 +118,7 @@ export function AccessControlPage() {
       />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4 sm:space-y-5">
-        <TabsList className={cn('grid sm:inline-flex', isAdmin ? 'grid-cols-2' : 'grid-cols-3')}>
+        <TabsList className={cn('grid grid-cols-2 sm:inline-flex')}>
           {isAdmin && (
             <TabsTrigger value="users">
               <Users className="h-4 w-4" />
@@ -115,21 +141,40 @@ export function AccessControlPage() {
 
         {isAdmin && (
           <TabsContent value="users">
-            <AccessUsersTab users={users} isLoading={usersLoading} />
+            <AccessUsersTab
+              users={users}
+              isLoading={usersLoading}
+              isError={usersError && !usersData}
+              onRetry={() => void refetchUsers()}
+            />
           </TabsContent>
         )}
 
         <TabsContent value="sessions">
-          <AccessSessionsTab sessions={sessions} roleLabel={roleLabel} />
+          <AccessSessionsTab
+            sessions={sessions}
+            isLoading={sessionsLoading && !sessionsData}
+            isError={sessionsError && !sessionsData}
+            onRetry={() => void refetchSessions()}
+            roleLabel={roleLabel}
+          />
         </TabsContent>
 
         <TabsContent value="passkeys">
-          <AccessPasskeysTab passkeys={passkeys} />
+          <AccessPasskeysTab
+            passkeys={passkeys}
+            isLoading={passkeysLoading && !passkeysData}
+            isError={passkeysError && !passkeysData}
+            onRetry={() => void refetchPasskeys()}
+          />
         </TabsContent>
 
         <TabsContent value="tokens" className="space-y-5">
           <AccessTokensTab
             tokens={tokens}
+            isLoading={tokensLoading && !tokensData}
+            isError={tokensError && !tokensData}
+            onRetry={() => void refetchTokens()}
             isAdmin={isAdmin}
             isOperatorOrAbove={isOperatorOrAbove}
             onOpenSessions={() => handleTabChange('sessions')}

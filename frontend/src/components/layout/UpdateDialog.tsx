@@ -171,7 +171,7 @@ export function UpdateDialog() {
 
   return (
     <Dialog open={updateModalOpen} onOpenChange={setUpdateModalOpen}>
-      <DialogContent className="w-[min(94vw,40rem)]">
+      <DialogContent className="sm:w-[min(94vw,40rem)]">
         <DialogHeader>
           <div className="flex items-center gap-2.5">
             <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]">

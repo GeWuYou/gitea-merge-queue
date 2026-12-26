@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, AlertTriangle, Bell, RefreshCw, RotateCcw, Save, Shield, ShieldAlert, Wrench } from 'lucide-react'
+import { Activity, AlertTriangle, Bell, RefreshCw, Shield, ShieldAlert, Wrench } from 'lucide-react'
 import {
   api,
   ApiError,
@@ -59,7 +59,7 @@ export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeSection = parseSection(searchParams.get('section'))
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['system-settings'],
     queryFn: api.getSystemSettings,
     enabled: authResolved && isAdmin,
@@ -235,29 +235,6 @@ export function SettingsPage() {
                   {t.settings.unsavedBadge}
                 </Badge>
               )}
-              {!isDirty && (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={!isDirty || saveMut.isPending}
-                    onClick={handleReset}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>{t.settings.reset}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={!isDirty || saveMut.isPending}
-                    onClick={() => saveMut.mutate()}
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>{saveMut.isPending ? t.settings.saving : t.settings.save}</span>
-                  </Button>
-                </>
-              )}
             </>
           )
         }
@@ -313,7 +290,23 @@ export function SettingsPage() {
         </div>
       )}
 
-      {isLoading || !data || !form ? (
+      {isError && !data ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
+        >
+          <span>{t.status.loadFailed}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs bg-[var(--app-surface)]"
+            onClick={() => void refetch()}
+          >
+            {t.status.retry}
+          </Button>
+        </div>
+      ) : isLoading || !data || !form ? (
         <div className="py-12 text-center text-sm text-[var(--app-fg-muted)]">{t.settings.loading}</div>
       ) : (
         <>
@@ -326,9 +319,9 @@ export function SettingsPage() {
                 orientation="horizontal"
                 hideScrollbar
                 className="w-full lg:overflow-visible"
-                viewportClassName="lg:overflow-visible"
+                viewportClassName="lg:overflow-visible lg:[&>div]:!block"
               >
-                <div className="flex flex-nowrap lg:flex-col gap-1.5 lg:gap-1 pr-6 lg:pr-0">
+                <div className="flex flex-nowrap lg:flex-col gap-1.5 lg:gap-1">
                   {navItems.map((item) => {
                     const Icon = item.icon
                     const active = activeSection === item.id
@@ -340,7 +333,7 @@ export function SettingsPage() {
                         aria-current={active ? 'page' : undefined}
                         onClick={() => handleSectionChange(item.id)}
                         className={cn(
-                          'flex items-center gap-2 lg:gap-2.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left shrink-0 whitespace-nowrap lg:shrink lg:min-w-0 lg:w-full',
+                          'flex items-center gap-2 lg:gap-2.5 min-h-11 sm:min-h-9 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left shrink-0 whitespace-nowrap lg:shrink lg:min-w-0 lg:w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                           active
                             ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] border border-[var(--app-primary-border)]'
                             : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] border border-transparent',
@@ -353,10 +346,6 @@ export function SettingsPage() {
                   })}
                 </div>
               </AppScrollArea>
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-1.5 right-1.5 w-8 bg-linear-to-l from-[var(--app-surface)] to-transparent lg:hidden"
-              />
             </nav>
 
             <div className="flex-1 min-w-0 w-full space-y-4 sm:space-y-6">

@@ -46,7 +46,7 @@ describe('AppDataTable', () => {
     expect(screen.getByTestId('demo-mobile-cards')).toBeInTheDocument()
     expect(screen.getByText('repo-11')).toBeInTheDocument()
     expect(screen.queryByText('repo-1')).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('15')
+    expect(screen.getByTestId('pagination-summary')).toHaveTextContent('15')
 
     fireEvent.click(screen.getByRole('button', { name: 'Page 1' }))
     expect(onPageChange).toHaveBeenCalledWith(1)

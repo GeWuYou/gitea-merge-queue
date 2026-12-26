@@ -45,6 +45,7 @@ export function BackupsAndBundleSection({
   const {
     data: backupsData,
     isLoading: loadingBackups,
+    isError: backupsError,
     isFetching: fetchingBackups,
     refetch,
   } = useQuery({
@@ -135,7 +136,23 @@ export function BackupsAndBundleSection({
             </div>
           )}
 
-          {loadingBackups && !backupsData ? (
+          {backupsError && !backupsData ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
+            >
+              <span>{t.status.loadFailed}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs bg-[var(--app-surface)]"
+                onClick={() => void refetch()}
+              >
+                {t.status.retry}
+              </Button>
+            </div>
+          ) : loadingBackups && !backupsData ? (
             <div className="space-y-2">
               <Skeleton className="h-12 w-full rounded-xl" />
               <Skeleton className="h-12 w-full rounded-xl" />
@@ -184,7 +201,7 @@ export function BackupsAndBundleSection({
         description={t.settings.maintenance.bundleDesc}
         icon={FileJson}
       >
-        <div className="grid grid-cols-1 sm:grid-cols-[10rem_1fr_auto] gap-3 items-end">
+        <div className="grid grid-cols-1 @xl/card:grid-cols-[10rem_1fr_auto] gap-3 items-end">
           <div className="space-y-1.5">
             <Label>{t.settings.maintenance.bundleWindowLabel}</Label>
             <AppSelect

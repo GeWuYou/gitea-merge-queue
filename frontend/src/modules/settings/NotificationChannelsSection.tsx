@@ -12,9 +12,9 @@ import { resolveApiErrorMessage } from '@/api/clientError'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
-import { AppSelect } from '@/components/ui/controls'
+import { AppSelect, EmptyState, Skeleton } from '@/components/ui/controls'
 import { ConfirmDialog } from '@/components/ui/dialog'
-import { formatDateTime } from '@/lib/utils'
+import { cn, formatDateTime } from '@/lib/utils'
 import { getMessages, type Locale } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 import { NotificationChannelDialog } from './NotificationChannelDialog'
@@ -33,13 +33,20 @@ export function NotificationChannelsSection({ locale }: { locale: Locale }) {
   const [testingId, setTestingId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
 
-  const { data: channelsData } = useQuery({
+  const {
+    data: channelsData,
+    isLoading: channelsLoading,
+    isError: channelsError,
+    refetch: refetchChannels,
+  } = useQuery({
     queryKey: ['notification-channels'],
     queryFn: api.listNotificationChannels,
   })
 
   const {
     data: deliveriesData,
+    isLoading: deliveriesLoading,
+    isError: deliveriesError,
     isFetching: deliveriesFetching,
     refetch: refetchDeliveries,
   } = useQuery({
@@ -124,8 +131,28 @@ export function NotificationChannelsSection({ locale }: { locale: Locale }) {
           </Button>
         }
       >
-        {channels.length === 0 ? (
-          <p className="text-xs sm:text-sm text-[var(--app-fg-muted)]">{tc.empty}</p>
+        {channelsError && !channelsData ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
+          >
+            <span>{t.status.loadFailed}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs bg-[var(--app-surface)]"
+              onClick={() => void refetchChannels()}
+            >
+              {t.status.retry}
+            </Button>
+          </div>
+        ) : channelsLoading && !channelsData ? (
+          <div className="space-y-2.5">
+            <Skeleton className="h-16 w-full rounded-xl" />
+          </div>
+        ) : channels.length === 0 ? (
+          <EmptyState icon={BellRing} title={tc.empty} />
         ) : (
           <div className="space-y-3" data-testid="notification-channels-list">
             {channels.map((ch) => (
@@ -172,13 +199,7 @@ export function NotificationChannelsSection({ locale }: { locale: Locale }) {
                     <Pencil className="h-3.5 w-3.5" />
                     <span>{tc.editBtn}</span>
                   </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="text-[var(--app-danger)]"
-                    onClick={() => setDeleteTarget(ch)}
-                  >
+                  <Button type="button" size="sm" variant="danger" onClick={() => setDeleteTarget(ch)}>
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>{tc.deleteBtn}</span>
                   </Button>
@@ -213,14 +234,34 @@ export function NotificationChannelsSection({ locale }: { locale: Locale }) {
               disabled={deliveriesFetching}
               onClick={() => void refetchDeliveries()}
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className={cn('h-3.5 w-3.5', deliveriesFetching && 'animate-spin')} />
               <span>{tc.deliveriesRefresh}</span>
             </Button>
           </div>
         }
       >
-        {deliveries.length === 0 ? (
-          <p className="text-xs sm:text-sm text-[var(--app-fg-muted)]">{tc.deliveriesEmpty}</p>
+        {deliveriesError && !deliveriesData ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
+          >
+            <span>{t.status.loadFailed}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs bg-[var(--app-surface)]"
+              onClick={() => void refetchDeliveries()}
+            >
+              {t.status.retry}
+            </Button>
+          </div>
+        ) : deliveriesLoading && !deliveriesData ? (
+          <div className="space-y-2">
+            <Skeleton className="h-12 w-full rounded-xl" />
+          </div>
+        ) : deliveries.length === 0 ? (
+          <EmptyState icon={BellRing} title={tc.deliveriesEmpty} />
         ) : (
           <div className="space-y-2" data-testid="notification-deliveries-list">
             {deliveries.map((d) => (

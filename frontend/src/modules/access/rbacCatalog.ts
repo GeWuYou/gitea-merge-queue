@@ -1,4 +1,4 @@
-import type { PermissionDefinition, RoleRecord, UserProfile, UserRole } from '@/api/client'
+import type { APITokenView, PermissionDefinition, RoleRecord, UserProfile, UserRole } from '@/api/client'
 
 export type CapabilityKey =
   | 'dashboard.read'
@@ -13,7 +13,7 @@ export type CapabilityKey =
   | 'system.update'
   | 'users.manage'
 
-const ALL_CAPABILITIES: readonly CapabilityKey[] = [
+export const ALL_CAPABILITIES: readonly CapabilityKey[] = [
   'dashboard.read',
   'queues.read',
   'queues.operate',
@@ -177,4 +177,23 @@ export function groupPermissionsByDomain(permissions: readonly PermissionDefinit
     list.push(perm)
   }
   return order.map((domain) => ({ domain, permissions: byDomain.get(domain) ?? [] }))
+}
+
+export type TokenHealthStatus = 'active' | 'expiring' | 'expired' | 'revoked'
+
+const EXPIRING_SOON_MS = 14 * 24 * 60 * 60 * 1000
+
+export function getTokenStatus(
+  tok: Pick<APITokenView, 'revoked_at' | 'expires_at'>,
+  nowMs: number = Date.now(),
+): TokenHealthStatus {
+  if (tok.revoked_at) return 'revoked'
+  if (tok.expires_at) {
+    const expMs = Date.parse(tok.expires_at)
+    if (Number.isFinite(expMs)) {
+      if (expMs <= nowMs) return 'expired'
+      if (expMs - nowMs <= EXPIRING_SOON_MS) return 'expiring'
+    }
+  }
+  return 'active'
 }

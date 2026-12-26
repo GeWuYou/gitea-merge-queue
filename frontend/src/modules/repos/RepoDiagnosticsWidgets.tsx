@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { getMessages, type Locale } from '@/locales'
+import { formatBatchIncompatibility } from '@/locales/runtimeMessages'
 
 export function RepoEnrollmentBadges({ repo: r, locale }: { repo: RepoDiagnostic; locale: Locale }) {
   const t = getMessages(locale)
@@ -94,8 +95,8 @@ export function RepoSummaryCards({
   const t = getMessages(locale)
   return (
     <div className="grid grid-cols-3 gap-2 sm:gap-4">
-      <Card className="p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
-        <div className="min-w-0">
+      <Card className="h-full p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
+        <div className="min-w-0 flex flex-col justify-between h-full">
           <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] leading-tight">{t.repos.summaryTotal}</div>
           <div className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-[var(--app-fg)]">
             {hasData ? totalCount : '—'}
@@ -105,8 +106,8 @@ export function RepoSummaryCards({
           <FolderGit2 className="h-4.5 w-4.5" />
         </span>
       </Card>
-      <Card className="p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
-        <div className="min-w-0">
+      <Card className="h-full p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
+        <div className="min-w-0 flex flex-col justify-between h-full">
           <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] leading-tight">
             {t.repos.summaryManaged}
           </div>
@@ -118,8 +119,8 @@ export function RepoSummaryCards({
           <CheckCircle2 className="h-4.5 w-4.5" />
         </span>
       </Card>
-      <Card className="p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
-        <div className="min-w-0">
+      <Card className="h-full p-2.5 sm:p-4 flex items-start sm:items-center justify-between gap-2">
+        <div className="min-w-0 flex flex-col justify-between h-full">
           <div className="text-[11px] sm:text-xs text-[var(--app-fg-muted)] leading-tight">
             {t.repos.summaryHealthy}
           </div>
@@ -161,18 +162,25 @@ export function RepoMobileCard({
   onUnlink: (fullName: string) => void
 }) {
   const t = getMessages(locale)
+  const batchNote = !r.batch_compatible
+    ? formatBatchIncompatibility(r.batch_incompatibility_code, r.batch_incompatibility_reason, t)
+    : ''
   return (
     <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-3">
       <div className="space-y-1.5">
-        <a
-          href={r.html_url || '#'}
-          target="_blank"
-          rel="noreferrer"
-          className="font-mono text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 break-all"
-        >
-          <span>{r.full_name}</span>
-          <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
-        </a>
+        {r.html_url ? (
+          <a
+            href={r.html_url}
+            target="_blank"
+            rel="noreferrer"
+            className="font-mono text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline inline-flex items-center gap-1.5 break-all"
+          >
+            <span>{r.full_name}</span>
+            <ExternalLink className="h-3.5 w-3.5 text-[var(--app-fg-faint)] shrink-0" />
+          </a>
+        ) : (
+          <span className="font-mono text-sm font-semibold text-[var(--app-fg)] break-all">{r.full_name}</span>
+        )}
         <div className="flex items-center flex-wrap gap-1.5 text-xs text-[var(--app-fg-muted)]">
           <span className="font-mono">
             {r.default_branch} · {r.default_merge_style || 'merge'}
@@ -185,6 +193,7 @@ export function RepoMobileCard({
       </div>
 
       <RepoProtectionBadges repo={r} locale={locale} />
+      {batchNote && <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{batchNote}</p>}
 
       <div className="flex items-center gap-2 pt-2 border-t border-[var(--app-border)]/70">
         <Button
@@ -207,7 +216,7 @@ export function RepoMobileCard({
             <Button
               size="iconSm"
               variant="outline"
-              className="shrink-0"
+              className="h-9 w-9 sm:h-8 sm:w-8 shrink-0"
               aria-label={`${r.full_name} — ${t.status.moreActions}`}
             >
               <MoreHorizontal className="h-4 w-4" />

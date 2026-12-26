@@ -133,7 +133,7 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="w-[min(94vw,40rem)]" data-testid="create-token-dialog">
+      <DialogContent className="sm:w-[min(94vw,40rem)]" data-testid="create-token-dialog">
         {!createdPlain ? (
           <form
             onSubmit={(e) => {
@@ -205,8 +205,8 @@ export function CreateTokenDialog({ open, onOpenChange, isAdmin, isOperatorOrAbo
                   options={[
                     { value: 'all', label: t.access.scopeAllRole },
                     { value: 'readonly', label: t.access.scopeReadOnly },
-                    { value: 'ai_operator', label: t.access.scopeAiOperator },
-                    { value: 'ai_tuner', label: t.access.scopeAiTuner },
+                    ...(isOperatorOrAbove ? [{ value: 'ai_operator', label: t.access.scopeAiOperator }] : []),
+                    ...(isAdmin ? [{ value: 'ai_tuner', label: t.access.scopeAiTuner }] : []),
                     { value: 'metrics', label: t.access.scopeMetricsOnly },
                   ]}
                 />

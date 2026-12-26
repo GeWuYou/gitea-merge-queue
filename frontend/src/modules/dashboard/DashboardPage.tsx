@@ -1,28 +1,27 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowRight, Cpu, RefreshCw, ScrollText, Sliders } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Cpu, RefreshCw, Sliders } from 'lucide-react'
 import { api } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
-import { AppSelect, EmptyState, PageHeader, Skeleton } from '@/components/ui/controls'
+import { AppSelect, EmptyState, PageHeader } from '@/components/ui/controls'
 import { EjectConfirmDialog } from '@/components/ui/EjectConfirmDialog'
 import { EjectionBreakdownCard } from './EjectionBreakdownCard'
 import { EnginePulseCard } from './EnginePulseCard'
 import { FlakyJobsCard } from './FlakyJobsCard'
 import { LiveQueuePreviewCard } from './LiveQueuePreviewCard'
 import { PlatformImpactCard } from './PlatformImpactCard'
+import { RecentActivityCard } from './RecentActivityCard'
 import { RepoImpactCard } from './RepoImpactCard'
 import { RunnerPulseCard } from './RunnerPulseCard'
 import { ThroughputTrendCard } from './ThroughputTrendCard'
-import { getEventMeta } from '@/lib/eventMeta'
 import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { useQueueControlMutations } from '@/lib/useQueueControlMutations'
 import { useAdaptiveRefetchInterval } from '@/lib/useRealtimeStream'
-import { cn, formatRelativeTime, shortSha } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { getMessages } from '@/locales'
-import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 
 type TimeWindow = '24h' | '7d' | '30d' | 'all'
@@ -43,17 +42,25 @@ export function DashboardPage() {
   const eventsPollMs = useAdaptiveRefetchInterval(8000)
   const analyticsPollMs = useAdaptiveRefetchInterval(10_000)
 
-  const { data: overview } = useQuery({
+  const { data: overview, isError: overviewError } = useQuery({
     queryKey: ['overview'],
     queryFn: api.getOverview,
     refetchInterval: fastPollMs,
   })
-  const { data: analytics, isLoading: loadingAnalytics } = useQuery({
+  const {
+    data: analytics,
+    isLoading: loadingAnalytics,
+    isError: analyticsError,
+  } = useQuery({
     queryKey: ['analytics', timeWindow, selectedRepo, tzOffsetMin],
     queryFn: () => api.getAnalytics({ window: timeWindow, repo: selectedRepo || undefined, tzOffsetMin }),
     refetchInterval: analyticsPollMs,
   })
-  const { data: queuesData, isLoading: loadingQueues } = useQuery({
+  const {
+    data: queuesData,
+    isLoading: loadingQueues,
+    isError: queuesError,
+  } = useQuery({
     queryKey: ['queues'],
     queryFn: api.listQueues,
     refetchInterval: fastPollMs,
@@ -110,6 +117,8 @@ export function DashboardPage() {
     { id: 'all', label: t.dashboard.windowAll },
   ]
   const activeWindowLabel = windowTabs.find((w) => w.id === timeWindow)?.label ?? timeWindow
+
+  const hasCoreError = (overviewError && !overview) || (analyticsError && !analytics) || (queuesError && !queuesData)
 
   const alerts: { key: string; tone: 'warning' | 'danger'; text: string; to: string; linkLabel: string }[] = []
   if (overview && !overview.global_enabled) {
@@ -185,7 +194,7 @@ export function DashboardPage() {
                 onClick={() => setTimeWindow(w.id)}
                 aria-pressed={active}
                 className={cn(
-                  'rounded-lg px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap text-center',
+                  'rounded-lg px-2 sm:px-3 min-h-9 sm:min-h-8 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                   active
                     ? 'bg-[var(--app-primary-soft)] text-[var(--app-primary-text)] shadow-2xs'
                     : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -206,6 +215,18 @@ export function DashboardPage() {
           className="h-9 text-xs"
         />
       </div>
+
+      {hasCoreError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
+        >
+          <span>{t.status.loadFailed}</span>
+          <Button variant="outline" size="sm" className="h-8 text-xs bg-[var(--app-surface)]" onClick={refreshAll}>
+            {t.status.retry}
+          </Button>
+        </div>
+      )}
 
       {/* Actionable Health Banners (Aruhaia System Monitor Pattern) */}
       {alerts.length > 0 && (
@@ -292,56 +313,65 @@ export function DashboardPage() {
             icon={Cpu}
             actions={
               <Button variant="outline" size="sm" asChild>
-                <Link to="/policies">
+                <Link to="/policies?tab=pools">
                   <Sliders className="h-3.5 w-3.5" />
                   <span>{t.dashboard.managePools}</span>
                 </Link>
               </Button>
             }
           >
-            <div className="space-y-3">
-              {pools.map((pool) => {
-                const pct = Math.min(100, Math.round((pool.active_count / Math.max(1, pool.max_active)) * 100))
-                const saturated = pool.active_count >= pool.max_active
-                return (
-                  <div
-                    key={pool.name}
-                    className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold font-mono text-[var(--app-fg)]">{pool.name}</span>
-                      <Badge variant={!pool.enabled ? 'neutral' : saturated ? 'warning' : 'success'} dot>
-                        {pool.active_count} / {pool.max_active}
-                      </Badge>
-                    </div>
-                    <div className="h-2 rounded-full bg-[var(--app-border)]/70 overflow-hidden">
-                      <div
-                        className={cn(
-                          'h-full rounded-full transition-all duration-300',
-                          saturated ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-primary)]',
-                        )}
-                        style={{ width: `${Math.max(pct, pool.active_count > 0 ? 8 : 0)}%` }}
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">
-                      <div className="flex flex-wrap gap-1 min-w-0">
-                        {(pool.repo_patterns.length ? pool.repo_patterns : ['*']).slice(0, 3).map((pat) => (
-                          <span
-                            key={pat}
-                            className="inline-block rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-1.5 py-0.5 font-mono text-[11px] truncate max-w-[140px]"
-                          >
-                            {pat}
-                          </span>
-                        ))}
+            {pools.length === 0 ? (
+              <EmptyState icon={Cpu} title={t.dashboard.runnerPools} description={t.dashboard.runnerPoolsDesc} />
+            ) : (
+              <div className="space-y-3">
+                {pools.map((pool) => {
+                  const pct = Math.min(100, Math.round((pool.active_count / Math.max(1, pool.max_active)) * 100))
+                  const saturated = pool.active_count >= pool.max_active
+                  return (
+                    <div
+                      key={pool.name}
+                      className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold font-mono text-[var(--app-fg)]">{pool.name}</span>
+                        <Badge variant={!pool.enabled ? 'neutral' : saturated ? 'warning' : 'success'} dot>
+                          {pool.active_count} / {pool.max_active}
+                        </Badge>
                       </div>
-                      <span className="tabular-nums shrink-0">
-                        {pool.queued_count} {t.dashboard.waiting}
-                      </span>
+                      <div className="h-2 rounded-full bg-[var(--app-border)]/70 overflow-hidden">
+                        <div
+                          className={cn(
+                            'h-full rounded-full transition-all duration-300',
+                            saturated ? 'bg-[var(--app-warning)]' : 'bg-[var(--app-primary)]',
+                          )}
+                          style={{ width: `${Math.max(pct, pool.active_count > 0 ? 8 : 0)}%` }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-fg-muted)]">
+                        <div className="flex flex-wrap gap-1 min-w-0">
+                          {(pool.repo_patterns.length ? pool.repo_patterns : ['*']).slice(0, 3).map((pat) => (
+                            <span
+                              key={pat}
+                              className="inline-block rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-1.5 py-0.5 font-mono text-[11px] truncate max-w-[140px]"
+                            >
+                              {pat}
+                            </span>
+                          ))}
+                          {pool.repo_patterns.length > 3 && (
+                            <span className="inline-block rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--app-fg-faint)]">
+                              +{pool.repo_patterns.length - 3}
+                            </span>
+                          )}
+                        </div>
+                        <span className="tabular-nums shrink-0">
+                          {pool.queued_count} {t.dashboard.waiting}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                )
-              })}
-            </div>
+                  )
+                })}
+              </div>
+            )}
           </DomainCard>
 
           <RunnerPulseCard topology={runnersData} isLoading={loadingRunners} />
@@ -354,70 +384,14 @@ export function DashboardPage() {
           />
 
           {/* Humanized Recent Activity Feed */}
-          <DomainCard
-            title={t.dashboard.recentActivity}
-            description={t.dashboard.recentActivityDesc}
-            icon={ScrollText}
-            actions={
-              <Button variant="ghost" size="sm" asChild>
-                <Link to={selectedRepo ? `/events?repo=${encodeURIComponent(selectedRepo)}` : '/events'}>
-                  <span>{t.dashboard.viewAllEvents}</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </Button>
-            }
-          >
-            {loadingEvents ? (
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            ) : recentEvents.length === 0 ? (
-              <EmptyState icon={ScrollText} title={t.dashboard.noRecentEvents} />
-            ) : (
-              <ol className="relative space-y-3 before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-px before:bg-[var(--app-border)]">
-                {recentEvents.map((ev) => {
-                  const meta = getEventMeta(ev.kind, locale)
-                  return (
-                    <li key={ev.id} className="relative pl-6">
-                      <span
-                        className={cn(
-                          'absolute left-0 top-1.5 h-3.5 w-3.5 rounded-full border-2 border-[var(--app-surface)]',
-                          meta.dotClass,
-                        )}
-                        aria-hidden="true"
-                      />
-                      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 px-3.5 py-2.5 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-semibold text-[var(--app-fg)] truncate">
-                            {ev.repo_full_name}
-                            {ev.pr_number > 0 ? `#${ev.pr_number}` : ''}
-                          </span>
-                          <span className="text-[11px] text-[var(--app-fg-faint)] tabular-nums shrink-0">
-                            {formatRelativeTime(ev.created_at, locale)}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <Badge variant={meta.tone} className="text-[11px] px-2 py-0" title={ev.kind}>
-                            {meta.label}
-                          </Badge>
-                          {ev.head_sha && (
-                            <span className="font-mono text-[11px] text-[var(--app-fg-faint)]">
-                              {shortSha(ev.head_sha)}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed break-words">
-                          {resolveLocalizedMessage(ev.message_key, ev.message_params, ev.message, locale)}
-                        </p>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ol>
-            )}
-          </DomainCard>
+          <div className="md:col-span-2 @5xl/main:col-span-1 min-w-0">
+            <RecentActivityCard
+              events={recentEvents}
+              loading={loadingEvents}
+              selectedRepo={selectedRepo}
+              locale={locale}
+            />
+          </div>
         </div>
       </div>
 

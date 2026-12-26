@@ -127,12 +127,16 @@ export function CommandPalette() {
         if (!open) setQuery('')
       }}
     >
-      <DialogContent className="sm:w-[min(92vw,32rem)]">
+      <DialogContent
+        mobileSheet={false}
+        scrollable={false}
+        className="top-[12dvh] translate-y-0 sm:top-1/2 sm:-translate-y-1/2 sm:w-[min(92vw,32rem)] p-4 sm:p-5"
+      >
         <DialogHeader className="sr-only">
           <DialogTitle>{t.command.title}</DialogTitle>
         </DialogHeader>
-        <div className="relative">
-          <Search className="h-4 w-4 text-[var(--app-fg-muted)] absolute left-3 top-2.5" />
+        <div className="relative pr-10">
+          <Search className="h-4 w-4 text-[var(--app-fg-muted)] absolute left-3 top-2.5 pointer-events-none" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -141,7 +145,7 @@ export function CommandPalette() {
             autoFocus
           />
         </div>
-        <AppScrollArea className="mt-3 max-h-72">
+        <AppScrollArea className="mt-3" viewportClassName="max-h-72">
           <div className="space-y-1 pr-1">
             {filtered.length === 0 ? (
               <div className="py-8 text-center text-xs text-[var(--app-fg-muted)]">{t.command.empty}</div>

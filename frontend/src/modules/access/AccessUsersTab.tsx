@@ -23,9 +23,11 @@ import { buildFallbackRoles, getRoleBadgeVariant, getRoleDescription, getRoleDis
 export interface AccessUsersTabProps {
   users: readonly UserProfile[]
   isLoading: boolean
+  isError?: boolean
+  onRetry?: () => void
 }
 
-export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
+export function AccessUsersTab({ users, isLoading, isError, onRetry }: AccessUsersTabProps) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
@@ -150,7 +152,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
           <AppSelect
             layout="inline"
             value={u.role}
-            ariaLabel={t.access.colRole}
+            ariaLabel={`${t.access.colRole}: ${u.username}`}
             onValueChange={(nextRole) => updateUserMut.mutate({ id: u.id, role: nextRole, disabled: u.disabled })}
             options={roleOptions}
             className="h-9 text-xs"
@@ -164,6 +166,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
           <label className="inline-flex items-center gap-2 text-xs text-[var(--app-fg-muted)] cursor-pointer">
             <Switch
               checked={!u.disabled}
+              aria-label={`${t.access.colStatus}: ${u.username}`}
               onCheckedChange={(enabled) => updateUserMut.mutate({ id: u.id, role: u.role, disabled: !enabled })}
             />
             <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
@@ -287,6 +290,8 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
           rows={filteredUsers}
           rowKey={(u) => u.id}
           loading={isLoading && users.length === 0}
+          error={isError ? t.status.loadFailed : undefined}
+          onRetry={onRetry}
           empty={<EmptyState icon={Users} title={t.access.emptyUsers} />}
           mobileCardsTestId="access-users-mobile-cards"
           renderMobileCard={(u) => (
@@ -298,7 +303,7 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
                 </div>
                 <Badge variant="neutral">{formatUserSource(u.source, t)}</Badge>
               </div>
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <AppSelect
                   layout="inline"
                   value={u.role}
@@ -315,6 +320,9 @@ export function AccessUsersTab({ users, isLoading }: AccessUsersTabProps) {
                   />
                   <span>{u.disabled ? t.access.disabled : t.access.enabled}</span>
                 </label>
+              </div>
+              <div className="text-[11px] text-[var(--app-fg-faint)] tabular-nums">
+                {t.access.colLastLogin}: {u.last_login_at ? formatRelativeTime(u.last_login_at, locale) : '—'}
               </div>
             </article>
           )}

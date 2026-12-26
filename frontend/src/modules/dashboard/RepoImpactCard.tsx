@@ -202,18 +202,26 @@ export function RepoImpactCard({ repos, selectedRepo, onSelectRepo, isLoading }:
           return (
             <button
               type="button"
+              aria-pressed={isSelected}
               onClick={() => onSelectRepo(isSelected ? '' : r.repo_full_name)}
               className={cn(
-                'w-full text-left rounded-xl border p-3.5 space-y-2.5 transition-colors cursor-pointer',
+                'w-full text-left rounded-xl border p-3.5 space-y-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                 isSelected
                   ? 'border-[var(--app-primary)] bg-[var(--app-primary-soft)]/60'
                   : 'border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 hover:bg-[var(--app-surface-hover)]',
               )}
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="font-mono text-xs font-semibold text-[var(--app-fg)] break-all">
-                  {r.repo_full_name}
-                </span>
+                <div className="min-w-0 space-y-1">
+                  <span className="font-mono text-xs font-semibold text-[var(--app-fg)] break-all block">
+                    {r.repo_full_name}
+                  </span>
+                  {r.pool_name && (
+                    <Badge variant="neutral" className="text-[10px] px-1.5 py-0 font-mono">
+                      {r.pool_name}
+                    </Badge>
+                  )}
+                </div>
                 <div className="flex items-center flex-wrap justify-end gap-1 shrink-0">
                   {r.health_score && (
                     <Badge

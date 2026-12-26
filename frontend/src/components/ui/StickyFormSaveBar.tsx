@@ -2,6 +2,8 @@ import type { ReactElement, ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
 
 export interface StickyFormSaveBarProps {
   visible: boolean
@@ -34,19 +36,22 @@ export function StickyFormSaveBar({
   extra,
   className,
 }: StickyFormSaveBarProps): ReactElement | null {
+  const locale = useUIStore((s) => s.locale)
+  const regionLabel = getMessages(locale).status.unsavedBarLabel
+
   if (!visible) return null
 
   return (
     <div
       role="region"
-      aria-live="polite"
+      aria-label={regionLabel}
       className={cn(
-        'sticky bottom-0 z-20 -mx-3 sm:-mx-5 lg:-mx-7 mt-4 border-t border-[var(--app-border)] bg-[var(--app-header-bg)] backdrop-blur-md px-3 sm:px-5 lg:px-7 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[var(--app-shadow-header)]',
+        'sticky bottom-0 z-20 -mx-3 sm:-mx-6 lg:-mx-8 -mb-4 sm:-mb-6 mt-4 border-t border-[var(--app-border)] bg-[var(--app-header-bg)] backdrop-blur-md px-3 sm:px-6 lg:px-8 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[var(--app-shadow-header)]',
         className,
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div aria-live="polite" className="flex flex-wrap items-center gap-2 min-w-0">
           {versionLabel && (
             <Badge variant="neutral" className="font-mono">
               {versionLabel}
