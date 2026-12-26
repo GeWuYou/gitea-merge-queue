@@ -29,7 +29,13 @@ export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
   const role: UserRole = user?.role ?? 'admin'
 
   const roleLabel =
-    role === 'admin' ? t.access.roleAdmin : role === 'operator' ? t.access.roleOperator : t.access.roleViewer
+    role === 'admin'
+      ? t.access.roleAdmin
+      : role === 'operator'
+        ? t.access.roleOperator
+        : role === 'viewer'
+          ? t.access.roleViewer
+          : role
 
   const roleVariant = role === 'admin' ? 'primary' : role === 'operator' ? 'info' : 'neutral'
 
@@ -38,9 +44,13 @@ export function UserAccountMenu({ user, onLogout }: UserAccountMenuProps) {
       ? t.access.sourceGiteaOAuth
       : user?.source === 'forgejo_oauth'
         ? t.access.sourceForgejoOAuth
-        : user?.source === 'admin_token'
-          ? t.access.sourceAdminToken
-          : user?.source || t.access.sourceAdminToken
+        : user?.source === 'github_oauth'
+          ? t.access.sourceGitHubOAuth
+          : user?.source === 'gitlab_oauth'
+            ? t.access.sourceGitLabOAuth
+            : user?.source === 'admin_token'
+              ? t.access.sourceAdminToken
+              : user?.source || t.access.sourceAdminToken
 
   return (
     <DropdownMenu>

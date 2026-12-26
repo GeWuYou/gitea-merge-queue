@@ -22,41 +22,9 @@ import {
   type ClientSnippetTab,
   type InstallOS,
 } from './cliMcpQuickstartBuilders'
+import { ClientSnippetSwitcher, CopySnippetRow } from './CliMcpQuickstartParts'
 
 type QuickstartMode = 'remote_mcp' | 'local_cli'
-
-interface CopySnippetRowProps {
-  text: string
-  copied: boolean
-  ariaLabel: string
-  alignStart?: boolean
-  onCopy: () => void
-}
-
-function CopySnippetRow({ text, copied, ariaLabel, alignStart = false, onCopy }: CopySnippetRowProps) {
-  return (
-    <div
-      className={cn(
-        'bg-[var(--app-bg)] border border-[var(--app-border)]/80 rounded-lg px-3 py-2 flex gap-2 min-w-0',
-        alignStart ? 'items-start sm:items-center' : 'items-center',
-      )}
-    >
-      <AppScrollArea orientation="horizontal" className="min-w-0 flex-1">
-        <pre className="m-0 font-mono text-xs text-[var(--app-fg)] leading-5 select-all whitespace-pre">{text}</pre>
-      </AppScrollArea>
-      <Button
-        type="button"
-        size="iconSm"
-        variant="ghost"
-        className="h-7 w-7 shrink-0"
-        aria-label={ariaLabel}
-        onClick={onCopy}
-      >
-        {copied ? <Check className="h-3.5 w-3.5 text-[var(--app-success)]" /> : <Copy className="h-3.5 w-3.5" />}
-      </Button>
-    </div>
-  )
-}
 
 interface CliMcpQuickstartCardProps {
   origin: string
@@ -92,7 +60,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
 
   const pillClass = (active: boolean) =>
     cn(
-      'rounded-md px-2 sm:px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate',
+      'rounded-md px-2 sm:px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
       active
         ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-2xs'
         : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -142,6 +110,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
               size="sm"
               variant="ghost"
               aria-expanded={!collapsed}
+              aria-controls="quickstart-body-panel"
               data-testid="quickstart-collapse-toggle"
               onClick={toggleCollapsed}
             >
@@ -157,7 +126,12 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
         </div>
 
         {/* Expanded body */}
-        <AppCollapsible open={!collapsed} triggerRef={collapseTriggerRef} testId="quickstart-body-collapsible">
+        <AppCollapsible
+          open={!collapsed}
+          triggerRef={collapseTriggerRef}
+          id="quickstart-body-panel"
+          testId="quickstart-body-collapsible"
+        >
           <div className="mt-4 space-y-4">
             {/* Segmented Mode Switcher */}
             <div
@@ -169,7 +143,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                 aria-pressed={mode === 'remote_mcp'}
                 onClick={() => setMode('remote_mcp')}
                 className={cn(
-                  'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate',
+                  'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                   mode === 'remote_mcp'
                     ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-xs'
                     : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -182,7 +156,7 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                 aria-pressed={mode === 'local_cli'}
                 onClick={() => setMode('local_cli')}
                 className={cn(
-                  'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate',
+                  'rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                   mode === 'local_cli'
                     ? 'bg-[var(--app-surface)] text-[var(--app-primary-text)] shadow-xs'
                     : 'text-[var(--app-fg-muted)] hover:text-[var(--app-fg)]',
@@ -242,42 +216,22 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                 </div>
 
                 {/* CLI Agent & Manual JSON Switcher */}
-                <div className="space-y-2">
-                  <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70 max-w-full">
-                    <button
-                      type="button"
-                      aria-pressed={remoteClient === 'claude'}
-                      onClick={() => setRemoteClient('claude')}
-                      className={pillClass(remoteClient === 'claude')}
-                    >
-                      {t.access.quickstartClientClaudeCode}
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={remoteClient === 'codex'}
-                      onClick={() => setRemoteClient('codex')}
-                      className={pillClass(remoteClient === 'codex')}
-                    >
-                      {t.access.quickstartClientCodex}
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={remoteClient === 'json'}
-                      onClick={() => setRemoteClient('json')}
-                      className={pillClass(remoteClient === 'json')}
-                    >
-                      {t.access.quickstartClientJson}
-                    </button>
-                  </div>
-
-                  <CopySnippetRow
-                    text={remoteSnippets[remoteClient]}
-                    copied={copiedKey === `remote-${remoteClient}`}
-                    ariaLabel={remoteClient === 'json' ? t.access.quickstartCopyJson : t.access.quickstartCopyCommand}
-                    alignStart
-                    onCopy={() => void handleCopy(`remote-${remoteClient}`, remoteSnippets[remoteClient])}
-                  />
-                </div>
+                <ClientSnippetSwitcher
+                  active={remoteClient}
+                  snippets={remoteSnippets}
+                  copiedKey={copiedKey}
+                  keyPrefix="remote"
+                  pillClass={pillClass}
+                  onSelect={setRemoteClient}
+                  onCopy={(k, v) => void handleCopy(k, v)}
+                  labels={{
+                    claude: t.access.quickstartClientClaudeCode,
+                    codex: t.access.quickstartClientCodex,
+                    json: t.access.quickstartClientJson,
+                    copyJson: t.access.quickstartCopyJson,
+                    copyCommand: t.access.quickstartCopyCommand,
+                  }}
+                />
               </div>
             ) : (
               <ol className="space-y-4">
@@ -395,44 +349,22 @@ export function CliMcpQuickstartCard({ origin, onOpenSessions }: CliMcpQuickstar
                       </Button>
                     </div>
 
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 w-full sm:w-auto rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]/70 max-w-full">
-                        <button
-                          type="button"
-                          aria-pressed={localClient === 'claude'}
-                          onClick={() => setLocalClient('claude')}
-                          className={pillClass(localClient === 'claude')}
-                        >
-                          {t.access.quickstartClientClaudeCode}
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={localClient === 'codex'}
-                          onClick={() => setLocalClient('codex')}
-                          className={pillClass(localClient === 'codex')}
-                        >
-                          {t.access.quickstartClientCodex}
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={localClient === 'json'}
-                          onClick={() => setLocalClient('json')}
-                          className={pillClass(localClient === 'json')}
-                        >
-                          {t.access.quickstartClientJson}
-                        </button>
-                      </div>
-
-                      <CopySnippetRow
-                        text={localSnippets[localClient]}
-                        copied={copiedKey === `local-${localClient}`}
-                        ariaLabel={
-                          localClient === 'json' ? t.access.quickstartCopyJson : t.access.quickstartCopyCommand
-                        }
-                        alignStart
-                        onCopy={() => void handleCopy(`local-${localClient}`, localSnippets[localClient])}
-                      />
-                    </div>
+                    <ClientSnippetSwitcher
+                      active={localClient}
+                      snippets={localSnippets}
+                      copiedKey={copiedKey}
+                      keyPrefix="local"
+                      pillClass={pillClass}
+                      onSelect={setLocalClient}
+                      onCopy={(k, v) => void handleCopy(k, v)}
+                      labels={{
+                        claude: t.access.quickstartClientClaudeCode,
+                        codex: t.access.quickstartClientCodex,
+                        json: t.access.quickstartClientJson,
+                        copyJson: t.access.quickstartCopyJson,
+                        copyCommand: t.access.quickstartCopyCommand,
+                      }}
+                    />
                   </div>
                 </li>
               </ol>

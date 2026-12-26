@@ -3,7 +3,8 @@ import { AlertTriangle, Bell } from 'lucide-react'
 import { api, type SystemUpdateChannel } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { DomainCard } from '@/components/ui/card'
-import { AppScrollArea, AppSelect, Label, Switch } from '@/components/ui/controls'
+import { AppScrollArea, AppSelect, Label } from '@/components/ui/controls'
+import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
 import { getMessages } from '@/locales'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -89,30 +90,24 @@ export function UpdatesSettingsCard({
             )}
           </div>
         )}
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4 min-w-0">
-          <div className="min-w-0 space-y-1">
-            <div className="text-sm font-medium text-[var(--app-fg)]">{t.settings.updates.updateCheckEnabled}</div>
-            <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.settings.updates.updateCheckHint}</p>
-          </div>
-          <Switch
-            checked={updateCheckEnabled}
-            aria-label={t.settings.updates.updateCheckEnabled}
-            onCheckedChange={(v) => onChange({ update_check_enabled: v })}
-          />
-        </div>
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4 min-w-0">
-          <div className="min-w-0 space-y-1">
-            <div className="text-sm font-medium text-[var(--app-fg)]">{t.settings.updates.cleanupOldArtifacts}</div>
-            <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">
-              {t.settings.updates.cleanupOldArtifactsHint}
-            </p>
-          </div>
-          <Switch
-            checked={updateCleanupOldArtifacts}
-            aria-label={t.settings.updates.cleanupOldArtifacts}
-            onCheckedChange={(v) => onChange({ update_cleanup_old_artifacts: v })}
-          />
-        </div>
+        <SettingSwitchList
+          items={[
+            {
+              id: 'settings-update-check-enabled',
+              label: t.settings.updates.updateCheckEnabled,
+              description: t.settings.updates.updateCheckHint,
+              checked: updateCheckEnabled,
+              onCheckedChange: (v) => onChange({ update_check_enabled: v }),
+            },
+            {
+              id: 'settings-cleanup-old-artifacts',
+              label: t.settings.updates.cleanupOldArtifacts,
+              description: t.settings.updates.cleanupOldArtifactsHint,
+              checked: updateCleanupOldArtifacts,
+              onCheckedChange: (v) => onChange({ update_cleanup_old_artifacts: v }),
+            },
+          ]}
+        />
         <div className="space-y-1.5">
           <Label>{t.settings.updates.updateChannel}</Label>
           <AppSelect

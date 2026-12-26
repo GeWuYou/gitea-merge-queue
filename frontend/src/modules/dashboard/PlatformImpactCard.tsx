@@ -206,7 +206,7 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
                     <button
                       type="button"
                       aria-label={`${m.label} — ${t.dashboard.kpiInfoAria}`}
-                      className="inline-flex h-7 w-7 -m-1 shrink-0 items-center justify-center rounded-md text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] hover:bg-[var(--app-surface-muted)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                      className="inline-flex h-9 w-9 sm:h-7 sm:w-7 -m-2 sm:-m-1 shrink-0 items-center justify-center rounded-md text-[var(--app-fg-faint)] hover:text-[var(--app-primary-text)] hover:bg-[var(--app-surface-muted)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                     >
                       <Info className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -230,12 +230,12 @@ export function PlatformImpactCard({ analytics, overview, isLoading, windowLabel
                     </div>
                   }
                 >
-                  {({ onMouseEnter, onMouseLeave, triggerNode }) => (
+                  {({ onPointerEnter, onPointerLeave, triggerNode }) => (
                     <div
                       data-testid={`kpi-card-${m.key}`}
-                      onMouseEnter={onMouseEnter}
-                      onMouseLeave={onMouseLeave}
-                      className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3 sm:px-4 sm:py-3.5 flex items-start justify-between gap-2 sm:gap-3 min-w-0 transition-colors hover:bg-[var(--app-surface-hover)]"
+                      onPointerEnter={onPointerEnter}
+                      onPointerLeave={onPointerLeave}
+                      className="h-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3 sm:px-4 sm:py-3.5 flex items-start justify-between gap-2 sm:gap-3 min-w-0 transition-colors hover:bg-[var(--app-surface-hover)]"
                     >
                       <dl className="min-w-0 flex-1 m-0">
                         <dt className="flex items-center gap-1 text-[11px] sm:text-xs font-medium text-[var(--app-fg-muted)] leading-snug">

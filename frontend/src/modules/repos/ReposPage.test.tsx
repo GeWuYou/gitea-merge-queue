@@ -75,7 +75,7 @@ describe('ReposPage table restructure, filter chips & shared pagination', () => 
     expect(within(table).getByText('acme/repo-01')).toBeInTheDocument()
     expect(within(table).getByText('acme/repo-20')).toBeInTheDocument()
     expect(within(table).queryByText('acme/repo-21')).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('25 total')
+    expect(screen.getByTestId('pagination-summary')).toHaveTextContent('25 total')
 
     // Go to page 2 -> repo-21..25 visible
     fireEvent.click(screen.getByRole('button', { name: 'Page 2' }))
@@ -90,7 +90,7 @@ describe('ReposPage table restructure, filter chips & shared pagination', () => 
     await waitFor(() => {
       expect(within(table).getByText('acme/repo-01')).toBeInTheDocument()
       expect(within(table).queryByText('acme/repo-02')).not.toBeInTheDocument()
-      expect(screen.getByRole('status')).toHaveTextContent('1 total')
+      expect(screen.getByTestId('pagination-summary')).toHaveTextContent('1 total')
     })
 
     // Open desktop overflow actions menu for acme/repo-01

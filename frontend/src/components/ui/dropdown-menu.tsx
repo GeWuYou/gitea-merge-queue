@@ -16,8 +16,9 @@ export const DropdownMenuContent = React.forwardRef<
       ref={ref}
       align={align}
       sideOffset={sideOffset}
+      collisionPadding={8}
       className={cn(
-        'z-50 min-w-[11rem] overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-raised)] p-1 text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] focus:outline-none app-popover-motion',
+        'z-50 min-w-[11rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-raised)] p-1 text-[var(--app-fg)] shadow-[var(--app-shadow-floating)] focus:outline-none app-popover-motion',
         className,
       )}
       {...props}
@@ -33,7 +34,7 @@ export const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-2 text-xs sm:text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+      'relative flex cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-2.5 sm:py-2 text-xs sm:text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       destructive
         ? 'text-[var(--app-danger)] focus:bg-[var(--app-danger-soft)] focus:text-[var(--app-danger)]'
         : 'text-[var(--app-fg)] focus:bg-[var(--app-primary-soft)] focus:text-[var(--app-primary-text)]',

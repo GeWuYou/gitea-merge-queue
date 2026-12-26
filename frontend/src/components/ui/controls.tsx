@@ -78,7 +78,7 @@ export function TabsList({ className, ...props }: React.ComponentPropsWithoutRef
     <AppScrollArea
       orientation="horizontal"
       hideScrollbar
-      className="max-w-full w-full sm:w-auto sm:inline-block app-edge-fade-x rounded-xl"
+      className="max-w-full w-full sm:w-auto sm:inline-block rounded-xl"
     >
       <TabsPrimitive.List
         className={cn(

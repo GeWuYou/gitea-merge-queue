@@ -12,7 +12,6 @@ import {
   type DataTableColumn,
 } from '@/components/data'
 import { Badge } from '@/components/ui/badge'
-import { DomainCard } from '@/components/ui/card'
 import { AppSelect, EmptyState, PageHeader } from '@/components/ui/controls'
 import {
   ALL_AUDIT_ACTIONS,
@@ -272,7 +271,7 @@ export function SecurityAuditPage() {
               onClick={() => void copyRequestId(rec.request_id!)}
               title={`${t.audit.copyRequestId}: ${rec.request_id}`}
               aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
             >
               <span>{shortRequestId(rec.request_id)}</span>
               {copied ? <Check className="h-3 w-3 text-[var(--app-success)]" /> : <Copy className="h-3 w-3" />}
@@ -302,9 +301,7 @@ export function SecurityAuditPage() {
     return (
       <div className="space-y-4 sm:space-y-6" data-testid="security-audit-access-denied">
         <PageHeader title={t.audit.title} description={t.audit.subtitle} />
-        <DomainCard title={t.audit.accessDeniedTitle} description={t.audit.accessDeniedDesc} icon={Lock}>
-          <EmptyState icon={Lock} title={t.audit.accessDeniedTitle} description={t.audit.accessDeniedDesc} />
-        </DomainCard>
+        <EmptyState icon={Lock} title={t.audit.accessDeniedTitle} description={t.audit.accessDeniedDesc} />
       </div>
     )
   }
@@ -324,7 +321,7 @@ export function SecurityAuditPage() {
             onSearchChange={(val) => updateParams({ q: val, page: null })}
             searchPlaceholder={t.audit.searchPlaceholder}
             filters={
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2.5 w-full lg:w-auto min-w-0">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full lg:w-auto min-w-0">
                 <AppSelect
                   layout="compact"
                   value={categoryFilter}
@@ -389,14 +386,38 @@ export function SecurityAuditPage() {
                     </time>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--app-fg-muted)]">
-                    <span className="font-semibold text-[var(--app-fg)]">
-                      {rec.actor_name ? `@${rec.actor_name}` : actorTypeLabel}
-                    </span>
-                    <Badge variant="neutral" className="text-[10px]">
-                      {actorTypeLabel}
-                    </Badge>
+                    {rec.actor_type === 'system' && !rec.actor_name ? (
+                      <Badge variant="neutral" className="text-[10px]">
+                        {actorTypeLabel}
+                      </Badge>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-[var(--app-fg)]">
+                          {rec.actor_name ? `@${rec.actor_name}` : actorTypeLabel}
+                        </span>
+                        <Badge variant="neutral" className="text-[10px]">
+                          {actorTypeLabel}
+                        </Badge>
+                      </>
+                    )}
                     {(rec.target_type || rec.target_id) && <span className="break-all">{formatTarget(rec)}</span>}
                     {rec.ip_address && <span className="tabular-nums">{rec.ip_address}</span>}
+                    {rec.request_id && (
+                      <button
+                        type="button"
+                        onClick={() => void copyRequestId(rec.request_id!)}
+                        title={`${t.audit.copyRequestId}: ${rec.request_id}`}
+                        aria-label={`${t.audit.copyRequestId} ${rec.request_id}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
+                      >
+                        <span>{shortRequestId(rec.request_id)}</span>
+                        {copiedReqId === rec.request_id ? (
+                          <Check className="h-3 w-3 text-[var(--app-success)]" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                    )}
                   </div>
                   <AuditMetadataCell
                     id={rec.id}

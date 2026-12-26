@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { ConfirmDialog } from '@/components/ui/controls'
 import { formatDuration, formatNumber, formatRelativeTime } from '@/lib/utils'
+import { useAuthCapabilities } from '@/lib/useAuthCapabilities'
 import { resolveApiErrorMessage } from '@/api/clientError'
 import { getMessages } from '@/locales'
 import { formatWebhookOutcome } from '@/locales/runtimeMessages'
@@ -29,6 +30,8 @@ export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: Engi
   const { locale, showToast, setUpdateModalOpen } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
+  const { can } = useAuthCapabilities()
+  const canWritePolicies = can('policies.write')
   const [confirmToggleOpen, setConfirmToggleOpen] = useState(false)
 
   const globalEnabled = overview?.global_enabled ?? true
@@ -91,15 +94,17 @@ export function EnginePulseCard({ overview, webhook, runtime, updateInfo }: Engi
                 {t.status.paused}
               </Badge>
             )}
-            <Button
-              size="sm"
-              variant={globalEnabled ? 'outline' : 'default'}
-              className="h-9 px-2.5 text-xs"
-              onClick={() => setConfirmToggleOpen(true)}
-            >
-              {globalEnabled ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-              <span>{globalEnabled ? t.dashboard.globalPauseBtn : t.dashboard.globalResumeBtn}</span>
-            </Button>
+            {canWritePolicies && (
+              <Button
+                size="sm"
+                variant={globalEnabled ? 'outline' : 'default'}
+                className="h-9 px-2.5 text-xs"
+                onClick={() => setConfirmToggleOpen(true)}
+              >
+                {globalEnabled ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                <span>{globalEnabled ? t.dashboard.globalPauseBtn : t.dashboard.globalResumeBtn}</span>
+              </Button>
+            )}
           </div>
         </div>
 

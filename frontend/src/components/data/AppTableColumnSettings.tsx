@@ -48,7 +48,10 @@ export function AppTableColumnSettings<T>({ controller, align = 'end', hideBelow
             </Button>
           </PopoverTrigger>
         </Tooltip>
-        <PopoverContent align={align} className="w-[var(--app-table-column-popover-w)] p-3.5 space-y-3">
+        <PopoverContent
+          align={align}
+          className="w-[var(--app-table-column-popover-w)] max-w-[calc(100vw-2rem)] p-3.5 space-y-3"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-[var(--app-fg)]">{t.columnsTitle}</div>
@@ -68,7 +71,7 @@ export function AppTableColumnSettings<T>({ controller, align = 'end', hideBelow
             )}
           </div>
 
-          <AppScrollArea className="max-h-[var(--app-table-column-popover-max-h)]">
+          <AppScrollArea viewportClassName="max-h-[var(--app-table-column-popover-max-h)]">
             <ul className="space-y-1 m-0 p-0 list-none pr-1">
               {controller.settingsItems.map((item) => (
                 <li

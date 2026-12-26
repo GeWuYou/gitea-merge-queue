@@ -1,19 +1,26 @@
 import { Check } from 'lucide-react'
 import type { QueueState } from '@/api/client'
 import { cn } from '@/lib/utils'
-
-const STEPS: { key: QueueState; label: string }[] = [
-  { key: 'CHECKING_HEAD', label: 'Check' },
-  { key: 'UPDATING', label: 'Update' },
-  { key: 'WAITING_CI', label: 'CI' },
-  { key: 'MERGING', label: 'Merge' },
-]
+import { getMessages } from '@/locales'
+import { useUIStore } from '@/stores/uiStore'
 
 export function StateStepper({ state }: { state: QueueState }) {
-  const activeIdx = STEPS.findIndex((s) => s.key === state)
+  const locale = useUIStore((s) => s.locale)
+  const t = getMessages(locale)
+  const steps: { key: QueueState; label: string }[] = [
+    { key: 'CHECKING_HEAD', label: t.dashboard.stepperCheck },
+    { key: 'UPDATING', label: t.dashboard.stepperUpdate },
+    { key: 'WAITING_CI', label: t.dashboard.stepperCI },
+    { key: 'MERGING', label: t.dashboard.stepperMerge },
+  ]
+  const activeIdx = steps.findIndex((s) => s.key === state)
+  const activeLabel = steps[activeIdx]?.label ?? state
   return (
-    <div className="flex flex-wrap items-center gap-1 sm:gap-1.5" aria-label={`Pipeline state: ${state}`}>
-      {STEPS.map((step, idx) => {
+    <div
+      className="flex flex-wrap items-center gap-1 sm:gap-1.5"
+      aria-label={t.dashboard.stepperAria.replace('{state}', activeLabel)}
+    >
+      {steps.map((step, idx) => {
         const done = activeIdx > idx
         const current = activeIdx === idx
         return (
@@ -38,7 +45,7 @@ export function StateStepper({ state }: { state: QueueState }) {
               )}
               <span>{step.label}</span>
             </div>
-            {idx < STEPS.length - 1 && (
+            {idx < steps.length - 1 && (
               <span className="hidden sm:inline-block h-px w-3 bg-[var(--app-border-strong)]" aria-hidden="true" />
             )}
           </div>

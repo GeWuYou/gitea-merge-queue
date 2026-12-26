@@ -51,7 +51,8 @@ export function AppListFilterToolbar({
   className,
 }: AppListFilterToolbarProps) {
   const locale = useUIStore((s) => s.locale)
-  const t = getMessages(locale).dataTable
+  const messages = getMessages(locale)
+  const t = messages.dataTable
 
   const hasSearch = typeof onSearchChange === 'function'
 
@@ -59,24 +60,24 @@ export function AppListFilterToolbar({
     <div
       className={cn('px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--app-border)] flex flex-col gap-3', className)}
     >
-      <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 sm:gap-3 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
+      <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-2.5 sm:gap-3 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
           {hasSearch && (
-            <div className="relative w-full sm:w-72 lg:w-80 min-w-0">
+            <div className="relative w-full sm:min-w-[14rem] sm:max-w-xs sm:flex-1 min-w-0">
               <Search className="h-4 w-4 text-[var(--app-fg-faint)] absolute left-3 top-2.5 pointer-events-none" />
               <Input
                 value={searchValue ?? ''}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder ?? t.searchPlaceholder}
                 aria-label={searchAriaLabel ?? searchPlaceholder ?? t.searchPlaceholder}
-                className={cn('pl-9', searchValue && 'pr-9')}
+                className={cn('pl-9', searchValue && 'pr-10')}
               />
               {searchValue && (
                 <button
                   type="button"
                   onClick={() => onSearchChange('')}
-                  aria-label={t.resetFilters}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--app-fg-faint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer"
+                  aria-label={messages.status.clearSearch}
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-fg-faint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-muted)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -111,7 +112,7 @@ export function AppListFilterToolbar({
                 aria-pressed={active}
                 onClick={() => onQuickFilterChange(chip.id)}
                 className={cn(
-                  'rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums',
+                  'rounded-lg border px-2.5 min-h-9 sm:min-h-8 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)]',
                   active
                     ? 'border-[var(--app-primary-border)] bg-[var(--app-primary-soft)] text-[var(--app-primary-text)]'
                     : 'border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-fg-muted)] hover:text-[var(--app-fg)] hover:bg-[var(--app-surface-hover)]',

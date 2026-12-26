@@ -28,7 +28,7 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
             },
           ]}
         />
-        <div className="grid grid-cols-1 @md/card:grid-cols-2 @3xl/card:grid-cols-3 @5xl/card:grid-cols-5 gap-4 min-w-0">
+        <div className="grid grid-cols-1 @md/card:grid-cols-2 @3xl/card:grid-cols-3 @5xl/card:grid-cols-5 gap-4 items-end min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="policy-batch-max-size">{t.policies.batchMaxSize}</Label>
             <Input
@@ -69,6 +69,7 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
             <Label>{t.policies.batchFallbackStrategy}</Label>
             <AppSelect
               layout="field"
+              disabled={!canWritePolicies}
               value={form.batch_fallback_strategy ?? 'bisect'}
               ariaLabel={t.policies.batchFallbackStrategy}
               onValueChange={(v) =>
@@ -87,6 +88,7 @@ export function BatchPolicySection({ form, canWritePolicies, t, onChange }: Batc
             <Label>{t.policies.batchCommitStyle}</Label>
             <AppSelect
               layout="field"
+              disabled={!canWritePolicies}
               value={form.batch_commit_style ?? 'merge'}
               ariaLabel={t.policies.batchCommitStyle}
               onValueChange={(v) =>

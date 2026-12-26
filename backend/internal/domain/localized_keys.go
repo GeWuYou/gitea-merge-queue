@@ -39,6 +39,8 @@ func AllUserSources() []string {
 		"break_glass",
 		"forgejo_oauth",
 		"gitea_oauth",
+		"github_oauth",
+		"gitlab_oauth",
 		"manual",
 	}
 }

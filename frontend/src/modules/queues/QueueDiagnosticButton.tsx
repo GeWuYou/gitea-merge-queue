@@ -103,7 +103,8 @@ function FailedJobLogCard({
       {expanded && (
         <AppScrollArea
           type="hover"
-          className="max-h-56 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)]"
+          className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)]"
+          viewportClassName="max-h-56"
         >
           <pre className="p-2.5 font-mono text-xs text-[var(--app-fg-muted)] whitespace-pre-wrap break-all">
             {job.log_tail?.trim() ? job.log_tail : noLogTailLabel}
@@ -141,7 +142,10 @@ function DiagnosticDetails({ repo, pr, attemptId, locale }: DiagnosticProps & { 
   if (error) {
     return (
       <div className="mt-4 space-y-3">
-        <p role="alert" className="text-sm">
+        <p
+          role="alert"
+          className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-3.5 py-2.5 text-xs text-[var(--app-danger)]"
+        >
           {t.failure}
         </p>
         <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>

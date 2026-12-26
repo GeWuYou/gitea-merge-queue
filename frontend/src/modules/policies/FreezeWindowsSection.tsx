@@ -92,7 +92,7 @@ export function FreezeWindowsSection({
         <div className="space-y-4">
           {windows.map((win, idx) => (
             <div
-              key={`${idx}-${win.name}`}
+              key={idx}
               data-testid={`freeze-window-card-${idx}`}
               className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/30 p-3.5 sm:p-4 space-y-3.5"
             >

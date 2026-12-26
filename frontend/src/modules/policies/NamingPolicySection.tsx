@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
 import { AppCollapsible } from '@/components/ui/collapsible'
-import { AppHoverPopover, AppSelect, Label, Tooltip } from '@/components/ui/controls'
+import { AppHoverPopover, AppSelect, Label, Skeleton, Tooltip } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import type { getMessages, Locale } from '@/locales'
 import {
@@ -35,7 +35,7 @@ const SLOT_GROUPS: { key: 'pr' | 'merge' | 'squash'; slots: NamingSlot[] }[] = [
 ]
 
 export function NamingPolicySection({ form, canWritePolicies, t, locale, onChange }: NamingPolicySectionProps) {
-  const { data: catalog } = useQuery({
+  const { data: catalog, isLoading } = useQuery({
     queryKey: ['naming-catalog'],
     queryFn: () => namingApi.getCatalog(),
   })
@@ -93,6 +93,14 @@ export function NamingPolicySection({ form, canWritePolicies, t, locale, onChang
       case 'squash':
         return t.policies.namingGroupSquashCommit
     }
+  }
+
+  if (isLoading && !catalog) {
+    return (
+      <DomainCard title={t.policies.sectionNaming} description={t.policies.sectionNamingDesc} icon={Tag}>
+        <Skeleton className="h-28 w-full rounded-xl" />
+      </DomainCard>
+    )
   }
 
   if (!catalog || !Array.isArray(catalog.slots) || !Array.isArray(catalog.presets)) {
@@ -181,6 +189,7 @@ export function NamingPolicySection({ form, canWritePolicies, t, locale, onChang
           </div>
           <AppSelect
             layout="field"
+            disabled={!canWritePolicies}
             value={matchedPresetId}
             ariaLabel={t.policies.namingPreset}
             onValueChange={handlePresetChange}

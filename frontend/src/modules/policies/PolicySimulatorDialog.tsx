@@ -132,13 +132,17 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(96vw,52rem)]" data-testid="policy-simulator-dialog">
+      <DialogContent
+        scrollable={false}
+        className="sm:w-[min(96vw,52rem)] p-4 sm:p-6 gap-4"
+        data-testid="policy-simulator-dialog"
+      >
         <DialogHeader>
           <DialogTitle>{t.policies.simulateTitle}</DialogTitle>
           <DialogDescription>{t.policies.simulateDesc}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleRun} className="grid grid-cols-1 sm:grid-cols-[1fr_12rem_auto] gap-3 items-end">
+        <form onSubmit={handleRun} className="grid grid-cols-1 sm:grid-cols-[1fr_12rem_auto] gap-3 items-end shrink-0">
           <div className="space-y-1.5 min-w-0">
             <Label htmlFor="sim-repo-input">{t.policies.simulateRepoLabel}</Label>
             {repoOptions.length > 0 ? (
@@ -174,7 +178,7 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
           </Button>
         </form>
 
-        <AppScrollArea className="max-h-[60vh] pr-1">
+        <AppScrollArea className="flex-1 min-h-0" viewportClassName="max-h-[55vh] pr-1">
           {!result ? (
             <EmptyState icon={Layers} title={t.policies.simulateEmpty} />
           ) : (
@@ -182,7 +186,7 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
               {/* Freeze Status & Summary */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant={result.freeze_active ? 'warning' : 'success'} dot>
+                  <Badge variant={result.freeze_active ? 'warning' : 'success'}>
                     <Snowflake className="h-3 w-3" />
                     <span>
                       {result.freeze_active
@@ -296,7 +300,7 @@ export function PolicySimulatorDialog({ open, onOpenChange }: PolicySimulatorDia
           )}
         </AppScrollArea>
 
-        <DialogFooter>
+        <DialogFooter className="mt-0 shrink-0">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t.status.close}
           </Button>

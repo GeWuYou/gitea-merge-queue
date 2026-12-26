@@ -24,14 +24,15 @@ describe('AppPagination', () => {
     expect(container.firstChild).toBeNull()
 
     rerender(<AppPagination page={1} pageSize={20} total={0} showEmpty onPageChange={vi.fn()} />)
-    expect(screen.getByRole('status')).toHaveTextContent('0 total')
+    expect(screen.getByTestId('pagination-summary')).toHaveTextContent('0 total')
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('supports page clicks, prev/next buttons, and clamped quick jump on Enter', () => {
     const onPageChange = vi.fn()
     render(<AppPagination page={5} pageSize={10} total={120} onPageChange={onPageChange} onPageSizeChange={vi.fn()} />)
 
-    expect(screen.getByRole('status')).toHaveTextContent('120 total')
+    expect(screen.getByTestId('pagination-summary')).toHaveTextContent('120 total')
     expect(screen.getByRole('button', { name: 'Page 5' })).toHaveAttribute('aria-current', 'page')
 
     // Click page 6

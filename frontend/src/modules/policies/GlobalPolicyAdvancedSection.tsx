@@ -262,7 +262,12 @@ export function GlobalPolicyAdvancedSection({
       </AppCollapsible>
 
       {!isDirty && (
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-5 border-t border-[var(--app-border)]">
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-3',
+            advancedOpen && 'pt-5 mt-5 border-t border-[var(--app-border)]',
+          )}
+        >
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="neutral" className="font-mono">
               CAS v{form.version}

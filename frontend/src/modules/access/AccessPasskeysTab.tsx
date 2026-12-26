@@ -6,7 +6,8 @@ import { resolveApiErrorMessage } from '@/api/clientError'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DomainCard } from '@/components/ui/card'
-import { EmptyState, Input, Label } from '@/components/ui/controls'
+import { ConfirmDialog, EmptyState, Input, Label, Skeleton } from '@/components/ui/controls'
+import { QueryErrorAlert } from '@/components/ui/QueryErrorAlert'
 import { formatRelativeTime } from '@/lib/utils'
 import { createPasskeyCredential, formatWebAuthnError, isPasskeySupported, suggestPasskeyName } from '@/lib/webauthn'
 import { getMessages } from '@/locales'
@@ -14,9 +15,12 @@ import { useUIStore } from '@/stores/uiStore'
 
 export interface AccessPasskeysTabProps {
   passkeys: readonly PasskeyView[]
+  isLoading?: boolean
+  isError?: boolean
+  onRetry?: () => void
 }
 
-export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
+export function AccessPasskeysTab({ passkeys, isLoading, isError, onRetry }: AccessPasskeysTabProps) {
   const { locale, showToast } = useUIStore()
   const t = getMessages(locale)
   const qc = useQueryClient()
@@ -24,6 +28,7 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
   const [passkeyName, setPasskeyName] = useState(() => suggestPasskeyName())
   const [editingPasskeyId, setEditingPasskeyId] = useState<string | null>(null)
   const [editingPasskeyName, setEditingPasskeyName] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<PasskeyView | null>(null)
   const passkeySupported = isPasskeySupported()
 
   const registerPasskeyMut = useMutation({
@@ -55,11 +60,15 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
   const deletePasskeyMut = useMutation({
     mutationFn: (id: string) => api.deletePasskey(id),
     onSuccess: () => {
+      setDeleteTarget(null)
       showToast('success', t.access.passkeyDeleted)
       void qc.invalidateQueries({ queryKey: ['access-passkeys'] })
       void qc.invalidateQueries({ queryKey: ['auth'] })
     },
-    onError: (e: Error) => showToast('error', resolveApiErrorMessage(e, t.apiErrors)),
+    onError: (e: Error) => {
+      setDeleteTarget(null)
+      showToast('error', resolveApiErrorMessage(e, t.apiErrors))
+    },
   })
 
   return (
@@ -103,7 +112,14 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
       </DomainCard>
 
       <DomainCard title={t.access.tabPasskeys} icon={Fingerprint}>
-        {passkeys.length === 0 ? (
+        {isError ? (
+          <QueryErrorAlert message={t.status.loadFailed} retryLabel={t.status.retry} onRetry={onRetry} />
+        ) : isLoading ? (
+          <div className="space-y-2.5">
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl" />
+          </div>
+        ) : passkeys.length === 0 ? (
           <EmptyState icon={Fingerprint} title={t.access.noPasskeys} />
         ) : (
           <div className="space-y-2.5">
@@ -127,13 +143,14 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
                         <Input
                           value={editingPasskeyName}
                           onChange={(e) => setEditingPasskeyName(e.target.value)}
+                          aria-label={t.access.passkeyName}
                           maxLength={80}
                           className="h-8 text-xs"
                           autoFocus
                         />
                         <Button
                           type="submit"
-                          size="sm"
+                          size="iconSm"
                           aria-label={t.status.confirm}
                           disabled={renamePasskeyMut.isPending || !editingPasskeyName.trim()}
                         >
@@ -141,7 +158,7 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
                         </Button>
                         <Button
                           type="button"
-                          size="sm"
+                          size="iconSm"
                           variant="ghost"
                           aria-label={t.status.cancel}
                           onClick={() => {
@@ -194,7 +211,7 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
                     <Button
                       size="sm"
                       variant="danger"
-                      onClick={() => deletePasskeyMut.mutate(pk.id)}
+                      onClick={() => setDeleteTarget(pk)}
                       disabled={deletePasskeyMut.isPending}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -207,6 +224,20 @@ export function AccessPasskeysTab({ passkeys }: AccessPasskeysTabProps) {
           </div>
         )}
       </DomainCard>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        danger
+        loading={deletePasskeyMut.isPending}
+        title={t.access.passkeyDeleteConfirmTitle}
+        description={deleteTarget ? t.access.passkeyDeleteConfirmDesc.replace('{name}', deleteTarget.name) : ''}
+        confirmLabel={t.access.passkeyDelete}
+        cancelLabel={t.status.cancel}
+        onConfirm={() => {
+          if (deleteTarget) deletePasskeyMut.mutate(deleteTarget.id)
+        }}
+      />
     </div>
   )
 }

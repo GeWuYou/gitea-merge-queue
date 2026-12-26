@@ -45,7 +45,7 @@ export function AuditMetadataCell({ id, summary, metadataJson }: AuditMetadataCe
             onClick={() => setOpen((prev) => !prev)}
             aria-expanded={open}
             aria-controls={panelId}
-            className="inline-flex items-center gap-1 min-h-6 text-xs font-medium text-[var(--app-primary-text)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
+            className="inline-flex items-center gap-1 min-h-8 sm:min-h-6 text-xs font-medium text-[var(--app-primary-text)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-ring)] rounded"
           >
             {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             <span>{open ? t.audit.hideMetadata : t.audit.showMetadata}</span>
@@ -58,8 +58,9 @@ export function AuditMetadataCell({ id, summary, metadataJson }: AuditMetadataCe
             innerClassName="pt-1.5"
           >
             <AppScrollArea
-              orientation="horizontal"
+              orientation="both"
               className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 max-w-full"
+              viewportClassName="max-h-64"
             >
               <pre className="p-2.5 font-mono text-[11px] leading-relaxed text-[var(--app-fg-muted)] whitespace-pre-wrap break-all m-0">
                 {formatted}

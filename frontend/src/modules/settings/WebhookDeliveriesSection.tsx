@@ -41,7 +41,7 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const [replayingId, setReplayingId] = useState<number | null>(null)
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['webhook-deliveries', repoFilter.trim(), outcomeFilter],
     queryFn: () =>
       api.listWebhookDeliveries({
@@ -111,7 +111,23 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
           />
         </div>
 
-        {isLoading && !data ? (
+        {isError && !data ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--app-danger-border)] bg-[var(--app-danger-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--app-danger)]"
+          >
+            <span>{t.status.loadFailed}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs bg-[var(--app-surface)]"
+              onClick={() => void refetch()}
+            >
+              {t.status.retry}
+            </Button>
+          </div>
+        ) : isLoading && !data ? (
           <div className="space-y-2.5">
             <Skeleton className="h-14 w-full rounded-xl" />
             <Skeleton className="h-14 w-full rounded-xl" />
@@ -170,6 +186,7 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
                         type="button"
                         size="sm"
                         variant="outline"
+                        aria-expanded={isExpanded}
                         onClick={() => setExpandedId(isExpanded ? null : d.id)}
                       >
                         {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -198,7 +215,7 @@ export function WebhookDeliveriesSection({ locale }: { locale: Locale }) {
                       {loadingDetail ? (
                         <p className="text-xs text-[var(--app-fg-muted)] m-0">{t.settings.webhooks.payloadLoading}</p>
                       ) : detail?.payload_json ? (
-                        <AppScrollArea orientation="horizontal" className="max-h-64">
+                        <AppScrollArea orientation="both" viewportClassName="max-h-64">
                           <pre className="m-0 font-mono text-[11px] leading-5 text-[var(--app-fg)] whitespace-pre">
                             {prettyPayload(detail.payload_json)}
                           </pre>

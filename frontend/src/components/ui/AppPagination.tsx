@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from './button'
 import { AppSelect, Input } from './controls'
@@ -59,12 +59,16 @@ export function AppPagination({
   const t = getMessages(locale)
   const [jumpValue, setJumpValue] = useState('')
 
-  if (!showEmpty && total === 0) return null
-
   const safePageSize = Math.max(1, pageSize)
   const totalPages = Math.max(1, Math.ceil(total / safePageSize))
   const currentPage = Math.min(Math.max(1, page), totalPages)
   const tokens = buildPaginationTokens(currentPage, totalPages)
+
+  useEffect(() => {
+    setJumpValue('')
+  }, [currentPage])
+
+  if (!showEmpty && total === 0) return null
 
   const pageSizeOptions = pageSizes.map((size) => ({
     value: String(size),
@@ -100,7 +104,10 @@ export function AppPagination({
         className,
       )}
     >
-      <div role="status" className="tabular-nums font-medium text-[var(--app-fg-muted)] whitespace-nowrap">
+      <div
+        data-testid="pagination-summary"
+        className="tabular-nums font-medium text-[var(--app-fg-muted)] whitespace-nowrap"
+      >
         {t.pagination.total.replace('{total}', formatNumber(total, locale))}
       </div>
 
@@ -124,7 +131,7 @@ export function AppPagination({
           type="button"
           variant="outline"
           size="icon"
-          className="h-9 w-9"
+          className="h-10 w-10"
           disabled={disabled || currentPage <= 1}
           aria-label={t.pagination.prev}
           onClick={() => onPageChange(Math.max(1, currentPage - 1))}
@@ -138,7 +145,7 @@ export function AppPagination({
           type="button"
           variant="outline"
           size="icon"
-          className="h-9 w-9"
+          className="h-10 w-10"
           disabled={disabled || currentPage >= totalPages}
           aria-label={t.pagination.next}
           onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
@@ -216,6 +223,7 @@ export function AppPagination({
               inputMode="numeric"
               value={jumpValue}
               onChange={(e) => setJumpValue(e.target.value.replace(/[^0-9]/g, ''))}
+              onBlur={() => setJumpValue('')}
               onKeyDown={handleJumpKeyDown}
               placeholder={String(currentPage)}
               disabled={disabled}

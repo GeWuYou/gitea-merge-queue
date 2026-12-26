@@ -24,6 +24,7 @@ import { getMessages } from '@/locales'
 import { resolveLocalizedMessage } from '@/locales/runtimeMessages'
 import { useUIStore } from '@/stores/uiStore'
 import { QueueDiagnosticButton } from './QueueDiagnosticButton'
+import { PrTitleLink, QueueHistoryMobileCard } from './QueueHistoryMobileCard'
 
 interface QueueHistoryTableProps {
   initialRepo?: string
@@ -168,14 +169,11 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
           <>
             <div className="flex items-center gap-2 min-w-0">
               <Badge variant="neutral">#{item.pr_number}</Badge>
-              <a
-                href={item.html_url || '#'}
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline truncate"
-              >
-                {item.title}
-              </a>
+              <PrTitleLink
+                url={item.html_url}
+                title={item.title}
+                className="font-medium text-[var(--app-fg)] truncate"
+              />
             </div>
             <div className="mt-1 flex items-center flex-wrap gap-2 text-[11px] text-[var(--app-fg-faint)] font-mono">
               <span>{item.repo_full_name}</span>
@@ -318,92 +316,14 @@ export function QueueHistoryTable({ initialRepo = '', initialState = '' }: Queue
           empty={<EmptyState icon={History} title={t.queues.historyEmpty} />}
           mobileCardsTestId="queue-history-mobile-cards"
           renderMobileCard={(item) => (
-            <article className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/35 p-3.5 space-y-2.5">
-              <div className="space-y-1">
-                <div className="flex items-start gap-2 min-w-0">
-                  <Badge variant="neutral" className="shrink-0 mt-0.5">
-                    #{item.pr_number}
-                  </Badge>
-                  <a
-                    href={item.html_url || '#'}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sm font-semibold text-[var(--app-fg)] hover:text-[var(--app-primary-text)] hover:underline line-clamp-2 min-w-0"
-                  >
-                    {item.title}
-                  </a>
-                </div>
-                <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[var(--app-fg-faint)] font-mono">
-                  <span className="break-all">{item.repo_full_name}</span>
-                  <span>· {shortSha(item.head_sha)}</span>
-                  {item.author && <span>· @{item.author}</span>}
-                </div>
-              </div>
-
-              {renderOutcomeBadges(item)}
-
-              {item.last_error && (
-                <p className="text-xs text-[var(--app-fg-muted)] line-clamp-2 break-words leading-relaxed">
-                  {resolveLocalizedMessage(item.last_error_key, item.last_error_params, item.last_error, locale)}
-                </p>
-              )}
-
-              <div className="grid grid-cols-3 gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-2 text-xs">
-                <div>
-                  <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColDuration}</div>
-                  <div className="font-semibold tabular-nums text-[var(--app-fg)]">
-                    {formatDuration(item.lead_time_sec)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColUpdates}</div>
-                  <div className="font-semibold tabular-nums text-[var(--app-fg)]">{item.branch_update_count}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[var(--app-fg-faint)]">{t.queues.historyColCompleted}</div>
-                  <div className="tabular-nums text-[var(--app-fg-muted)] truncate">
-                    {formatRelativeTime(item.completed_at, locale)}
-                  </div>
-                </div>
-              </div>
-
-              {(() => {
-                const hasCi = Boolean(item.last_ci_url)
-                const hasRetry = canOperate && item.state === 'EJECTED'
-                const actionCount = 1 + (hasCi ? 1 : 0) + (hasRetry ? 1 : 0)
-                return (
-                  <div className={cn('grid gap-2 pt-1', actionCount === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
-                    <QueueDiagnosticButton
-                      repo={item.repo_full_name}
-                      pr={item.pr_number}
-                      attemptId={item.id}
-                      variant="outline"
-                      className="w-full"
-                    />
-                    {hasCi && (
-                      <Button variant="outline" size="sm" className="w-full" asChild>
-                        <a href={item.last_ci_url} target="_blank" rel="noreferrer">
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          <span>{t.dashboard.viewCI}</span>
-                        </a>
-                      </Button>
-                    )}
-                    {hasRetry && (
-                      <Button
-                        variant="default"
-                        size="sm"
-                        className={cn('w-full', actionCount === 3 && 'col-span-2')}
-                        onClick={() => setRetryTarget(item)}
-                        disabled={retryMut.isPending}
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>{t.queues.retry}</span>
-                      </Button>
-                    )}
-                  </div>
-                )
-              })()}
-            </article>
+            <QueueHistoryMobileCard
+              item={item}
+              locale={locale}
+              canOperate={canOperate}
+              retryPending={retryMut.isPending}
+              renderOutcomeBadges={renderOutcomeBadges}
+              onRetry={setRetryTarget}
+            />
           )}
           pagination={{
             mode: 'server',

@@ -183,8 +183,7 @@ export function RepoOnboardingDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="w-[min(92vw,36rem)]"
-        showClose={false}
+        className="sm:w-[min(92vw,36rem)]"
         onOpenAutoFocus={(event) => {
           if (!initialRepo) return
           event.preventDefault()
@@ -195,7 +194,7 @@ export function RepoOnboardingDialog({
           onRestoreFocus()
         }}
       >
-        <DialogHeader className="pr-0">
+        <DialogHeader>
           <DialogTitle>
             <span ref={headingFocus} tabIndex={-1}>
               {t.title}
@@ -357,7 +356,7 @@ export function RepoOnboardingDialog({
           )}
           {repo?.managed && canWritePolicy && (
             <Button asChild>
-              <Link to="/policies">{t.policyAction}</Link>
+              <Link to="/policies?tab=repos">{t.policyAction}</Link>
             </Button>
           )}
         </DialogFooter>

@@ -1,7 +1,8 @@
 import { Shield, Wrench } from 'lucide-react'
 import type { SystemBackupResponse, SystemLogLevel, SystemSettings, UserRole } from '@/api/client'
 import { DomainCard } from '@/components/ui/card'
-import { AppSelect, Input, Label, Switch } from '@/components/ui/controls'
+import { AppSelect, Input, Label } from '@/components/ui/controls'
+import { SettingSwitchList } from '@/components/ui/SettingSwitchList'
 import { getMessages, type Locale } from '@/locales'
 import { BackupsAndBundleSection } from './BackupsAndBundleSection'
 
@@ -68,17 +69,17 @@ export function SettingsSecuritySection({
           </div>
         </div>
 
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 p-4 min-w-0">
-          <div className="min-w-0 space-y-1">
-            <div className="text-sm font-medium text-[var(--app-fg)]">{t.settings.security.webauthnEnabled}</div>
-            <p className="text-xs text-[var(--app-fg-muted)] leading-relaxed">{t.settings.security.webauthnHint}</p>
-          </div>
-          <Switch
-            checked={form.webauthn_enabled}
-            aria-label={t.settings.security.webauthnEnabled}
-            onCheckedChange={(v) => onChange({ ...form, webauthn_enabled: v })}
-          />
-        </div>
+        <SettingSwitchList
+          items={[
+            {
+              id: 'settings-webauthn-enabled',
+              label: t.settings.security.webauthnEnabled,
+              description: t.settings.security.webauthnHint,
+              checked: form.webauthn_enabled,
+              onCheckedChange: (v) => onChange({ ...form, webauthn_enabled: v }),
+            },
+          ]}
+        />
       </div>
     </DomainCard>
   )
